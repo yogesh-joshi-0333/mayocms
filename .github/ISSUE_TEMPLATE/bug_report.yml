@@ -1,0 +1,105 @@
+name: Bug report
+description: Report a bug in Mayo. For a security problem, do not use this form; see SECURITY.md.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Security problems must not be reported here**: follow [SECURITY.md](https://github.com/yogesh-joshi-0333/mayocms/blob/main/SECURITY.md).
+        Remove passwords, tokens, keys and personal data from everything you paste.
+  - type: textarea
+    id: description
+    attributes:
+      label: What went wrong
+      description: A clear description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected to happen
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Mayo version
+      description: "Output of `npx mayo --version` in your site folder (or `npm run cli -- --version` in a clone of this repository), or the commit if you run from `main`."
+      placeholder: mayo 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of mayo doctor
+      description: |
+        Run `npx mayo doctor` in your site folder (or `npm run cli -- doctor` in a clone of this repository) and paste the whole output. It checks Node, writable folders, disk space, native modules, the database, migrations and security settings. It shows folder paths; replace any you do not want to share. If the command cannot run, paste the error it prints.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How Mayo is installed
+      options:
+        - Site made with create-mayo / npm
+        - Clone of this repository
+        - Docker image
+        - Hosting platform (Vercel, Render, Fly.io, Railway, Amplify, DigitalOcean, ...)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: database
+    attributes:
+      label: Database
+      options:
+        - SQLite (default)
+        - PostgreSQL
+        - MySQL
+        - MariaDB
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and Node.js version
+      placeholder: Ubuntu 24.04, Node 26.13.0
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser (for admin or site display problems)
+      placeholder: Firefox 140
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: Server log or browser console lines around the error. Remove secrets first.
+      render: text
+  - type: textarea
+    id: extensions
+    attributes:
+      label: Plugins and theme
+      description: Active theme and plugins, if the bug may involve them. Does it still happen with the default theme and plugins switched off?
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues and this is not a duplicate.
+          required: true
+        - label: This is not a security vulnerability (those go through SECURITY.md).
+          required: true
