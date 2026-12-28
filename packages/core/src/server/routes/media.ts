@@ -13,7 +13,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { getEnvConfig } from '../config/env.js';
 import { getDatabase } from '../db/client.js';
-import { requirePermission } from '../middleware/auth.js';
+import { requireAnyPermission, requirePermission } from '../middleware/auth.js';
 import {
   bulkDeleteMediaAssets,
   bulkUpdateMediaAlt,
@@ -21,10 +21,13 @@ import {
   deleteMediaAsset,
   listMediaAssets,
   getMediaStats,
+  getMediaUsage,
   MediaError,
   processAndStoreMedia,
+  replaceMediaAsset,
   updateMediaMetadata,
 } from '../services/media/media-service.js';
+import { ensureMediaPermission } from '../services/media/media-permission.js';
 import { createMediaFolder, deleteMediaFolder, listMediaFolders, moveMediaToFolder, updateMediaFolder } from '../services/media/media-folders.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir, getUploadsDir } from '../config/paths.js';
@@ -53,6 +56,9 @@ const UpdateMediaSchema = z.object({
     .nullable()
     .optional(),
   decorative: z.boolean().optional(),
+  title: z.string().trim().max(200).optional(),
+  caption: z.string().trim().max(500).optional(),
+  description: z.string().trim().max(2000).optional(),
 });
 
 const CropMediaSchema = z.object({
@@ -101,6 +107,10 @@ function handleMediaError(err: unknown, res: Response, next: NextFunction): void
 
 export function mediaRouter(): Router {
   const router = Router();
+  // Sites installed before media:read existed get the permission on the first media request.
+  router.use((_req: Request, _res: Response, next: NextFunction) => {
+    ensureMediaPermission(getDatabase(getDbPath())).then(() => next(), next);
+  });
   // The biggest of the two caps; the media service then applies the right one for images/PDF or audio.
   // Read for each upload: Settings → Upload limits can change them while Mayo runs.
   const uploadFile = (req: Request, res: Response, next: NextFunction): void => {
@@ -112,7 +122,7 @@ export function mediaRouter(): Router {
   };
 
   /** GET /api/v1/media/folders */
-  router.get('/folders', requirePermission('posts:read'), async (_req: Request, res: Response) => {
+  router.get('/folders', requireAnyPermission(['media:read', 'posts:read']), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     res.status(200).json({ success: true, data: { folders: await listMediaFolders(db) }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
@@ -177,7 +187,7 @@ export function mediaRouter(): Router {
   });
 
   /** GET /api/v1/media/stats */
-  router.get('/stats', requirePermission('posts:read'), async (_req: Request, res: Response) => {
+  router.get('/stats', requireAnyPermission(['media:read', 'posts:read']), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     res.status(200).json({
       success: true,
@@ -189,23 +199,44 @@ export function mediaRouter(): Router {
   /**
    * GET /api/v1/media
    */
-  router.get('/', requirePermission('posts:read'), async (req: Request, res: Response) => {
+  router.get('/', requireAnyPermission(['media:read', 'posts:read']), async (req: Request, res: Response) => {
     const page = Number.parseInt(String(req.query.page ?? '1'), 10) || 1;
     const limit = Number.parseInt(String(req.query.limit ?? '24'), 10) || 24;
     const search = typeof req.query.search === 'string' ? req.query.search : '';
 
-    const { db } = getDatabase(getDbPath());
     const str = (k: string): string | undefined => (typeof req.query[k] === 'string' && req.query[k] !== '' ? (req.query[k] as string) : undefined);
+    const bool = (k: string): boolean | undefined =>
+      req.query[k] === undefined ? undefined : ['1', 'true'].includes(String(req.query[k])) ? true : ['0', 'false'].includes(String(req.query[k])) ? false : undefined;
+    const sort = str('sort');
+    const type = str('type');
+    const from = str('from');
+    const to = str('to');
+    const badDate = (v?: string) => v !== undefined && !/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?$/.test(v) || (v !== undefined && Number.isNaN(Date.parse(v)));
+    const invalid =
+      (sort !== undefined && !['newest', 'oldest', 'name', 'size'].includes(sort)) ||
+      (type !== undefined && !['image', 'pdf', 'audio'].includes(type.toLowerCase()) && !/^[a-z]+\/[a-z0-9.+-]+$/i.test(type)) ||
+      badDate(from) || badDate(to) ||
+      (req.query.unused !== undefined && bool('unused') === undefined) ||
+      (req.query.duplicate !== undefined && bool('duplicate') === undefined) ||
+      (req.query.missingAlt !== undefined && bool('missingAlt') === undefined);
+    if (invalid) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Unknown media list filter value.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
     const result = await listMediaAssets(db, {
       search,
       page,
       limit,
-      type: str('type'),
+      type,
       uploadedBy: str('uploadedBy'),
-      from: str('from'),
-      to: str('to'),
-      missingAlt: req.query.missingAlt === 'true' || req.query.missingAlt === '1',
+      from,
+      to,
+      missingAlt: bool('missingAlt') ?? false,
       folder: str('folder'),
+      unused: bool('unused') ?? false,
+      duplicate: bool('duplicate') ?? false,
+      sort: sort as 'newest' | 'oldest' | 'name' | 'size' | undefined,
     });
 
     res.status(200).json({
@@ -263,6 +294,43 @@ export function mediaRouter(): Router {
           data: asset,
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
+      } catch (err) {
+        handleMediaError(err, res, next);
+      }
+    }
+  );
+
+  /** GET /api/v1/media/:id/usage: where this file is still used. */
+  router.get('/:id/usage', requireAnyPermission(['media:read', 'posts:read']), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { db } = getDatabase(getDbPath());
+      res.status(200).json({ success: true, data: await getMediaUsage(db, String(req.params.id)), meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      handleMediaError(err, res, next);
+    }
+  });
+
+  /** POST /api/v1/media/:id/replace: new file, same id/folder/words. */
+  router.post(
+    '/:id/replace',
+    requirePermission('media:upload'),
+    uploadFile,
+    async (req: Request, res: Response, next: NextFunction) => {
+      if (!req.file) {
+        res.status(400).json({ success: false, error: { code: 'MISSING_FILE', message: 'No file provided in multipart field "file".', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+        return;
+      }
+      try {
+        const { db } = getDatabase(getDbPath());
+        const asset = await replaceMediaAsset(db, String(req.params.id), {
+          buffer: req.file.buffer,
+          originalName: req.file.originalname,
+          declaredMime: req.file.mimetype,
+          uploadedBy: req.userSession!.user.id,
+          uploadsDir: getUploadsDir(),
+          ownerId: editableOwnerId(req),
+        });
+        res.status(200).json({ success: true, data: { asset }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       } catch (err) {
         handleMediaError(err, res, next);
       }
@@ -390,10 +458,10 @@ export function mediaRouter(): Router {
       }
       try {
         const { db } = getDatabase(getDbPath());
-        const deleted = await bulkDeleteMediaAssets(db, parsed.data.ids, getUploadsDir());
+        const { deleted, results } = await bulkDeleteMediaAssets(db, parsed.data.ids, getUploadsDir());
         res.status(200).json({
           success: true,
-          data: { deleted },
+          data: { deleted, results },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {

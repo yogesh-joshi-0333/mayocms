@@ -210,6 +210,30 @@ export function requirePermission(permission: string): RequestHandler {
   };
 }
 
+/** Like requirePermission, but holding any one of the named permissions passes (aliases). */
+export function requireAnyPermission(permissions: readonly string[]): RequestHandler {
+  const authGuard = requireAuth();
+  return (req: Request, res: Response, next: NextFunction): void => {
+    authGuard(req, res, () => {
+      const session = req.userSession;
+      if (!session) return;
+      if (!permissions.some((permission) => can(session.user, permission))) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'AUTH_FORBIDDEN',
+            message: `Insufficient permissions. Required: ${permissions.join(' or ')}`,
+            httpStatus: 403,
+          },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+      next();
+    });
+  };
+}
+
 /** A super-admin, or anyone holding the named permission, passes. */
 export function requireSuperAdminOrPermission(permission: string, message: string): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {

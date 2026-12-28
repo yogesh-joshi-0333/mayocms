@@ -123,7 +123,7 @@ Every group under `/api/v1`, with the permission it asks for. Plugin routes are 
 | `/api/v1/search` | Full-text search | Public, rate limited |
 | `/api/v1/mcp` | MCP endpoint | Application password |
 | `/api/v1/ai` | AI context, tools, proposals, audit | See above |
-| `/api/v1/media` | Upload, list, crop, bulk alt text and delete | `posts:read` to list, media permissions to change |
+| `/api/v1/media` | Upload, list (`unused`, `duplicate`, `sort`), usage, replace, crop, bulk alt text and delete with per-file results | `media:read` (or `posts:read`) to list, media permissions to change |
 | `/api/v1/themes` | List, files, duplicate, download, upload, activate | `settings:manage` |
 | `/api/v1/design` | Page-design templates and previews | `settings:manage` |
 | `/api/v1/plugins` | List, upload, activate, settings, consent | `plugins:manage` |

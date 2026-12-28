@@ -3567,3 +3567,42 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+## 2026-12-28: media library v2 — usage, duplicates, replace, quota, media:read (tasks 63/64/66)
+
+Local night batch on `batch/2026-12-28-next7` (not pushed; owner asleep).
+No migration: title/caption/description and the sha256 checksum live in
+`variants_json`, like the decorative flag.
+
+- `media:read` permission (seeded for super-admin/admin/editor/author/
+  contributor, added to older sites on first media request); browsing the
+  library accepts `media:read` or the old `posts:read` alias
+  (`requireAnyPermission`). Roles screen and permissions reference updated;
+  OpenAPI generator now reads `requireAnyPermission([...])`.
+- `GET /api/v1/media/:id/usage` lists referrers; list gains `unused=1`,
+  `duplicate=1` and `sort=newest|oldest|name|size`, and unknown
+  sort/type/date/boolean values answer 400. Search also matches
+  caption/title and treats `%`/`_` literally.
+- Uploads store a sha256 checksum; an identical later upload reports
+  `duplicateOf`. Stats add `unused`, `duplicateCopies`, `quotaBytes`,
+  `remainingBytes`.
+- `PATCH /api/v1/media/:id` accepts title/caption/description (empty clears
+  to null); admin shows a caption field, an "Only unused files" filter and a
+  duplicate note.
+- `POST /api/v1/media/:id/replace` swaps the file through the full upload
+  pipeline, keeping id, folder, alt text and words; a refused replacement
+  leaves the old file untouched.
+- Quota: `media_quota_mb` site setting caps the library; uploads/replace
+  over it answer 413 `MEDIA_QUOTA_EXCEEDED` (replace counts net). No
+  Settings UI for it yet.
+- Bulk delete returns per-file `results` (kept files carry `MEDIA_IN_USE`
+  referrers or `MEDIA_NOT_FOUND`) beside the old `deleted` count.
+- Tests: new `tests/integration/media-library-v2.test.ts` (8 tests, all
+  failed before, pass after). Related: media editing/folders/audio/resize,
+  s3 urls, access matrix, roles, openapi drift, permissions reference,
+  admin media units — 60 passed. Build, typecheck pass; lint 0 errors
+  (74 pre-existing warnings).
+- Still open in 63/64/66: media trash + purge, `media_usage` table/backfill
+  (scan-based usage instead), upload queue UI (progress/retry/cancel),
+  quota Settings field, editor pre-publish missing-alt list. Files uploaded
+  before this change have no checksum, so duplicates among them are not
+  flagged until replaced/re-uploaded.

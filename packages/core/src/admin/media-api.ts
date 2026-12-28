@@ -13,11 +13,12 @@ export interface MediaPage<T> {
 /** One page of the library. Throws with the server's reason when the answer is an error. */
 export async function fetchMediaPage<T = { id: string }>(
   fetchFn: typeof fetch,
-  query: { search: string; folder: string; page: number }
+  query: { search: string; folder: string; page: number; unused?: boolean }
 ): Promise<MediaPage<T>> {
   const params = new URLSearchParams({ limit: String(MEDIA_PAGE_SIZE), page: String(query.page) });
   if (query.search.trim()) params.set('search', query.search.trim());
   if (query.folder) params.set('folder', query.folder);
+  if (query.unused) params.set('unused', '1');
   const res = await fetchFn(`/api/v1/media?${params.toString()}`);
   const json = (await res.json().catch(() => ({}))) as {
     success?: boolean;

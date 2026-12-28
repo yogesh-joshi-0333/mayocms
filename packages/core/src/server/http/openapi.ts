@@ -103,7 +103,12 @@ export function buildOpenApi(serverDir: string = join(HERE, '..')): OpenApiDoc {
       const end = hits[i + 1]?.index ?? src.length;
       const block = src.slice(m.index as number, end);
       const path = toOpenApiPath(prefix, rawPath);
-      const perm = [...block.matchAll(/requirePermission\(\s*['"]([^'"]+)['"]/g)].map((x) => x[1]);
+      const perm = [
+        ...[...block.matchAll(/requirePermission\(\s*['"]([^'"]+)['"]/g)].map((x) => x[1]),
+        ...[...block.matchAll(/requireAnyPermission\(\s*\[([^\]]+)\]/g)].flatMap((x) =>
+          [...(x[1] as string).matchAll(/['"]([^'"]+)['"]/g)].map((y) => y[1])
+        ),
+      ];
       const needsAuth = perm.length > 0 || /\brequireAuth\b|\brequireRole\b/.test(block);
       const body = block.match(/(\w+Schema)\.(?:safeParse|parse)\(\s*req\.body/);
       const query = block.match(/(\w+Schema)\.(?:safeParse|parse)\(\s*req\.query/);

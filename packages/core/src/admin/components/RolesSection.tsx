@@ -41,6 +41,7 @@ export const PERMISSION_GROUPS: Array<{
   {
     group: 'Media',
     items: [
+      { id: 'media:read', label: 'Browse media library' },
       { id: 'media:upload', label: 'Upload & edit media' },
       { id: 'media:delete', label: 'Delete media' },
     ],

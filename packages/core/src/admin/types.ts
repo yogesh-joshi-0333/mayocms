@@ -129,6 +129,11 @@ export interface MediaAsset {
   focalPoint?: { x: number; y: number } | null;
   folderId?: string | null;
   decorative?: boolean;
+  title?: string | null;
+  caption?: string | null;
+  description?: string | null;
+  checksum?: string | null;
+  duplicateOf?: string | null;
   createdAt: string;
 }
 
