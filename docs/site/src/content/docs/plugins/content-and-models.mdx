@@ -74,7 +74,9 @@ Model field types:
 | `number`, `decimal` | Whole numbers, or exact decimals such as prices |
 | `boolean` | Yes or no |
 | `datetime` | A date and time |
+| `date` | A calendar date, `YYYY-MM-DD` |
 | `select` | One of `options` |
+| `multiselect` | Any of `options` (up to 50), as an array |
 | `media` | A file from the media library |
 | `json` | Any JSON value |
 | `slug`, `email`, `url` | Checked text: a URL-safe name, an email address, a web address |
@@ -82,7 +84,7 @@ Model field types:
 | `manyToMany` | Links to many records of the `target` model |
 | `computed` | A read-only value worked out from other fields by an `expression` |
 
-`where` takes `{ field: value }`, or `{ 'field.op': value }` with `eq`, `ne`, `gt`, `gte`, `lt`, `lte` or `like`.
+`where` takes `{ field: value }`, or `{ 'field.op': value }` with `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `like`, `contains`, `in`, `nin`, `null` or `between` (at most 10 filters). A field may also carry a `default` (used when a new record leaves it out), `help` text and `index: true` for a plain database index.
 
 - At most 20 models. Relations can point only to your own models.
 - The full name is the plugin slug and model name, such as `help_desk_ticket`: at most 24 characters.

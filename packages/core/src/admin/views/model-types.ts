@@ -1,6 +1,6 @@
 /** Admin-side copies of the Model Builder types (server: services/schema/model-ddl.ts). */
 export type ModelFieldType =
-  | 'text' | 'richtext' | 'number' | 'decimal' | 'boolean' | 'datetime' | 'select' | 'media'
+  | 'text' | 'richtext' | 'number' | 'decimal' | 'boolean' | 'datetime' | 'date' | 'select' | 'multiselect' | 'media'
   | 'json' | 'slug' | 'email' | 'url' | 'belongsTo' | 'manyToMany' | 'computed';
 
 /** Plain names of the field types, the common ones first. */
@@ -14,7 +14,9 @@ export const FIELD_TYPE_GROUPS: Array<{ label: string; types: Array<[ModelFieldT
       ['decimal', 'Exact decimal (prices)'],
       ['boolean', 'Yes or no'],
       ['datetime', 'Date and time'],
+      ['date', 'Date'],
       ['select', 'Choice from a list'],
+      ['multiselect', 'Choices from a list'],
       ['media', 'Picture or file'],
       ['email', 'Email address'],
       ['url', 'Web address'],
@@ -46,6 +48,12 @@ export interface ModelField {
   target?: string;
   /** Computed fields: expression over the record's own fields (read only, not stored). */
   expression?: string;
+  /** Value a new record gets when the field is left out. */
+  default?: unknown;
+  /** Short help text shown next to the field. */
+  help?: string;
+  /** A plain (non-unique) database index on this field. */
+  index?: boolean;
 }
 
 export interface ModelDefinition {

@@ -44,7 +44,8 @@ export default defineModel({
 
 | Type | Value |
 |---|---|
-| `text`, `slug`, `email`, `url`, `select`, `media`, `datetime` | Text |
+| `text`, `slug`, `email`, `url`, `select`, `media`, `datetime`, `date` | Text (`date` is `YYYY-MM-DD`) |
+| `multiselect` | A list of chosen `options` |
 | `richtext` | HTML, sanitised on save |
 | `number` | Number |
 | `decimal` | Exact number, returned as a string (`"49.90"`) |
@@ -56,7 +57,7 @@ export default defineModel({
 
 ## Validation
 
-Always checked on the server: `required`, `min` / `max`, `pattern`, `unique`, select options, and that relation targets exist. Unknown fields are rejected.
+Always checked on the server: `required`, `min` / `max`, `pattern`, `unique`, select/multiselect options, and that relation targets exist. Unknown fields are rejected. A field can have a `default` for new records, `help` text, and `index: true` for a plain database index.
 
 ## Computed fields
 

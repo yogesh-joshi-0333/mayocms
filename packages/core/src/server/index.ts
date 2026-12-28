@@ -5,5 +5,5 @@
  */
 
 export { defineConfig, type MayoConfig } from './config/site-config.js';
-export type { ControllerContext, ControllerHandler, RouteDefinition, SiteMiddleware } from './site-app.js';
+export { defineRoutes, HttpError, type ControllerContext, type ControllerHandler, type RouteDefinition, type SiteMiddleware, type ValidateFieldType, type ValidateSpec } from './site-app.js';
 export { defineModel, type ModelDefinition, type ModelField, type ModelFieldType, type ModelInput } from './services/schema/model-ddl.js';

@@ -3746,6 +3746,32 @@
         }
       }
     },
+    "/api/v1/models/{model}/batch": {
+      "post": {
+        "operationId": "post_api_v1_models_model_batch",
+        "tags": [
+          "models"
+        ],
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        }
+      }
+    },
     "/api/v1/models/{model}/{id}": {
       "get": {
         "operationId": "get_api_v1_models_model_id",
@@ -4730,6 +4756,23 @@
     "/api/v1/routes/default-template": {
       "get": {
         "operationId": "get_api_v1_routes_default_template",
+        "tags": [
+          "routes"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        }
+      }
+    },
+    "/api/v1/routes/table": {
+      "get": {
+        "operationId": "get_api_v1_routes_table",
         "tags": [
           "routes"
         ],

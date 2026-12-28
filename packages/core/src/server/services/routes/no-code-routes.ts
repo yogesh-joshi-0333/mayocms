@@ -19,7 +19,11 @@ import { optionalAuth } from '../../middleware/auth.js';
 import { createRateLimiter } from '../../middleware/rate-limit.js';
 import { getDefaultSettings, getPost, renderContent } from '../../theme-api.js';
 import { formatSiteDate, formatSiteDateTime, type SiteDateSettings } from '../../../shared/site-date.js';
-import { getSiteRoutePatterns, renderView } from '../../site-app.js';
+import { renderView } from '../../site-app.js';
+import { getDeveloperRoutePatterns, patternsOverlap, routeShapeKey } from './developer-patterns.js';
+import { listPluginPages } from '../plugins/plugin-pages.js';
+
+export { patternsOverlap };
 import { createLogger } from '../../logger.js';
 import { isSystemInstalled } from '../installer/health-check.js';
 import { getDbSharedState } from '../shared/shared-state.js';
@@ -174,27 +178,13 @@ const fail = (message: string, code = 'VALIDATION_ERROR', status = 400): never =
 const segments = (path: string) => path.split('/').slice(1);
 const params = (path: string) => segments(path).filter((s) => s.startsWith(':')).map((s) => s.slice(1));
 /** `/products/:slug` and `/products/:id` are the same route. */
-const shapeKey = (path: string) => segments(path).map((s) => (s.startsWith(':') ? ':' : s)).join('/');
+const shapeKey = routeShapeKey;
 /** create also answers GET with its form; update answers PUT and PATCH; plugin uses its own method. */
 export const methodsOf = (r: Pick<NoCodeRoute, 'action' | 'method'>): string[] =>
   r.action === 'create' ? ['GET', 'POST'] : r.action === 'update' ? ['PUT', 'PATCH'] : r.action === 'plugin' ? [r.method] : [r.action === 'delete' ? 'DELETE' : 'GET'];
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 /** Actions that always answer in JSON. */
 const JSON_ACTIONS = new Set(['json', 'update', 'delete']);
-
-/** True when both patterns can match one URL. shortcut: Express syntax other than `:param` (`*splat`, `{opt}`) counts as "matches the rest"; good enough to warn about developer routes. */
-export function patternsOverlap(a: string, b: string): boolean {
-  const sa = segments(a);
-  const sb = segments(b);
-  for (let i = 0; i < Math.max(sa.length, sb.length); i++) {
-    const x = sa[i];
-    const y = sb[i];
-    if ((x && /[*{(]/.test(x)) || (y && /[*{(]/.test(y))) return true;
-    if (x === undefined || y === undefined) return false;
-    if (!x.startsWith(':') && !y.startsWith(':') && x.toLowerCase() !== y.toLowerCase()) return false;
-  }
-  return true;
-}
 
 export function listViews(siteDir: string = getSiteDir()): string[] {
   const dir = resolve(siteDir, 'views');
@@ -320,10 +310,15 @@ async function validateRoute(conn: DatabaseConnection, input: unknown, actor: Mo
       fail(`Another route already answers ${r.method} ${other.path}.`, 'ROUTE_CONFLICT', 409);
     }
   }
-  for (const dev of getSiteRoutePatterns()) {
+  for (const dev of getDeveloperRoutePatterns()) {
     if (methodsOf(r).includes(dev.method) && patternsOverlap(dev.path, r.path)) {
       fail(`The developer route ${dev.method} ${dev.path} (routes.ts) already answers this path.`, 'ROUTE_CONFLICT', 409);
     }
+  }
+  // No-code routes run before plugin pages, so the same shape would shadow the plugin's page.
+  if (methodsOf(r).includes('GET')) {
+    const page = listPluginPages().find((p) => shapeKey(p.path) === shapeKey(r.path));
+    if (page) fail(`The plugin "${page.plugin}" already answers GET ${page.path}; pick another path or switch that plugin off.`, 'ROUTE_CONFLICT', 409);
   }
   return r;
 }

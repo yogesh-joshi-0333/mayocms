@@ -3868,3 +3868,80 @@ No migration: title/caption/description and the sha256 checksum live in
   admin-input-labels-a11y 25 pass. Build ok, lint 0 errors (74
   pre-existing warnings), typecheck clean, OpenAPI regen no diff.
   Admin card browser click-through not tested.
+
+## 2026-12-28: model API hardening and field catalogue gaps (tasks 140/141/150/151/152, partly)
+
+- List filters gained `in`, `nin`, `null`, `between` and `contains`
+  (many-to-many: `eq`/`in`/`nin`/`null`), at most 10 filters and 100 values
+  per list; `%`/`_` in `like`/`contains`/`search` are now literal
+  (`ESCAPE '!'`, all three engines). `?fields=name,price` returns a sparse
+  fieldset (`id` plus the named fields; unknown name is a 400) on list and
+  single reads.
+- Model list/single reads send a strong `ETag`; `If-None-Match` answers 304.
+  `PATCH`/`PUT`/`DELETE` honour `If-Match`: a stale tag answers 412
+  `PRECONDITION_FAILED` and writes nothing (checked against the record as
+  read at the start of the request).
+- `POST /api/v1/models/:model/batch`: 1–100 create/update/delete operations,
+  each permission-checked on its own and reported in `data.results` as
+  `{ ok, data }` / `{ ok: false, error }`; one failure does not stop the rest.
+  Access-matrix fixture and OpenAPI regenerated for the new route.
+- New field types `date` (real calendar date, `YYYY-MM-DD`) and
+  `multiselect` (up to 50 of `options`, duplicates dropped, stored as JSON,
+  read back as an array; not filterable/sortable, not usable in computed
+  expressions). Fields may carry `default` (scalar fields only, validated
+  against the field when the model is saved; applied when a new record leaves
+  the field out and satisfies `required`), `help` text (shown in the admin
+  record form) and `index: true` (plain non-unique index created, dropped and
+  renamed with the field/model on SQLite, PostgreSQL and MySQL; refused with
+  `unique` and on json/richtext/multiselect/relation/computed fields).
+  Admin model editor and record form know the new types and the Indexed box.
+- No core migration and no new dependency: model definitions are JSON and
+  model tables are runtime DDL. Docs: extension-api.md §3.1,
+  developer-guide.md §4, site docs models/content-and-models.
+- Tests: new `tests/integration/model-api-hardening.test.ts` (7, failed
+  before: unknown field types/keys), index-plan and definition-validation
+  cases in `tests/unit/model-ddl.test.ts`; targeted model suites pass
+  (builder, computed/publish, plugin-models, owner-only, access-matrix,
+  make-model, expression, reference-docs), build, lint (0 errors, 74
+  pre-existing warnings) and typecheck pass. PostgreSQL/MySQL not run
+  locally (DDL plans unit-checked for all three dialects).
+- Still open from these tasks: 140 shared list contract on the other list
+  endpoints + cursor/Link headers + 422 details; 141 Idempotency-Key (needs
+  a table) and ETags on posts/settings; 150 repeater, option labels and
+  per-field access; 151 per-relation `onDelete`, include depth, SQLi fuzz in
+  CI; 149 plan/rollback endpoints.
+
+## 2026-12-28: developer routes v2 and the unified route table (tasks 147/148, partly)
+
+- `routes.ts` entries gain optional `name` (unique; duplicates refuse to load),
+  `group` (literal prefix), `where` (param patterns; a value outside its
+  pattern falls through to the next route), `validate` (field specs for
+  body/query/params with coercion, unknown fields dropped, 422 with
+  `details`; or any zod-like `safeParse` schema), and `cache` (seconds a
+  shared cache may keep an anonymous GET answer). `defineRoutes()` and
+  `HttpError` are exported from `mayocms`.
+- Built-in middleware gains `permission:<permission>` and
+  `rateLimit:<n>[/s|/m|/h]` (per route). Controllers gain `ctx.header`,
+  `ctx.cookie`, `ctx.back` (same-site Referer only), `ctx.notFound`,
+  `ctx.httpError`, `ctx.file` (site folder only) and `ctx.stream`; thrown
+  `HttpError`s answer with the standard error envelope.
+- Unified route table (`services/routes/route-table.ts`): core mounts,
+  developer, no-code and plugin pages in serving order with
+  `shadowedBy`/`overlaps`, served at `GET /api/v1/routes/table`
+  (`settings:manage`; OpenAPI and access matrix updated). A plugin page
+  cannot claim a developer route's shape, a developer route cannot shadow a
+  plugin page, and saving a no-code route over a plugin page is a 409.
+- Reserved paths now cover every core mount (`/healthz`, `/readyz`,
+  `/metrics`, `/admin-assets`, `/.well-known`, `/csp-report`, favicons,
+  paged sitemaps, `/feed.atom`/`/feed.json` and archive feeds),
+  guarded by a contract test over `CORE_ROUTES`.
+- Tests: `tests/integration/site-routes-v2.test.ts` (12),
+  `tests/unit/route-table.test.ts` (4); targeted run with site-routes,
+  no-code-routes, no-code-routes-plugins, plugin-pages, redirects,
+  sitemap-feeds-v2, access-matrix, reference-docs, plugin-route-auth and
+  route-resolver: 98 passed. Build, lint (0 errors) and typecheck pass;
+  OpenAPI regenerated with no diff.
+- Still open in 147/148: `mayo routes:list` CLI (reads the same service;
+  left for a follow-up),
+  middleware-order snapshot test, and theme paths (`/login`, `/search`, …)
+  are still allowed for developer/no-code routes.

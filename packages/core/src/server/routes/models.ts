@@ -6,6 +6,7 @@
  */
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import { createHash } from 'node:crypto';
 import { getDatabase } from '../db/client.js';
 import { getEnvConfig } from '../config/env.js';
 import { optionalAuth } from '../middleware/auth.js';
@@ -29,6 +30,24 @@ import {
 import { API_VERSION } from '../http/api-version.js';
 
 const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
+
+/** Strong ETag of a response body value (a record or a list page). */
+export const etagOf = (value: unknown): string => `"${createHash('sha256').update(JSON.stringify(value)).digest('hex')}"`;
+
+/** True when an If-Match / If-None-Match header value covers `etag` (`*` covers any existing record). */
+export function etagMatches(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  return header.split(',').some((part) => {
+    const tag = part.trim().replace(/^W\//, '');
+    return tag === '*' || tag === etag;
+  });
+}
+
+const fieldsParam = (req: Request): string[] | undefined => {
+  const raw = req.query.fields;
+  if (typeof raw !== 'string' || raw.trim() === '') return undefined;
+  return raw.split(',').map((v) => v.trim()).filter(Boolean);
+};
 
 export function sendSchemaError(err: unknown, res: Response, next: NextFunction): void {
   if (err instanceof SchemaError) {
@@ -123,15 +142,16 @@ export function modelsRouter(): Router {
         filters,
         publishedOnly: publishedOnlyFor(model, req.userSession?.user),
         actor: req.userSession?.user ?? null,
+        fields: fieldsParam(req),
       });
-      res.json({
-        success: true,
-        data: {
-          items: result.items,
-          pagination: { total: result.total, page: result.page, limit: result.limit, totalPages: Math.max(1, Math.ceil(result.total / result.limit)) },
-        },
-        meta: meta(),
-      });
+      const data = {
+        items: result.items,
+        pagination: { total: result.total, page: result.page, limit: result.limit, totalPages: Math.max(1, Math.ceil(result.total / result.limit)) },
+      };
+      const etag = etagOf(data);
+      res.set('ETag', etag);
+      if (etagMatches(req.header('if-none-match'), etag)) { res.status(304).end(); return; }
+      res.json({ success: true, data, meta: meta() });
     })
   );
 
@@ -144,11 +164,15 @@ export function modelsRouter(): Router {
         withRelated: req.query.include === 'related',
         actor: req.userSession?.user ?? null,
         publishedOnly: publishedOnlyFor(model, req.userSession?.user),
+        fields: fieldsParam(req),
       });
       if (!record) {
         res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Record not found.', httpStatus: 404 }, meta: meta() });
         return;
       }
+      const etag = etagOf(record);
+      res.set('ETag', etag);
+      if (etagMatches(req.header('if-none-match'), etag)) { res.status(304).end(); return; }
       res.json({ success: true, data: record, meta: meta() });
     })
   );
@@ -163,9 +187,30 @@ export function modelsRouter(): Router {
     })
   );
 
+  /** With an If-Match header, the record must still be the version the caller read; answers 404/412 and returns false otherwise. */
+  const ifMatchOk = async (req: Request, res: Response, model: ModelDefinition): Promise<boolean> => {
+    const header = req.header('if-match');
+    if (!header) return true;
+    const current = await getRecord(getDatabase(), model.slug, String(req.params.id), { actor: req.userSession?.user ?? null });
+    if (!current) {
+      res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Record not found.', httpStatus: 404 }, meta: meta() });
+      return false;
+    }
+    if (!etagMatches(header, etagOf(current))) {
+      res.status(412).json({
+        success: false,
+        error: { code: 'PRECONDITION_FAILED', message: 'This record changed since you read it. Read it again and retry.', httpStatus: 412 },
+        meta: meta(),
+      });
+      return false;
+    }
+    return true;
+  };
+
   const update = handle(async (req, res) => {
     const model = await authorize(req, res, 'update');
     if (!model) return;
+    if (!(await ifMatchOk(req, res, model))) return;
     const record = await updateRecord(getDatabase(), model.slug, String(req.params.id), req.body, {
       canPublish: canAccessModel(model, req.userSession?.user, 'publish'),
       actor: req.userSession?.user ?? null,
@@ -174,6 +219,7 @@ export function modelsRouter(): Router {
       res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Record not found.', httpStatus: 404 }, meta: meta() });
       return;
     }
+    res.set('ETag', etagOf(record));
     res.json({ success: true, data: record, meta: meta() });
   });
   router.patch('/:model/:id', update);
@@ -184,11 +230,72 @@ export function modelsRouter(): Router {
     handle(async (req, res) => {
       const model = await authorize(req, res, 'delete');
       if (!model) return;
+      if (!(await ifMatchOk(req, res, model))) return;
       if (!(await deleteRecord(getDatabase(), model.slug, String(req.params.id), { actor: req.userSession?.user ?? null }))) {
         res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Record not found.', httpStatus: 404 }, meta: meta() });
         return;
       }
       res.json({ success: true, data: { deleted: true }, meta: meta() });
+    })
+  );
+
+  /**
+   * POST /api/v1/models/:model/batch: up to 100 create/update/delete operations in one call.
+   * Each operation is permission-checked and reported on its own; one failure does not stop the rest.
+   */
+  router.post(
+    '/:model/batch',
+    handle(async (req, res) => {
+      const model = await getModel(getDatabase(), String(req.params.model));
+      if (!model) {
+        res.status(404).json({ success: false, error: { code: 'MODEL_NOT_FOUND', message: 'Model not found.', httpStatus: 404 }, meta: meta() });
+        return;
+      }
+      const operations = (req.body as { operations?: unknown } | null)?.operations;
+      if (!Array.isArray(operations) || operations.length === 0 || operations.length > 100) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Send { operations: [...] } with 1 to 100 operations.', httpStatus: 400 },
+          meta: meta(),
+        });
+        return;
+      }
+      const user = req.userSession?.user;
+      const canPublish = canAccessModel(model, user, 'publish');
+      const results: unknown[] = [];
+      for (const raw of operations) {
+        const op = (raw ?? {}) as { op?: unknown; id?: unknown; data?: unknown };
+        try {
+          if (op.op !== 'create' && op.op !== 'update' && op.op !== 'delete') {
+            throw new SchemaError('VALIDATION_ERROR', 'Each operation needs op: "create", "update" or "delete".', 400);
+          }
+          if (!canAccessModel(model, user, op.op)) {
+            throw new SchemaError(user ? 'AUTH_FORBIDDEN' : 'AUTH_UNAUTHORIZED', `Insufficient permissions. Required: ${modelPermission(model.slug, op.op)}`, user ? 403 : 401);
+          }
+          if (op.op === 'create') {
+            results.push({ ok: true, data: await createRecord(getDatabase(), model.slug, op.data, { canPublish, actor: user ?? null }) });
+          } else {
+            if (typeof op.id !== 'string' || !op.id) throw new SchemaError('VALIDATION_ERROR', 'This operation needs the record id.', 400);
+            if (op.op === 'update') {
+              const record = await updateRecord(getDatabase(), model.slug, op.id, op.data, { canPublish, actor: user ?? null });
+              if (!record) throw new SchemaError('RECORD_NOT_FOUND', 'Record not found.', 404);
+              results.push({ ok: true, data: record });
+            } else {
+              if (!(await deleteRecord(getDatabase(), model.slug, op.id, { actor: user ?? null }))) {
+                throw new SchemaError('RECORD_NOT_FOUND', 'Record not found.', 404);
+              }
+              results.push({ ok: true, data: { deleted: true, id: op.id } });
+            }
+          }
+        } catch (err) {
+          if (err instanceof SchemaError) {
+            results.push({ ok: false, error: { code: err.code, message: err.message, httpStatus: err.httpStatus, ...(err.details ? { details: err.details } : {}) } });
+          } else {
+            results.push({ ok: false, error: { code: 'INTERNAL_ERROR', message: 'This operation failed.', httpStatus: 500 } });
+          }
+        }
+      }
+      res.json({ success: true, data: { results }, meta: meta() });
     })
   );
 
