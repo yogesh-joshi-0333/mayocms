@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabase, requireSqlite } from '../../src/server/db/client.js';
 import { runMigrations } from '../../src/server/db/migrate.js';
-import { checkOneLink, externalUrl, getLinkReport, replaceLinkEverywhere, runExternalLinkCheck, type ProbeFn } from '../../src/server/services/content/link-checker.js';
+import { checkOneLink, enqueueLinkCheck, externalUrl, getLinkReport, isSafeReplaceTarget, replaceLinkEverywhere, runExternalLinkCheck, type ProbeFn } from '../../src/server/services/content/link-checker.js';
 import { onSqlite } from '../helpers/dialect.js';
 
 const MIGRATIONS = join(import.meta.dirname, '..', '..', 'src', 'server', 'db', 'migrations');
@@ -72,11 +72,12 @@ describe.skipIf(!onSqlite)('weekly check and replace everywhere', () => {
     };
     const report = await runExternalLinkCheck(conn.db, { probe, delayMs: 0 });
     expect(report.checked).toBe(3);
-    expect(seen.sort()).toEqual(['10.0.0.5', 'dead.example', 'ok.example']);
-    expect(report.broken.map((b) => b.url)).toEqual(['https://dead.example/x']);
+    expect(seen.sort()).toEqual(['dead.example', 'ok.example']);
+    expect(report.broken.map((b) => b.url)).toEqual(['http://10.0.0.5/secret', 'https://dead.example/x']);
+    expect(report.broken[0]?.status).toBe('blocked');
     const dead = report.broken.find((b) => b.url === 'https://dead.example/x')!;
     expect(dead.posts.map((p) => p.id).sort()).toEqual(['p1', 'p2']);
-    expect((await getLinkReport(conn.db))?.broken).toHaveLength(1);
+    expect((await getLinkReport(conn.db))?.broken).toHaveLength(2);
     conn.close();
   });
 
@@ -100,6 +101,112 @@ describe.skipIf(!onSqlite)('weekly check and replace everywhere', () => {
     expect(after.links).toBe(0);
     const raw = requireSqlite(conn);
     expect((raw.prepare("SELECT content_blocks FROM posts WHERE id='p3'").get() as { content_blocks: string }).content_blocks).toContain('dead.example');
+    conn.close();
+  });
+});
+
+describe('link checker hardening (task 68 completion)', () => {
+  it('strips credentials from checked and stored addresses', () => {
+    expect(externalUrl('https://user:secret@a.example/x#top', null)?.toString()).toBe('https://a.example/x');
+  });
+
+  it('never probes private, loopback or localhost addresses, even after a redirect', async () => {
+    const seen: string[] = [];
+    const probe: ProbeFn = async (u) => { seen.push(u.hostname); return { status: 302, location: 'http://127.0.0.1/admin' }; };
+    expect((await checkOneLink(new URL('http://10.0.0.5/secret'), probe)).status).toBe('blocked');
+    expect((await checkOneLink(new URL('http://localhost:3000/admin'), probe)).status).toBe('blocked');
+    const redir = await checkOneLink(new URL('https://x.example/go'), probe);
+    expect(redir.status).toBe('blocked');
+    expect(seen).toEqual(['x.example']);
+  });
+
+  it('treats rate limits and server errors as temporary, not broken', async () => {
+    for (const status of [408, 429, 500, 502, 503]) {
+      const r = await checkOneLink(new URL('https://x.example/'), async () => ({ status }));
+      expect(r.status).toBe('error');
+      expect(r.httpStatus).toBe(status);
+    }
+    expect((await checkOneLink(new URL('https://x.example/'), async () => ({ status: 410 }))).status).toBe('broken');
+  });
+
+  it('names a redirect loop as a loop', async () => {
+    const r = await checkOneLink(new URL('https://x.example/a'), async (u) => ({ status: 302, location: u.pathname === '/a' ? '/b' : '/a' }));
+    expect(r.status).toBe('broken');
+    expect(r.detail).toContain('loop');
+  });
+
+  it('only accepts safe replacement targets', () => {
+    for (const ok of ['https://new.example/x', '/about', 'mailto:a@b.c', 'tel:+123']) expect(isSafeReplaceTarget(ok)).toBe(true);
+    for (const bad of ['//evil.example/x', '/\\evil.example', 'javascript:alert(1)', 'https://user:secret@x.example/', 'https://x.example/a b', 'data:text/html,x', '']) {
+      expect(isSafeReplaceTarget(bad)).toBe(false);
+    }
+  });
+});
+
+describe.skipIf(!onSqlite)('link report v2', () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'mayo-links2-')); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  function setup() {
+    const conn = createDatabase(join(dir, 'mayo.db'));
+    runMigrations(conn.db, MIGRATIONS);
+    const raw = requireSqlite(conn);
+    raw.pragma('foreign_keys = OFF');
+    const ins = raw.prepare("INSERT INTO posts (id, post_type_slug, title, slug, content_blocks, author_id, status) VALUES (?, 'post', ?, ?, ?, 'u1', ?)");
+    ins.run('p1', 'One', 'one', doc('https://dead.example', '/no-such-page'), 'published');
+    ins.run('p2', 'Two', 'two', doc('https://ok.example/y#frag'), 'published');
+    return conn;
+  }
+
+  it('includes broken internal links and rotates through truncated runs', async () => {
+    const conn = setup();
+    const probe: ProbeFn = async (u) => ({ status: u.hostname === 'dead.example' ? 404 : 200 });
+    const first = await runExternalLinkCheck(conn.db, { probe, delayMs: 0, maxLinks: 1 });
+    expect(first.total).toBe(2);
+    expect(first.truncated).toBe(true);
+    expect(first.nextOffset).toBe(1);
+    expect(first.internal.count).toBe(1);
+    expect(first.internal.items[0]?.href).toBe('/no-such-page');
+    const second = await runExternalLinkCheck(conn.db, { probe, delayMs: 0, maxLinks: 1 });
+    expect(second.nextOffset).toBe(0);
+    const urls = [...first.broken, ...second.broken].map((b) => b.url);
+    expect(urls).toContain('https://dead.example/');
+    conn.close();
+  });
+
+  it('replace matches the reported address against stored spellings', async () => {
+    const conn = setup();
+    // Report normalises https://dead.example to https://dead.example/ ; stored href has no slash.
+    const preview = await replaceLinkEverywhere(conn.db, 'https://dead.example/', 'https://new.example/', false);
+    expect(preview.links).toBe(1);
+    const frag = await replaceLinkEverywhere(conn.db, 'https://ok.example/y', 'https://new.example/y', false);
+    expect(frag.links).toBe(1);
+    conn.close();
+  });
+
+  it('reads old and malformed stored reports safely', async () => {
+    const conn = setup();
+    const raw = requireSqlite(conn);
+    const set = raw.prepare("INSERT OR REPLACE INTO site_settings (key, value) VALUES ('link_check_report', ?)");
+    set.run(JSON.stringify({ checkedAt: '2026-12-01T00:00:00.000Z', checked: 5, truncated: false, broken: [{ url: 'https://x.example/', status: 'broken', posts: [] }] }));
+    const old = await getLinkReport(conn.db);
+    expect(old?.total).toBe(5);
+    expect(old?.internal.count).toBe(0);
+    set.run(JSON.stringify({ checkedAt: 42, broken: 'nope' }));
+    expect(await getLinkReport(conn.db)).toBeNull();
+    set.run('not json');
+    expect(await getLinkReport(conn.db)).toBeNull();
+    conn.close();
+  });
+
+  it('does not queue a second check while one is due or running, but a future weekly job does not block', async () => {
+    const conn = setup();
+    expect(await enqueueLinkCheck(conn.db)).toBe(true);
+    expect(await enqueueLinkCheck(conn.db)).toBe(false);
+    const raw = requireSqlite(conn);
+    raw.prepare("UPDATE background_jobs SET run_at = ? WHERE type = 'links:check'").run(new Date(Date.now() + 7 * 864e5).toISOString());
+    expect(await enqueueLinkCheck(conn.db)).toBe(true);
     conn.close();
   });
 });
