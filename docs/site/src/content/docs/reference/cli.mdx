@@ -80,7 +80,10 @@ Generators never overwrite a file unless you pass `--force`.
 | Command | |
 |---|---|
 | `theme:build <dir> [--out <file.zip>]` | Build an Astro theme into a prebuilt `astro-ssr` ZIP |
-| `theme:pack <dir> [--out <file.zip>]` | Pack an HTML theme folder into a ZIP you can upload in Admin → Themes |
+| `theme:pack <dir> [--out <file.zip>]` | Check `theme.json`, then pack a theme folder into a ZIP you can upload in Admin → Themes; prints the ZIP's sha256 |
+| `themes:validate <dir>` | Check `theme.json` (manifest v2) and warn about a missing 404 template, a missing screenshot file or external resources |
+| `themes:new <slug> [--astro]` | Same as `scaffold:theme` |
+| `themes:pack <dir> [--out <file.zip>]` | Same as `theme:pack` |
 
 ## Plugin commands
 

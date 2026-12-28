@@ -5,6 +5,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Added
+- **Extension API:** theme manifest v2: optional `license`, `tags`, `parent`, `requires`, `supports`, `screenshots`, `settings`, `regions` and `templates` in `theme.json` (kept instead of stripped, unknown fields warn), `version` must be semver, a published JSON Schema (`docs/themes/theme.schema.json`), and `mayo themes:validate` / `themes:new` / `themes:pack` (pack validates first and prints the sha256)
 - **Extension API:** permission `secrets:read` and `ctx.secrets.get(name)` give a plugin its own stored secret (never another plugin's)
 - The database address is also read from `POSTGRES_URL` and `MYSQL_URL` (the names hosts set) when `DATABASE_URL` is empty; only the name is logged. Setup says in plain words why a connection failed (wrong password, unknown host, secure connection needed, no right to create tables, database asleep) and no longer offers SQLite on a host whose files are lost on restart (Vercel, AWS Lambda)
 - `POST /api/v1/jobs/run` runs scheduled posts and queued jobs once, for hosts with no always-running process. It is off until `CRON_SECRET` (16 or more characters) is set, and needs `Authorization: Bearer <secret>`; two calls at the same moment run a job once. The Vercel cron function uses the same code

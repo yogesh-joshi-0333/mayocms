@@ -3567,3 +3567,30 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: theme manifest v2 + themes CLI (phase 6 tasks 107/108, local only)
+
+- New light module `services/themes/theme-manifest.ts` holds `ThemeManifestSchema`
+  (re-exported from `theme-service.ts`, so imports are unchanged) plus
+  `validateThemeManifest` (unknown top-level fields warn, never fail) and
+  `THEME_MANIFEST_JSON_SCHEMA`. All v2 fields are optional: `license`, `tags`
+  (kept now, not stripped), `parent` (never itself), `requires`
+  (`mayo` range + plugin ranges), `supports`, `screenshots` (theme-relative
+  image paths only), `settings` (typed, select needs options, default must fit,
+  keys unique), `regions` and `templates` (ids/slugs unique). `version` must be
+  semver. Upload warnings now include unknown fields and a `requires.mayo`
+  mismatch; installed-theme listings carry the new fields.
+- `docs/themes/theme.schema.json` is the published schema; a unit test fails on
+  drift from the code. Docs: `docs/extension-api.md` §2.1, CLI reference,
+  CHANGELOG (Extension API).
+- CLI: `themes:validate <dir>` (invalid manifest refuses; warnings for missing
+  404 template, missing screenshot file, external resources by host),
+  `themes:new` (= `scaffold:theme`), `themes:pack` (= `theme:pack`, now
+  validates the manifest first and prints the ZIP sha256; `plugin:pack` also
+  prints its sha256).
+- Declared only, not applied yet: parent inheritance, settings in the
+  customiser, regions/widgets and per-entry template choice (tasks 109/110/111).
+- Verified locally (no commit/push): fail-first
+  `tests/unit/theme-manifest-v2.test.ts` (12 tests), then build, targeted tests
+  (theme-manifest-v2, theme-recommends, cli-docs, cli-v2, free-themes,
+  scaffold-pack-install: 267 passed), lint 0 errors, typecheck clean.
