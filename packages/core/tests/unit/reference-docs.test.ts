@@ -44,7 +44,7 @@ function coreHooks(): { actions: Set<string>; filters: Set<string> } {
   return { actions, filters };
 }
 
-const exactPermissions = () => quotedList(read(src, 'server', 'services', 'plugins', 'plugin-permissions.ts'), /const EXACT_PERMISSIONS = new Set\(\[/);
+const exactPermissions = () => quotedList(read(src, 'server', 'services', 'plugins', 'plugin-permissions.ts'), /export const PLUGIN_EXACT_PERMISSIONS[^=]*= \[/);
 const section = (text: string, from: string, to: string) => {
   const a = text.indexOf(from);
   expect(a).toBeGreaterThanOrEqual(0);

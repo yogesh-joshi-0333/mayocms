@@ -91,7 +91,8 @@ Which WordPress hooks Mayo has, under which name, and what is planned. Mayo keep
 | `wp_enqueue_style` | `assets.styles` in plugin.json (§1.16) | ↔ |
 | `wp_enqueue_script` | — (no plugin JavaScript on the site, by design) | ✖ |
 | `switch_theme` | `switch_theme` | ✅ |
-| `body_class`, `document_title_parts`, `wp_nav_menu_items`, `the_permalink` (filters) | — | 🔜 |
+| `wp_nav_menu_items` (filter) | `wp_nav_menu_items` (menu links, checked; §1.6) | ✅ |
+| `body_class`, `document_title_parts`, `the_permalink` (filters) | — | 🔜 |
 
 ## Options, REST, mail, cron
 

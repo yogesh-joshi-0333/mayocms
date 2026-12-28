@@ -3999,3 +3999,78 @@ No migration: title/caption/description and the sha256 checksum live in
   dependencies, migrations or env vars. Note: uploaded files are served with
   a 30-day cache lifetime, so a browser or CDN may keep showing the previous
   picture at the same address until its copy expires or is revalidated.
+
+## 2026-12-28: plugin testing harness, ctx drift check, plugin/theme check (#136, #137 slice)
+
+- `createPluginHarness(dir, { permissions? })` in `mayocms/testing`: throw-away
+  site plus install/activate through the real installer and sandboxed runner in
+  one call; a refused activation (permission-denied example in the docs) closes
+  and deletes the site before throwing.
+- Drift check `tests/unit/plugin-ctx-drift.test.ts`: runner ctx members =
+  `MayoPluginContext`, runner `callHostApi` methods = host handlers in
+  plugin-loader, `MayoPermission` = exact + patterned catalogue (exported as
+  `PLUGIN_EXACT_PERMISSIONS` / `PLUGIN_PERMISSION_PATTERNS`), `MayoPluginManifest`
+  = manifest schema fields. It found and fixed: missing `services:` permission,
+  missing manifest fields (`mayo`, `requires`, `uninstall`, `blocks`, `assets`,
+  `content`, `secrets`, `provides.services`, …), `password` setting type,
+  `res.redirect()` in route types, `save_post`/`transition_post_status`
+  `actorId`/`source` and optional `title`, hook inventory marking
+  `wp_nav_menu_items` planned, and the theme schema stripping
+  `license`/`tags`/`screenshots`.
+- `mayo plugin:check <dir> [--json]` / `mayo theme:check <dir> [--json]`
+  (`services/plugins/package-check.ts`): manifest schema, permissions, entry
+  inside the folder, models/content/secrets/settings consistency, Mayo range
+  and the installer security scanner, no site or database; exit 1 on errors.
+  `plugin:pack`/`theme:pack` run the same check first and refuse a failing
+  folder. Compiled `astro-ssr` themes warn instead of failing on the scan.
+  All 12 free plugins and 19 free themes pass (mac screenshots missing = warning).
+- Docs: extension-api §1.22 (check, testing, ctx stability policy), testing and
+  package-and-publish pages, CLI reference, threat model refreshed
+  (quotas/health, sealed secrets, pre-publish check).
+- Tests: `tests/unit/plugin-ctx-drift.test.ts`, `tests/unit/package-check.test.ts`,
+  harness case in `tests/integration/plugin-test-kit.test.ts`, check step in
+  `tests/integration/docs-package-publish.test.ts`. Still open from #137:
+  automated install/activate/deactivate/uninstall cycle + a11y smoke as a
+  certification suite and release-workflow gates.
+
+## 2026-12-28: plugin secret hosts (Audit 213) and storage totals (220)
+
+- A secret declared in plugin.json may now name `hosts` (max 10 exact host
+  names, optionally with a port, no wildcard): the `{{secret:name}}`
+  placeholder in `ctx.http.fetch` is then refused for every other host,
+  before the secret is read, and the consent screen names the hosts. Without
+  `hosts` the old behaviour stays (any host the plugin may call). Published
+  `docs/plugins/plugin.schema.json` regenerated.
+- Totals, not only per-item caps: `ctx.storage` is capped at 10 MB and 1000
+  keys per plugin (`MAYO_PLUGIN_STORAGE_MAX_MB`), private files at 100 MB
+  and 1000 files (`MAYO_PLUGIN_FILES_MAX_MB`), and one `ctx.options` value
+  at 256 KB. Storage/option keys must be 1-128 printable characters without
+  spaces. Replacing a value or file with a smaller one is always allowed.
+- Tests: `tests/unit/plugin-secret-hosts-quotas.test.ts` (9 tests, written
+  first and seen failing), plus the plugin-http, declarations, schema,
+  files, data-delete, secrets, env-docs and plugin integration suites.
+  Build, lint (0 errors) and typecheck pass. Not verified: MySQL/PostgreSQL
+  `length()` counting (approximate for non-ASCII), live hosts, the PC.
+- Still open in phase 12: CPU limits for plugin workers (needs a design for
+  worker CPU time), the override warning (no audit point as written), and
+  secrets without a `hosts` list still work for every approved host.
+
+## 2026-12-28: plugin package check and storage quota review fixes
+
+- `plugin:check`/`theme:check` (and the check inside `plugin:pack`/
+  `theme:pack`) now scan exactly what pack ships: dot entries and
+  `node_modules` are left out of the ZIP, so dev-only dot folders
+  (`.husky/`, `.github/scripts/`, `.eslintrc.cjs`) no longer fail the check.
+  The installer scan is unchanged: a hand-made ZIP containing dot entries
+  is still scanned on upload. Blocked code in a packed file still fails.
+- `ctx.storage.delete(key)` (needs `storage`): removes one of the plugin's
+  own storage keys and resolves true when a value was removed, so a plugin
+  at the 1000-key cap can free a key instead of being stuck. Runner ctx,
+  host handler and published types move together (drift test).
+- A secret host written with the default HTTPS port (`api.example.com:443`)
+  normalises to `api.example.com`, matching `URL.host`; other ports must
+  still match exactly. Changelog notes the storage/option key rule.
+- Tests: 3 new cases (pack with dev-only dot folders, storage.delete
+  freeing a key at the cap, `:443` normalisation) failed before the change;
+  targeted+neighbour 117/117 pass in 27 files. Build ok, lint 0 errors
+  (74 pre-existing warnings), typecheck clean, OpenAPI regen no diff.

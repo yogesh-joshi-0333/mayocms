@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
-import { createTestSite, zipPluginFolder, type TestSite } from '../../src/server/testing.js';
+import { createPluginHarness, createTestSite, zipPluginFolder, type TestSite } from '../../src/server/testing.js';
 
 // R3: the plugin test kit (`mayocms/testing`) runs a plugin against a throw-away site.
 
@@ -64,4 +64,22 @@ describe('plugin test kit', () => {
     expect(existsSync(dir)).toBe(false);
     expect(process.env.MAYO_SITE_DIR).toBe(prev);
   });
+
+  it('#136 createPluginHarness installs in one call and cleans up when permission is denied', async () => {
+    const dir = writePlugin(root, 'harness-kit', ['shortcodes']);
+    writeFileSync(join(dir, 'index.cjs'), CODE.replaceAll('hello', 'harnesshello'));
+    const harness = await createPluginHarness(dir);
+    try {
+      expect(harness.slug).toBe('harness-kit');
+      expect((await harness.get('/api/v1/health')).status).toBeLessThan(500);
+    } finally {
+      await harness.close();
+    }
+    expect(process.env.MAYO_SITE_DIR).toBe(prev);
+    // Permission-denied example: activation refused, no server or folder left behind.
+    const started = Date.now();
+    await expect(createPluginHarness(dir, { permissions: [] })).rejects.toThrow(/activate of harness-kit failed: 4\d\d/);
+    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(process.env.MAYO_SITE_DIR).toBe(prev);
+  }, 60_000);
 });

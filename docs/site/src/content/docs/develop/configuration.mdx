@@ -70,6 +70,8 @@ All of them are optional. `packages/core/.env.example` has most of them with com
 | `DATABASE_LOG_SLOW_MS` | `0` | PostgreSQL and MySQL: log each query that takes this many ms or more (0 = off). The line has the time and the SQL with values removed, never bound values |
 | `DATABASE_SSL` | | `disable`, `require` (encrypted) or `verify` (encrypted, certificate checked) |
 | `MAYO_MAX_ACTIVE_PLUGINS` | `20` | Most plugins that may be active at once; turning on one more is refused with a clear error |
+| `MAYO_PLUGIN_STORAGE_MAX_MB` | `10` | Total `ctx.storage` space one plugin may use |
+| `MAYO_PLUGIN_FILES_MAX_MB` | `100` | Total private-file space (`ctx.files`) one plugin may use |
 | `DATABASE_PATH` | `./data/mayo.db` | SQLite file |
 | `MAYO_EXPERIMENTAL_POSTGRES`, `MAYO_EXPERIMENTAL_MYSQL` | | `1` offers that database in the setup wizard |
 | `UPLOADS_DIR` | `./uploads` | Folder for media |

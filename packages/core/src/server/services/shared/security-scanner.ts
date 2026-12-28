@@ -91,13 +91,18 @@ export const SECURITY_SCAN_RULES: ReadonlyArray<{ rule: string; severity: Securi
   ...WARNING_RULES.map(({ rule, message }) => ({ rule, severity: 'warning' as const, message })),
 ];
 
-function collectFiles(dir: string): string[] {
+function collectFiles(dir: string, excludeDotEntries = false): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === 'node_modules' || entry.name === '.git') continue;
+    // `plugin:pack`/`theme:pack` leave every dot entry out of the ZIP, so the
+    // pre-pack check must not scan dev-only dot folders (.husky, .github, ...)
+    // that never ship. The installer scan keeps the default: a hand-made ZIP
+    // can contain dot entries, and those are scanned on upload.
+    if (excludeDotEntries && entry.name.startsWith('.')) continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      files.push(...collectFiles(full));
+      files.push(...collectFiles(full, excludeDotEntries));
     } else if (SCANNABLE_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
       files.push(full);
     }
@@ -111,9 +116,10 @@ function collectFiles(dir: string): string[] {
  */
 export function scanPackageSecurity(
   directory: string,
-  _kind: 'plugin' | 'theme'
+  _kind: 'plugin' | 'theme',
+  options: { excludeDotEntries?: boolean } = {}
 ): SecurityScanReport {
-  const files = collectFiles(directory);
+  const files = collectFiles(directory, options.excludeDotEntries);
   const findings: SecurityFinding[] = [];
 
   for (const filePath of files) {

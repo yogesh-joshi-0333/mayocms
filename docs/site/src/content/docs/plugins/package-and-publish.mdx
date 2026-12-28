@@ -12,11 +12,16 @@ starter plugin:
 npm run cli -- scaffold:plugin hello-kit
 ```
 
-## 1. Pack the ZIP
+## 1. Check, then pack the ZIP
 
 ```sh title="Terminal"
+npm run cli -- plugin:check ./plugins/hello-kit
 npm run cli -- plugin:pack ./plugins/hello-kit --out hello-kit-1.0.0.zip
 ```
+
+`plugin:check` validates the manifest, permissions, entry file and security scan without a site
+(`--json` for CI, exit 1 on errors); `plugin:pack` runs the same check first and refuses a failing
+folder. `theme:check` does the same for a theme folder.
 
 Use `theme:pack` for an HTML theme. The ZIP puts every file under `hello-kit/`, the layout Mayo installs.
 Dot files (`.env`, `.git`), `node_modules` and symlinks are left out, so secrets never end up in a package.

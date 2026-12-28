@@ -56,7 +56,8 @@ import {
 import { recordPluginHealthFailure } from './plugin-health.js';
 import { decryptSecret, encryptSecret, secretKeyConfigured } from '../ai/secret-box.js';
 import { recordPluginHostCall } from './plugin-diagnostics.js';
-import { activePluginLimitMessage, maxActivePlugins } from './plugin-limits.js';
+import { activePluginLimitMessage, maxActivePlugins, secretHostsAllow } from './plugin-limits.js';
+import { deletePluginStorageValue, setPluginOptionValue, setPluginStorageValue } from './plugin-data.js';
 const activePluginWorkers = new Map<string, SandboxedPluginHandle>();
 const mountedPrefixesBySlug = new Map<string, Set<string>>();
 // Permissions each running plugin was started with (the approved set); used by the dev watcher.
@@ -105,6 +106,24 @@ function takeMailToken(plugin: string, now = Date.now()): boolean {
 const FORBIDDEN_SETTING_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 const SECRET_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+/**
+ * One exact host a secret may be sent to (Audit 213): a host name or IPv4 address,
+ * optionally with a port — the same shape as an `http:fetch:<host>` permission.
+ * No scheme, path, userinfo or wildcard, so the consent screen names exactly
+ * where the secret can go.
+ */
+const SecretHostSchema = z
+  .string()
+  // `:443` is dropped: URL.host never carries the default HTTPS port, so a
+  // host written with it could otherwise never match and the secret would
+  // always be refused. Other ports stay and must match exactly.
+  .transform((h) => h.trim().toLowerCase().replace(/\.$/, '').replace(/:443$/, ''))
+  .refine((h) => {
+    const m = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*)(?::(\d{1,5}))?$/.test(h);
+    if (!m) return false;
+    const port = h.includes(':') ? Number(h.slice(h.lastIndexOf(':') + 1)) : null;
+    return port === null || (port >= 1 && port <= 65535);
+  }, 'Secret hosts must be exact host names, optionally with a port (no scheme, path or wildcard).');
 /** Where a plugin's secret is stored. Only ctx.http.fetch ({{secret:name}}) and ctx.secrets.get (`secrets:read`) read it. */
 /** A ':' cannot be part of a plugin slug, so no plugin option (`plugin_<slug>_<name>`) can ever be this key. */
 export const pluginSecretKey = (slug: string, name: string) => `plugin_secret:${slug}:${name}`;
@@ -253,9 +272,24 @@ export const PluginManifestSchema = z.object({
   assets: PluginAssetsSchema.optional(),
   /** Post types (with fields) and taxonomies, like register_post_type; needs content:types. */
   content: PluginContentSchema.optional(),
-  /** Secrets the plugin keeps (API keys, tokens): listed on the consent screen; read with `secrets:read`. */
+  /**
+   * Secrets the plugin keeps (API keys, tokens): listed on the consent screen; read with
+   * `secrets:read`. `hosts` ties a `{{secret:name}}` placeholder to those exact hosts
+   * (Audit 213); without it the placeholder works for every host the plugin may call.
+   */
   secrets: z
-    .array(z.object({ name: z.string().regex(SECRET_NAME), label: z.string().min(1).max(100), description: z.string().max(300).optional() }))
+    .array(
+      z.object({
+        name: z.string().regex(SECRET_NAME),
+        label: z.string().min(1).max(100),
+        description: z.string().max(300).optional(),
+        hosts: z
+          .array(SecretHostSchema)
+          .max(10)
+          .refine((l) => new Set(l).size === l.length, 'Secret hosts must be unique.')
+          .optional(),
+      })
+    )
     .max(20)
     .refine((l) => new Set(l.map((x) => x.name)).size === l.length, 'Secret names must be unique.')
     .optional(),
@@ -793,15 +827,11 @@ export async function activatePluginRuntime(
             requirePerm('options:own');
             // For a slug without dashes this key would be the one of the plugin's secrets.
             if (/^secret_/i.test(String(args.key ?? ''))) throw new Error('Option names cannot start with "secret_".');
-            const key = `plugin_${slug}_${String(args.key ?? '')}`;
             if (method === 'options.get') {
+              const key = `plugin_${slug}_${String(args.key ?? '')}`;
               return (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key))))?.value ?? null;
             }
-            const nowIso = new Date().toISOString();
-            await execRun(db.insert(siteSettings)
-              .values({ key, value: String(args.value ?? ''), isPublic: false, updatedAt: nowIso })
-              .onConflictDoUpdate({ target: siteSettings.key, set: { value: String(args.value ?? ''), updatedAt: nowIso } }));
-            return true;
+            return setPluginOptionValue(db, slug, args.key, args.value);
           }
           if (method.startsWith('models.')) {
             // Only this plugin's own models (plugin.json "models"), by short name.
@@ -949,19 +979,14 @@ export async function activatePluginRuntime(
             if (method === 'members.restrict') return await restrictPost(slug, args.postId, args.levels);
             throw new Error(`Unknown method ${method}`);
           }
-          if (method === 'storage.get' || method === 'storage.set') {
+          if (method === 'storage.get' || method === 'storage.set' || method === 'storage.delete') {
             requirePerm('storage');
-            const key = `storage_${slug}_${String(args.key ?? '')}`;
+            if (method === 'storage.delete') return deletePluginStorageValue(db, slug, args.key);
             if (method === 'storage.get') {
+              const key = `storage_${slug}_${String(args.key ?? '')}`;
               return (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key))))?.value ?? null;
             }
-            const valStr = JSON.stringify(args.value ?? null);
-            if (valStr.length > 1024 * 1024) throw new Error('Plugin storage 1 MB limit exceeded.');
-            const nowIso = new Date().toISOString();
-            await execRun(db.insert(siteSettings)
-              .values({ key, value: valStr, isPublic: false, updatedAt: nowIso })
-              .onConflictDoUpdate({ target: siteSettings.key, set: { value: valStr, updatedAt: nowIso } }));
-            return true;
+            return setPluginStorageValue(db, slug, args.key, args.value);
           }
           if (method.startsWith('files.')) {
             requirePerm('files:private');
@@ -987,7 +1012,14 @@ export async function activatePluginRuntime(
             if (!takeHourlyToken('fetch', slug, FETCH_PER_HOUR)) throw new Error(`http.fetch: limit reached (${FETCH_PER_HOUR} requests per hour per plugin).`);
             const urlStr = String(args.url ?? '');
             // {{secret:name}} resolves to this plugin's own secret (`pluginSecretKey`) (readable by the plugin only with `secrets:read`).
-            const resolveSecret = (name: string): Promise<string | null> => readPluginSecret(db, slug, name);
+            // A secret declared with `hosts` is refused for any other host before it is read (Audit 213).
+            const resolveSecret = (name: string, host: string): Promise<string | null> => {
+              const declared = (plugin.manifest.secrets ?? []).find((s) => s.name === name);
+              if (declared?.hosts?.length && !secretHostsAllow(declared.hosts, host)) {
+                throw new Error(`Secret "${name}" may only be sent to ${declared.hosts.join(', ')}, not ${host}.`);
+              }
+              return readPluginSecret(db, slug, name);
+            };
             return await safePluginFetch(urlStr, requirePerm, { resolveSecret }, args.init);
           }
           if (method === 'services.call') {
