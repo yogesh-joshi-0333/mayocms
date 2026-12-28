@@ -3960,3 +3960,42 @@ No migration: title/caption/description and the sha256 checksum live in
   left for a follow-up),
   middleware-order snapshot test, and theme paths (`/login`, `/search`, …)
   are still allowed for developer/no-code routes.
+## 2026-12-28: media replace keeps existing addresses (task 63 follow-up)
+
+- `POST /api/v1/media/:id/replace` wrote the new file under a fresh id and
+  deleted the old files, so every address already embedded in content
+  (`/uploads/…/<id>.webp` and its variants) answered 404 after a replace, and
+  embeds made after the replace named the fresh id, so usage lookup and the
+  delete guard missed them.
+- The replacement still goes through the whole upload pipeline first (magic
+  bytes, declared-type check, PDF action check, antivirus scan, size and quota
+  checks, metadata stripping, checksum), so a refused replacement leaves the
+  old file untouched. The processed bytes are then written under the asset's
+  existing storage keys (main file and variants) and the temporary row/files
+  are removed, so existing addresses serve the new bytes and still name the
+  same asset. All new files are read before any existing key is written.
+- A replacement whose stored form would need a different main extension (a
+  PDF for a picture, a picture for a PDF, an MP3 for an M4A, …) is refused
+  with 415 `MEDIA_REPLACE_TYPE_MISMATCH` instead of breaking embedded
+  addresses; upload it as a new file. Pictures keep their main and responsive
+  variant addresses across formats (always WebP); only the `-original`
+  variant follows the new source format's extension, and the stale original
+  is removed.
+- Usage lookup, the unused filter/stats and the delete guard also recognise
+  an asset whose stored file name carries a different id than the row (files
+  replaced before this fix), so embeds using that name still count as use.
+  Addresses from before such an earlier replace were already deleted and
+  cannot be restored by this change.
+- Tests: 4 new cases in `tests/integration/media-library-v2.test.ts` (embed
+  in a post, replace, old main/variant/original addresses serve the new bytes
+  and size, usage lists the post, delete answers 409, no second row;
+  cross-kind replace refused with the old file untouched and PDF-for-PDF
+  keeping its address; PNG-to-JPEG keeping main/variant addresses; renamed
+  stored file still protected). All 4 failed before the change; targeted
+  12/12 pass. Neighbours media editing/folders/audio/resize/original
+  metadata/safety, s3 urls, batch-c and access matrix 47 pass in 10 files;
+  openapi-drift and reference-docs 15 pass. Build ok, lint 0 errors (74
+  pre-existing warnings), typecheck clean, OpenAPI regen no diff. No new
+  dependencies, migrations or env vars. Note: uploaded files are served with
+  a 30-day cache lifetime, so a browser or CDN may keep showing the previous
+  picture at the same address until its copy expires or is revalidated.

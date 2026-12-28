@@ -310,7 +310,7 @@ export function mediaRouter(): Router {
     }
   });
 
-  /** POST /api/v1/media/:id/replace: new file, same id/folder/words. */
+  /** POST /api/v1/media/:id/replace: new file, same id/address/folder/words; a different kind of file is refused (415). */
   router.post(
     '/:id/replace',
     requirePermission('media:upload'),

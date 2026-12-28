@@ -738,7 +738,14 @@ export async function getMediaUsage(db: MayoDB, id: string): Promise<{ id: strin
 /**
  * Replaces the file behind an asset (task 63): same id, folder, alt text and words,
  * new picture/document. The new file goes through the whole upload pipeline first,
- * so a refused replacement leaves the old file untouched.
+ * so a refused replacement leaves the old file untouched. The new bytes are then
+ * written under the asset's existing storage keys, so every address already
+ * embedded in content keeps working and still names this asset. A replacement
+ * whose stored form would need a different main extension (a PDF for a picture,
+ * an MP3 for an M4A, …) is refused instead of breaking those addresses; upload it
+ * as a new file. Within pictures the main file and the responsive variants are
+ * always WebP, so they keep their addresses across formats; only the "-original"
+ * variant follows the new source format's extension.
  */
 export async function replaceMediaAsset(
   db: MayoDB,
@@ -761,6 +768,9 @@ export async function replaceMediaAsset(
   }
   await assertWithinQuota(db, params.buffer.length, existing.fileSize);
   const storage = params.storage ?? getStorageProvider(params.uploadsDir);
+  if (!storage.getObject) {
+    throw new MediaError('STORAGE_UNSUPPORTED', 'Storage provider does not support reading objects for replace.', 501);
+  }
   const fresh = await processAndStoreMedia(db, {
     buffer: params.buffer,
     originalName: params.originalName,
@@ -772,10 +782,53 @@ export async function replaceMediaAsset(
     folderId: existing.folderId ?? null,
     skipQuotaCheck: true,
   });
+  const oldVariants = parseVariants(existing);
+  const dir = posix.dirname(existing.fileName);
+  const keyOf = (url: string) => `${dir}/${posix.basename(new URL(url, 'http://local').pathname)}`;
+  const oldKeys = [existing.fileName, ...[oldVariants.thumbnail, oldVariants.medium, oldVariants.large, oldVariants.original]
+    .filter((u): u is string => Boolean(u)).map(keyOf)];
+  let newKeys: string[] = [];
   try {
-    const oldVariants = parseVariants(existing);
+    const freshRow = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, fresh.id))))!;
+    const extOf = (key: string) => posix.extname(key).slice(1).toLowerCase();
+    if (extOf(freshRow.fileName) !== extOf(existing.fileName)) {
+      throw new MediaError(
+        'MEDIA_REPLACE_TYPE_MISMATCH',
+        'A replacement must be the same kind of file, so addresses already used in content keep working. Upload this as a new file instead.',
+        415
+      );
+    }
+    // Copy plan: each freshly stored file onto the key this asset already uses.
+    const freshDir = posix.dirname(freshRow.fileName);
+    const oldBase = posix.basename(existing.fileName, posix.extname(existing.fileName));
+    const originalMime: Record<string, string> = {
+      jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif',
+    };
+    const plan: Array<{ from: string; to: string; contentType: string; variant?: 'thumbnail' | 'medium' | 'large' | 'original' }> = [
+      { from: freshRow.fileName, to: existing.fileName, contentType: fresh.mimeType },
+    ];
+    const variantSuffix = { thumbnail: '-thumb.webp', medium: '-med.webp', large: '-large.webp' } as const;
+    for (const variant of ['thumbnail', 'medium', 'large', 'original'] as const) {
+      const freshUrl = fresh.variants[variant];
+      if (!freshUrl) continue;
+      const from = `${freshDir}/${posix.basename(new URL(freshUrl, 'http://local').pathname)}`;
+      const to = variant === 'original'
+        ? `${dir}/${oldBase}-original.${extOf(from)}`
+        : oldVariants[variant] ? keyOf(oldVariants[variant]) : `${dir}/${oldBase}${variantSuffix[variant]}`;
+      plan.push({
+        from,
+        to,
+        variant,
+        contentType: variant === 'original' ? (originalMime[extOf(from)] ?? 'application/octet-stream') : 'image/webp',
+      });
+    }
+    // Read every new file before writing any existing key, so a failed read
+    // leaves the old files untouched.
+    const copies = await Promise.all(plan.map(async (step) => ({ ...step, bytes: await storage.getObject!(step.from) })));
+    for (const copy of copies) await storage.putObject(copy.to, copy.bytes, copy.contentType);
+    newKeys = copies.map((c) => c.to);
+
     const variants: MediaAssetVariants = {
-      ...fresh.variants,
       ...(oldVariants.title !== undefined ? { title: oldVariants.title } : {}),
       ...(oldVariants.caption !== undefined ? { caption: oldVariants.caption } : {}),
       ...(oldVariants.description !== undefined ? { description: oldVariants.description } : {}),
@@ -783,10 +836,12 @@ export async function replaceMediaAsset(
       ...(oldVariants.decorative !== undefined ? { decorative: oldVariants.decorative } : {}),
       checksum: fresh.checksum ?? undefined,
     };
-    const freshRow = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, fresh.id))))!;
+    for (const copy of copies) {
+      if (copy.variant) variants[copy.variant] = storage.getPublicUrl(copy.to);
+    }
     await execRun(
       db.update(mediaAssets).set({
-        fileName: freshRow.fileName,
+        // fileName stays: the new bytes now live under the existing keys.
         originalName: fresh.originalName,
         mimeType: fresh.mimeType,
         fileSize: fresh.fileSize,
@@ -799,18 +854,13 @@ export async function replaceMediaAsset(
     await deleteMediaAsset(db, fresh.id, params.uploadsDir, storage, { force: true }).catch(() => undefined);
     throw err;
   }
-  // The fresh row is now a duplicate record of the same files; drop the row, keep the files.
-  await execRun(db.delete(mediaAssets).where(eq(mediaAssets.id, fresh.id)));
-  // Remove the old files (not any key the new file reuses).
-  const dir = posix.dirname(existing.fileName);
-  const oldVariants = parseVariants(existing);
-  const keep = new Set([fresh.url, fresh.variants.thumbnail, fresh.variants.medium, fresh.variants.large, fresh.variants.original]
-    .filter(Boolean).map((u) => posix.basename(new URL(u!, 'http://local').pathname)));
-  for (const url of [`/uploads/${existing.fileName}`, oldVariants.thumbnail, oldVariants.medium, oldVariants.large, oldVariants.original]) {
-    if (!url) continue;
-    const base = posix.basename(new URL(url, 'http://local').pathname);
-    if (keep.has(base)) continue;
-    await storage.deleteObject(`${dir}/${base}`).catch(() => undefined);
+  // The fresh row and its temporary files are duplicates now; drop both.
+  await deleteMediaAsset(db, fresh.id, params.uploadsDir, storage, { force: true });
+  // Remove any old key the replacement did not reuse (e.g. "-original.png"
+  // after a JPEG replacement wrote "-original.jpg").
+  for (const key of oldKeys) {
+    if (newKeys.includes(key)) continue;
+    await storage.deleteObject(key).catch(() => undefined);
   }
   const updated = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
   return (await attachDuplicateOf(db, [toMediaDTO(updated)]))[0]!;
