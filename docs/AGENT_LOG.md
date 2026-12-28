@@ -3567,3 +3567,33 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: Jobs v2 slice — timeouts, stats, cancel, drain options (tasks 160/161/163, partly)
+
+- Per-type run limits: `setJobTimeout(type, ms | null)`; past the limit the
+  job fails with `JOB_TIMEOUT` in `lastError` and `code: 'JOB_TIMEOUT'` on
+  the `job_failed` hook. Handlers now receive a third argument
+  `{ jobId, type, attempt, signal }`; the signal aborts at the limit and a
+  late-finishing abandoned handler cannot overwrite the outcome.
+- `enqueueJob` validates before storing: type shape/length, parseable
+  `runAt`, whole `maxAttempts` 1-25, JSON-serialisable payload up to
+  256 KiB (`JobValidationError`, code `JOB_INVALID`).
+- `getJobStats` (whole-queue counts by status/type, oldest pending/running
+  age) behind `GET /api/v1/tools/jobs/stats`; the admin Jobs card now reads
+  it instead of counting the capped list, shows Running and the oldest
+  waiting age.
+- `POST /api/v1/tools/jobs/:id/cancel` (pending/failed only; running and
+  finished jobs answer 409) and
+  `POST /api/v1/tools/jobs/purge-completed?olderThanDays=1..365`.
+  `pruneCompletedJobs` returns the removed count.
+- `drainJobQueue(db, max, { concurrency, types })` and
+  `processNextJob(db, now, { types })`: bounded concurrency (max 8, default
+  1, worker unchanged) and type-filtered draining.
+- Tests: `tests/integration/jobs-v2.test.ts` (9 tests, failed first);
+  background-jobs, plugin-jobs, scheduler-job-chain and access-matrix
+  suites pass with it (31 tests). Build, lint (0 errors) and typecheck
+  clean. OpenAPI regenerated; access matrix gained the 3 new routes.
+- Still open for 160-163: uniqueKey dedupe, priority and named queues
+  (need a `background_jobs` migration on all three engines), scheduler
+  registry with site-timezone cron (162), and a fuller jobs monitoring
+  page. No migration was added in this batch on purpose.

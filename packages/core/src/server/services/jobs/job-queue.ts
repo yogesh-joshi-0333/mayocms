@@ -37,6 +37,61 @@ export interface JobDTO {
   updatedAt: string;
 }
 
+/** A job definition the queue refuses before anything is stored. */
+export class JobValidationError extends Error {
+  readonly code = 'JOB_INVALID';
+  constructor(message: string) {
+    super(message);
+    this.name = 'JobValidationError';
+  }
+}
+
+export const MAX_JOB_TYPE_LENGTH = 200;
+export const MAX_JOB_ATTEMPTS = 25;
+/** Payloads are instructions (ids, small data), never documents; media/webhook payloads are far below this. */
+export const MAX_JOB_PAYLOAD_BYTES = 256 * 1024;
+const JOB_TYPE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:._-]*$/;
+
+function assertValidJobType(type: string): void {
+  if (typeof type !== 'string' || type.length > MAX_JOB_TYPE_LENGTH || !JOB_TYPE_PATTERN.test(type)) {
+    throw new JobValidationError(
+      `Job type must be 1-${MAX_JOB_TYPE_LENGTH} characters of letters, digits, ':', '.', '_' or '-', starting with a letter or digit.`
+    );
+  }
+}
+
+/** Per-type run limits (ms). No entry = no limit (the stale-job recovery still applies). */
+const jobTimeouts = new Map<string, number>();
+
+/** Sets (or with null, removes) the run limit for one job type. Past it the job fails with JOB_TIMEOUT. */
+export function setJobTimeout(type: string, timeoutMs: number | null): void {
+  assertValidJobType(type);
+  if (timeoutMs === null) {
+    jobTimeouts.delete(type);
+    return;
+  }
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 1) {
+    throw new JobValidationError('Job timeout must be a positive number of milliseconds, or null to remove it.');
+  }
+  jobTimeouts.set(type, Math.floor(timeoutMs));
+}
+
+export function getJobTimeout(type: string): number | null {
+  return jobTimeouts.get(type) ?? null;
+}
+
+export function clearJobTimeouts(): void {
+  jobTimeouts.clear();
+}
+
+class JobTimeoutError extends Error {
+  readonly code = 'JOB_TIMEOUT';
+  constructor(type: string, timeoutMs: number) {
+    super(`JOB_TIMEOUT: job type '${type}' ran longer than ${timeoutMs} ms and was given up on.`);
+    this.name = 'JobTimeoutError';
+  }
+}
+
 /** Retry delays (ms) per job type, indexed by attempt number; the last entry repeats. */
 const retryPolicies = new Map<string, number[]>();
 
@@ -71,7 +126,16 @@ export function redactPayload(value: unknown, depth = 0): unknown {
   return value;
 }
 
-export type JobHandler = (payload: unknown, db: MayoDB) => Promise<void> | void;
+export interface JobContext {
+  jobId: string;
+  type: string;
+  /** 1-based number of this run. */
+  attempt: number;
+  /** Aborted when the per-type timeout (setJobTimeout) passes; long handlers should stop work on abort. */
+  signal: AbortSignal;
+}
+
+export type JobHandler = (payload: unknown, db: MayoDB, ctx: JobContext) => Promise<void> | void;
 
 const handlers = new Map<string, JobHandler>();
 
@@ -115,16 +179,35 @@ export async function enqueueJob(
     maxAttempts?: number;
   }
 ): Promise<JobDTO> {
+  assertValidJobType(options.type);
+  if (options.runAt !== undefined && !Number.isFinite(Date.parse(options.runAt))) {
+    throw new JobValidationError('Job runAt must be a valid date/time.');
+  }
+  if (
+    options.maxAttempts !== undefined &&
+    (!Number.isInteger(options.maxAttempts) || options.maxAttempts < 1 || options.maxAttempts > MAX_JOB_ATTEMPTS)
+  ) {
+    throw new JobValidationError(`Job maxAttempts must be a whole number from 1 to ${MAX_JOB_ATTEMPTS}.`);
+  }
+  let payloadJson: string;
+  try {
+    payloadJson = JSON.stringify(options.payload ?? {});
+  } catch {
+    throw new JobValidationError('Job payload must be JSON-serialisable data.');
+  }
+  if (Buffer.byteLength(payloadJson, 'utf8') > MAX_JOB_PAYLOAD_BYTES) {
+    throw new JobValidationError(`Job payload is larger than ${MAX_JOB_PAYLOAD_BYTES} bytes; store the data and pass its id.`);
+  }
   const nowIso = new Date().toISOString();
   const id = randomUUID();
   const runAt = options.runAt ?? nowIso;
-  const maxAttempts = Math.max(1, options.maxAttempts ?? 3);
+  const maxAttempts = options.maxAttempts ?? 3;
 
   await execRun(db.insert(backgroundJobs)
     .values({
       id,
       type: options.type,
-      payloadJson: JSON.stringify(options.payload ?? {}),
+      payloadJson,
       status: 'pending',
       attempts: 0,
       maxAttempts,
@@ -200,6 +283,86 @@ export async function purgeDeadJobs(db: MayoDB, type?: string): Promise<number> 
 }
 
 /**
+ * Cancels a job that has not finished: only pending/failed jobs can be cancelled.
+ * Completed/dead jobs are history (delete them instead); a running job is left to finish.
+ */
+export async function cancelJob(
+  db: MayoDB,
+  id: string
+): Promise<'cancelled' | 'not_found' | 'running' | 'not_cancellable'> {
+  const existing = await execGet(db.select().from(backgroundJobs).where(eq(backgroundJobs.id, id)));
+  if (!existing) return 'not_found';
+  if (existing.status === 'running') return 'running';
+  if (existing.status !== 'pending' && existing.status !== 'failed') return 'not_cancellable';
+  await execRun(db.delete(backgroundJobs)
+    .where(and(eq(backgroundJobs.id, id), inArray(backgroundJobs.status, ['pending', 'failed']))));
+  const after = await execGet(db.select({ id: backgroundJobs.id }).from(backgroundJobs).where(eq(backgroundJobs.id, id)));
+  // It started between the check and the delete: nothing was removed.
+  return after ? 'running' : 'cancelled';
+}
+
+export interface JobStats {
+  total: number;
+  byStatus: Record<JobStatus, number>;
+  byType: Array<{ type: string; total: number; pending: number; failed: number; dead: number }>;
+  oldestPendingAt: string | null;
+  oldestPendingAgeSeconds: number | null;
+  oldestRunningAt: string | null;
+  oldestRunningAgeSeconds: number | null;
+}
+
+function ageSeconds(iso: string | null, nowMs: number): number | null {
+  if (!iso) return null;
+  const t = Date.parse(iso.includes('T') ? iso : `${iso.replace(' ', 'T')}Z`);
+  return Number.isFinite(t) ? Math.max(0, Math.floor((nowMs - t) / 1000)) : null;
+}
+
+/** Whole-queue counts for the admin jobs card and monitoring (the job list itself is capped). */
+export async function getJobStats(db: MayoDB, nowMs: number = Date.now()): Promise<JobStats> {
+  const byStatus: Record<JobStatus, number> = { pending: 0, running: 0, completed: 0, failed: 0, dead: 0 };
+  const typeRows = await execAll<{ type: string; status: JobStatus; n: number | string }>(
+    db
+      .select({ type: backgroundJobs.type, status: backgroundJobs.status, n: sql<number>`count(*)` })
+      .from(backgroundJobs)
+      .groupBy(backgroundJobs.type, backgroundJobs.status)
+  );
+  const types = new Map<string, JobStats['byType'][number]>();
+  let total = 0;
+  for (const row of typeRows) {
+    const n = Number(row.n);
+    total += n;
+    if (row.status in byStatus) byStatus[row.status] += n;
+    const entry = types.get(row.type) ?? { type: row.type, total: 0, pending: 0, failed: 0, dead: 0 };
+    entry.total += n;
+    if (row.status === 'pending' || row.status === 'failed' || row.status === 'dead') entry[row.status] += n;
+    types.set(row.type, entry);
+  }
+  const oldestPendingRows = await execAll<{ v: string | null }>(
+    db
+      .select({ v: sql<string | null>`min(${backgroundJobs.runAt})` })
+      .from(backgroundJobs)
+      .where(eq(backgroundJobs.status, 'pending'))
+  );
+  const oldestRunningRows = await execAll<{ v: string | null }>(
+    db
+      .select({ v: sql<string | null>`min(${backgroundJobs.lockedAt})` })
+      .from(backgroundJobs)
+      .where(eq(backgroundJobs.status, 'running'))
+  );
+  const oldestPendingAt = oldestPendingRows[0]?.v ?? null;
+  const oldestRunningAt = oldestRunningRows[0]?.v ?? null;
+  return {
+    total,
+    byStatus,
+    byType: [...types.values()].sort((a, b) => b.total - a.total || a.type.localeCompare(b.type)),
+    oldestPendingAt,
+    oldestPendingAgeSeconds: ageSeconds(oldestPendingAt, nowMs),
+    oldestRunningAt,
+    oldestRunningAgeSeconds: ageSeconds(oldestRunningAt, nowMs),
+  };
+}
+
+/**
  * A job still 'running' this long after it was claimed was cut off (the server
  * stopped or crashed mid-run). No built-in or plugin job runs anywhere near this
  * long (outbound requests time out after seconds), so another live server is
@@ -225,15 +388,17 @@ export async function recoverStaleJobs(db: MayoDB, nowIso: string = new Date().t
 
 export async function processNextJob(
   db: MayoDB,
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  options: { types?: string[] } = {}
 ): Promise<JobDTO | null> {
   await recoverStaleJobs(db, nowIso);
+  const typeFilter = options.types && options.types.length > 0 ? inArray(backgroundJobs.type, options.types) : undefined;
   // Claim one due job atomically inside a transaction
   const claimed = await execTransaction(db, async (tx) => {
     const candidate = await execGet(tx
       .select()
       .from(backgroundJobs)
-      .where(and(inArray(backgroundJobs.status, ['pending', 'failed']), lte(backgroundJobs.runAt, nowIso)))
+      .where(and(inArray(backgroundJobs.status, ['pending', 'failed']), lte(backgroundJobs.runAt, nowIso), typeFilter))
       .orderBy(backgroundJobs.runAt)
       .limit(1));
 
@@ -274,7 +439,42 @@ export async function processNextJob(
       throw new Error(`No handler registered for job type '${claimed.type}'.`);
     }
     const payload = JSON.parse(claimed.payloadJson) as unknown;
-    await handler(payload, db);
+    const controller = new AbortController();
+    const ctx: JobContext = { jobId: claimed.id, type: claimed.type, attempt: nextAttempts, signal: controller.signal };
+    const timeoutMs = getJobTimeout(claimed.type);
+    if (timeoutMs === null) {
+      await handler(payload, db, ctx);
+    } else {
+      // The handler cannot be killed, so past the limit it is abandoned: its signal
+      // aborts, the outcome is recorded as JOB_TIMEOUT, and a late settle is ignored
+      // (the lease fence also stops it overwriting a newer claim).
+      let timer: NodeJS.Timeout | undefined;
+      let runError: unknown;
+      let runFailed = false;
+      const run = Promise.resolve()
+        .then(() => handler(payload, db, ctx))
+        .catch((err: unknown) => {
+          // Kept, not rethrown: after a timeout nobody awaits this promise, and an
+          // unhandled rejection from the abandoned handler must not crash the server.
+          runFailed = true;
+          runError = err;
+        });
+      try {
+        await Promise.race([
+          run,
+          new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(() => {
+              controller.abort();
+              reject(new JobTimeoutError(claimed.type, timeoutMs));
+            }, timeoutMs);
+            timer.unref();
+          }),
+        ]);
+        if (runFailed) throw runError;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
 
     const finishedIso = new Date().toISOString();
     await execRun(db.update(backgroundJobs)
@@ -305,7 +505,14 @@ export async function processNextJob(
       })
       .where(holdsLease));
     // Job type and error only (payloads can hold private data).
-    fireHook('job_failed', { jobId: claimed.id, type: claimed.type, attempts: nextAttempts, dead: isDead, error: errMsg.slice(0, 500) });
+    fireHook('job_failed', {
+      jobId: claimed.id,
+      type: claimed.type,
+      attempts: nextAttempts,
+      dead: isDead,
+      error: errMsg.slice(0, 500),
+      ...(err instanceof JobTimeoutError ? { code: err.code } : {}),
+    });
     if (isDead) void notifyDeadJob(db, claimed.type, nextAttempts, errMsg);
   }
 
@@ -354,25 +561,54 @@ export async function notifyDeadJob(db: MayoDB, type: string, attempts: number, 
 /** Set while the worker is stopping: the running job finishes, no new job is claimed. */
 let workerStopping = false;
 
-export async function drainJobQueue(db: MayoDB, maxJobs: number = 20): Promise<number> {
+export const MAX_DRAIN_CONCURRENCY = 8;
+
+/**
+ * Runs up to `maxJobs` due jobs. Default is one at a time (the worker's behaviour);
+ * a caller may raise `concurrency` (claims are atomic, so no job runs twice) and/or
+ * restrict to `types` to drain one queue of work without touching the rest.
+ */
+export async function drainJobQueue(
+  db: MayoDB,
+  maxJobs: number = 20,
+  options: { concurrency?: number; types?: string[] } = {}
+): Promise<number> {
+  const concurrency = Math.min(
+    MAX_DRAIN_CONCURRENCY,
+    Math.max(1, Math.floor(options.concurrency ?? 1) || 1)
+  );
+  let reserved = 0;
   let processed = 0;
-  for (let i = 0; i < maxJobs; i++) {
-    if (workerStopping) break;
-    const job = await processNextJob(db);
-    if (!job) break;
-    processed += 1;
-  }
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      if (workerStopping || reserved >= maxJobs) return;
+      reserved += 1;
+      const job = await processNextJob(db, new Date().toISOString(), { types: options.types });
+      if (!job) {
+        reserved -= 1;
+        return;
+      }
+      processed += 1;
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
   return processed;
 }
 
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
 const KEEP_COMPLETED_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Deletes completed jobs finished before `olderThanIso`. */
-export async function pruneCompletedJobs(db: MayoDB, olderThanIso: string): Promise<void> {
-  await execRun(db.delete(backgroundJobs)
-    .where(and(eq(backgroundJobs.status, 'completed'), lt(backgroundJobs.completedAt, olderThanIso))));
+/** Deletes completed jobs finished before `olderThanIso`. Returns how many were removed. */
+export async function pruneCompletedJobs(db: MayoDB, olderThanIso: string): Promise<number> {
+  const where = and(eq(backgroundJobs.status, 'completed'), lt(backgroundJobs.completedAt, olderThanIso));
+  const rows = await execAll(db.select({ id: backgroundJobs.id }).from(backgroundJobs).where(where));
+  if (rows.length === 0) return 0;
+  await execRun(db.delete(backgroundJobs).where(where));
+  return rows.length;
 }
+
+/** Same as pruneCompletedJobs, named like purgeDeadJobs for the admin API. */
+export const purgeCompletedJobs = pruneCompletedJobs;
 
 /** Every server drains the queue (claims are atomic); only the lease holder does the singleton chores. */
 export async function runWorkerCycle(db: MayoDB, prune: boolean): Promise<void> {
