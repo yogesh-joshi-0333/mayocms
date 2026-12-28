@@ -1,0 +1,224 @@
+---
+title: Privacy, terms and refund templates
+description: Starter texts for a privacy policy, terms of use and a returns and refunds policy, matched to what Mayo stores.
+---
+
+:::caution[Template, not legal advice]
+These are starting points, not legal advice. Laws differ by country and by what your site does. Read every line, change it to fit your site, and have a lawyer check it before you publish, especially if you sell things, serve visitors in the EU, UK or California, or collect data about children.
+:::
+
+Replace every `[PLACEHOLDER]` with your own text, and remove the parts that do not apply. Publish each one as a page, then link it from your footer (see [Edit your homepage, menu and footer](/docs/guides/edit-your-site/)).
+
+## What Mayo itself stores
+
+The privacy template below lists only what Mayo core stores. **Plugins and themes can store more**, and some send data to other services (analytics, embeds, payment providers, email services). Check each one you install, and add it to your policy.
+
+| What | When | Where it is kept |
+|---|---|---|
+| Account: username, email address, password (hashed), role, optional two-factor and passkey details | A person has an account (staff, or a visitor who registers) | Until the account is deleted |
+| Sign-in sessions: IP address and browser (user agent) | Every sign-in | Until the session ends (`SESSION_TTL_DAYS`, 7 days by default) |
+| Audit log: who did what, including the IP address and device of each sign-in | Admin actions and sign-ins | `AUDIT_RETENTION_DAYS`, 365 days by default |
+| Comments: name, email address, comment text and IP address | A visitor leaves a comment | Until you delete the comment. The email is not shown publicly or passed to plugins |
+| Form submissions: what the visitor typed, and their IP address | A visitor sends a form made with the form builder | Until you delete the submission |
+| Orders: customer email, items, amounts, refunds | A visitor pays through Stripe or Razorpay | Until you delete them. Card details are entered with the payment provider, not stored by Mayo |
+| Server logs | Every request | Depends on your hosting. Logs can contain IP addresses |
+
+Cookies Mayo sets:
+
+| Cookie | Purpose | Lifetime |
+|---|---|---|
+| `mayo_session` (the name can be changed with `SESSION_COOKIE_NAME`) | Keeps a signed-in person signed in | `SESSION_TTL_DAYS` (7 days by default) |
+| `mayo_consent` | Remembers whether the visitor accepted or declined the cookie notice, when a plugin shows one | About 6 months |
+| `mayo_pw_<id>` | Unlocks one password-protected post after the right password | 24 hours |
+| `mayo_visitor` | A random id, set only on the pages of a plugin that needs to recognise a returning visitor (for example a shopping cart) | 30 days |
+
+These are first-party and `HttpOnly`. Your own routes, plugins and embeds can set more. Mayo core uses no advertising or tracking cookies, loads no web fonts or scripts from other sites, and sends no usage data unless an admin turns on [telemetry](/docs/guides/cookbook/#26-make-sure-mayo-sends-no-usage-data), which never includes personal data.
+
+Mayo has no built-in "download my data" or "delete my data" button yet. The template says requests go to your contact address, and you handle them in the admin (users, comments, form submissions, orders).
+
+## Privacy policy
+
+```md
+# Privacy policy
+
+Last updated: [DATE]
+
+This policy explains what personal data [SITE NAME] ("we", "us") collects at [SITE ADDRESS], why, and what you can do about it.
+
+## Who we are
+
+[SITE NAME] is run by [LEGAL NAME OF PERSON OR COMPANY], [POSTAL ADDRESS].
+Contact for privacy questions: [PRIVACY EMAIL].
+[IF REQUIRED: Our data protection officer / EU or UK representative is [NAME, CONTACT].]
+
+## What we collect and why
+
+**If you create an account:** your username, email address, a scrambled (hashed) copy of your password, and your role on the site. If you turn on two-factor login or a passkey, we store what is needed to check it. We use this to let you sign in and to run your account. [LEGAL BASIS, e.g. "performance of a contract" or "legitimate interest"]
+
+**When you sign in:** your IP address and browser type, to keep you signed in and to protect your account (for example, to spot sign-ins from a new device). Sign-in records are kept for up to [AUDIT RETENTION, default 365 days].
+
+**If you leave a comment:** your name, email address, the comment and your IP address. Your name and comment are shown publicly. Your email address is not. We use your IP address to fight spam and abuse.
+
+**If you send us a form:** what you type into the form, and your IP address. We use it to answer you [AND FOR ANY OTHER PURPOSE, e.g. "to send the newsletter you asked for"].
+
+**If you buy something:** your email address, what you bought and the amount. Payment is handled by [Stripe / Razorpay], who receive your card or payment details directly. We do not see or store your full card number. See their privacy policy: [PROVIDER PRIVACY POLICY LINK].
+
+**Server logs:** our hosting provider, [HOSTING PROVIDER], keeps technical logs that can include your IP address, for [LOG RETENTION PERIOD], to keep the site running and secure.
+
+[ADD ANYTHING YOUR PLUGINS OR THEME COLLECT, e.g. newsletter sign-ups, analytics, embedded videos, maps.]
+
+## Cookies
+
+We use these cookies:
+
+- `mayo_session`: keeps you signed in. Only set if you sign in. Lasts [SESSION LENGTH, default 7 days].
+- `mayo_consent`: remembers your choice in our cookie notice. Lasts about 6 months.
+- `mayo_pw_[number]`: lets you read a password-protected post after you enter the password. Lasts 24 hours.
+- `mayo_visitor`: a random number that lets [PLUGIN, e.g. "our shop"] recognise you, for example to keep your cart. Lasts 30 days.
+
+[REMOVE COOKIES YOU DO NOT USE. ADD COOKIES YOUR PLUGINS OR EMBEDS SET.]
+We do not use advertising cookies. [OR: describe them and how to opt out.]
+
+## Who we share data with
+
+We do not sell your personal data. We share it only with:
+
+- [HOSTING PROVIDER], who hosts the site and its database.
+- [EMAIL PROVIDER], who sends our emails.
+- [PAYMENT PROVIDER], if you buy something.
+- [OTHER SERVICES, e.g. media storage, backups]
+- Authorities, when the law requires it.
+
+[IF DATA LEAVES YOUR COUNTRY OR THE EU/UK: say where it goes and what protects it.]
+
+## How long we keep data
+
+- Accounts: until you ask us to delete your account [OR: until [PERIOD] after your last sign-in].
+- Comments: as long as the comment is on the site.
+- Form submissions: [PERIOD, e.g. 12 months].
+- Orders: [PERIOD REQUIRED BY TAX LAW, e.g. 7 years].
+- Backups: copies of the above can stay in backups for up to [BACKUP RETENTION].
+
+## Your rights
+
+Depending on where you live, you can ask us to show you, correct, delete or hand over the personal data we hold about you, or object to how we use it. Email [PRIVACY EMAIL]. We answer within [30 DAYS / THE PERIOD YOUR LAW SETS].
+You can also complain to [YOUR DATA PROTECTION AUTHORITY, WITH LINK].
+
+## Children
+
+This site is not meant for children under [13 / 16]. We do not knowingly collect their data.
+
+## Changes
+
+We will post any changes on this page and update the date at the top.
+```
+
+## Terms of use
+
+```md
+# Terms of use
+
+Last updated: [DATE]
+
+These terms apply when you use [SITE NAME] at [SITE ADDRESS], run by [LEGAL NAME], [POSTAL ADDRESS] ("we", "us"). By using the site, you accept them. If you do not accept them, do not use the site.
+
+## Using the site
+
+You may read and share the content for personal, non-commercial use, with a link back. Do not copy large parts, sell it, or present it as your own without our written permission.
+
+You agree not to:
+- break the law, or help anyone else break it, while using the site;
+- try to get into accounts, systems or data you are not allowed to;
+- overload, scrape or disrupt the site;
+- post spam, malware, or content that is illegal, hateful or infringes someone's rights.
+
+## Accounts
+
+[REMOVE IF VISITORS CANNOT REGISTER.]
+You are responsible for your account and for keeping your password safe. Tell us at [CONTACT EMAIL] if you think someone else has used it. We may suspend or close accounts that break these terms.
+
+## Comments and other content you post
+
+You keep the rights to what you post. You allow us to show, store and moderate it on the site. We may remove anything that breaks these terms. You are responsible for what you post.
+
+## Purchases
+
+[REMOVE IF YOU DO NOT SELL ANYTHING.]
+Prices are in [CURRENCY] and include / exclude [TAX]. Payment is taken by [PAYMENT PROVIDER]. An order is accepted when [WE SEND A CONFIRMATION EMAIL / PAYMENT SUCCEEDS]. See our [Returns and refunds policy](/[REFUNDS PAGE ADDRESS]).
+
+## Our content and trademarks
+
+The site design, text, images and logos belong to us or are used with permission, unless stated otherwise.
+
+## Links to other sites
+
+We are not responsible for sites we link to.
+
+## No guarantee
+
+We try to keep the site accurate and available, but we provide it "as is". We do not promise that it will always be available, error-free or suitable for a particular purpose.
+
+## Limit of liability
+
+As far as the law allows, we are not liable for indirect or consequential loss arising from your use of the site. Nothing in these terms limits liability that cannot be limited by law [e.g. for death or personal injury caused by negligence, or fraud].
+
+## Changes
+
+We may change these terms. The date at the top shows when they last changed. If you keep using the site after a change, the new terms apply.
+
+## Law
+
+These terms are governed by the law of [COUNTRY / STATE]. Disputes go to the courts of [PLACE], unless your local consumer law gives you the right to use your own courts.
+
+## Contact
+
+[CONTACT EMAIL]
+```
+
+## Returns and refunds policy
+
+Mayo can refund a whole order or part of it (see [Payments](/docs/guides/payments/)). Make the policy match what you will actually do.
+
+```md
+# Returns and refunds
+
+Last updated: [DATE]
+
+This policy applies to purchases from [SITE NAME], run by [LEGAL NAME], [POSTAL ADDRESS].
+
+## Physical products
+
+[REMOVE IF YOU DO NOT SHIP GOODS.]
+You can return an item within [14 / 30] days of delivery. It must be unused, in its original packaging, with proof of purchase.
+To start a return, email [CONTACT EMAIL] with your order number. We will send you the return address.
+Return shipping is paid by [YOU / US] [unless the item arrived damaged or wrong].
+These items cannot be returned: [e.g. personalised items, perishable goods, opened hygiene products].
+
+## Digital products and downloads
+
+[REMOVE IF YOU DO NOT SELL DOWNLOADS.]
+Because a download can't be returned, [we do not refund digital products once you have downloaded them / we refund within [7] days if you have not downloaded the file / we refund within [14] days if the product does not work as described].
+[EU/UK: by agreeing to download straight away, you accept that you lose your 14-day right to cancel. Make sure your checkout asks for this.]
+
+## Subscriptions and memberships
+
+[REMOVE IF YOU DO NOT SELL THEM.]
+You can cancel at any time [in your account / by emailing [CONTACT EMAIL]]. Cancelling stops the next payment. [We do not refund the current period / We refund the unused part of the current period.]
+
+## Damaged, faulty or wrong items
+
+Tell us within [NUMBER] days at [CONTACT EMAIL], with a photo if you can. We will replace the item or refund you in full, including shipping.
+
+## How refunds are paid
+
+Refunds go back to the original payment method through [PAYMENT PROVIDER], within [5–10] working days after we approve them. Your bank may take a few more days to show it.
+We may refund part of the price if an item comes back used or damaged.
+
+## Your legal rights
+
+This policy does not take away any rights you have under consumer law in your country.
+
+## Contact
+
+[CONTACT EMAIL]
+```

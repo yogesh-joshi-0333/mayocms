@@ -42,6 +42,7 @@ export default defineConfig({
             { label: 'Backups', slug: 'guides/backups' },
             { label: 'Payments', slug: 'guides/payments' },
             { label: 'Cookbook: 30 quick answers', slug: 'guides/cookbook' },
+            { label: 'Privacy, terms and refund templates', slug: 'guides/legal-templates' },
             { label: 'Security', slug: 'basics/security' },
           ],
         },
