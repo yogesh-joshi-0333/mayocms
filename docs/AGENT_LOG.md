@@ -3782,5 +3782,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   `tests/integration/admin-search.test.ts` (9), written first and seen
   failing (missing module, 404) before the implementation. Also checked:
   all `admin-*` unit tests (125 with the two new files), build, lint
-  (0 errors) and typecheck. Not browser-tested; plugin command
-  registration remains a follow-up.
+  (0 errors) and typecheck. The Search button's accessible name includes
+  its visible "Search Ctrl K" text (axe label-content-name-mismatch,
+  caught by the admin accessibility e2e). Palette focus/overlay not
+  live-tested; plugin command registration remains a follow-up.

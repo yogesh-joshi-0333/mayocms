@@ -368,12 +368,12 @@ export function AdminLayout({
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              aria-label="Search screens, content, users and media"
+              aria-label={`Search ${shortcutLabel}: screens, content, users and media`}
               aria-keyshortcuts="Control+K Meta+K"
               className="inline-flex items-center gap-2 rounded-full glass px-3 sm:px-4 py-2 text-sm font-medium text-slate-100"
             >
               <Search className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Search</span>
+              <span className="hidden sm:inline">Search</span>{' '}
               <kbd className="hidden md:inline text-xs text-slate-400">{shortcutLabel}</kbd>
             </button>
             <AdminViewPicker />
