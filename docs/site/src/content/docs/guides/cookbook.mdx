@@ -1,0 +1,212 @@
+---
+title: Cookbook
+description: Thirty short answers to common "how do I…" questions about running and building with Mayo.
+---
+
+Short answers to common questions. Each answer gives the command, setting or address to use, and links to the full page when there is one.
+
+Run commands with `npx mayo <command>` in an installed site, or `npm run cli -- <command>` from the repository. Settings go in the `.env` file in your site folder. Restart Mayo after you change `.env`.
+
+## Running the server
+
+### 1. Run Mayo on another port
+
+```sh
+npx mayo start --port 5000
+```
+
+To make it permanent, set `PORT=5000` in `.env`. The default is `4444`. See [Configuration](/docs/develop/configuration/).
+
+### 2. Set the public address of the site
+
+Set `SITE_URL` to the address visitors use, for example `SITE_URL=https://example.com`. Mayo uses it for links, feeds, the sitemap and `robots.txt`, and to decide whether cookies are marked secure. The default is `http://localhost:4444`.
+
+### 3. Run Mayo behind nginx, Caddy or a load balancer
+
+Set `TRUST_PROXY=1` (the number of proxies in front of Mayo) and `SITE_URL` to the `https://` address. Without it, every visitor looks like the proxy's IP address, so rate limits and sign-in lockout treat everyone as one person. See [Reverse proxy and HTTPS](/docs/deploy/reverse-proxy/).
+
+### 4. Check that the server and its setup are healthy
+
+```sh
+npx mayo doctor
+```
+
+It checks Node, writable folders, disk space, native modules, the database and pending migrations. It exits with code 3 when a check fails, so you can use it in scripts. Add `--json` for machine-readable output.
+
+For uptime monitors, `GET /healthz` answers `200` while the process runs, and `GET /readyz` answers `200` only when the database responds (`503` otherwise).
+
+### 5. Put the site in maintenance mode
+
+Send `PUT /api/v1/tools/maintenance` with `{ "enabled": true, "message": "Back in ten minutes." }` as a user who can manage settings. Visitors get a `503` page with your message, and admins keep working. Send `{ "enabled": false }` to turn it off. Mayo also turns it on by itself while an update runs.
+
+### 6. Run scheduled jobs on a host without an always-on process
+
+On serverless hosts, set `CRON_SECRET` to a random value of 16 characters or more. Then have your host's scheduler call:
+
+```sh
+curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://example.com/api/v1/jobs/run
+```
+
+Without `CRON_SECRET` the address answers `404`.
+
+### 7. Collect Prometheus metrics
+
+Set `METRICS_TOKEN` (16 characters or more) and scrape `GET /metrics` with `Authorization: Bearer <token>`. Without the token the address answers `404`.
+
+## Users and sign-in
+
+### 8. Reset a forgotten admin password
+
+```sh
+npx mayo user:reset-password admin --stdin
+```
+
+Type the new password (at least 8 characters) and press Enter. `--stdin` keeps it out of your shell history. Leave out the password and Mayo generates one and prints it. The user is signed out everywhere.
+
+### 9. Sign in after losing the phone with your two-factor app
+
+```sh
+npx mayo user:reset-2fa <username>
+```
+
+This turns two-factor login off for that account and signs it out everywhere. Turn it on again after you sign in.
+
+### 10. Unlock an account after too many wrong passwords
+
+```sh
+npx mayo user:unlock <username>
+```
+
+### 11. Create a user from the command line
+
+```sh
+npx mayo user:create jane jane@example.com --role=editor
+```
+
+Mayo generates a password and prints it. Roles: `super-admin`, `admin`, `editor`, `author`, `contributor`, `subscriber` (the default). See [Users and roles](/docs/basics/users-and-roles/).
+
+### 12. Let visitors register
+
+In **Settings**, tick **Allow anyone to register as a Subscriber**. New accounts get the `subscriber` role. Registration is rate-limited by `PUBLIC_RATE_LIMIT_MAX` (requests per minute).
+
+### 13. Keep people signed in for longer
+
+Set `SESSION_TTL_DAYS` (1 to 365, default `7`).
+
+### 14. Call the API from a script
+
+Create an application password for the user, then use HTTP Basic authentication on `/api/v1/*`. See the [REST API reference](/docs/reference/rest-api/) and [application passwords](/docs/basics/users-and-roles/#application-passwords). The full description is at `/api/v1/openapi.json`.
+
+## Data and backups
+
+### 15. Back up the database
+
+```sh
+npx mayo backup
+npx mayo backup:list
+npx mayo backup:restore <fileName>
+```
+
+`backup:restore` takes a safety backup first. See [Backups](/docs/guides/backups/).
+
+### 16. Back up the whole site, not only the database
+
+```sh
+MAYO_BACKUP_PASSPHRASE='a long passphrase' npx mayo backup:bundle /backups/2026-12-28
+npx mayo backup:bundle-check /backups/2026-12-28
+```
+
+The bundle holds the database, `uploads`, `themes`, `plugins` and `config`. With the passphrase set (8 characters or more), every part is locked. Restore with `backup:bundle-restore <folder>`.
+
+### 17. Move from SQLite to PostgreSQL or MySQL
+
+```sh
+npx mayo db:switch --to postgres --url postgres://user:pass@host:5432/mayo --dry-run
+npx mayo db:switch --to postgres --url postgres://user:pass@host:5432/mayo
+```
+
+Mayo copies every table, checks the row counts, and only then updates `.env`. Take a backup first. PostgreSQL and MySQL support is still experimental. See [Databases](/docs/develop/databases/).
+
+### 18. Store uploaded media in S3 or another S3-compatible service
+
+Set `STORAGE_PROVIDER=s3` with `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `S3_ENDPOINT` for services other than AWS. Set `MEDIA_BASE_URL` to serve all media from a CDN. See [Configuration](/docs/develop/configuration/).
+
+### 19. Allow bigger uploads
+
+Set `MAX_UPLOAD_SIZE_MB` (1 to 100, default `10`). Audio files have their own limit, `MAX_AUDIO_UPLOAD_SIZE_MB`.
+
+### 20. Keep the audit log for a shorter or longer time
+
+Set `AUDIT_RETENTION_DAYS` (default `365`). `0` keeps entries forever.
+
+## Site settings
+
+### 21. Send email through your own mail server
+
+Set `SMTP_HOST`, `SMTP_PORT` (default `587`), `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM`. Mayo uses it for password resets, new-device alerts and plugin mail.
+
+### 22. Redirect an old address to a new one
+
+Add it under **Redirects** in the admin, or send `POST /api/v1/redirects` with `{ "fromPath": "/old", "toUrl": "/new", "statusCode": 301 }`. `statusCode` is `301` (permanent, the default) or `302` (temporary). You can also import and export redirects as CSV.
+
+### 23. Take payments with Stripe
+
+Set `PAYMENTS_PROVIDER=stripe`, `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`. Add the webhook endpoint `https://YOUR-SITE/api/v1/payments/webhooks/stripe` in Stripe. Razorpay works the same way with `PAYMENTS_PROVIDER=razorpay`. See [Payments](/docs/guides/payments/).
+
+### 24. Refund an order
+
+Send `POST /api/v1/payments/orders/<id>/refund`. Leave the body empty for a full refund, or send `{ "amount": 500 }` for a part refund, in the currency's smallest unit (500 = $5.00).
+
+### 25. Stop admins from editing theme files in the browser
+
+Set `MAYO_DISABLE_FILE_EDIT=1`. Even with it unset, only super-admins can use the theme file editor.
+
+### 26. Make sure Mayo sends no usage data
+
+Usage data (telemetry) is off until an admin turns it on. Set `MAYO_TELEMETRY=off` to force it off and hide the switch. When it is on, it sends rough counts at most once a week, never addresses, names or content.
+
+## Building with Mayo
+
+### 27. Add a content type such as "Product"
+
+```sh
+npx mayo make:model product --fields "price:number!,size:select(s|m|l)"
+```
+
+`!` marks a required field. Add `--table` for a model with its own database table. Run `npx mayo generate:types` afterwards for TypeScript types. See [Model Builder](/docs/develop/models/).
+
+### 28. Change the database with your own SQL
+
+```sh
+npx mayo make:migration create_orders
+npx mayo db:migrate
+```
+
+The first command creates `migrations/<timestamp>_create_orders.sql`. Write the SQL for your database engine, then run it. `npx mayo db:status` shows what is still pending. For sample data, use `make:seed <name>` and `db:seed` (refused in production without `--force`).
+
+### 29. Start a new theme or plugin and pack it as a ZIP
+
+```sh
+npx mayo scaffold:theme my-theme          # add --astro for an Astro theme
+npx mayo theme:pack themes/my-theme
+
+npx mayo scaffold:plugin my-plugin
+npx mayo plugin:pack plugins/my-plugin
+```
+
+Upload the ZIP in the admin. Astro themes are built with `theme:build <dir>`. See [Build a theme in 30 minutes](/docs/themes/build-a-theme/) and [Your first plugin in 30 minutes](/docs/plugins/first-plugin/).
+
+### 30. Give an AI coding tool context about your site
+
+```sh
+npx mayo ai:context
+```
+
+This writes `AGENTS.md` into your site folder with your models, routes, plugins and themes. Mayo refreshes it when these change. See [AI features](/docs/ai/).
+
+## Updates and support
+
+Not covered above? Two more commands help:
+
+- `npx mayo update:check` looks for a newer signed release, and `npx mayo update` installs it after a backup. See [Versions and support](/docs/reference/versions-and-support/).
+- `npx mayo diagnostics` prints a support bundle (versions, setting names and doctor results) with secrets removed. Attach it to a bug report.

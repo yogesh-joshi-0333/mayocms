@@ -41,6 +41,7 @@ export default defineConfig({
             { label: 'Edit your homepage, menu and footer', slug: 'guides/edit-your-site' },
             { label: 'Backups', slug: 'guides/backups' },
             { label: 'Payments', slug: 'guides/payments' },
+            { label: 'Cookbook: 30 quick answers', slug: 'guides/cookbook' },
             { label: 'Security', slug: 'basics/security' },
           ],
         },
