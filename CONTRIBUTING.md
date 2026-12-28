@@ -95,4 +95,6 @@ Update `packages/core/src/server/db/migrations/migrations.lock.json` only with n
 3. Check the commit, then `git push origin main --follow-tags`.
 4. Versions: semver. While Mayo is 0.x, a minor bump may break things; list it under **Breaking**.
 
+The full list of checks before and after a release (CI, changelog, advisories, what the release workflow builds, and what to do if it goes wrong) is in [docs/release-checklist.md](docs/release-checklist.md).
+
 By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
