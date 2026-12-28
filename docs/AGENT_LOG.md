@@ -3567,3 +3567,44 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+## 2026-12-28: model API hardening and field catalogue gaps (tasks 140/141/150/151/152 slice)
+
+- List filters gained `in`, `nin`, `null`, `between` and `contains`
+  (many-to-many: `eq`/`in`/`nin`/`null`), at most 10 filters and 100 values
+  per list; `%`/`_` in `like`/`contains`/`search` are now literal
+  (`ESCAPE '!'`, all three engines). `?fields=name,price` returns a sparse
+  fieldset (`id` plus the named fields; unknown name is a 400) on list and
+  single reads.
+- Model list/single reads send a strong `ETag`; `If-None-Match` answers 304.
+  `PATCH`/`PUT`/`DELETE` honour `If-Match`: a stale tag answers 412
+  `PRECONDITION_FAILED` and writes nothing (checked against the record as
+  read at the start of the request).
+- `POST /api/v1/models/:model/batch`: 1–100 create/update/delete operations,
+  each permission-checked on its own and reported in `data.results` as
+  `{ ok, data }` / `{ ok: false, error }`; one failure does not stop the rest.
+  Access-matrix fixture and OpenAPI regenerated for the new route.
+- New field types `date` (real calendar date, `YYYY-MM-DD`) and
+  `multiselect` (up to 50 of `options`, duplicates dropped, stored as JSON,
+  read back as an array; not filterable/sortable, not usable in computed
+  expressions). Fields may carry `default` (scalar fields only, validated
+  against the field when the model is saved; applied when a new record leaves
+  the field out and satisfies `required`), `help` text (shown in the admin
+  record form) and `index: true` (plain non-unique index created, dropped and
+  renamed with the field/model on SQLite, PostgreSQL and MySQL; refused with
+  `unique` and on json/richtext/multiselect/relation/computed fields).
+  Admin model editor and record form know the new types and the Indexed box.
+- No core migration and no new dependency: model definitions are JSON and
+  model tables are runtime DDL. Docs: extension-api.md §3.1,
+  developer-guide.md §4, site docs models/content-and-models.
+- Tests: new `tests/integration/model-api-hardening.test.ts` (7, failed
+  before: unknown field types/keys), index-plan and definition-validation
+  cases in `tests/unit/model-ddl.test.ts`; targeted model suites pass
+  (builder, computed/publish, plugin-models, owner-only, access-matrix,
+  make-model, expression, reference-docs), build, lint (0 errors, 74
+  pre-existing warnings) and typecheck pass. PostgreSQL/MySQL not run
+  locally (DDL plans unit-checked for all three dialects).
+- Still open from these tasks: 140 shared list contract on the other list
+  endpoints + cursor/Link headers + 422 details; 141 Idempotency-Key (needs
+  a table) and ETags on posts/settings; 150 repeater, option labels and
+  per-field access; 151 per-relation `onDelete`, include depth, SQLi fuzz in
+  CI; 149 plan/rollback endpoints.

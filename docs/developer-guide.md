@@ -200,7 +200,8 @@ At startup (on an installed site) Mayo applies the files through the normal Mode
 
 | Field type | Column | Value |
 |---|---|---|
-| `text`, `slug`, `email`, `url`, `select`, `media`, `datetime` | TEXT (MySQL: VARCHAR(255) when unique) | string (`datetime` stored as ISO UTC; `url` http/https only; `media` an id or URL) |
+| `text`, `slug`, `email`, `url`, `select`, `media`, `datetime`, `date` | TEXT (MySQL: VARCHAR(255) when unique or indexed) | string (`datetime` stored as ISO UTC; `date` a real calendar date `YYYY-MM-DD`; `url` http/https only; `media` an id or URL) |
+| `multiselect` (`options`) | TEXT (JSON array) | array of option values, at most 50, duplicates dropped; not filterable or sortable |
 | `richtext` | TEXT | HTML, sanitised on save |
 | `number` | REAL / DOUBLE PRECISION / DOUBLE | number |
 | `decimal` | NUMERIC (MySQL: DECIMAL(38,10)) | string, e.g. `"49.90"` (SQLite keeps it as a float; MySQL drops trailing zeros: `"49.9"`) |
@@ -211,7 +212,7 @@ At startup (on an installed site) Mayo applies the files through the normal Mode
 
 hasMany is the inverse side of `belongsTo`: `GET /api/v1/models/<target>/<id>?include=related` and `getModelRecord()` return the ids of records pointing at it.
 
-**Validation** (server side, always): `required`; `min`/`max` (length for text types, value for number/decimal); `pattern` (regular expression, text types); `unique` (unique index, plus a 409 with the field name); select options; relation targets must exist; unknown keys are rejected.
+**Validation** (server side, always): `required`; `min`/`max` (length for text types, value for number/decimal); `pattern` (regular expression, text types); `unique` (unique index, plus a 409 with the field name); select/multiselect options; relation targets must exist; unknown keys are rejected. A field may carry `default` (scalar fields only, checked against the field when the model is saved; a new record that leaves the field out gets it, and it satisfies `required`), `help` (shown in the admin record form) and `index: true` (a plain non-unique index, created/dropped/renamed with the field; not with `unique`, `json`, `richtext`, `multiselect`, relations or computed fields).
 
 **Names.** Model slugs cannot be WordPress REST names (`posts`, `pages`, `media`, `users`, `categories`, `tags`, `comments`, `types`, `settings`, `search`, `menus`, …): 400 when creating or renaming. Model and field names: lowercase letter first, then lowercase letters, digits and single underscores, at most 24 characters, not a reserved SQL word or `id`/`created_at`/`updated_at`. They are the only identifiers that reach generated SQL; values are always parameters.
 
