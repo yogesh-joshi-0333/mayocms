@@ -4,9 +4,14 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ## [Unreleased]
 
+### Breaking
+- Model list requests with more than 10 filters (or more than 100 values in one `in`/`nin` list) now answer 400 instead of running
+
 ### Added
 - **Extension API:** `ctx.storage.delete(key)` removes one storage key (needs `storage`); plugin secret `hosts` in plugin.json tie a `{{secret:name}}` placeholder to exact hosts, and plugin storage/options/private files have per-plugin totals. Storage and option keys must now be 1-128 printable characters without spaces: an existing key with a space can still be read, but no longer written
 - `mayo plugin:check` / `mayo theme:check` validate a package folder before packing (also run by `plugin:pack` / `theme:pack`), and `createPluginHarness` in `mayocms/testing` starts a throw-away site with the plugin installed
+- Docs: a public "Versions and support" page (semver rules, breaking changes, support windows marked as proposed, end of life, Node.js and databases), a release checklist (`docs/release-checklist.md`), SECURITY.md scope, advisory process and external audit plan, and an end-of-life section in SUPPORT.md. The bug report is now an issue form that asks for the Mayo version and `mayo doctor` output, and the new-issue page links to private security reporting
+- Docs: a cookbook page with 30 short how-to answers, privacy policy / terms of use / refund templates matched to what Mayo stores (template, not legal advice), and a list of good first issues (`docs/good-first-issues.md`)
 - **Extension API:** permission `secrets:read` and `ctx.secrets.get(name)` give a plugin its own stored secret (never another plugin's)
 - The database address is also read from `POSTGRES_URL` and `MYSQL_URL` (the names hosts set) when `DATABASE_URL` is empty; only the name is logged. Setup says in plain words why a connection failed (wrong password, unknown host, secure connection needed, no right to create tables, database asleep) and no longer offers SQLite on a host whose files are lost on restart (Vercel, AWS Lambda)
 - `POST /api/v1/jobs/run` runs scheduled posts and queued jobs once, for hosts with no always-running process. It is off until `CRON_SECRET` (16 or more characters) is set, and needs `Authorization: Bearer <secret>`; two calls at the same moment run a job once. The Vercel cron function uses the same code
@@ -18,18 +23,16 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - WordPress import: preview without changing anything, redirects from old addresses, and a count of what was not imported
 - **Extension API:** plugins can offer services to each other (`provides.services`, `ctx.services`, permission `services:<plugin>/<name>`), settings can be of type `password`, plugin pages can show content below their forms (`after`), and `text` model fields with `max` above 255 get a large box in the admin
 - **Extension API:** themes can call `expandShortcodes(blocks)` before drawing blocks themselves; the free Astro themes do. New guide "The theme and plugin standard"
-- Fixed: forms of signed-in visitors and the cookie notice were refused with 403 (`Referrer-Policy` is now `same-origin`)
 - OpenAPI 3.1 description of the REST API at `/api/openapi.json`, generated from the routes and checked for drift by a test; new `docs/reference/api-conventions.md`
 - Tag-triggered release workflow: SBOM and checksums attached to the GitHub release; npm publishing stays off until the owner approves it
 - The release script refuses to run when `[Unreleased]` has no entries
 - Permission `settings:server`: lets a custom role see and change server settings (Super Admin always can). New installs only; existing sites need the permission row added first
 - Models API: filter operators (`in`, `nin`, `null`, `between`, `contains`), sparse fieldsets (`?fields=`), record `ETag`/`If-Match`, a batch write endpoint, `date` and `multiselect` field types, and field `default`/`help`/`index`. Developer routes gain `name`, `group`, `where`, `validate` and `cache`, plus a unified route table at `GET /api/v1/routes/table`
-- **Breaking:** model list requests with more than 10 filters (or more than 100 values in one `in`/`nin` list) now answer 400 instead of running
-### Added
 - Plugin permission `site:session` (a per-plugin visitor id, for carts) and `sections` with pictures on plugin pages
-
-### Added
 - **Razorpay** as a second payment gateway (hosted Payment Links, signed webhooks, refunds); plugins use the same `ctx.payments` API
+
+### Fixed
+- Forms of signed-in visitors and the cookie notice were refused with 403 (`Referrer-Policy` is now `same-origin`)
 
 ## [0.1.0] - 2026-12-13
 

@@ -2,6 +2,8 @@
 
 This applies to the public surfaces listed in [GOVERNANCE.md](../GOVERNANCE.md): REST API, plugin and theme APIs, CLI commands, configuration and environment variables, and database migrations.
 
+Which versions get fixes and for how long (support windows, end of life, Node.js versions) is on the public [Versions and support](site/src/content/docs/reference/versions-and-support.mdx) page.
+
 ## Before 1.0 (now)
 
 Mayo is pre-release, so breaking changes can happen, but they are never silent:

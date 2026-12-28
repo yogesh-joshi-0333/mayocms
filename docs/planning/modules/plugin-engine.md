@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../../AGENTS.md), [docs/TASKS.md](../../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Module Specification: Plugin Architecture & Hook Engine (plugin-engine.md)
 
 > **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](../implementation/framework-master-plan.md). When they disagree, the master plan wins.
@@ -74,4 +76,4 @@ export class PluginEngine {
 ## 8. Testing Requirements & Tasks
 * Unit tests for hook priority ordering (priority 5 executes before priority 10).
 * Unit test verifying a failing plugin hook does not break core post publishing.
-* **Related Tasks**: [TASK-601](file://docs/planning/implementation/phases.md#task-601), [TASK-602](file://docs/planning/implementation/phases.md#task-602).
+* **Related Tasks**: [TASK-601](../implementation/phases.md#task-601), [TASK-602](../implementation/phases.md#task-602).

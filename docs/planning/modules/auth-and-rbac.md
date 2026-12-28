@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../../AGENTS.md), [docs/TASKS.md](../../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Module Specification: Authentication & RBAC (auth-and-rbac.md)
 
 > **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](../implementation/framework-master-plan.md). When they disagree, the master plan wins.
@@ -60,4 +62,4 @@ export function requirePermission(permission: string): RequestHandler;
 ## 8. Testing Requirements & Tasks
 * Unit tests for Argon2id hashing and verification.
 * Integration tests for session generation, cookie assignment, and RBAC denial (`403 Forbidden`).
-* **Related Tasks**: [TASK-201](file://docs/planning/implementation/phases.md#task-201), [TASK-202](file://docs/planning/implementation/phases.md#task-202).
+* **Related Tasks**: [TASK-201](../implementation/phases.md#task-201), [TASK-202](../implementation/phases.md#task-202).

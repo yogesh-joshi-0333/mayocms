@@ -98,8 +98,8 @@ Any AI agent interacting with this project MUST complete this checklist in stric
 
 ### Action Protocol Post-Checklist
 1. Announce current Phase and Task ID.
-2. Confirm zero regressions against [RULES.md](file://docs/planning/RULES.md).
-3. Mark task `In Progress` in [AGENT-LOG.md](file://docs/planning/AGENT-LOG.md).
+2. Confirm zero regressions against [RULES.md](RULES.md).
+3. Mark task `In Progress` in [AGENT-LOG.md](AGENT-LOG.md).
 4. Implement incrementally with unit/integration tests.
 5. Record verification evidence before marking `Completed`.
 

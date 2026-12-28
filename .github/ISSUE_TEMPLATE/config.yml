@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/yogesh-joshi-0333/mayocms/security/advisories/new
+    about: Report security problems privately. Never open a public issue for them.
+  - name: Getting help
+    url: https://github.com/yogesh-joshi-0333/mayocms/blob/main/SUPPORT.md
+    about: Where to ask questions and what to expect.

@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../AGENTS.md), [docs/TASKS.md](../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Mayo AI Agent Reusable Prompts (PROMPT.md)
 
 **Document Version**: 1.0.0  
@@ -10,17 +12,17 @@ This document contains standardized, copy-paste prompts designed to guide AI age
 ## 1. General Agent Protocol (Included in All Prompts)
 
 Every agent executing these prompts must follow this 11-step execution standard:
-1. **Load Context**: Read the mandatory checklist in [README.md](file://docs/planning/README.md).
-2. **Inspect Current State**: Inspect the working tree and [knowledge/setup/current-project-state.md](file://docs/planning/knowledge/setup/current-project-state.md).
-3. **Check Decisions**: Review [decisions/ADR.md](file://docs/planning/decisions/ADR.md) for relevant architectural constraints.
+1. **Load Context**: Read the mandatory checklist in [README.md](README.md).
+2. **Inspect Current State**: Inspect the working tree and [knowledge/setup/current-project-state.md](knowledge/setup/current-project-state.md).
+3. **Check Decisions**: Review [decisions/ADR.md](decisions/ADR.md) for relevant architectural constraints.
 4. **Identify Scope**: Pinpoint the exact Task ID and requirement IDs affected.
 5. **Report Plan**: Output the intended modifications and testing approach before modifying code.
-6. **Update Log**: Mark the task `In Progress` in [AGENT-LOG.md](file://docs/planning/AGENT-LOG.md).
-7. **Implement Incrementally**: Write clean, typed, modular code adhering to [RULES.md](file://docs/planning/RULES.md).
+6. **Update Log**: Mark the task `In Progress` in [AGENT-LOG.md](AGENT-LOG.md).
+7. **Implement Incrementally**: Write clean, typed, modular code adhering to [RULES.md](RULES.md).
 8. **Execute Tests**: Run unit, integration, and contract tests to produce empirical evidence.
 9. **Review Diff**: Verify zero unintended modifications or scope creep.
 10. **Synchronize Docs**: Update affected requirement, architecture, or module documentation.
-11. **Record Handover**: Update [AGENT-LOG.md](file://docs/planning/AGENT-LOG.md) to `Completed` with verification evidence.
+11. **Record Handover**: Update [AGENT-LOG.md](AGENT-LOG.md) to `Completed` with verification evidence.
 
 ---
 
