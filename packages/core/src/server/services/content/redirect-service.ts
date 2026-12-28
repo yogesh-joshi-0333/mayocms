@@ -20,7 +20,9 @@ export class RedirectError extends Error {
 const UNSAFE_URL_CHARS = /[\\\u0000-\u001f\u007f]/;
 
 /** Paths owned by the app itself; redirects must never shadow them. */
-const RESERVED_PREFIXES = ['/admin', '/api', '/setup', '/uploads', '/wp-json', '/_astro', '/theme-assets', '/plugin-assets', '/__mayo', '/robots.txt', '/sitemap.xml', '/feed.xml'];
+const RESERVED_PREFIXES = ['/admin', '/api', '/setup', '/uploads', '/wp-json', '/_astro', '/theme-assets', '/plugin-assets', '/__mayo', '/robots.txt', '/sitemap.xml', '/feed.xml', '/feed.atom', '/feed.json'];
+/** Archive feeds (`/category/<slug>/feed.xml` and friends) are the app's too. */
+const RESERVED_FEED_RE = /^\/(?:category|tag|author)\/[^/]+\/feed\.(?:xml|atom|json)$/;
 
 function safeDecode(path: string): string {
   try {
@@ -33,7 +35,7 @@ function safeDecode(path: string): string {
 /** True when `path` is one of the app's own routes, matched on segment boundaries (`/admin-old` is not). */
 export function isReservedPath(path: string): boolean {
   const p = safeDecode(path).toLowerCase();
-  return RESERVED_PREFIXES.some((prefix) => p === prefix || p.startsWith(`${prefix}/`));
+  return RESERVED_FEED_RE.test(p) || RESERVED_PREFIXES.some((prefix) => p === prefix || p.startsWith(`${prefix}/`));
 }
 
 /** Normalises a source path to its decoded form without query, hash or trailing slash. */
