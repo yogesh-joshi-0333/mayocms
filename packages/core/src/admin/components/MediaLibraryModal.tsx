@@ -460,6 +460,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                     />
                     <button
                       type="button"
+                      aria-label={`Select ${asset.originalName}`}
                       onClick={() => {
                         setSelected(asset);
                         setAltDraft(asset.altText ?? '');
@@ -474,7 +475,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                       {asset.mimeType.startsWith('image/') ? (
                         <img
                           src={thumbSrc}
-                          alt={asset.altText ?? asset.originalName}
+                          alt={asset.altText ?? ''}
                           className="w-full h-full object-cover"
                         />
                       ) : (
@@ -584,7 +585,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                   >
                     <img
                       src={selected.variants.medium ?? selected.url}
-                      alt={selected.altText ?? selected.originalName}
+                      alt={selected.altText ?? ''}
                       className="w-full max-h-48 object-contain block"
                     />
                     <span

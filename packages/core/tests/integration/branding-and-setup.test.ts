@@ -193,6 +193,22 @@ describe('G15: branding settings, setup logo upload, and /setup redirect', () =>
     expect(json.data.siteTitle).toBe('Patch Site');
   });
 
+  it('requireAltText is off by default, can be turned on, and every editor can read it', async () => {
+    const before = (await (await send('GET', '/api/v1/settings')).json()) as { data: { requireAltText: boolean } };
+    expect(before.data.requireAltText).toBe(false);
+
+    expect((await send('PATCH', '/api/v1/settings', { requireAltText: 'yes' })).status).toBe(400);
+    expect((await send('PATCH', '/api/v1/settings', { requireAltText: true })).status).toBe(200);
+
+    // Public read: an editor without settings:manage must see that publishing will be blocked.
+    const publicGet = (await (await send('GET', '/api/v1/settings', undefined, false)).json()) as {
+      data: { requireAltText: boolean };
+    };
+    expect(publicGet.data.requireAltText).toBe(true);
+
+    expect((await send('PATCH', '/api/v1/settings', { requireAltText: false })).status).toBe(200);
+  });
+
   it('A14: the admin colour button sends only the colour and settings reload after sign-in', () => {
     const src = readFileSync(join(__dirname, '..', '..', 'src', 'admin', 'AdminApp.tsx'), 'utf8');
     const colour = src.slice(src.indexOf('const handleAdminColorChange'), src.indexOf('const handleSettingsUpdated'));

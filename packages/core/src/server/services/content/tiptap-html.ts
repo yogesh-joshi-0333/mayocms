@@ -150,7 +150,8 @@ function safeUrl(raw: unknown): string | null {
 function renderImageHtml(attrs: Record<string, unknown> | undefined): string {
   const src = safeUrl(attrs?.src);
   if (!src) return '';
-  const alt = typeof attrs?.alt === 'string' ? attrs.alt : '';
+  // A decorative image is skipped by screen readers: empty alt, no caption, whatever alt was stored.
+  const alt = attrs?.decorative === true ? '' : typeof attrs?.alt === 'string' ? attrs.alt : '';
   const responsive = mediaSrcset(src);
   const srcset = responsive ? ` srcset="${escapeHtml(responsive.srcset)}" sizes="${escapeHtml(responsive.sizes)}"` : '';
   const caption = alt ? `<figcaption>${escapeHtml(alt)}</figcaption>` : '';
@@ -158,12 +159,14 @@ function renderImageHtml(attrs: Record<string, unknown> | undefined): string {
 }
 
 function renderGalleryHtml(attrs: Record<string, unknown> | undefined): string {
-  const images = Array.isArray(attrs?.images) ? (attrs.images as Array<{ url?: unknown; alt?: unknown }>) : [];
+  const images = Array.isArray(attrs?.images)
+    ? (attrs.images as Array<{ url?: unknown; alt?: unknown; decorative?: unknown }>)
+    : [];
   const items = images
     .map((img) => {
       const src = safeUrl(img?.url);
       if (!src) return '';
-      const alt = typeof img.alt === 'string' ? img.alt : '';
+      const alt = img.decorative === true ? '' : typeof img.alt === 'string' ? img.alt : '';
       return `<figure><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" /></figure>`;
     })
     .join('');

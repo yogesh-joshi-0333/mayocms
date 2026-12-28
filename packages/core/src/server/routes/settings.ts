@@ -55,6 +55,8 @@ const UpdateSettingsSchema = z.object({
   commentsEnabled: z.boolean().optional(),
   commentModeration: z.boolean().optional(),
   revisionsPerPost: z.coerce.number().int().min(0).max(500).optional(),
+  /** When on, publishing is blocked while an image has no description and is not decorative. Off by default: a warning only. */
+  requireAltText: z.boolean().optional(),
   timezone: z
     .string()
     .trim()
@@ -115,6 +117,7 @@ export function settingsRouter(): Router {
         commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
         commentModeration: (map.comment_moderation ?? 'true') === 'true',
         revisionsPerPost: parseRevisionsPerPost(map.revisions_per_post),
+        requireAltText: (map.require_alt_text ?? 'false') === 'true',
         timezone: map.timezone ?? 'UTC',
         dateFormat: map.date_format ?? 'YYYY-MM-DD',
       },
@@ -182,6 +185,8 @@ export function settingsRouter(): Router {
     if (data.commentsEnabled !== undefined) pairs.push(['comments_enabled', String(data.commentsEnabled), true]);
     if (data.commentModeration !== undefined) pairs.push(['comment_moderation', String(data.commentModeration), false]);
     if (data.revisionsPerPost !== undefined) pairs.push(['revisions_per_post', String(data.revisionsPerPost), false]);
+    // Public so every editor (not only settings managers) sees whether publishing will be blocked.
+    if (data.requireAltText !== undefined) pairs.push(['require_alt_text', String(data.requireAltText), true]);
     if (data.timezone !== undefined) pairs.push(['timezone', data.timezone, true]);
     if (data.dateFormat !== undefined) pairs.push(['date_format', data.dateFormat, true]);
 

@@ -3567,3 +3567,30 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: editor accessibility and image descriptions
+
+- Inserting an image or gallery picture no longer uses the file name as its
+  description. The author is asked to describe the image or mark it
+  decorative (an image already marked decorative in the media library skips
+  the question); decorative images store a `decorative` flag, render
+  `alt=""` with no caption, and are validated as a boolean. Media library
+  previews follow the same rule.
+- Before publishing, images with no description are listed beside the
+  editor with links that jump to each block, and publishing asks first.
+  Publishing is never blocked by default; the new Settings → Reading option
+  "Require a description for every image before publishing"
+  (`requireAltText`, off by default) makes it block.
+- The editor gained an "Add block" inserter panel (categories and search),
+  a List View outline (jump to a block, drag to reorder, Move up/down
+  buttons for keyboard-only reorder), a heading-order notice when a level
+  is skipped, and screen-reader announcements for block operations.
+- Block validation now checks structure before serializing, so a document
+  nested thousands of levels deep is rejected instead of overflowing the
+  stack.
+- Tests: `tests/unit/editor-a11y.test.ts`,
+  `tests/unit/editor-panels-a11y.test.tsx`, a `requireAltText` case in
+  `tests/integration/branding-and-setup.test.ts`, and an axe case with the
+  inserter and List View open in `tests/e2e/accessibility.e2e.ts`.
+  Dragging, focus movement and screen-reader announcements were not
+  checked in a real browser.

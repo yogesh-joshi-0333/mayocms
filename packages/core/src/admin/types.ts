@@ -29,6 +29,8 @@ export interface SiteBrandingSettings {
   registrationOpen?: boolean;
   commentsEnabled?: boolean;
   commentModeration?: boolean;
+  /** Block publishing while an image has no description and is not decorative. Default off (warning only). */
+  requireAltText?: boolean;
   timezone?: string;
   dateFormat?: string;
 }

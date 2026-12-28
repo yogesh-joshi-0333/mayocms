@@ -98,10 +98,20 @@ type Result = { valid: true } | { valid: false; message: string; tooLarge?: true
 export const MAX_BLOCKS_BYTES = 1_500_000;
 
 export function validateContentBlocks(blocks: unknown[]): Result {
-  if (Buffer.byteLength(JSON.stringify(blocks)) > MAX_BLOCKS_BYTES) {
+  // Structure first: serializing a document nested thousands of levels deep would overflow
+  // the stack before the depth check ever ran.
+  const structure = validateLevel(blocks, 1, { nodes: 0 }, null);
+  if (!structure.valid) return structure;
+  let bytes: number;
+  try {
+    bytes = Buffer.byteLength(JSON.stringify(blocks));
+  } catch {
+    return { valid: false, message: 'Content could not be read as blocks.' };
+  }
+  if (bytes > MAX_BLOCKS_BYTES) {
     return { valid: false, message: `Content is larger than ${MAX_BLOCKS_BYTES} bytes.`, tooLarge: true };
   }
-  return validateLevel(blocks, 1, { nodes: 0 }, null);
+  return structure;
 }
 
 function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }, parent: string | null): Result {
@@ -156,6 +166,9 @@ function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }
       if (!isOptionalString(attrs?.src) || !isOptionalString(attrs?.alt)) {
         return { valid: false, message: 'Image block src and alt must be strings.' };
       }
+      if (!isUnset(attrs?.decorative) && typeof attrs.decorative !== 'boolean') {
+        return { valid: false, message: 'Image block decorative must be true or false.' };
+      }
       if (typeof attrs?.src === 'string' && !isSafeUrl(attrs.src)) {
         return { valid: false, message: 'Image block src must be an http(s) URL or a site path.' };
       }
@@ -181,9 +194,16 @@ function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }
     if (node.type === 'gallery' && !isUnset(attrs?.images)) {
       if (
         !Array.isArray(attrs.images) ||
-        attrs.images.some((img) => !isRecord(img) || typeof img.url !== 'string' || !isSafeUrl(img.url) || !isOptionalString(img.alt))
+        attrs.images.some(
+          (img) =>
+            !isRecord(img) ||
+            typeof img.url !== 'string' ||
+            !isSafeUrl(img.url) ||
+            !isOptionalString(img.alt) ||
+            (!isUnset(img.decorative) && typeof img.decorative !== 'boolean'),
+        )
       ) {
-        return { valid: false, message: 'Gallery images must be an array of { url: string, alt?: string }.' };
+        return { valid: false, message: 'Gallery images must be an array of { url: string, alt?: string, decorative?: boolean }.' };
       }
     }
 
