@@ -4077,3 +4077,17 @@ No migration: title/caption/description and the sha256 checksum live in
 - Consent wording: with `secrets:read` a secret's `hosts` list is described
   as binding the placeholder only (the plugin can read the raw value);
   `storage.delete` also accepts legacy keys with spaces so they can be freed.
+
+## 2026-12-28 — DB-matrix test fixes (pre-existing red on main)
+
+- The PostgreSQL/MySQL/MariaDB jobs were red on main with the same five
+  tests: media-library-v2 inserted into `site_settings (key, …)` unquoted
+  (`key` is reserved on MySQL/MariaDB — now quoted per dialect);
+  model-api-hardening read `sqlite_master` through the SQLite handle on
+  every engine (now branches: sqlite_master / pg_indexes /
+  information_schema.STATISTICS, still proving a non-unique sku index);
+  model-builder expected the length-guard message in the wrong order
+  ("longer than 255 … nothing was changed"; the guard says "nothing was
+  changed: … longer than 255 characters" — regex corrected, assertion not
+  loosened, guard unchanged).
+- Verified locally on SQLite; the server engines are proven by CI on this PR.

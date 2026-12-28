@@ -470,7 +470,7 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : '
       });
       expect(res.status, JSON.stringify(res.json)).toBe(409);
       expect(res.json.error!.code).toBe('SCHEMA_CHANGE_FAILED');
-      expect(res.json.error!.message).toMatch(/longer than 255 characters.*nothing was changed/);
+      expect(res.json.error!.message).toMatch(/nothing was changed.*longer than 255 characters/);
     }
     const after = (await send('GET', '/api/v1/schema/models/note')).json.data;
     expect(after.fields.map((f: { name: string }) => f.name)).toEqual(['body']);

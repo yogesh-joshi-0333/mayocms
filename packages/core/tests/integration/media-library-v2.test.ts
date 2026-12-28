@@ -10,6 +10,7 @@ import sharp from 'sharp';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { sqlFor } from '../../src/server/services/schema/model-service.js';
+import { dialectDdl } from '../../src/server/services/schema/model-ddl.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
 // Tasks 63/64/66: media usage, unused/duplicate filters, caption/title/description,
@@ -120,8 +121,10 @@ describe('media library v2 (63/64/66)', () => {
   });
 
   it('reports usage and filters unused / duplicate files', async () => {
-    const sql = sqlFor(getDatabase(process.env.DATABASE_PATH!));
-    await sql.run('INSERT INTO site_settings (key, value, is_public) VALUES (?, ?, 0)', ['logo_media_test', first.url]);
+    const conn = getDatabase(process.env.DATABASE_PATH!);
+    const sql = sqlFor(conn);
+    const q = dialectDdl(conn.dialect).quote; // `key` is reserved on MySQL/MariaDB
+    await sql.run(`INSERT INTO site_settings (${q('key')}, ${q('value')}, ${q('is_public')}) VALUES (?, ?, 0)`, ['logo_media_test', first.url]);
     const usage = await send('GET', `/api/v1/media/${first.id}/usage`);
     expect(usage.status).toBe(200);
     expect(usage.json.data.inUse).toBe(true);
@@ -204,15 +207,17 @@ describe('media library v2 (63/64/66)', () => {
     expect(stats.quotaBytes).toBeNull();
     expect(stats.remainingBytes).toBeNull();
 
-    const sql = sqlFor(getDatabase(process.env.DATABASE_PATH!));
-    await sql.run('INSERT INTO site_settings (key, value, is_public) VALUES (?, ?, 0)', ['media_quota_mb', '0.000001']);
+    const conn = getDatabase(process.env.DATABASE_PATH!);
+    const sql = sqlFor(conn);
+    const q = dialectDdl(conn.dialect).quote;
+    await sql.run(`INSERT INTO site_settings (${q('key')}, ${q('value')}, ${q('is_public')}) VALUES (?, ?, 0)`, ['media_quota_mb', '0.000001']);
     const over = await upload(await png(30, 30, 77), 'over-quota.png');
     expect(over.status).toBe(413);
     expect(over.json.error.code).toBe('MEDIA_QUOTA_EXCEEDED');
     const capped = (await send('GET', '/api/v1/media/stats')).json.data;
     expect(capped.quotaBytes).toBe(1);
     expect(capped.remainingBytes).toBe(0);
-    await sql.run("DELETE FROM site_settings WHERE key = 'media_quota_mb'");
+    await sql.run(`DELETE FROM site_settings WHERE ${q('key')} = 'media_quota_mb'`);
   });
 
   it('bulk delete reports a result per file, keeping in-use files', async () => {

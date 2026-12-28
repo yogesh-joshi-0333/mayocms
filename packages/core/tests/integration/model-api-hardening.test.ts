@@ -8,6 +8,7 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+import { sqlFor } from '../../src/server/services/schema/model-service.js';
 
 // Tasks 140/141/150/151/152 slice: model list filter operators and caps, sparse
 // fieldsets, ETag/If-Match, batch writes, date + multiselect fields, field
@@ -110,10 +111,24 @@ describe('model API hardening (filters, ETag, batch, new field kinds)', () => {
 
   it('a non-unique index is created for an indexed field and duplicates still fit', async () => {
     const conn = getDatabase();
-    const rows = conn.sqlite!.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'm_gadget'").all() as Array<{ name: string; sql: string | null }>;
-    const ix = rows.find((r) => r.name.includes('sku'));
-    expect(ix, JSON.stringify(rows)).toBeTruthy();
-    expect(ix!.sql ?? '').not.toMatch(/UNIQUE/i);
+    const sql = sqlFor(conn);
+    // Index catalogue differs per engine; every branch proves a non-unique sku index exists.
+    let ix: { name: string; unique: boolean } | undefined;
+    if (conn.dialect === 'sqlite') {
+      const rows = await sql.all("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'm_gadget'") as Array<{ name: string; sql: string | null }>;
+      const found = rows.find((r) => r.name.includes('sku'));
+      ix = found && { name: found.name, unique: /UNIQUE/i.test(found.sql ?? '') };
+    } else if (conn.dialect === 'postgres') {
+      const rows = await sql.all("SELECT indexname AS name, indexdef AS sql FROM pg_indexes WHERE tablename = 'm_gadget'") as Array<{ name: string; sql: string }>;
+      const found = rows.find((r) => r.name.includes('sku'));
+      ix = found && { name: found.name, unique: /UNIQUE/i.test(found.sql) };
+    } else {
+      const rows = await sql.all("SELECT INDEX_NAME AS name, NON_UNIQUE AS non_unique FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'm_gadget'") as Array<{ name: string; non_unique: number }>;
+      const found = rows.find((r) => r.name.includes('sku'));
+      ix = found && { name: found.name, unique: Number(found.non_unique) === 0 };
+    }
+    expect(ix, 'non-unique sku index').toBeTruthy();
+    expect(ix!.unique).toBe(false);
     expect(await names('/api/v1/models/gadget?sku=A1')).toEqual(['100% cotton', 'alpha']);
   });
 
