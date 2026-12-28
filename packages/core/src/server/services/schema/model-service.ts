@@ -397,7 +397,7 @@ async function refuseTooLongForKey(conn: DatabaseConnection, prev: ModelDefiniti
     if (long) {
       throw new SchemaError(
         'SCHEMA_CHANGE_FAILED',
-        `The database refused the change, nothing was changed: field "${n.name}" has values longer than ${MYSQL_KEY_LENGTH} characters, so it cannot be ${n.unique ? 'unique' : 'indexed'} on MySQL. Shorten those values first.`,
+        `The database refused the change: field "${n.name}" has values longer than ${MYSQL_KEY_LENGTH} characters, so it cannot be ${n.unique ? 'unique' : 'indexed'} on MySQL, and nothing was changed. Shorten those values first.`,
         409
       );
     }
