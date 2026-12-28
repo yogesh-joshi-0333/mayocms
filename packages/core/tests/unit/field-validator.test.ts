@@ -90,3 +90,33 @@ describe('TASK-302: Custom Field Validator', () => {
     expect(deserializeFieldValue('text', 'hello')).toBe('hello');
   });
 });
+
+describe('deeply nested JSON field values', () => {
+  const nest = (depth: number): Record<string, unknown> => {
+    let v: Record<string, unknown> = { leaf: true };
+    for (let i = 0; i < depth; i++) v = { a: v };
+    return v;
+  };
+  const def = (fieldType: string): CustomFieldDefinitionRow[] => [
+    {
+      id: 'f1',
+      postTypeId: 'cpt1',
+      fieldKey: 'data',
+      fieldLabel: 'Data',
+      fieldType,
+      isRequired: false,
+      optionsJson: null,
+      defaultValue: null,
+      sortOrder: 0,
+    } as CustomFieldDefinitionRow,
+  ];
+
+  it('rejects a deeply nested json value instead of overflowing in JSON.stringify', () => {
+    expect(validateCustomFields(def('json'), { data: nest(20_000) }).valid).toBe(false);
+    expect(validateCustomFields(def('json'), { data: nest(10) }).valid).toBe(true);
+  });
+
+  it('rejects deeply nested repeater items', () => {
+    expect(validateCustomFields(def('repeater'), { data: [nest(20_000)] }).valid).toBe(false);
+  });
+});

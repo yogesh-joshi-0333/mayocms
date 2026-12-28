@@ -35,18 +35,18 @@ export function extractPlainTextFromBlocks(contentBlocksJson: string): string {
   try {
     const blocks = JSON.parse(contentBlocksJson) as unknown[];
     const parts: string[] = [];
-    const walk = (node: unknown): void => {
-      if (!node || typeof node !== 'object') return;
+    // Iterative: stored blocks nested far beyond the validator cap must not overflow.
+    const stack: unknown[] = Array.isArray(blocks) ? [...blocks].reverse() : [];
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (!node || typeof node !== 'object') continue;
       const rec = node as Record<string, unknown>;
       if (typeof rec.text === 'string') {
         parts.push(rec.text);
       }
       if (Array.isArray(rec.content)) {
-        for (const child of rec.content) walk(child);
+        for (let i = rec.content.length - 1; i >= 0; i--) stack.push(rec.content[i]);
       }
-    };
-    if (Array.isArray(blocks)) {
-      for (const b of blocks) walk(b);
     }
     return parts.join(' ').replace(/\s+/g, ' ').trim();
   } catch {

@@ -3702,6 +3702,25 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   redirects/seo/locale suites pass (46 tests). Build ok, lint 0 errors
   (74 pre-existing warnings), typecheck 0 errors.
 
+## 2026-12-27: deeply nested content no longer overflows the stack
+
+- `validateContentBlocks` measured size with `JSON.stringify` before its depth
+  check, so a document nested ~20,000 levels threw `RangeError` instead of
+  being rejected. New `services/shared/json-size.ts` (`checkJsonSize`) measures
+  serialized chars/bytes iteratively with explicit stack, a 100-level JSON
+  depth cap, and circular/unsupported refusal; the 1.5 MB block cap, the
+  32-level block-tree cap, and `tooLarge` semantics are unchanged.
+- Same pattern fixed in neighbouring validators/sanitizers and stored-block
+  walks: design `project` checks (block validator and `PUT /design/templates`),
+  custom-field `json`/`repeater` values, design CSS `@media` nesting (capped
+  at 32), TipTap HTML rendering/plain-text (depth-capped/iterative),
+  WordPress editable-HTML conversion (too-deep blocks keep the placeholder),
+  search text extraction, link collection/replacement, revision block diff,
+  and the accessibility audit walk (including its table-header check).
+- Verified fail-first (each new deep-nesting test failed with `RangeError`
+  before the fix), then targeted unit tests, design/WP/revision integration
+  tests, `npm run build`, `npm run lint` (0 errors) and `npm run typecheck`.
+
 ## 2026-12-27: WP users paging, AI audit filter validation, list caps
 
 - `GET /wp-json/wp/v2/users` pages with `?per_page`/`?page` (default and at
@@ -3786,3 +3805,66 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   its visible "Search Ctrl K" text (axe label-content-name-mismatch,
   caught by the admin accessibility e2e). Palette focus/overlay not
   live-tested; plugin command registration remains a follow-up.
+
+## 2026-12-28: media library v2 — usage, duplicates, replace, quota, media:read (tasks 63/64/66)
+
+No migration: title/caption/description and the sha256 checksum live in
+`variants_json`, like the decorative flag.
+
+- `media:read` permission (seeded for super-admin/admin/editor/author/
+  contributor, added to older sites on first media request); browsing the
+  library accepts `media:read` or the old `posts:read` alias
+  (`requireAnyPermission`). Roles screen and permissions reference updated;
+  OpenAPI generator now reads `requireAnyPermission([...])`.
+- `GET /api/v1/media/:id/usage` lists referrers; list gains `unused=1`,
+  `duplicate=1` and `sort=newest|oldest|name|size`, and unknown
+  sort/type/date/boolean values answer 400. Search also matches
+  caption/title and treats `%`/`_` literally.
+- Uploads store a sha256 checksum; an identical later upload reports
+  `duplicateOf`. Stats add `unused`, `duplicateCopies`, `quotaBytes`,
+  `remainingBytes`.
+- `PATCH /api/v1/media/:id` accepts title/caption/description (empty clears
+  to null); admin shows a caption field, an "Only unused files" filter and a
+  duplicate note.
+- `POST /api/v1/media/:id/replace` swaps the file through the full upload
+  pipeline, keeping id, folder, alt text and words; a refused replacement
+  leaves the old file untouched.
+- Quota: `media_quota_mb` site setting caps the library; uploads/replace
+  over it answer 413 `MEDIA_QUOTA_EXCEEDED` (replace counts net). No
+  Settings UI for it yet.
+- Bulk delete returns per-file `results` (kept files carry `MEDIA_IN_USE`
+  referrers or `MEDIA_NOT_FOUND`) beside the old `deleted` count.
+- Tests: new `tests/integration/media-library-v2.test.ts` (8 tests, all
+  failed before, pass after). Related: media editing/folders/audio/resize,
+  s3 urls, access matrix, roles, openapi drift, permissions reference,
+  admin media units — 60 passed. Build, typecheck pass; lint 0 errors
+  (74 pre-existing warnings).
+- Still open in 63/64/66: media trash + purge, `media_usage` table/backfill
+  (scan-based usage instead), upload queue UI (progress/retry/cancel),
+  quota Settings field, editor pre-publish missing-alt list. Files uploaded
+  before this change have no checksum, so duplicates among them are not
+  flagged until replaced/re-uploaded.
+
+## 2026-12-28: broken-link report keeps earlier findings (task 68 follow-up)
+
+- A capped link-check run no longer drops broken links found by earlier
+  runs: findings stay in the report (with the current list of pages linking
+  to them) until the address is checked again or leaves the content, so
+  rotation past the per-run cap cannot make old broken links disappear.
+- A temporary error (rate limit, server error, network failure) on recheck
+  no longer downgrades a link already known to be broken or blocked; the
+  last definite verdict stands, with a note that the latest check hit a
+  temporary error. A link that answers again, or is removed from content,
+  leaves the report as before. Retained entries are normalised and
+  de-duplicated the same way checked addresses are, and the stored-report
+  reader now allows well over one run's worth of retained findings.
+- The Tools broken-links card says earlier findings stay listed until
+  rechecked when a run is capped.
+- Tests: 4 new cases in `tests/unit/link-checker.test.ts` (rotation
+  retention with refreshed page titles, temporary-error recheck, removal
+  from content, no resurrection/duplication; the first two failed before
+  the change). Targeted link-checker + admin card 22 pass; neighbours
+  rights-review, mcp-analysis, background-jobs, tools-export-text and
+  admin-input-labels-a11y 25 pass. Build ok, lint 0 errors (74
+  pre-existing warnings), typecheck clean, OpenAPI regen no diff.
+  Admin card browser click-through not tested.

@@ -21,3 +21,15 @@ describe('revision diff and limit', () => {
     expect(diffBlocks([{ t: 1 }, { t: 2 }], [{ t: 1 }]).map((d) => d.status)).toEqual(['unchanged', 'removed']);
   });
 });
+
+describe('deeply nested stored blocks', () => {
+  it('diffs without overflowing in JSON.stringify', () => {
+    const nest = (leaf: string): Record<string, unknown> => {
+      let v: Record<string, unknown> = { type: 'text', text: leaf };
+      for (let i = 0; i < 20_000; i++) v = { type: 'blockquote', content: [v] };
+      return v;
+    };
+    expect(diffBlocks([nest('x')], [nest('x')]).map((d) => d.status)).toEqual(['unchanged']);
+    expect(diffBlocks([nest('x')], [nest('y')]).map((d) => d.status)).toEqual(['changed']);
+  });
+});

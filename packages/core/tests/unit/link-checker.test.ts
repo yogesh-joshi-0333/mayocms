@@ -175,6 +175,72 @@ describe.skipIf(!onSqlite)('link report v2', () => {
     conn.close();
   });
 
+  it('keeps broken links from earlier capped runs until they are rechecked', async () => {
+    const conn = setup();
+    let deadStatus = 404;
+    const probe: ProbeFn = async (u) => ({ status: u.hostname === 'dead.example' ? deadStatus : 200 });
+    const first = await runExternalLinkCheck(conn.db, { probe, delayMs: 0, maxLinks: 1 });
+    expect(first.broken.map((b) => b.url)).toEqual(['https://dead.example/']);
+    // The next capped run only reaches the other address; the broken one was
+    // not rechecked, so it must stay in the report (with current page titles).
+    const raw = requireSqlite(conn);
+    raw.prepare("UPDATE posts SET title = 'One renamed' WHERE id = 'p1'").run();
+    const second = await runExternalLinkCheck(conn.db, { probe, delayMs: 0, maxLinks: 1 });
+    expect(second.checked).toBe(1);
+    expect(second.broken.map((b) => b.url)).toEqual(['https://dead.example/']);
+    expect(second.broken[0]?.posts).toEqual([{ id: 'p1', title: 'One renamed' }]);
+    expect((await getLinkReport(conn.db))?.broken.map((b) => b.url)).toEqual(['https://dead.example/']);
+    // Once rotation reaches it again and it works, it leaves the report.
+    deadStatus = 200;
+    const third = await runExternalLinkCheck(conn.db, { probe, delayMs: 0, maxLinks: 1 });
+    expect(third.broken).toEqual([]);
+    conn.close();
+  });
+
+  it('a temporary error on recheck does not clear a previously broken link', async () => {
+    const conn = setup();
+    let deadStatus = 404;
+    const probe: ProbeFn = async (u) => ({ status: u.hostname === 'dead.example' ? deadStatus : 200 });
+    const first = await runExternalLinkCheck(conn.db, { probe, delayMs: 0 });
+    expect(first.broken[0]?.status).toBe('broken');
+    deadStatus = 503;
+    const second = await runExternalLinkCheck(conn.db, { probe, delayMs: 0 });
+    expect(second.broken).toHaveLength(1);
+    expect(second.broken[0]?.url).toBe('https://dead.example/');
+    expect(second.broken[0]?.status).toBe('broken');
+    expect(second.broken[0]?.httpStatus).toBe(404);
+    expect(second.broken[0]?.detail).toContain('temporary');
+    conn.close();
+  });
+
+  it('drops a retained link once it is removed from content, even before recheck', async () => {
+    const conn = setup();
+    const probe: ProbeFn = async (u) => ({ status: u.hostname === 'dead.example' ? 404 : 200 });
+    const first = await runExternalLinkCheck(conn.db, { probe, delayMs: 0, maxLinks: 1 });
+    expect(first.broken.map((b) => b.url)).toEqual(['https://dead.example/']);
+    const raw = requireSqlite(conn);
+    raw.prepare("UPDATE posts SET content_blocks = ? WHERE id = 'p1'").run(doc('https://aaa.example/', '/no-such-page'));
+    const second = await runExternalLinkCheck(conn.db, { probe, delayMs: 0, maxLinks: 1 });
+    expect(second.broken.map((b) => b.url)).not.toContain('https://dead.example/');
+    conn.close();
+  });
+
+  it('retention never resurrects a working link or duplicates a finding', async () => {
+    const conn = setup();
+    const raw = requireSqlite(conn);
+    const entry = { url: 'https://dead.example/', status: 'broken', httpStatus: 404, posts: [] };
+    raw.prepare("INSERT OR REPLACE INTO site_settings (key, value) VALUES ('link_check_report', ?)").run(
+      JSON.stringify({
+        checkedAt: '2026-12-01T00:00:00.000Z', checked: 1, total: 2, truncated: true, nextOffset: 0,
+        broken: [entry, entry, { url: 'https://ok.example/y', status: 'ok', posts: [] }],
+      })
+    );
+    const probe: ProbeFn = async (u) => ({ status: u.hostname === 'dead.example' ? 404 : 200 });
+    const report = await runExternalLinkCheck(conn.db, { probe, delayMs: 0, maxLinks: 1 });
+    expect(report.broken.map((b) => b.url)).toEqual(['https://dead.example/']);
+    conn.close();
+  });
+
   it('replace matches the reported address against stored spellings', async () => {
     const conn = setup();
     // Report normalises https://dead.example to https://dead.example/ ; stored href has no slash.
@@ -208,5 +274,23 @@ describe.skipIf(!onSqlite)('link report v2', () => {
     raw.prepare("UPDATE background_jobs SET run_at = ? WHERE type = 'links:check'").run(new Date(Date.now() + 7 * 864e5).toISOString());
     expect(await enqueueLinkCheck(conn.db)).toBe(true);
     conn.close();
+  });
+});
+
+describe('deeply nested stored blocks', () => {
+  it('collects hrefs iteratively instead of overflowing the stack', async () => {
+    const { collectInternalHrefs } = await import('../../src/server/services/ai/mcp-analysis.js');
+    type N = { type: string; content?: N[]; marks?: Array<{ type: string; attrs: { href: string } }> };
+    let deep: N = { type: 'text', marks: [{ type: 'link', attrs: { href: '/deep' } }] };
+    for (let i = 0; i < 20_000; i++) deep = { type: 'blockquote', content: [deep] };
+    const hrefs: string[] = [];
+    collectInternalHrefs([deep], hrefs);
+    expect(hrefs).toEqual(['/deep']);
+  });
+
+  it('extracts search text from deeply nested blocks', async () => {
+    const { extractPlainTextFromBlocks } = await import('../../src/server/services/content/search-service.js');
+    const json = `${'{"type":"blockquote","content":['.repeat(20_000)}{"type":"text","text":"bottom"}${']}'.repeat(20_000)}`;
+    expect(extractPlainTextFromBlocks(`[${json}]`)).toBe('bottom');
   });
 });

@@ -82,3 +82,31 @@ export async function findMediaReferrers(
 
   return out.slice(0, limit);
 }
+
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * Every media id referenced anywhere findMediaReferrers looks, in one scan of each table
+ * (for the unused filter and stats, where asking per asset would repeat the scan).
+ * Stored files are named <id>.<ext>, so a reference contains the id.
+ */
+export async function findUsedMediaIds(db: MayoDB): Promise<Set<string>> {
+  const used = new Set<string>();
+  const scan = (value: string | null | undefined) => {
+    if (!value) return;
+    for (const m of value.matchAll(UUID_RE)) used.add(m[0].toLowerCase());
+  };
+  const postRows = await execAll(
+    db.select({ featured: posts.featuredImageId, og: posts.ogImage, blocks: posts.contentBlocks }).from(posts)
+  );
+  for (const p of postRows) {
+    if (p.featured) used.add(p.featured.toLowerCase());
+    scan(p.og);
+    scan(p.blocks);
+  }
+  const fieldRows = await execAll(db.select({ value: postCustomFields.fieldValue }).from(postCustomFields));
+  for (const f of fieldRows) scan(f.value);
+  const settingRows = await execAll(db.select({ value: siteSettings.value }).from(siteSettings));
+  for (const s of settingRows) scan(s.value);
+  return used;
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { blocksToHtml, type TipTapNode } from '../../src/server/services/content/tiptap-html.js';
+import { blocksToHtml, extractPlainText, renderInlineHtml, type TipTapNode } from '../../src/server/services/content/tiptap-html.js';
 
 // Scan A11: the server renderer (HTML themes, WP API, WordPress export) dropped every block it did not know.
 describe('blocksToHtml renders every editor block', () => {
@@ -52,5 +52,23 @@ describe('blocksToHtml renders every editor block', () => {
     expect(out).toContain('<pre><code>a &lt; b</code></pre>');
     expect(out).toContain('<hr />');
     expect(out).toContain('<ul class="ap-ul"><li>Item</li></ul>');
+  });
+});
+
+describe('deeply nested stored blocks', () => {
+  const deepList = (depth: number): TipTapNode => {
+    let node: TipTapNode = { type: 'paragraph', content: [{ type: 'text', text: 'bottom' }] };
+    for (let i = 0; i < depth; i++) {
+      node = { type: 'bulletList', content: [{ type: 'listItem', content: [node] }] };
+    }
+    return node;
+  };
+
+  it('renders and extracts text without overflowing the stack', () => {
+    const deep = deepList(20_000);
+    expect(() => blocksToHtml([deep])).not.toThrow();
+    expect(typeof blocksToHtml([deep])).toBe('string');
+    expect(() => renderInlineHtml([deep])).not.toThrow();
+    expect(extractPlainText(deep)).toBe('bottom');
   });
 });

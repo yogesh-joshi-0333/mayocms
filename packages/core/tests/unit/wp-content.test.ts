@@ -53,4 +53,15 @@ describe('WordPress content conversion', () => {
   it('survives broken and very deep HTML', () => {
     expect(() => fromEditableHtml(`${'<div>'.repeat(5000)}x<p <b></i></ul><li>`)).not.toThrow();
   });
+
+  it('survives stored blocks nested far beyond the validator limit', () => {
+    type N = { type: string; content?: N[] };
+    let deep: N = { type: 'paragraph', content: [{ type: 'text' }] };
+    for (let i = 0; i < 20_000; i++) {
+      deep = { type: 'bulletList', content: [{ type: 'listItem', content: [deep] }] };
+    }
+    // Too deep to describe as HTML: it travels as a placeholder, keeping the stored block.
+    expect(toEditableHtml([deep])).toBe('<!-- mayo:block 0 -->');
+    expect(() => fromEditableHtml('<p>new</p>', [deep])).not.toThrow();
+  });
 });

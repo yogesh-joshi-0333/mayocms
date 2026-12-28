@@ -54,6 +54,8 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<MediaAsset | null>(null);
   const [altDraft, setAltDraft] = useState('');
+  const [captionDraft, setCaptionDraft] = useState('');
+  const [unusedOnly, setUnusedOnly] = useState(false);
   const [savingAlt, setSavingAlt] = useState(false);
   const [focalDraft, setFocalDraft] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
   const [cropRatio, setCropRatio] = useState<'free' | '1:1' | '4:3' | '16:9'>('1:1');
@@ -75,7 +77,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
     setError(null);
     pageRef.current = 1;
     try {
-      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: 1 });
+      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: 1, unused: unusedOnly });
       setItems(result.items);
       setHasMore(result.hasMore);
     } catch (err) {
@@ -83,14 +85,14 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
     } finally {
       setLoading(false);
     }
-  }, [search, folder]);
+  }, [search, folder, unusedOnly]);
 
   /** The next page is added below the files already shown. */
   const loadMore = async () => {
     setLoadingMore(true);
     setError(null);
     try {
-      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: pageRef.current + 1 });
+      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: pageRef.current + 1, unused: unusedOnly });
       pageRef.current += 1;
       setItems((prev) => [...prev, ...result.items.filter((n) => !prev.some((p) => p.id === n.id))]);
       setHasMore(result.hasMore);
@@ -191,6 +193,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
         }
         setSelected(json.data);
         setAltDraft(json.data.altText ?? '');
+        setCaptionDraft(json.data.caption ?? '');
       }
       await Promise.all([loadMedia(), loadFolders()]);
     } catch (err) {
@@ -227,6 +230,18 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
     }
   };
 
+  const handleSaveCaption = async () => {
+    if (!selected) return;
+    setError(null);
+    const result = await patchMediaAsset(selected.id, { caption: captionDraft }, 'Failed to save the caption.');
+    if ('error' in result) {
+      setError(result.error);
+      return;
+    }
+    setSelected(result.asset);
+    await loadMedia();
+  };
+
   const handleDecorative = async (decorative: boolean) => {
     if (!selected) return;
     setError(null);
@@ -237,6 +252,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
     }
     setSelected(result.asset);
     setAltDraft(result.asset.altText ?? '');
+    setCaptionDraft(result.asset.caption ?? '');
     await loadMedia();
   };
 
@@ -311,6 +327,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
       }
       setSelected(json.data.asset);
       setAltDraft(json.data.asset.altText ?? '');
+      setCaptionDraft(json.data.asset.caption ?? '');
       await loadMedia();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to crop image.');
@@ -400,6 +417,10 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1.5 text-xs text-slate-300">
+          <input type="checkbox" checked={unusedOnly} onChange={(e) => { setUnusedOnly(e.target.checked); setBulkIds([]); }} />
+          Only unused files
+        </label>
         <label htmlFor="media-folder" className="text-xs font-medium text-slate-300">Folder</label>
         <select
           id="media-folder"
@@ -465,6 +486,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
                       onClick={() => {
                         setSelected(asset);
                         setAltDraft(asset.altText ?? '');
+                        setCaptionDraft(asset.caption ?? '');
                         setFocalDraft(asset.focalPoint ?? { x: 0.5, y: 0.5 });
                       }}
                       className={`group relative w-full aspect-square rounded-md overflow-hidden border text-left transition bg-slate-900 ${
@@ -640,6 +662,25 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
                 saving={savingAlt}
                 onSave={() => void handleSaveAlt()}
               />
+              <div className="space-y-1.5">
+                <label htmlFor="media-caption" className="block text-xs font-medium text-slate-300">Caption</label>
+                <div className="flex gap-2">
+                  <input
+                    id="media-caption"
+                    type="text"
+                    value={captionDraft}
+                    onChange={(e) => setCaptionDraft(e.target.value)}
+                    placeholder="Words shown under the picture..."
+                    className="flex-1 px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                  />
+                  <button type="button" onClick={() => void handleSaveCaption()} className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-100">
+                    Save
+                  </button>
+                </div>
+              </div>
+              {selected.duplicateOf && (
+                <p className="text-xs text-amber-300">This file is an exact copy of another file in the library.</p>
+              )}
               {selected.mimeType.startsWith('image/') && (
                 <label className="flex items-start gap-2 text-xs text-slate-300">
                   <input

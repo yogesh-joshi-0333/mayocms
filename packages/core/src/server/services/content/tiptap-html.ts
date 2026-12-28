@@ -11,10 +11,26 @@ export interface TipTapNode {
   marks?: Array<{ type: string; attrs?: Record<string, unknown> }>;
 }
 
+/**
+ * Deepest block nesting the renderers follow. Stored blocks passed the validator's
+ * 32-level cap, but legacy or imported rows may be far deeper; past this depth the
+ * rest is dropped instead of overflowing the stack.
+ */
+const MAX_RENDER_DEPTH = 100;
+
 export function extractPlainText(node: TipTapNode): string {
-  if (typeof node.text === 'string') return node.text;
-  if (!Array.isArray(node.content)) return '';
-  return node.content.map(extractPlainText).join('');
+  // Iterative: a stored document nested tens of thousands of levels must not overflow.
+  const parts: string[] = [];
+  const stack: TipTapNode[] = node ? [node] : [];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (typeof current.text === 'string') {
+      parts.push(current.text);
+    } else if (Array.isArray(current.content)) {
+      for (let i = current.content.length - 1; i >= 0; i--) stack.push(current.content[i]!);
+    }
+  }
+  return parts.join('');
 }
 
 export function escapeHtml(raw: string): string {
@@ -44,23 +60,32 @@ export function sanitizeHref(raw: string): string {
 }
 
 export function renderListItemHtml(item: TipTapNode): string {
+  return renderListItemAt(item, 0);
+}
+
+function renderListItemAt(item: TipTapNode, depth: number): string {
+  if (depth > MAX_RENDER_DEPTH) return '';
   if (!Array.isArray(item.content)) return escapeHtml(extractPlainText(item));
   return item.content
     .map((child) => {
-      if (child.type === 'paragraph') return renderInlineHtml(child.content);
+      if (child.type === 'paragraph') return renderInlineAt(child.content, depth + 1);
       if (child.type === 'bulletList') {
-        return `<ul class="ap-ul">${(child.content ?? []).map((li) => `<li>${renderListItemHtml(li)}</li>`).join('')}</ul>`;
+        return `<ul class="ap-ul">${(child.content ?? []).map((li) => `<li>${renderListItemAt(li, depth + 1)}</li>`).join('')}</ul>`;
       }
       if (child.type === 'orderedList') {
-        return `<ol class="ap-ol">${(child.content ?? []).map((li) => `<li>${renderListItemHtml(li)}</li>`).join('')}</ol>`;
+        return `<ol class="ap-ol">${(child.content ?? []).map((li) => `<li>${renderListItemAt(li, depth + 1)}</li>`).join('')}</ol>`;
       }
-      return renderInlineHtml([child]);
+      return renderInlineAt([child], depth + 1);
     })
     .join('');
 }
 
 export function renderInlineHtml(nodes?: TipTapNode[]): string {
-  if (!Array.isArray(nodes)) return '';
+  return renderInlineAt(nodes, 0);
+}
+
+function renderInlineAt(nodes: TipTapNode[] | undefined, depth: number): string {
+  if (!Array.isArray(nodes) || depth > MAX_RENDER_DEPTH) return '';
   return nodes
     .map((node) => {
       if (node.type === 'hardBreak') return '<br />';
@@ -81,14 +106,14 @@ export function renderInlineHtml(nodes?: TipTapNode[]): string {
         return html;
       }
       if (Array.isArray(node.content)) {
-        if (node.type === 'paragraph') return renderInlineHtml(node.content);
+        if (node.type === 'paragraph') return renderInlineAt(node.content, depth + 1);
         if (node.type === 'bulletList') {
-          return `<ul class="ap-ul">${node.content.map((li) => `<li>${renderListItemHtml(li)}</li>`).join('')}</ul>`;
+          return `<ul class="ap-ul">${node.content.map((li) => `<li>${renderListItemAt(li, depth + 1)}</li>`).join('')}</ul>`;
         }
         if (node.type === 'orderedList') {
-          return `<ol class="ap-ol">${node.content.map((li) => `<li>${renderListItemHtml(li)}</li>`).join('')}</ol>`;
+          return `<ol class="ap-ol">${node.content.map((li) => `<li>${renderListItemAt(li, depth + 1)}</li>`).join('')}</ol>`;
         }
-        return renderInlineHtml(node.content);
+        return renderInlineAt(node.content, depth + 1);
       }
       return '';
     })
@@ -100,11 +125,11 @@ function spanAttr(name: string, value: unknown): string {
   return Number.isInteger(n) && n > 1 && n <= 20 ? ` ${name}="${n}"` : '';
 }
 
-function renderCellContent(cell: TipTapNode): string {
+function renderCellContent(cell: TipTapNode, depth: number): string {
   const content = Array.isArray(cell.content) ? cell.content : [];
   // A single paragraph (what the editor writes) renders inline, without a <p> wrapper.
-  if (content.length === 1 && content[0]?.type === 'paragraph') return renderInlineHtml(content[0].content);
-  return blocksToHtml(content);
+  if (content.length === 1 && content[0]?.type === 'paragraph') return renderInlineAt(content[0].content, depth + 1);
+  return blocksToHtmlAt(content, depth + 1);
 }
 
 /**
@@ -112,6 +137,11 @@ function renderCellContent(cell: TipTapNode): string {
  * becomes `<thead>` with `scope="col"`; header cells in other rows get `scope="row"`.
  */
 export function renderTableHtml(table: TipTapNode): string {
+  return renderTableAt(table, 0);
+}
+
+function renderTableAt(table: TipTapNode, depth: number): string {
+  if (depth > MAX_RENDER_DEPTH) return '';
   const rows = (Array.isArray(table.content) ? table.content : []).filter((r) => r.type === 'tableRow');
   const cellsOf = (row: TipTapNode) =>
     (Array.isArray(row.content) ? row.content : []).filter((c) => c.type === 'tableCell' || c.type === 'tableHeader');
@@ -124,7 +154,7 @@ export function renderTableHtml(table: TipTapNode): string {
         const tag = cell.type === 'tableHeader' ? 'th' : 'td';
         const scope = tag === 'th' ? ` scope="${inHead ? 'col' : 'row'}"` : '';
         const spans = spanAttr('colspan', cell.attrs?.colspan) + spanAttr('rowspan', cell.attrs?.rowspan);
-        return `<${tag}${scope}${spans}>${renderCellContent(cell)}</${tag}>`;
+        return `<${tag}${scope}${spans}>${renderCellContent(cell, depth + 1)}</${tag}>`;
       })
       .join('') +
     '</tr>';
@@ -189,6 +219,11 @@ export function serverRenderedBlock(html: string): TipTapNode {
 }
 
 export function renderLayoutBlockHtml(b: TipTapNode): string | null {
+  return renderLayoutBlockAt(b, 0);
+}
+
+function renderLayoutBlockAt(b: TipTapNode, depth: number): string | null {
+  if (depth > MAX_RENDER_DEPTH) return '';
   const done = b && typeof b === 'object' ? serverRendered.get(b) : undefined;
   if (done !== undefined) return done;
   const attrs = b.attrs;
@@ -221,7 +256,7 @@ export function renderLayoutBlockHtml(b: TipTapNode): string | null {
     }
     case 'callout': {
       const variant = attrs?.variant === 'warning' || attrs?.variant === 'success' ? attrs.variant : 'info';
-      return `<aside class="mayo-callout mayo-callout-${variant}"><p>${renderInlineHtml(b.content)}</p></aside>`;
+      return `<aside class="mayo-callout mayo-callout-${variant}"><p>${renderInlineAt(b.content, depth + 1)}</p></aside>`;
     }
     case 'codeBlock':
       return `<pre><code>${escapeHtml(extractPlainText(b))}</code></pre>`;
@@ -237,26 +272,35 @@ export function blocksToHtml(contentBlocks: string | TipTapNode[]): string {
   try {
     const blocks = (typeof contentBlocks === 'string' ? JSON.parse(contentBlocks) : contentBlocks) as TipTapNode[];
     if (!Array.isArray(blocks)) return '';
+    return blocksToHtmlAt(blocks, 0);
+  } catch {
+    return '';
+  }
+}
+
+function blocksToHtmlAt(blocks: TipTapNode[], depth: number): string {
+  if (depth > MAX_RENDER_DEPTH) return '';
+  try {
     return blocks
       .map((b) => {
         if (b.type === 'heading') {
           const lvl = Math.min(Math.max(Number(b.attrs?.level ?? 2), 1), 6);
-          return `<h${lvl}>${renderInlineHtml(b.content)}</h${lvl}>`;
+          return `<h${lvl}>${renderInlineAt(b.content, depth + 1)}</h${lvl}>`;
         }
         if (b.type === 'paragraph') {
-          return `<p>${renderInlineHtml(b.content)}</p>`;
+          return `<p>${renderInlineAt(b.content, depth + 1)}</p>`;
         }
         if (b.type === 'blockquote') {
-          return `<blockquote>${renderInlineHtml(b.content)}</blockquote>`;
+          return `<blockquote>${renderInlineAt(b.content, depth + 1)}</blockquote>`;
         }
-        if (b.type === 'table') return renderTableHtml(b);
-        const layout = renderLayoutBlockHtml(b);
+        if (b.type === 'table') return renderTableAt(b, depth + 1);
+        const layout = renderLayoutBlockAt(b, depth + 1);
         if (layout !== null) return layout;
         if (b.type === 'design') return renderDesignBlock(b.attrs as DesignBlockAttrs);
         if (b.type === 'pluginForm') return renderPluginForm(b.attrs);
         // Plugin output (shortcodes, the_content filters): always through the plugin allowlist.
         if (b.type === 'rawHtml') return `<div class="mayo-plugin-html">${sanitizePluginHtml(String(b.attrs?.html ?? ''), { images: true })}</div>`;
-        return renderInlineHtml([b]);
+        return renderInlineAt([b], depth + 1);
       })
       .join('\n');
   } catch {

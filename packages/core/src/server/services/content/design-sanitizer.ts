@@ -235,7 +235,11 @@ export function sanitizeDesignCss(css: string, scopeId: string): string {
   return scopeBlock(s, scope).replace(/</g, '');
 }
 
-function scopeBlock(css: string, scope: string): string {
+/** Deepest @media/@supports/@container nesting kept; deeper rules are dropped, not recursed into. */
+const MAX_CSS_NESTING = 32;
+
+function scopeBlock(css: string, scope: string, depth = 0): string {
+  if (depth > MAX_CSS_NESTING) return '';
   const out: string[] = [];
   let i = 0;
   while (i < css.length) {
@@ -257,7 +261,7 @@ function scopeBlock(css: string, scope: string): string {
       if (at.startsWith('@media') || at.startsWith('@supports') || at.startsWith('@container')) {
         // Conditions only: letters, digits, spaces and ( ) : , . % / - (no markup, braces or `;`).
         if (!/^@[a-z-]+[a-z0-9\s():,.%/-]*$/i.test(head) || /expression|javascript/i.test(head)) continue;
-        const inner = scopeBlock(body, scope);
+        const inner = scopeBlock(body, scope, depth + 1);
         if (inner) out.push(`${head} {\n${inner}\n}`);
       } else if (at.startsWith('@keyframes') || at.startsWith('@-webkit-keyframes')) {
         if (!/^@(-webkit-)?keyframes\s+[a-zA-Z0-9_-]+$/.test(head)) continue;

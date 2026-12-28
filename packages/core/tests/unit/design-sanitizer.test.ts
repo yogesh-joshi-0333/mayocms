@@ -163,6 +163,12 @@ describe('design CSS can never close its <style> element', () => {
   it('keeps normal media queries', () => {
     expect(sanitizeDesignCss('@media (max-width: 600px) { .a { padding: 8px } }', 'x')).toBe('@media (max-width: 600px) {\n.mayo-design-x .a { padding: 8px }\n}');
   });
+
+  it('survives @media nested tens of thousands of levels deep', () => {
+    const css = `${'@media (min-width: 1px) { '.repeat(20_000)}.a { color: red }${' }'.repeat(20_000)}`;
+    expect(() => sanitizeDesignCss(css, 'x')).not.toThrow();
+    expect(typeof sanitizeDesignCss(css, 'x')).toBe('string');
+  });
 });
 
 describe('link and image URL checks', () => {

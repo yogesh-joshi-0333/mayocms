@@ -152,26 +152,25 @@ export async function runUnusedMedia(db: MayoDB) {
 }
 
 export function collectInternalHrefs(node: unknown, out: string[]): void {
-  if (!node || typeof node !== 'object') return;
-  if (Array.isArray(node)) {
-    for (const item of node) collectInternalHrefs(item, out);
-    return;
+  // Iterative: stored blocks nested far beyond the validator cap must not overflow.
+  const stack: unknown[] = [node];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || typeof current !== 'object') continue;
+    if (Array.isArray(current)) {
+      for (let i = current.length - 1; i >= 0; i--) stack.push(current[i]);
+      continue;
+    }
+    const rec = current as Record<string, unknown>;
+    const key = rec.type === 'link' ? 'href' : rec.type === 'hero' ? 'ctaUrl' : rec.type === 'button' ? 'url' : null;
+    if (key && rec.attrs && typeof rec.attrs === 'object') {
+      const href = (rec.attrs as Record<string, unknown>)[key];
+      if (typeof href === 'string') out.push(href);
+    }
+    // Content is pushed first so marks are visited before it, as the recursive walk did.
+    if (Array.isArray(rec.content)) stack.push(rec.content);
+    if (Array.isArray(rec.marks)) stack.push(rec.marks);
   }
-  const rec = node as Record<string, unknown>;
-  if (rec.type === 'link' && rec.attrs && typeof rec.attrs === 'object') {
-    const href = (rec.attrs as Record<string, unknown>).href;
-    if (typeof href === 'string') out.push(href);
-  }
-  if (rec.type === 'hero' && rec.attrs && typeof rec.attrs === 'object') {
-    const href = (rec.attrs as Record<string, unknown>).ctaUrl;
-    if (typeof href === 'string') out.push(href);
-  }
-  if (rec.type === 'button' && rec.attrs && typeof rec.attrs === 'object') {
-    const href = (rec.attrs as Record<string, unknown>).url;
-    if (typeof href === 'string') out.push(href);
-  }
-  if (Array.isArray(rec.marks)) collectInternalHrefs(rec.marks, out);
-  if (Array.isArray(rec.content)) collectInternalHrefs(rec.content, out);
 }
 
 // Paths served outside the theme router (see app.ts and the public auth pages).

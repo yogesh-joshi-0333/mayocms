@@ -162,8 +162,22 @@ function linkHref(node: TipTapNode): string | null {
   return mark ? String(mark.attrs?.href ?? '') : null;
 }
 
-function walk(nodes: TipTapNode[] | undefined, st: WalkState): void {
-  if (!Array.isArray(nodes)) return;
+/** True when any descendant node has this type; iterative, so deep stored blocks cannot overflow. */
+function hasDescendantType(nodes: TipTapNode[] | undefined, type: string): boolean {
+  const stack: unknown[] = Array.isArray(nodes) ? [...nodes] : [];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (!node || typeof node !== 'object') continue;
+    const rec = node as TipTapNode;
+    if (rec.type === type) return true;
+    if (Array.isArray(rec.content)) stack.push(...rec.content);
+  }
+  return false;
+}
+
+function walk(nodes: TipTapNode[] | undefined, st: WalkState, depth = 0): void {
+  // Stored blocks passed the validator's 32-level cap; legacy rows may be far deeper.
+  if (!Array.isArray(nodes) || depth > 100) return;
   // Consecutive text nodes with the same link mark are one link (bold/italic split the text).
   let run: { href: string; text: string } | null = null;
   const flush = () => {
@@ -218,7 +232,7 @@ function walk(nodes: TipTapNode[] | undefined, st: WalkState): void {
         break;
       }
       case 'table': {
-        if (!JSON.stringify(node.content ?? []).includes('"tableHeader"')) {
+        if (!hasDescendantType(node.content, 'tableHeader')) {
           st.issues.push(issue('table-headers', 'Table has no header cells.', 'Turn the first row (or column) into a header row in the editor.'));
         }
         break;
@@ -239,7 +253,7 @@ function walk(nodes: TipTapNode[] | undefined, st: WalkState): void {
         break;
       }
     }
-    if (node.type !== 'table') walk(node.content, st);
+    if (node.type !== 'table') walk(node.content, st, depth + 1);
   }
   flush();
 }
