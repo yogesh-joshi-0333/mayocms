@@ -3567,6 +3567,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
 ## 2026-12-28: hierarchy and reference integrity (task 61 leftovers, no migration)
 
 - Terms: listing an unknown taxonomy is 404 `TAXONOMY_NOT_FOUND` (was an
@@ -3590,3 +3591,25 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Still open in task 61: `posts.parent_id` FK + `menu_order`/drag reorder
   and the taxonomy UI — both need a migration or browser work, so they
   were left for their own batch. WP-v2 parent writes were not changed.
+
+## 2026-12-28: broken-link check finished (admin screen + report hardening)
+
+- Tools now has a "Broken links" card (`admin/components/BrokenLinksCard.tsx`):
+  last report, check now, outside and inside broken links with the pages they
+  are on, and replace-everywhere with a page preview before applying.
+- The weekly report also carries broken inside links (the existing internal
+  checker), the total outside addresses, and a rotating start offset so capped
+  runs eventually reach every address. Old/malformed stored reports read safely.
+- Private, loopback, localhost and `.local` addresses (including redirect
+  targets) are never handed to the probe; credentials are stripped from checked
+  and stored addresses; 408/425/429/5xx read as temporary, not broken; redirect
+  loops are named as loops.
+- Replace matches the reported address against stored spellings (trailing
+  slash/fragment differences), refuses unsafe targets (`//host`, credentials,
+  other schemes, same address), is audited (`content.links_replaced`, counts
+  only), and a check is not queued twice while one is due or running (a future
+  weekly job does not block a manual run).
+- Tests: `tests/unit/link-checker.test.ts` (16), `tests/unit/admin-broken-links-card.test.tsx`
+  (2), `tests/integration/rights-review.test.ts` (6) pass; build, lint
+  (0 errors, 74 pre-existing warnings) and typecheck pass. The admin card was
+  not clicked through in a browser.
