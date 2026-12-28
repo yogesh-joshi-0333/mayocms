@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runCli } from '../../src/server/cli.js';
+import { CLI_COMMANDS, CliError, runCli } from '../../src/server/cli.js';
 import { getMayoVersion } from '../../src/server/config/version.js';
 
 describe('CLI v2 (#37)', () => {
@@ -30,6 +30,105 @@ describe('CLI v2 (#37)', () => {
       expect(report.checks.find((c: { name: string }) => c.name === 'database').status).toBe(process.env.DATABASE_URL ? 'ok' : 'warn'); // the database suites have a server
       expect(report.ok).toBe(true);
       expect(process.exitCode).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('unknown flag exits 2 and names the flag and command (#185)', async () => {
+    const err = await runCli(['db:status', '--bogus']).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CliError);
+    expect((err as CliError).exitCode).toBe(2);
+    expect((err as Error).message).toContain('--bogus');
+    expect((err as Error).message).toContain('db:status');
+    await expect(runCli(['make:view', 'x', '-z'])).rejects.toMatchObject({ exitCode: 2 });
+  });
+
+  it('missing flag value and boolean flag with a value exit 2', async () => {
+    await expect(runCli(['start', '--port'])).rejects.toMatchObject({ exitCode: 2 });
+    await expect(runCli(['db:seed', '--force=true'])).rejects.toMatchObject({ exitCode: 2 });
+    await expect(runCli(['marketplace:sign', 'x.zip', '--key'])).rejects.toMatchObject({ exitCode: 2 });
+  });
+
+  it('unknown command exits 2 and suggests the closest command', async () => {
+    const err = await runCli(['db:statsu']).catch((e: unknown) => e);
+    expect(err).toMatchObject({ exitCode: 2 });
+    expect((err as Error).message).toContain("Unknown command 'db:statsu'");
+    expect((err as Error).message).toContain('db:status');
+  });
+
+  it('every registered command has help, and help <command> works', async () => {
+    for (const name of Object.keys(CLI_COMMANDS)) {
+      expect(await runCli([name, '--help']), name).toContain(name);
+    }
+    expect(await runCli(['help', 'backup:restore'])).toContain('backup:restore');
+    expect(await runCli(['--help'])).toContain('Exit codes');
+  });
+
+  it.each([
+    ['backup:restore', 'x.db'],
+    ['backup:bundle-restore', 'some-folder'],
+    ['db:rollback'],
+    ['db:switch', '--to', 'sqlite'],
+    ['update'],
+    ['update:rollback', 'snap1'],
+  ])('destructive %s needs --yes in a non-TTY (exit 4)', async (...argv: string[]) => {
+    const err = await runCli(argv, { isTTY: false }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CliError);
+    expect((err as CliError).exitCode).toBe(4);
+    expect((err as Error).message).toContain('--yes');
+  });
+
+  it('destructive commands ask in a TTY; declining exits 4, accepting proceeds', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-cli-yes-'));
+    try {
+      const opts = { baseDir: dir, dbPath: join(dir, 'data', 'mayo.db'), isTTY: true };
+      await expect(runCli(['backup:restore', 'x.db'], { ...opts, confirm: async () => false })).rejects.toMatchObject({ exitCode: 4 });
+      // Accepted: the gate passes and the restore itself fails (no such backup), not exit 4.
+      const err = await runCli(['backup:restore', 'x.db'], { ...opts, confirm: async () => true }).catch((e: unknown) => e);
+      expect((err as CliError).exitCode).not.toBe(4);
+      // --yes skips the question even in a TTY.
+      const err2 = await runCli(['backup:restore', 'x.db', '--yes'], { ...opts, confirm: async () => { throw new Error('must not ask'); } }).catch((e: unknown) => e);
+      expect((err2 as Error).message).not.toContain('must not ask');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('db:switch --dry-run is not destructive and needs no --yes', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-cli-dry-'));
+    try {
+      const out = await runCli(['db:switch', '--to', 'sqlite', '--path', 'data/other.db', '--dry-run'], {
+        baseDir: dir, dbPath: join(dir, 'data', 'mayo.db'), isTTY: false,
+      }).catch((e: Error) => e.message);
+      expect(out).not.toContain('--yes');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('backup:list and update:status speak --json', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-cli-json-'));
+    try {
+      expect(JSON.parse(await runCli(['backup:list', '--json'], { baseDir: dir }))).toEqual({ backups: [] });
+      const status = JSON.parse(await runCli(['update:status', '--json'], { baseDir: dir }));
+      expect(status.version).toBe(getMayoVersion());
+      expect(status.state.status).toBeDefined();
+      expect(Array.isArray(status.snapshots)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('db:status --json reports pending migrations and sets exit code 1', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-cli-status-'));
+    try {
+      const report = JSON.parse(await runCli(['db:status', '--json'], { baseDir: dir, dbPath: join(dir, 'data', 'mayo.db') }));
+      if (!process.env.DATABASE_URL) {
+        expect(report.upToDate).toBe(false);
+        expect(report.pending.length).toBeGreaterThan(0);
+        expect(process.exitCode).toBe(1);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -256,7 +256,7 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
 
     const outList = await runCli(['backup:list'], { baseDir: tempBaseDir, dbPath });
     expect(outList).toContain(name);
-    expect(await runCli(['backup:restore', name], { baseDir: tempBaseDir, dbPath })).toBe(`Restored database from ${name}`);
+    expect(await runCli(['backup:restore', name, '--yes'], { baseDir: tempBaseDir, dbPath })).toBe(`Restored database from ${name}`);
     expect((await listAudit(getDatabase(dbPath).db, { newest: true, limit: 1 }))[0]).toMatchObject({ action: 'backup.restored', targetId: name, actorId: null });
   });
 });

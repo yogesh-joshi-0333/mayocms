@@ -58,11 +58,11 @@ describe('mayo update commands', () => {
   });
 
   it('update refuses a site that is not a package install, before touching anything', async () => {
-    await expect(run(['update'])).rejects.toThrow(/git pull/);
+    await expect(run(['update', '--yes'])).rejects.toThrow(/git pull/);
   });
 
   it('update:rollback needs a snapshot name and rejects unknown ones', async () => {
     await expect(run(['update:rollback'])).rejects.toThrow(/Usage/);
-    await expect(run(['update:rollback', '../x'])).rejects.toThrow(/no longer available/);
+    await expect(run(['update:rollback', '../x', '--yes'])).rejects.toThrow(/no longer available/);
   });
 });

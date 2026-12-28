@@ -3567,3 +3567,26 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: CLI framework v2 finished (#37 / task 185)
+
+- One registry (`CLI_COMMANDS` in `server/cli.ts`) names every command and
+  its flags; validation runs through `node:util` parseArgs before dispatch.
+  Unknown command (with a did-you-mean), unknown flag, missing flag value
+  and a value on a boolean flag exit 2 naming the problem; `plugin:run`
+  arguments pass through unchecked (they belong to the plugin).
+- Destructive commands (`backup:restore`, `backup:bundle-restore`,
+  `db:rollback`, `db:switch` without `--dry-run`, `update`,
+  `update:rollback`) ask `[y/N]` in a terminal and need `--yes` without
+  one (exit 4, nothing changed). Scripts that called them must add `--yes`.
+- `mayo help [<command>]`, exit-code list in `--help`, and `--json` for
+  `db:status` (exit 1 while migrations are pending), `backup:list` and
+  `update:status`. Every registered command must have a help line (test).
+- Tests: `tests/unit/cli-v2.test.ts` (17, fail-first: 13 failed before);
+  existing destructive-command tests now pass `--yes`. Build, lint
+  (0 errors, 74 pre-existing warnings) and typecheck pass; built CLI
+  smoke-checked for exit codes 2/4/0. Docs: developer-guide §3 and the
+  site CLI reference.
+- Left: task 194 generators (`make:job/policy/test/block/command`) still
+  open — there are no site-folder loaders for jobs/policies/blocks/
+  commands yet, so generators alone would create files nothing runs.
