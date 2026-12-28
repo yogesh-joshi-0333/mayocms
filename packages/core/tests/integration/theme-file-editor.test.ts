@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
@@ -266,5 +266,19 @@ describe('theme file editor', () => {
     } finally {
       delete process.env.MAYO_DISABLE_FILE_EDIT;
     }
+  });
+
+  it('lists at most the newest 500 backups of one file', async () => {
+    const dir = join(siteDir, 'data', 'theme-edits', 'editable');
+    const stamp = (i: number) =>
+      new Date(Date.UTC(2030, 0, 1) + i * 60_000).toISOString().replace(/:/g, '-').replace('.', '-');
+    for (let i = 0; i < 505; i++) writeFileSync(join(dir, `${stamp(i)}__index.html`), 'x');
+    const list = await call('owner', 'GET', '/api/v1/themes/editable/files/backups?path=index.html');
+    expect(list.status).toBe(200);
+    const items = list.json?.data.items as Array<{ id: string }>;
+    expect(items).toHaveLength(500);
+    expect(items[0]?.id).toBe(`${stamp(504)}__index.html`);
+    expect(items.map((b) => b.id)).toContain(`${stamp(5)}__index.html`);
+    expect(items.map((b) => b.id)).not.toContain(`${stamp(4)}__index.html`);
   });
 });

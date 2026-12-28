@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { getPostTypeBySlug, listPostTypes } from '../services/schema/schema-service.js';
-import { and, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
 import { getEnvConfig } from '../config/env.js';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
@@ -331,15 +331,22 @@ export function wpJsonRouter(): Router {
     });
   });
 
-  // Users
+  // Users, paged like terms/posts (?per_page= default and at most 100, ?page=), with X-WP-Total headers.
   v2.get('/users', optionalAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const caller = req.userSession?.user;
     const canManageUsers =
       Boolean(caller) &&
       (caller!.roleId === 'super-admin' || caller!.permissions.includes('users:manage'));
+    const perPage = Math.min(Math.max(Math.trunc(Number(req.query.per_page ?? 100)) || 100, 1), 100);
+    const page = Math.max(Math.trunc(Number(req.query.page ?? 1)) || 1, 1);
+    const setTotalHeaders = (total: number) => {
+      res.setHeader('X-WP-Total', String(total));
+      res.setHeader('X-WP-TotalPages', String(Math.max(Math.ceil(total / perPage), 1)));
+    };
 
     if (canManageUsers) {
+      const countRow = await execGet(db.select({ c: sql<number>`count(*)` }).from(users));
       const rows = await execAll(
         db
           .select({
@@ -349,7 +356,11 @@ export function wpJsonRouter(): Router {
             roleId: users.roleId,
           })
           .from(users)
+          .orderBy(asc(users.wpId), asc(users.id))
+          .limit(perPage)
+          .offset((page - 1) * perPage)
       );
+      setTotalHeaders(Number(countRow?.c ?? 0));
       res.status(200).json(
         rows.map((u) => ({
           id: u.wpId ?? 0,
@@ -361,29 +372,29 @@ export function wpJsonRouter(): Router {
       return;
     }
 
-    const publishedAuthorRows = await execAll(
+    // Published authors only, counted and paged in SQL (the join can repeat an author, hence DISTINCT).
+    const publishedAuthors = () =>
       db
-        .selectDistinct({ authorId: posts.authorId })
-        .from(posts)
+        .selectDistinct({ id: users.id, wpId: users.wpId, displayName: users.displayName })
+        .from(users)
+        .innerJoin(posts, eq(posts.authorId, users.id))
+        .where(eq(posts.status, 'published'));
+    const countRow = await execGet(
+      db
+        .select({ c: sql<number>`count(distinct ${users.id})` })
+        .from(users)
+        .innerJoin(posts, eq(posts.authorId, users.id))
         .where(eq(posts.status, 'published'))
     );
-    const authorIds = publishedAuthorRows.map((r) => r.authorId);
-    if (authorIds.length === 0) {
-      res.status(200).json([]);
-      return;
-    }
-
     const rows = await execAll(
-      db
-        .select({
-          wpId: users.wpId,
-          displayName: users.displayName,
-        })
-        .from(users)
-        .where(inArray(users.id, authorIds))
+      publishedAuthors()
+        .orderBy(asc(users.wpId), asc(users.id))
+        .limit(perPage)
+        .offset((page - 1) * perPage)
     );
+    setTotalHeaders(Number(countRow?.c ?? 0));
     // The public slug comes from the display name, never from the login name (which would hand out half of
-    // each author's credentials). A repeated name gets the author's id added, so slugs stay unique.
+    // each author's credentials). A name repeated on the page gets the author's id added, so slugs stay unique.
     const base = rows.map((u) => publicAuthorSlug(u.displayName));
     res.status(200).json(
       rows.map((u, i) => ({
@@ -411,7 +422,7 @@ export function wpJsonRouter(): Router {
   // Application Passwords under /wp/v2/users/me/application-passwords
   v2.get('/users/me/application-passwords', requireAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = await listApplicationPasswords(db, req.userSession!.user.id);
+    const items = (await listApplicationPasswords(db, req.userSession!.user.id)).slice(0, 500); // newest 500
     res.status(200).json(
       items.map((ap) => ({
         uuid: ap.id,

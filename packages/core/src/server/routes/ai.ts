@@ -11,8 +11,8 @@ import { getSiteDir } from '../config/paths.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { buildSiteContext, scheduleAgentsRefresh, siteContextMarkdown } from '../services/ai/site-context.js';
 import { UNTRUSTED_NOTICE } from '../services/ai/untrusted.js';
-import { describeTool, getTool, listTools, ToolError } from '../services/ai/tool-registry.js';
-import { getAiPolicy, invokeTool, listAudit, POLICY_MODES, recordAudit, setAiPolicy } from '../services/ai/ai-gateway.js';
+import { describeTool, getTool, listTools, ToolError, type ToolVia } from '../services/ai/tool-registry.js';
+import { getAiPolicy, invokeTool, listAudit, POLICY_MODES, recordAudit, setAiPolicy, type AuditOutcome } from '../services/ai/ai-gateway.js';
 import { approveProposal, getProposal, listProposals, rejectProposal, undoProposal } from '../services/ai/proposals.js';
 import { execAll } from '../db/async-adapter.js';
 import { getAssistantSettings, setAssistantSettings } from '../services/ai/assistant-config.js';
@@ -148,10 +148,16 @@ export function aiRouter(): Router {
     res.json({ success: true, data, meta: meta() });
   }));
 
-  /** AI audit log with filters: ?tool=&user=&outcome=&via=&page=&limit= */
+  /** AI audit log with filters: ?tool=&user=&outcome=&via=&page=&limit= (unknown outcome/via: 400, not an empty 200) */
   router.get('/audit', requirePermission('settings:manage'), handle(async (req, res) => {
     const q = (k: string) => (typeof req.query[k] === 'string' && req.query[k] ? String(req.query[k]) : undefined);
-    const data = await listAudit(conn(), { tool: q('tool'), user: q('user'), outcome: q('outcome'), via: q('via'), page: Number(q('page') ?? 1), limit: Number(q('limit') ?? 50) });
+    const outcomes: AuditOutcome[] = ['ok', 'proposal', 'denied', 'error', 'approved', 'rejected', 'undone'];
+    const vias: ToolVia[] = ['mcp', 'rest', 'cli', 'admin', 'assistant'];
+    const outcome = q('outcome');
+    const via = q('via');
+    if (outcome && !outcomes.includes(outcome as AuditOutcome)) throw new ToolError('VALIDATION_ERROR', `outcome must be one of: ${outcomes.join(', ')}.`, 400);
+    if (via && !vias.includes(via as ToolVia)) throw new ToolError('VALIDATION_ERROR', `via must be one of: ${vias.join(', ')}.`, 400);
+    const data = await listAudit(conn(), { tool: q('tool'), user: q('user'), outcome, via, page: Number(q('page') ?? 1), limit: Number(q('limit') ?? 50) });
     res.json({ success: true, data, meta: meta() });
   }));
 
