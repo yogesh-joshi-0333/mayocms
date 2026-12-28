@@ -11,6 +11,10 @@ describe('themes page: sample content button (#49)', () => {
     expect(src).toMatch(/method: 'POST'/);
     expect(src).toMatch(/method: 'DELETE'/);
   });
+  it('says the sample content is published, as the service adds it (not drafts)', () => {
+    expect(src).not.toContain('as drafts');
+    expect(src).toContain('published example');
+  });
   it('asks before adding and before removing', () => {
     const handler = src.slice(src.indexOf('const handleSampleContent'), src.indexOf('const startBuildPolling'));
     expect((handler.match(/confirmDialog\(/g) ?? []).length).toBe(2);

@@ -49,13 +49,13 @@ export function SiteKindCard({ onNavigate }: { onNavigate: (path: string) => voi
       }
       const ok = await confirmDialog({
         title: 'Add sample content?',
-        message: `This adds ${plan.addPosts} posts, ${plan.addPages} pages and ${plan.addTerms} categories and tags as drafts of an example site. Nothing you have is changed.`,
+        message: `This adds ${plan.addPosts} posts, ${plan.addPages} pages and ${plan.addTerms} categories and tags as a published example site, so visitors can see it. Nothing you have is changed, and you can remove it again in Themes.`,
         confirmText: 'Add sample content',
       });
       if (!ok) return;
       const add = await fetch(url, { method: 'POST' });
       const addJson = (await add.json()) as { success: boolean; error?: { message: string } };
-      setNote(add.ok && addJson.success ? 'Sample content added as drafts.' : (addJson.error?.message ?? 'Could not add the sample content.'));
+      setNote(add.ok && addJson.success ? 'Sample content added and published. Remove it again in Themes if you do not want it.' : (addJson.error?.message ?? 'Could not add the sample content.'));
     } catch {
       setNote('Could not add the sample content.');
     }

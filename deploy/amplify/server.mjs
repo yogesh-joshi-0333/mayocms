@@ -1,5 +1,5 @@
 // Runs Mayo on AWS Amplify Gen 3 with its managed Postgres. The disk is read-only except the temp folder, so
-// shortcut: uploads and uploads are lost when an instance stops (set the S3_* storage to keep them); added themes/plugins live in the database.
+// shortcut: media uploads are lost when an instance stops (set the S3_* storage to keep them); added themes/plugins live in the database.
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';

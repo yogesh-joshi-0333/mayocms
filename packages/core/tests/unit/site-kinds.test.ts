@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { SITE_KINDS, allSiteKindPlans, isSiteKind, planForSiteKind, suggestionsForPlan } from '../../src/server/services/installer/site-kinds.js';
+import { SITE_KINDS, allSiteKindPlans, isSiteKind, planForSiteKind, publishedPageSlugs, suggestionsForPlan } from '../../src/server/services/installer/site-kinds.js';
 
 const repo = join(__dirname, '..', '..', '..', '..');
 
@@ -44,6 +44,14 @@ describe('setup: "What are you building?" site kinds', () => {
     expect(done('plugin', 'mayo-gallery')).toBe(false);
     expect(done('page', 'about')).toBe(true);
     expect(done('page', 'work')).toBe(false);
+  });
+
+  it('counts a starter page as done only when it is published (a draft or trashed page is not a finished site)', () => {
+    expect([...publishedPageSlugs([
+      { slug: 'about', status: 'published' },
+      { slug: 'work', status: 'draft' },
+      { slug: 'contact', status: 'trash' },
+    ])]).toEqual(['about']);
   });
 
   it('has no theme line when the theme is not available', () => {

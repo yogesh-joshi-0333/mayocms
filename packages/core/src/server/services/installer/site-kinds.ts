@@ -136,6 +136,11 @@ export function suggestionsForPlan(plan: SiteKindPlan, facts: SiteKindFacts): Si
   return out;
 }
 
+/** Starter pages that are really there for visitors: a draft or trashed page does not finish the site. */
+export function publishedPageSlugs(pages: Iterable<{ slug: string; status: string }>): Set<string> {
+  return new Set([...pages].filter((p) => p.status === 'published').map((p) => p.slug));
+}
+
 /** The owner's saved kind, or null when none was chosen at setup. */
 export async function loadSavedSiteKind(db: MayoDB): Promise<SiteKind | null> {
   const { siteSettings } = schemaFor(db);
