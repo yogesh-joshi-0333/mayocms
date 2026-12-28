@@ -57,7 +57,7 @@ import { getHealthReport, getMayoVersion } from './services/system/system-info.j
 import { assistantKeyWithoutSecret } from './services/ai/assistant-config.js';
 import { SECRET_KEY_HELP } from './services/ai/secret-box.js';
 import { sitemapXml } from './services/content/sitemap.js';
-import { rssFeed } from './services/content/feed.js';
+import { feedDocument, type FeedFormat, type FeedScope } from './services/content/feed.js';
 import { getPublicSiteSettings } from './services/content/public-content-service.js';
 import { pluginPageOwner } from './services/plugins/plugin-pages.js';
 import { newVisitorValue, usesVisitor, visitorCookie, VISITOR_COOKIE } from './services/plugins/plugin-visitor.js';
@@ -530,11 +530,28 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // ---------------------------------------------------------------------------
   // SEO Endpoints: /robots.txt & /sitemap.xml
   // ---------------------------------------------------------------------------
-  app.get('/feed.xml', async (_req: Request, res: Response, next: NextFunction) => {
+  // Feeds: the site, one category, tag or author — each as RSS, Atom and JSON Feed (task 117).
+  app.get(/^\/(?:feed\.(xml|atom|json)|(category|tag|author)\/([^/]+)\/feed\.(xml|atom|json))$/, async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const ext = (req.params[0] ?? req.params[3]) as string;
+      const format: FeedFormat = ext === 'xml' ? 'rss' : (ext as FeedFormat);
+      let slug = req.params[2] ?? '';
+      try { slug = decodeURIComponent(slug); } catch { /* keep the raw segment; it simply will not match */ }
+      const scope: FeedScope =
+        req.params[1] === undefined
+          ? { kind: 'site' }
+          : req.params[1] === 'author'
+            ? { kind: 'author', username: slug }
+            : { kind: 'term', taxonomy: req.params[1] === 'category' ? 'category' : 'post_tag', slug };
       const site = await getPublicSiteSettings();
-      const xml = await publicRouteCache.cachedText('xml:feed', () => rssFeed(getEnvConfig().SITE_URL.replace(/\/+$/, ''), site.siteTitle, site.siteTagline));
-      res.type('application/rss+xml').send(xml);
+      const body = await publicRouteCache.cachedText(`xml:feed:${req.path}`, () =>
+        feedDocument(getEnvConfig().SITE_URL.replace(/\/+$/, ''), site.siteTitle, site.siteTagline, format, scope, req.path)
+      );
+      if (body === null) {
+        res.status(404).type('text/plain').send('Not found');
+        return;
+      }
+      res.type(format === 'rss' ? 'application/rss+xml' : format === 'atom' ? 'application/atom+xml' : 'application/feed+json').send(body);
     } catch (err) {
       next(err);
     }

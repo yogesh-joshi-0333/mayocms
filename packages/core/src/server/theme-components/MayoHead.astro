@@ -77,6 +77,8 @@ const nextUrl = Astro.locals.mayoNext;
 {prevUrl && <link rel="prev" href={prevUrl} />}
 {nextUrl && <link rel="next" href={nextUrl} />}
 <link rel="alternate" type="application/rss+xml" title="RSS feed" href="/feed.xml" />
+<link rel="alternate" type="application/atom+xml" title="Atom feed" href="/feed.atom" />
+<link rel="alternate" type="application/feed+json" title="JSON feed" href="/feed.json" />
 {description && <meta name="description" content={description} />}
 <meta property="og:type" content={type} />
 <meta property="og:title" content={fullTitle} />
