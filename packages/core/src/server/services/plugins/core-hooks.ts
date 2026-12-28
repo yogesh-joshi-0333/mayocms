@@ -32,6 +32,7 @@ export const HOOK_SCHEMAS: Record<string, z.ZodType> = {
   updated_option: z.object({ keys: z.array(z.string()) }),
   job_failed: z.object({ jobId: id, type: z.string(), attempts: z.number(), dead: z.boolean(), error: z.string() }),
   wp_mail_failed: z.object({ subject: z.string(), error: z.string() }),
+  privacy_erase: z.object({ email: z.string(), userId: nullableId }),
 };
 
 /** Schema checks run only under tests (NODE_ENV=test / vitest) so production never pays or throws. */

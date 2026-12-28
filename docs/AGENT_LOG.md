@@ -3567,3 +3567,27 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: personal-data export/erasure, retention, AI crawlers (tasks 126/127/120/128)
+
+- `POST /api/v1/users/privacy/export` and `/erase` (users:manage, audited as
+  `privacy.exported`/`privacy.erased` without the email) plus CLI
+  `privacy:export <email>` / `privacy:erase <email> --yes`, backed by
+  `services/privacy/personal-data.ts`. Export: account (no password/token
+  hashes, no TOTP secret), comments, form submissions mentioning the address,
+  authored posts/uploads, sessions and credential names, plus plugin data via
+  the `privacy_export_data` filter. Erase anonymises account + comments
+  (words stay), deletes matching form submissions, revokes sessions/app
+  passwords/passkeys/TOTP/reset tokens, then awaits the `privacy_erase` hook;
+  refuses self-erase and erasing the only super admin.
+- Settings → Privacy panel: export/erase by email, AI-crawler switch
+  (`ai_crawlers_allowed`; off adds GPTBot/ClaudeBot/CCBot/Google-Extended/
+  PerplexityBot etc. Disallow rules to robots.txt) and form-submission
+  retention days (`form_submission_retention_days`, 0 = keep forever) with a
+  daily purge sweep in the background process.
+- Anonymous `GET /` and `/robots.txt` set no cookie (asserted in tests).
+- Tests: `tests/integration/privacy-personal-data.test.ts` (7, failed before),
+  `tests/unit/seo.test.ts`, `tests/unit/admin-privacy-panel.test.tsx`;
+  access-matrix + OpenAPI regenerated. Not done: comment retention, plugin
+  data in free plugins (they can use the new hooks), PC/browser check of the
+  Privacy panel.

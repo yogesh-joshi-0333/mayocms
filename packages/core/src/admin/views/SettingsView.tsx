@@ -3,6 +3,7 @@ import { ColorPalette } from '../components/ColorPalette';
 import { LanguagesPanel } from '../components/LanguagesPanel';
 import { ServerSettingsPanel } from '../components/ServerSettingsPanel';
 import { TelemetryPanel } from '../components/TelemetryPanel';
+import { PrivacyPanel } from '../components/PrivacyPanel';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { FONT_FAMILY_KEYS, FONT_FAMILY_LABELS, type FontFamilyKey } from '../../shared/fonts';
 import { useState, type FormEvent } from 'react';
@@ -150,7 +151,10 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
       ) : SERVER_TABS.some(([id]) => id === tab) ? (
         <ServerSettingsPanel key={tab} groupId={tab} adminColor={form.adminColor} />
       ) : tab === 'privacy' ? (
-        <TelemetryPanel adminColor={form.adminColor} />
+        <div className="space-y-6">
+          <PrivacyPanel adminColor={form.adminColor} />
+          <TelemetryPanel adminColor={form.adminColor} />
+        </div>
       ) : (
       <form
         onSubmit={(e) => void handleSubmit(e)}

@@ -14,7 +14,7 @@
 import { auditActions } from './middleware/audit-actions.js';
 import { createRateLimiter } from './middleware/rate-limit.js';
 import { robotsTxt } from '../shared/seo.js';
-import { isIndexingAllowed } from './services/content/search-visibility.js';
+import { areAiCrawlersAllowed, isIndexingAllowed } from './services/content/search-visibility.js';
 import { fireHook } from './services/plugins/core-hooks.js';
 import { ensurePaymentPermission, startPaymentDelivery } from './services/payments/payment-service.js';
 import { servePluginAsset } from './services/plugins/plugin-assets.js';
@@ -550,7 +550,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
 
   app.get('/robots.txt', async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      res.type('text/plain').send(robotsTxt(getEnvConfig().SITE_URL, await isIndexingAllowed()));
+      res.type('text/plain').send(robotsTxt(getEnvConfig().SITE_URL, await isIndexingAllowed(), await areAiCrawlersAllowed()));
     } catch (err) {
       next(err);
     }

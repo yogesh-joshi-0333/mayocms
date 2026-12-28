@@ -29,6 +29,8 @@ export interface SiteBrandingSettings {
   registrationOpen?: boolean;
   commentsEnabled?: boolean;
   commentModeration?: boolean;
+  aiCrawlersAllowed?: boolean;
+  formSubmissionRetentionDays?: number;
   timezone?: string;
   dateFormat?: string;
 }

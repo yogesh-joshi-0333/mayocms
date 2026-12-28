@@ -19,6 +19,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'user.updated': 'Changed a user',
   'user.role_changed': 'Changed the role of a user',
   'user.deleted': 'Deleted a user',
+  'privacy.exported': 'Exported a person\'s data',
+  'privacy.erased': 'Erased a person\'s data',
   'role.created': 'Created a role',
   'role.updated': 'Changed a role',
   'role.deleted': 'Deleted a role',

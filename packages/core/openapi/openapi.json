@@ -7523,6 +7523,62 @@
         "x-request-schema": "InviteUserSchema"
       }
     },
+    "/api/v1/users/privacy/erase": {
+      "post": {
+        "operationId": "post_api_v1_users_privacy_erase",
+        "tags": [
+          "users"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "users:manage"
+        ]
+      }
+    },
+    "/api/v1/users/privacy/export": {
+      "post": {
+        "operationId": "post_api_v1_users_privacy_export",
+        "tags": [
+          "users"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "users:manage"
+        ]
+      }
+    },
     "/api/v1/users/roles": {
       "get": {
         "operationId": "get_api_v1_users_roles",

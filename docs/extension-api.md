@@ -226,6 +226,7 @@ if (!answer) return; // my-shop is off, or it failed
 | `job_failed` | `{ jobId, type, attempts, dead, error }` |
 | `wp_mail_failed` | `{ subject, error }` |
 | `activated_plugin` / `deactivated_plugin` | `{ slug, isBuiltin }` |
+| `privacy_erase` | `{ email, userId }`: an admin erased this person (awaited); delete what your plugin holds about them. The approval screen says the email is shared |
 
 Core actions fire after the change succeeded and never delay or break the request (except `before_delete_post`, which runs before the delete). Payloads carry ids and names, never passwords, tokens or secret settings.
 
@@ -236,6 +237,7 @@ Core actions fire after the change succeeded and never delay or break the reques
 | `the_title` | string | Tags are stripped from the result |
 | `the_content` | editor blocks (array) on the public site and `/api/v1/content`; HTML string in `/wp-json` | A returned string is sanitised (allowlist) |
 | `the_excerpt` | string | |
+| `privacy_export_data` | object | Add what your plugin holds about the person being exported; context is `{ email, userId }`. Return the object with your key added |
 | `wp_head`, `wp_footer` | HTML string | Result is sanitised: `wp_head` keeps only `<meta name/property content>` tags; `wp_footer` uses the content allowlist (no scripts, no event handlers) |
 
 <!-- example:the_content -->
