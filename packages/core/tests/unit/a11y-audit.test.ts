@@ -75,6 +75,11 @@ describe('accessibility audit rules (AI2)', () => {
     expect(await auditBlocks('not json', noForms)).toEqual([]);
   });
 
+  it('survives stored blocks nested far beyond the validator limit', async () => {
+    const json = `[${'{"type":"blockquote","content":['.repeat(20_000)}{"type":"paragraph","content":[{"type":"text","text":"bottom"}]}${']}'.repeat(20_000)}]`;
+    await expect(auditBlocks(json, noForms)).resolves.toEqual([]);
+  });
+
   it('computes brand colour contrast and checks the site language', () => {
     const good = auditSiteSettings('#1d4ed8', 'en');
     expect(good.issues).toEqual([]);

@@ -7,6 +7,7 @@
  */
 
 import type { CustomFieldDefinitionRow } from '../../db/schema.js';
+import { checkJsonSize } from '../shared/json-size.js';
 
 export interface FieldValidationIssue {
   fieldKey: string;
@@ -238,6 +239,14 @@ export function validateCustomFields(
           });
           break;
         }
+        // Measured iteratively: JSON.stringify overflows the stack on deeply nested items.
+        if (!checkJsonSize(raw, { maxChars: 2_000_000 }).ok) {
+          issues.push({
+            fieldKey: def.fieldKey,
+            message: `Field '${def.fieldLabel}' is too large or nested too deeply.`,
+          });
+          break;
+        }
         entries.push({
           fieldDefinitionId: def.id,
           fieldKey: def.fieldKey,
@@ -251,6 +260,14 @@ export function validateCustomFields(
           issues.push({
             fieldKey: def.fieldKey,
             message: `Field '${def.fieldLabel}' must be a JSON object or array.`,
+          });
+          break;
+        }
+        // Measured iteratively: JSON.stringify overflows the stack on a deeply nested value.
+        if (!checkJsonSize(raw, { maxChars: 2_000_000 }).ok) {
+          issues.push({
+            fieldKey: def.fieldKey,
+            message: `Field '${def.fieldLabel}' is too large or nested too deeply.`,
           });
           break;
         }

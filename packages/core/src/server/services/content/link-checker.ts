@@ -160,20 +160,28 @@ export async function getLinkReport(db: MayoDB): Promise<LinkReport | null> {
 
 /** Rewrites every link whose href equals `from`; returns the number of links changed. */
 function replaceHrefs(node: unknown, from: string, to: string): number {
-  if (!node || typeof node !== 'object') return 0;
-  if (Array.isArray(node)) return node.reduce<number>((n, c) => n + replaceHrefs(c, from, to), 0);
-  const rec = node as Record<string, unknown>;
+  // Iterative: stored blocks nested far beyond the validator cap must not overflow.
   let n = 0;
-  const attrs = rec.attrs && typeof rec.attrs === 'object' ? (rec.attrs as Record<string, unknown>) : null;
-  if (attrs) {
-    const key = rec.type === 'link' ? 'href' : rec.type === 'hero' ? 'ctaUrl' : rec.type === 'button' ? 'url' : null;
-    if (key && attrs[key] === from) {
-      attrs[key] = to;
-      n++;
+  const stack: unknown[] = [node];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || typeof current !== 'object') continue;
+    if (Array.isArray(current)) {
+      for (const child of current) stack.push(child);
+      continue;
     }
+    const rec = current as Record<string, unknown>;
+    const attrs = rec.attrs && typeof rec.attrs === 'object' ? (rec.attrs as Record<string, unknown>) : null;
+    if (attrs) {
+      const key = rec.type === 'link' ? 'href' : rec.type === 'hero' ? 'ctaUrl' : rec.type === 'button' ? 'url' : null;
+      if (key && attrs[key] === from) {
+        attrs[key] = to;
+        n++;
+      }
+    }
+    if (Array.isArray(rec.marks)) stack.push(rec.marks);
+    if (Array.isArray(rec.content)) stack.push(rec.content);
   }
-  if (Array.isArray(rec.marks)) n += replaceHrefs(rec.marks, from, to);
-  if (Array.isArray(rec.content)) n += replaceHrefs(rec.content, from, to);
   return n;
 }
 

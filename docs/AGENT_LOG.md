@@ -3567,3 +3567,23 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-27: deeply nested content no longer overflows the stack
+
+- `validateContentBlocks` measured size with `JSON.stringify` before its depth
+  check, so a document nested ~20,000 levels threw `RangeError` instead of
+  being rejected. New `services/shared/json-size.ts` (`checkJsonSize`) measures
+  serialized chars/bytes iteratively with explicit stack, a 100-level JSON
+  depth cap, and circular/unsupported refusal; the 1.5 MB block cap, the
+  32-level block-tree cap, and `tooLarge` semantics are unchanged.
+- Same pattern fixed in neighbouring validators/sanitizers and stored-block
+  walks: design `project` checks (block validator and `PUT /design/templates`),
+  custom-field `json`/`repeater` values, design CSS `@media` nesting (capped
+  at 32), TipTap HTML rendering/plain-text (depth-capped/iterative),
+  WordPress editable-HTML conversion (too-deep blocks keep the placeholder),
+  search text extraction, link collection/replacement, revision block diff,
+  and the accessibility audit walk (including its table-header check).
+- Verified fail-first (each new deep-nesting test failed with `RangeError`
+  before the fix), then targeted unit tests, design/WP/revision integration
+  tests, `npm run build`, `npm run lint` (0 errors) and `npm run typecheck`.
+  Local only: not committed or pushed.

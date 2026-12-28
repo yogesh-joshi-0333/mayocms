@@ -103,3 +103,21 @@ describe.skipIf(!onSqlite)('weekly check and replace everywhere', () => {
     conn.close();
   });
 });
+
+describe('deeply nested stored blocks', () => {
+  it('collects hrefs iteratively instead of overflowing the stack', async () => {
+    const { collectInternalHrefs } = await import('../../src/server/services/ai/mcp-analysis.js');
+    type N = { type: string; content?: N[]; marks?: Array<{ type: string; attrs: { href: string } }> };
+    let deep: N = { type: 'text', marks: [{ type: 'link', attrs: { href: '/deep' } }] };
+    for (let i = 0; i < 20_000; i++) deep = { type: 'blockquote', content: [deep] };
+    const hrefs: string[] = [];
+    collectInternalHrefs([deep], hrefs);
+    expect(hrefs).toEqual(['/deep']);
+  });
+
+  it('extracts search text from deeply nested blocks', async () => {
+    const { extractPlainTextFromBlocks } = await import('../../src/server/services/content/search-service.js');
+    const json = `${'{"type":"blockquote","content":['.repeat(20_000)}{"type":"text","text":"bottom"}${']}'.repeat(20_000)}`;
+    expect(extractPlainTextFromBlocks(`[${json}]`)).toBe('bottom');
+  });
+});
