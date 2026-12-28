@@ -383,6 +383,7 @@ const ctx = Object.freeze({
   storage: Object.freeze({
     get: (key) => callHostApi('storage.get', { key }),
     set: (key, value) => callHostApi('storage.set', { key, value }),
+    delete: (key) => callHostApi('storage.delete', { key }),
   }),
   files: Object.freeze({
     // Needs `files:private`. Private files outside /uploads (base64, max 10 MB, flat names).

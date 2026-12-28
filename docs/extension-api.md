@@ -37,7 +37,7 @@ my-plugin/
 | `permissions` | string[] | | See 1.3. Undeclared capabilities are denied at runtime |
 | `settings` | `PluginSettingField[]` | | Declarative settings form rendered in Admin → Plugins → Settings (requires `admin:page`). Fields: `{ key, label, type: "text" \| "textarea" \| "number" \| "boolean" \| "select" \| "password", options?, default? }`. A `password` is write-only: the admin sees only that it is saved, `ctx.options.get` cannot read it, and the plugin uses it as `{{secret:<key>}}` in the headers or body of `ctx.http.fetch`. Saved in the plugin options store and read via `ctx.options.get(key)` (a key never saved reads as `null`, so fall back to the default yourself). Saving clears the public page cache. |
 | `defaultActive`, `apiPrefix`, `adminPath`, `adminLabel` | | | Built-in plugins only |
-| `secrets` | `{ name, label, description? }[]` | | Secrets the plugin keeps (max 20, unique lowercase names). Listed on the consent screen; stored sealed; read with `ctx.secrets.get` (needs `secrets:read`) |
+| `secrets` | `{ name, label, description?, hosts? }[]` | | Secrets the plugin keeps (max 20, unique lowercase names). Listed on the consent screen; stored sealed; read with `ctx.secrets.get` (needs `secrets:read`). `hosts` (max 10 exact host names, optionally with a port, no wildcard) ties the `{{secret:name}}` placeholder in `ctx.http.fetch` to those hosts only; without it the placeholder works for every host the plugin may call |
 | `uninstall` | | `ask` | What deleting the plugin does with its data: `ask` (the admin chooses), `keep` (data stays) or `drop` (data is removed) |
 
 ### 1.3 Permissions (admin must consent; re-upload ⇒ re-consent)
@@ -53,7 +53,7 @@ my-plugin/
 | `users:read` | Reserved: accepted, but no `ctx` member uses it yet |
 | `options:own` | `ctx.options.get/set` in the plugin's own namespace |
 | `options:read:<key>` | `ctx.options.readCore(key)` for one core setting; never a secret (`preview_secret`, keys with `secret`/`token`/`password`/`api_key`/`private_key`) or another plugin's settings and data (`plugin_*`, `storage_*`): such a permission is invalid |
-| `storage` | `ctx.storage.get/set` key-value store |
+| `storage` | `ctx.storage.get/set/delete` key-value store |
 | `users:roles:own` | `ctx.users.setRole`: move users between Subscriber and its own roles (§1.12) |
 | `models:own` | its own database tables from `plugin.json` `models` (§1.10) and `ctx.models` |
 | `rest:register` | `ctx.createRouter()` + `ctx.mountApiRouter()` |
@@ -110,7 +110,7 @@ module.exports = {
 | `posts.create(data)` | Promise | `posts:write` |
 | `options.get(key)`, `options.set(key, value)` | Promise | `options:own` |
 | `options.readCore(key)` | Promise | `options:read:<key>` |
-| `storage.get(key)`, `storage.set(key, value)` | Promise | `storage` |
+| `storage.get(key)`, `storage.set(key, value)`, `storage.delete(key)` | Promise (`delete` resolves true when a value was removed) | `storage` |
 | `secrets.get(name)` | Promise<string \| null> | `secrets:read` |
 | `models.list(model, { page, limit, search, sort, where })`, `models.get(model, id)`, `models.create(model, data)`, `models.update(model, id, data)`, `models.delete(model, id)`, `models.adjust(model, id, field, delta, { min })` (changes a number field in one step, never below `min`, default 0; resolves `{ applied, record }`, or null when the record is missing) | Promise | `models:own` |
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
@@ -140,7 +140,7 @@ module.exports = {
 
 `posts.create({ title })` saves a draft post owned by the signed-in visitor whose request you are handling, else the first administrator. A post created from inside your `save_post` or `transition_post_status` handler does not fire those hooks again.
 
-`options.set` stores text (pass strings). `storage.set` stores JSON, and `storage.get` returns that JSON as text: read it with `JSON.parse(await ctx.storage.get(key) ?? 'null')`.
+`options.set` stores text (pass strings, max 256 KB per value; keys are 1-128 printable characters without spaces, and may not start with `secret_`). `storage.set` stores JSON (max 1 MB per value, 10 MB and 1000 keys per plugin in total; `MAYO_PLUGIN_STORAGE_MAX_MB` raises the total), and `storage.get` returns that JSON as text: read it with `JSON.parse(await ctx.storage.get(key) ?? 'null')`. Private files (`ctx.files.put`) are capped at 10 MB per file, 1000 files and 100 MB per plugin in total (`MAYO_PLUGIN_FILES_MAX_MB`). Replacing a value or file with a smaller one is always allowed, even past a total, and `storage.delete(key)` removes a key so a plugin at the key cap can free room.
 
 **Route protection.** The third argument sets who may call a route, and Mayo checks this before any plugin code runs. `GET` routes are public when it is left out. **`post`, `put`, `patch` and `delete` routes must name it**: a plugin with a write route and no `auth` option stops at activation, so a forgotten option can never open a route to everyone.
 
@@ -197,8 +197,8 @@ if (!answer) return; // my-shop is off, or it failed
 |---|---|
 | `init` | `{ version }` |
 | `rest_api_init` | `{ namespaces: ['mayo/v1', 'wp/v2'] }` |
-| `save_post` | `{ postId, postTypeSlug, title, status, isNew }` |
-| `transition_post_status` | `{ postId, postTypeSlug, oldStatus, newStatus }` |
+| `save_post` | `{ postId, postTypeSlug, title?, status, isNew, actorId?, source? }` (`actorId`: who did it, or `null`; `source`: `rest`, `wp-rest`, `mcp`, `plugin`, …) |
+| `transition_post_status` | `{ postId, postTypeSlug, oldStatus, newStatus, actorId?, source? }` |
 | `record_created`, `record_updated`, `record_deleted` | `{ model, id, ownerId }` (ids only, every model) |
 | `deleted_post` | `{ postId, postTypeSlug }` |
 | `user_register` | `{ userId, username, email, roleId }` |
@@ -633,6 +633,12 @@ await ctx.members.restriction(postId);                     // members:read -> ['
   It only applies while the post's visibility is "members". Signed-in users without any of the levels then see it locked exactly like visitors (theme pages, `getPost`/`getPosts`/`search` in themes, `GET /api/v1/content/...`): no body, no custom fields. Users who can edit posts (`posts:update`) always see it. Only the plugin that restricted a post can change it. Stored in site settings (`member_restrict:<postId>`, never public).
 - Not yet: comments on a level-restricted post follow the plain members rule; an admin screen for restrictions.
 
+### 1.22 Checking a package, testing, and API stability
+
+- **`mayo plugin:check <dir> [--json]` / `mayo theme:check <dir> [--json]`** validate a folder before packing, with no site or database: manifest schema (unknown fields are warnings), permission catalogue, entry file inside the folder, declared models/content/secrets/settings consistency, Mayo version range, and the same security scanner the installer uses. Exit code 1 (or a thrown report in `--json`) on errors. `plugin:pack` and `theme:pack` run the same check first and refuse to pack a failing folder. A compiled `astro-ssr` theme scans "blocked" by design, so there the findings are warnings (upload needs a trusted signature or super-admin confirmation, §2.5). The check does not run plugin code or build a theme; install/activate/deactivate/uninstall cycling is covered by the test kit below.
+- **Testing:** `mayocms/testing` exports `createTestSite()` and `createPluginHarness(dir, { permissions? })`, which installs and activates the plugin through the real installer and sandboxed runner on a throw-away site; a refused activation closes and deletes the site before throwing, so permission-denied tests leave nothing running.
+- **Stability policy:** `ctx` members, hook/filter names and payload fields, permission names and `plugin.json`/`theme.json` fields in this document are the public contract. Within a major Mayo version they are only added to, never renamed or removed, and payload fields are never repurposed; a removal or meaning change needs a major version and a migration note in the changelog. The `mayo` range in a manifest states the versions a package was tested with. Drift between the runner, the host RPC table, the `mayocms/plugin` types, the permission/manifest catalogues and this document is caught by `tests/unit/plugin-ctx-drift.test.ts` and `tests/unit/reference-docs.test.ts`.
+
 ---
 
 ## 2. Themes
@@ -654,6 +660,7 @@ Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML tem
 | `mayo` | string | optional Mayo version range (e.g. `">=0.1.0 <2"`; `>=` `>` `<=` `<` `^` `~`). Outside it, a theme upload shows a warning. In `plugin.json` the same field is enforced: upload and activation are refused (`INCOMPATIBLE_MAYO`) |
 | `entry` | string | `astro-ssr` only, default `server/entry.mjs` (must stay inside the theme folder) |
 | `assetsDir` | string | default `assets`, served at `/theme-assets/*` |
+| `license`, `tags`, `screenshots` | string, string[], string[] | optional marketplace listing fields; kept as declared |
 
 ### 2.2 Template hierarchy
 

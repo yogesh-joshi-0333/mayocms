@@ -41,6 +41,44 @@ export function maxActivePlugins(env: NodeJS.ProcessEnv = process.env): number {
   return Number.isFinite(n) && n >= 1 ? n : DEFAULT_MAX_ACTIVE_PLUGINS;
 }
 
+/**
+ * True when a secret declared with `hosts` in plugin.json may be sent to `host`
+ * (Audit 213). No list (or an empty one) keeps the old behaviour: any host the
+ * plugin already has `http:fetch:<host>` permission for. A list is exact,
+ * port included: `api.example.com` does not cover `api.example.com:8443`.
+ */
+export function secretHostsAllow(hosts: string[] | undefined, host: string): boolean {
+  if (!hosts || hosts.length === 0) return true;
+  return hosts.some((h) => h.toLowerCase() === host.toLowerCase());
+}
+
+/** A storage/option key: 1-128 printable characters, no spaces or control characters. */
+export function isValidPluginDataKey(key: unknown): key is string {
+  return typeof key === 'string' && key.length >= 1 && key.length <= 128 && !/[\s\u0000-\u001f\u007f]/.test(key);
+}
+
+/** Most keys one plugin may keep in ctx.storage. */
+export const PLUGIN_STORAGE_MAX_KEYS = 1000;
+/** Biggest single ctx.options value (options are settings, not a data store). */
+export const PLUGIN_OPTION_MAX_BYTES = 256 * 1024;
+/** Most private files one plugin may keep through ctx.files.put. */
+export const PLUGIN_FILES_MAX_COUNT = 1000;
+
+function megabytes(env: NodeJS.ProcessEnv, name: string, fallbackMb: number): number {
+  const n = Number.parseInt(env[name] ?? '', 10);
+  return (Number.isFinite(n) && n >= 1 ? n : fallbackMb) * 1024 * 1024;
+}
+
+/** Total ctx.storage bytes per plugin (`MAYO_PLUGIN_STORAGE_MAX_MB`, default 10 MB). */
+export function pluginStorageMaxBytes(env: NodeJS.ProcessEnv = process.env): number {
+  return megabytes(env, 'MAYO_PLUGIN_STORAGE_MAX_MB', 10);
+}
+
+/** Total private-file bytes per plugin (`MAYO_PLUGIN_FILES_MAX_MB`, default 100 MB). */
+export function pluginFilesMaxBytes(env: NodeJS.ProcessEnv = process.env): number {
+  return megabytes(env, 'MAYO_PLUGIN_FILES_MAX_MB', 100);
+}
+
 /** Message for a refused activation, or null when one more plugin may start. */
 export function activePluginLimitMessage(running: number, max: number): string | null {
   if (running < max) return null;

@@ -205,8 +205,10 @@ const HELP_LINES: string[] = [
       '  scaffold:theme <slug> [--astro]               Create a new theme starter',
       '  theme:build <dir> [--out <file.zip>]          Build an Astro theme into an astro-ssr ZIP',
       '  scaffold:plugin <slug>                        Create a new plugin starter',
-      '  plugin:pack <dir> [--out <file.zip>]          Pack a plugin folder into an uploadable ZIP',
-      '  theme:pack <dir> [--out <file.zip>]           Pack an HTML theme folder into an uploadable ZIP',
+      '  plugin:check <dir> [--json]                   Check a plugin folder (manifest, permissions, entry, security scan); exit 1 on errors',
+      '  theme:check <dir> [--json]                    Check a theme folder (manifest, entry, security scan); exit 1 on errors',
+      '  plugin:pack <dir> [--out <file.zip>]          Pack a plugin folder into an uploadable ZIP (runs plugin:check first)',
+      '  theme:pack <dir> [--out <file.zip>]           Pack an HTML theme folder into an uploadable ZIP (runs theme:check first)',
       '  secrets:rotate                                Re-encrypt stored secrets under a new MAYO_SECRET_KEY (old key in MAYO_SECRET_KEY_PREVIOUS)',
       '  generate:types                                Generate TS types for post types and models',
       '  ai:context                                    Write AGENTS.md (site context for AI tools) into the site folder',
@@ -732,6 +734,20 @@ export async function runCli(
     }
   }
 
+  if (command === 'plugin:check' || command === 'theme:check') {
+    const kind = command === 'plugin:check' ? 'plugin' : 'theme';
+    const dirArg = args.find((a) => !a.startsWith('-'));
+    if (!dirArg) throw new Error(`Usage: mayo ${command} <dir> [--json]`);
+    const { checkPluginPackage, checkThemePackage, formatPackageCheck } = await import('./services/plugins/package-check.js');
+    const report = kind === 'plugin' ? checkPluginPackage(dirArg) : checkThemePackage(dirArg);
+    if (args.includes('--json')) {
+      if (!report.ok) throw new Error(JSON.stringify(report, null, 2));
+      return JSON.stringify(report, null, 2);
+    }
+    if (!report.ok) throw new Error(formatPackageCheck(report));
+    return formatPackageCheck(report);
+  }
+
   if (command === 'plugin:pack' || command === 'theme:pack') {
     const kind = command === 'plugin:pack' ? 'plugin' : 'theme';
     const outIdx = args.findIndex((a) => a === '--out');
@@ -747,6 +763,10 @@ export async function runCli(
     }
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
     const slug = validateSlug(String(manifest.slug ?? ''));
+    // Pack only what the installer would accept (#137): same check as plugin:check / theme:check.
+    const { checkPluginPackage, checkThemePackage, formatPackageCheck } = await import('./services/plugins/package-check.js');
+    const report = kind === 'plugin' ? checkPluginPackage(sourceDir) : checkThemePackage(sourceDir);
+    if (!report.ok) throw new Error(formatPackageCheck(report));
     const outZipPath = resolve(outArg ?? `${slug}.zip`);
     const { default: AdmZip } = await import('adm-zip');
     const zip = new AdmZip();
@@ -770,7 +790,7 @@ export async function runCli(
     addDir(sourceDir, slug);
     mkdirSync(dirname(outZipPath), { recursive: true });
     zip.writeZip(outZipPath);
-    return `Packed ${kind} '${slug}' (${count} files) -> ${outZipPath}`;
+    return [`Packed ${kind} '${slug}' (${count} files) -> ${outZipPath}`, ...report.warnings.map((w) => `  warning: ${w}`)].join('\n');
   }
 
   if (command === 'scaffold:plugin') {

@@ -1576,6 +1576,13 @@
           "description": {
             "type": "string",
             "maxLength": 300
+          },
+          "hosts": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

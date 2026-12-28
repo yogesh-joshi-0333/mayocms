@@ -113,8 +113,12 @@ export interface SafePluginFetchOptions {
   requestFn?: typeof https.request;
   timeoutMs?: number;
   maxBytes?: number;
-  /** Looks up the plugin's own secret `name` for a `{{secret:name}}` reference; null when unset. */
-  resolveSecret?: (name: string) => Promise<string | null>;
+  /**
+   * Looks up the plugin's own secret `name` for a `{{secret:name}}` reference; null when unset.
+   * `host` is the exact host the request goes to, so a secret tied to declared hosts
+   * (plugin.json `secrets[].hosts`, Audit 213) can be refused for any other host.
+   */
+  resolveSecret?: (name: string, host: string) => Promise<string | null>;
 }
 
 const SECRET_REF = /\{\{secret:([a-z0-9][a-z0-9_-]{0,63})\}\}/g;
@@ -122,7 +126,8 @@ const SECRET_REF = /\{\{secret:([a-z0-9][a-z0-9_-]{0,63})\}\}/g;
 /** Replaces `{{secret:name}}` in header values and the body. The plugin never sees the value. */
 export async function resolveSecretRefs(
   req: { headers: Record<string, string>; body?: string },
-  resolve: ((name: string) => Promise<string | null>) | undefined
+  resolve: ((name: string, host: string) => Promise<string | null>) | undefined,
+  host = ''
 ): Promise<void> {
   const swap = async (text: string, isHeader: boolean): Promise<string> => {
     const names = [...new Set([...text.matchAll(SECRET_REF)].map((m) => m[1]!))];
@@ -130,7 +135,7 @@ export async function resolveSecretRefs(
     if (!resolve) throw new Error('Secret references are not available here.');
     let out = text;
     for (const name of names) {
-      const value = await resolve(name);
+      const value = await resolve(name, host);
       if (value === null || value === undefined) throw new Error(`Secret "${name}" is not set for this plugin.`);
       if (isHeader && /[\r\n\0]/.test(value)) throw new Error(`Secret "${name}" is not valid in a header.`);
       out = out.split(`{{secret:${name}}}`).join(value);
@@ -343,7 +348,9 @@ export async function safePluginFetch(
   }
   requirePerm(`http:fetch:${initialUrl.host}`);
   const req = normalizePluginFetchInit(init);
-  await resolveSecretRefs(req, options?.resolveSecret);
+  // Redirects may only stay on this host (checked below), so resolving the
+  // secret for the first host covers every hop.
+  await resolveSecretRefs(req, options?.resolveSecret, initialUrl.host);
 
   const lookupFn = options?.lookup ?? ((host: string) => dnsLookup(host, { all: true }));
   const fetchFn = options?.fetchFn;

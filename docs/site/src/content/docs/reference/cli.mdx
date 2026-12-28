@@ -86,7 +86,9 @@ Generators never overwrite a file unless you pass `--force`.
 
 | Command | |
 |---|---|
-| `plugin:pack <dir> [--out <file.zip>]` | Pack a plugin folder into a ZIP you can upload in Admin → Plugins (dot files and `node_modules` are left out) |
+| `plugin:check <dir> [--json]` | Check a plugin folder before packing: manifest, permissions, entry file, security scan. Exit 1 on errors |
+| `theme:check <dir> [--json]` | Check a theme folder before packing: manifest, entry, security scan. Exit 1 on errors |
+| `plugin:pack <dir> [--out <file.zip>]` | Pack a plugin folder into a ZIP you can upload in Admin → Plugins (runs `plugin:check` first; dot files and `node_modules` are left out) |
 | `plugin:run <slug> <command> [args...]` | Run a command that an active plugin provides (permission `cli:commands`) |
 
 ## AI

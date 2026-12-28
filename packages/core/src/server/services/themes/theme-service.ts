@@ -66,6 +66,10 @@ export const ThemeManifestSchema = z.object({
   type: z.enum(['builtin', 'astro', 'astro-ssr', 'template']).default('template'),
   entry: z.string().optional().default('server/entry.mjs'),
   assetsDir: z.string().optional().default('assets'),
+  /** Marketplace listing fields (free themes declare them; kept, not stripped). */
+  license: z.string().max(60).optional(),
+  tags: z.array(z.string().min(1).max(40)).max(20).optional(),
+  screenshots: z.array(z.string().min(1).max(200)).max(10).optional(),
 });
 
 export type ThemeManifest = z.infer<typeof ThemeManifestSchema>;
@@ -105,6 +109,9 @@ export interface InstalledTheme {
   directory: string | null;
   entry?: string;
   assetsDir?: string;
+  license?: string;
+  tags?: string[];
+  screenshots?: string[];
   security?: SecurityScanReport;
   /** Free theme shipped inside the mayocms package (packages/core/themes/<slug>): selectable without upload. */
   bundled?: boolean;

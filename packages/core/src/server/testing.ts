@@ -1,8 +1,9 @@
 /**
  * @module testing.ts
- * @description Test kit for plugin authors (`mayocms/testing`, R3). `createTestSite()` starts a
+ * @description Test kit for plugin authors (`mayocms/testing`, R3, #136). `createTestSite()` starts a
  * throw-away Mayo site (temp folder, SQLite, admin signed in) so a plugin's hooks, routes and
- * shortcodes can be tested with Vitest without a server. See docs "Test your plugin".
+ * shortcodes can be tested with Vitest without a server; `createPluginHarness(dir)` also installs
+ * and activates the plugin in the real sandboxed runner. See docs "Test your plugin".
  */
 
 import type { Server } from 'node:http';
@@ -117,6 +118,32 @@ export async function createTestSite(opts: { siteTitle?: string } = {}): Promise
     closeDatabase();
     restore();
     rmSync(siteDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    throw err;
+  }
+}
+
+export interface PluginHarness extends TestSite {
+  /** Slug of the installed plugin. */
+  readonly slug: string;
+}
+
+/**
+ * One call: throw-away site + install and activate the plugin folder through the
+ * real installer and sandboxed runner (#136). `permissions` defaults to the
+ * manifest list; pass a smaller list to test a permission being denied. When
+ * installation or activation is refused the site is closed and deleted before
+ * the error is rethrown, so a denied test leaves nothing running.
+ */
+export async function createPluginHarness(
+  dir: string,
+  opts: { permissions?: string[]; siteTitle?: string } = {}
+): Promise<PluginHarness> {
+  const site = await createTestSite({ siteTitle: opts.siteTitle });
+  try {
+    const { slug } = await site.installPlugin(dir, { permissions: opts.permissions });
+    return { ...site, slug };
+  } catch (err) {
+    await site.close().catch(() => undefined);
     throw err;
   }
 }
