@@ -31,6 +31,10 @@ describe('logo address', () => {
   it('the page head and all three save routes use it', () => {
     const src = (p: string) => readFileSync(join(__dirname, '../../src/server', p), 'utf8');
     expect(src('theme-components/MayoHead.astro')).toContain('resolveLogoUrl(settings.logoUrl');
-    for (const f of ['routes/settings.ts', 'routes/customizer.ts', 'routes/setup.ts']) expect(src(f)).toContain('isValidLogoUrl');
+    for (const f of ['routes/customizer.ts', 'routes/setup.ts']) expect(src(f)).toContain('isValidLogoUrl');
+    // Settings save and settings import share one schema, and it checks the logo address.
+    expect(src('services/system/site-settings-schema.ts')).toContain('isValidLogoUrl');
+    expect(src('routes/settings.ts')).toContain('UpdateSettingsSchema');
+    expect(src('services/system/settings-transfer.ts')).toContain('UpdateSettingsSchema');
   });
 });
