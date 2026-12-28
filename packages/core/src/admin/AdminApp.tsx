@@ -63,6 +63,8 @@ const DEFAULT_SETTINGS: SiteBrandingSettings = {
 
 export function AdminApp() {
   const [currentPath, setCurrentPath] = useState<string>(() => window.location.pathname);
+  // The query string of the current address (palette links carry ?search= to list screens).
+  const [currentSearch, setCurrentSearch] = useState<string>(() => window.location.search);
   const [user, setUser] = useState<AdminUser | null>(null);
   const [settings, setSettings] = useState<SiteBrandingSettings>(DEFAULT_SETTINGS);
   setDialogAccent(settings.adminColor);
@@ -105,13 +107,17 @@ export function AdminApp() {
 
   const navigate = useCallback((path: string) => {
     void (async () => {
+      const here = window.location.pathname + window.location.search;
       // Unsaved editor changes: ask first (a dialog, so this waits for the answer).
-      if (window.location.pathname !== path && !(await confirmLeave())) return;
-      if (window.location.pathname !== path) {
+      if (here !== path && !(await confirmLeave())) return;
+      if (here !== path) {
         window.history.pushState({}, '', path);
         window.dispatchEvent(new Event('mayo:navigated'));
       }
-      setCurrentPath(path);
+      // Screens match on the pathname; the query string is kept for list screens (?search=).
+      const queryAt = path.indexOf('?');
+      setCurrentPath(queryAt === -1 ? path : path.slice(0, queryAt));
+      setCurrentSearch(queryAt === -1 ? '' : path.slice(queryAt));
     })();
   }, []);
 
@@ -125,6 +131,7 @@ export function AdminApp() {
         if (!ok) return;
         shown = window.location.pathname + window.location.search;
         setCurrentPath(target);
+        setCurrentSearch(window.location.search);
       });
     };
     const onPush = () => { shown = window.location.pathname + window.location.search; };
@@ -290,13 +297,13 @@ export function AdminApp() {
       ) : currentPath === '/admin/settings' ? (
         <SettingsView settings={settings} onSettingsUpdated={handleSettingsUpdated} isSuperAdmin={user.role === 'super-admin'} />
       ) : currentPath === '/admin/users' ? (
-        <UsersView currentUser={user} settings={settings} />
+        <UsersView key={currentSearch} currentUser={user} settings={settings} />
       ) : currentPath === '/admin/audit' ? (
         <AuditLogView settings={settings} />
       ) : currentPath === '/admin/account' ? (
         <AccountSecurityView user={user} settings={settings} />
       ) : currentPath === '/admin/media' ? (
-        <MediaLibraryView settings={settings} />
+        <MediaLibraryView key={currentSearch} settings={settings} />
       ) : currentPath === '/admin/forms' ? (
         <FormsView settings={settings} />
       ) : currentPath === '/admin/plugins' ? (

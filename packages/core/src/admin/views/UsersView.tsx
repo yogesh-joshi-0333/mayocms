@@ -4,6 +4,7 @@ import { Loader2, Mail, Pencil, Plus, Trash2, UserCog, Users, X } from 'lucide-r
 import { RolesSection } from '../components/RolesSection';
 import { confirmDialog, formDialog } from '../components/Dialog';
 import type { AdminUser, ManagedUser, RoleOption, SiteBrandingSettings } from '../types';
+import { searchParamFromUrl } from '../command-palette';
 
 interface UsersViewProps {
   currentUser: AdminUser;
@@ -14,7 +15,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
+  // A command palette link lands here with ?search=<username>.
+  const [search, setSearch] = useState(() => searchParamFromUrl(window.location.search));
   // While someone types a search, an older answer can arrive last; only the newest one is shown.
   const latestRequest = useRef(0);
   const [roles, setRoles] = useState<RoleOption[]>([]);

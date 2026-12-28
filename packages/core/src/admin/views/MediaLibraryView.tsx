@@ -1,6 +1,7 @@
 import { Image as ImageIcon } from 'lucide-react';
 import { MediaManager } from '../components/MediaLibraryModal';
 import type { SiteBrandingSettings } from '../types';
+import { searchParamFromUrl } from '../command-palette';
 
 interface MediaLibraryViewProps {
   settings: SiteBrandingSettings;
@@ -17,7 +18,8 @@ export function MediaLibraryView({ settings }: MediaLibraryViewProps) {
           Upload images and documents. Images are automatically optimized into responsive WebP variants.
         </p>
       </div>
-      <MediaManager settings={settings} />
+      {/* A command palette link lands here with ?search=<file name>. */}
+      <MediaManager settings={settings} initialSearch={searchParamFromUrl(window.location.search)} />
     </div>
   );
 }

@@ -3567,3 +3567,33 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: admin command palette and global search
+
+- Ctrl/Cmd+K (or the Search button in the top bar) opens a command palette:
+  a combobox with Screens, Content, Users and Media groups, at most 8 per
+  group, fully keyboard operable (arrows, Home/End, Page keys, Enter,
+  Escape, Tab stays inside, focus returns on close). Typing "new page" and
+  pressing Enter opens the new page editor. Inside the block editor Ctrl+K
+  still adds a link, and the palette does not open over another dialog.
+  Code: `admin/command-palette.ts`, `admin/components/CommandPalette.tsx`,
+  wired in `AdminLayout.tsx`.
+- `GET /api/v1/search/admin?q=` searches Content, Users and Media for the
+  signed-in user, filtered on the server: Users only with `users:manage`
+  (a contributor's answer has no Users group at all), Content follows who
+  may read a post (editors everything except the trash, authors and
+  contributors published plus their own), Media follows the media list
+  (`posts:read`). The word is capped at 100 characters, `%` and `_` match
+  literally, and the answer is `private, no-store`. Code:
+  `services/content/admin-search.ts`, `routes/search.ts`; OpenAPI
+  regenerated. Search replies are newest-answer-wins (debounce, abort and
+  a sequence gate), so a slow earlier answer never replaces a newer one.
+- Palette links to a user or media file land on the filtered list
+  (`/admin/users?search=…`, `/admin/media?search=…`); admin navigation now
+  keeps the query string while screens still match on the pathname.
+- Tests: `tests/unit/admin-command-palette.test.tsx` (13) and
+  `tests/integration/admin-search.test.ts` (9), written first and seen
+  failing (missing module, 404) before the implementation. Also checked:
+  all `admin-*` unit tests (125 with the two new files), build, lint
+  (0 errors) and typecheck. Not browser-tested; plugin command
+  registration remains a follow-up.

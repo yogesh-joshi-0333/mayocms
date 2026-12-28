@@ -5316,6 +5316,33 @@
         }
       }
     },
+    "/api/v1/search/admin": {
+      "get": {
+        "operationId": "get_api_v1_search_admin",
+        "tags": [
+          "search"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "GET /api/v1/search/admin?q= — admin command palette search: Content, Users (users:manage only) and Media groups, filtered on the server by what the signed-in user may read, at most 8 per group.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-query-schema": "AdminSearchQuerySchema"
+      }
+    },
     "/api/v1/settings": {
       "get": {
         "operationId": "get_api_v1_settings",

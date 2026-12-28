@@ -120,7 +120,7 @@ Every group under `/api/v1`, with the permission it asks for. Plugin routes are 
 | `/api/v1/webhooks` | Outgoing webhooks, deliveries, test | `settings:manage` |
 | `/api/v1/payments` | Orders, refunds, gateways | `payments:manage` |
 | `/api/v1/downloads` | Protected downloads by signed token | Token |
-| `/api/v1/search` | Full-text search | Public, rate limited |
+| `/api/v1/search` | Full-text search of published content; `/api/v1/search/admin` is the admin command palette search (Content, Users and Media groups, filtered by permission, at most 8 per group) | Public, rate limited; admin search needs a signed-in user |
 | `/api/v1/mcp` | MCP endpoint | Application password |
 | `/api/v1/ai` | AI context, tools, proposals, audit | See above |
 | `/api/v1/media` | Upload, list, crop, bulk alt text and delete | `posts:read` to list, media permissions to change |
