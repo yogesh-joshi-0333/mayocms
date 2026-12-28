@@ -29,11 +29,54 @@ export interface BlockDiffEntry {
   after?: Record<string, unknown>;
 }
 
+/**
+ * True when two JSON values serialize identically. Iterative, because comparing with
+ * JSON.stringify overflows the stack on stored blocks nested far beyond the validator cap.
+ */
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  type Pair = { x: unknown; y: unknown } | { exit: object };
+  const stack: Pair[] = [{ x: a, y: b }];
+  const path = new Set<object>();
+  const omitted = (v: unknown) => v === undefined || typeof v === 'function' || typeof v === 'symbol';
+  while (stack.length > 0) {
+    const pair = stack.pop()!;
+    if ('exit' in pair) {
+      path.delete(pair.exit);
+      continue;
+    }
+    let { x, y } = pair;
+    // JSON.stringify writes null for these in arrays and for non-finite numbers.
+    if (omitted(x)) x = null;
+    if (omitted(y)) y = null;
+    if (typeof x === 'number' && !Number.isFinite(x)) x = null;
+    if (typeof y === 'number' && !Number.isFinite(y)) y = null;
+    if (x === y) continue;
+    if (!x || !y || typeof x !== 'object' || typeof y !== 'object') return false;
+    if (path.has(x)) return false; // circular: JSON.stringify would have thrown
+    if (Array.isArray(x) !== Array.isArray(y)) return false;
+    path.add(x);
+    stack.push({ exit: x });
+    if (Array.isArray(x) && Array.isArray(y)) {
+      if (x.length !== y.length) return false;
+      for (let i = x.length - 1; i >= 0; i--) stack.push({ x: x[i], y: y[i] });
+    } else {
+      const xKeys = Object.keys(x).filter((k) => !omitted((x as Record<string, unknown>)[k]));
+      const yKeys = Object.keys(y).filter((k) => !omitted((y as Record<string, unknown>)[k]));
+      if (xKeys.length !== yKeys.length || xKeys.some((k, i) => k !== yKeys[i])) return false;
+      for (let i = xKeys.length - 1; i >= 0; i--) {
+        const key = xKeys[i]!;
+        stack.push({ x: (x as Record<string, unknown>)[key], y: (y as Record<string, unknown>)[key] });
+      }
+    }
+  }
+  return true;
+}
+
 /** Block-by-block comparison of two block lists (matched by id when both have one, else by position). */
 export function diffBlocks(a: Array<Record<string, unknown>>, b: Array<Record<string, unknown>>): BlockDiffEntry[] {
   const ids = (list: Array<Record<string, unknown>>) => list.every((x) => typeof x.id === 'string');
   const out: BlockDiffEntry[] = [];
-  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+  const same = sameJsonValue;
   if (ids(a) && ids(b) && a.length + b.length > 0) {
     const bById = new Map(b.map((x) => [x.id as string, x]));
     const seen = new Set<string>();

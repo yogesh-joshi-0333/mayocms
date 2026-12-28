@@ -21,6 +21,7 @@ import {
 } from '../services/content/design-layout.js';
 import { lockedPostIds } from '../services/content/post-access.js';
 import { getPostForPreview, getPublishedPosts, type PublicPostDTO } from '../services/content/public-content-service.js';
+import { checkJsonSize } from '../services/shared/json-size.js';
 import { API_VERSION } from '../http/api-version.js';
 
 const META = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
@@ -73,8 +74,9 @@ export function designRouter(): Router {
     if (typeof b.html !== 'string' || b.html.length > 500_000) return fail(res, 400, 'VALIDATION_ERROR', '"html" must be a string of at most 500,000 characters.');
     if (typeof b.css !== 'string' || b.css.length > 200_000) return fail(res, 400, 'VALIDATION_ERROR', '"css" must be a string of at most 200,000 characters.');
     const project = b.project ?? null;
-    if (project !== null && (typeof project !== 'object' || Array.isArray(project) || JSON.stringify(project).length > 2_000_000)) {
-      return fail(res, 400, 'VALIDATION_ERROR', '"project" must be an object of at most 2 MB.');
+    // Measured iteratively: JSON.stringify overflows the stack on a deeply nested project.
+    if (project !== null && (typeof project !== 'object' || Array.isArray(project) || !checkJsonSize(project, { maxChars: 2_000_000 }).ok)) {
+      return fail(res, 400, 'VALIDATION_ERROR', '"project" must be an object of at most 2 MB and not nested too deeply.');
     }
     await saveDesignTemplate(type, { enabled: b.enabled, html: b.html, css: b.css, project: project as Record<string, unknown> | null });
     publicRouteCache.invalidateAll();

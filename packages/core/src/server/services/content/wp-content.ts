@@ -20,8 +20,12 @@ const TAG_MARKS: Record<string, string> = { strong: 'bold', b: 'bold', em: 'ital
 const unset = (v: unknown) => v === null || v === undefined || v === '';
 const onlyAttrs = (node: TipTapNode, allowed: string[]) => Object.entries(node.attrs ?? {}).every(([k, v]) => unset(v) || allowed.includes(k));
 
+/** Deepest stored-block nesting described as HTML; deeper blocks travel as placeholders. */
+const MAX_BLOCK_DEPTH = 100;
+
 /** True when the HTML written for a node can be read back into the same node. */
-function fits(node: TipTapNode): boolean {
+function fits(node: TipTapNode, depth = 0): boolean {
+  if (depth > MAX_BLOCK_DEPTH) return false;
   const children = node.content ?? [];
   switch (node.type) {
     case 'text':
@@ -30,26 +34,26 @@ function fits(node: TipTapNode): boolean {
     case 'horizontalRule':
       return onlyAttrs(node, []);
     case 'paragraph':
-      return onlyAttrs(node, []) && children.every((c) => (c.type === 'text' || c.type === 'hardBreak') && fits(c));
+      return onlyAttrs(node, []) && children.every((c) => (c.type === 'text' || c.type === 'hardBreak') && fits(c, depth + 1));
     case 'heading':
-      return onlyAttrs(node, ['level']) && children.every((c) => (c.type === 'text' || c.type === 'hardBreak') && fits(c));
+      return onlyAttrs(node, ['level']) && children.every((c) => (c.type === 'text' || c.type === 'hardBreak') && fits(c, depth + 1));
     case 'blockquote':
-      return onlyAttrs(node, []) && children.every((c) => c.type === 'paragraph' && fits(c));
+      return onlyAttrs(node, []) && children.every((c) => c.type === 'paragraph' && fits(c, depth + 1));
     case 'codeBlock':
       return onlyAttrs(node, ['language']) && children.every((c) => c.type === 'text' && !c.marks?.length);
     case 'bulletList':
     case 'orderedList':
-      return onlyAttrs(node, ['start']) && children.every((c) => c.type === 'listItem' && fits(c));
+      return onlyAttrs(node, ['start']) && children.every((c) => c.type === 'listItem' && fits(c, depth + 1));
     case 'listItem':
-      return onlyAttrs(node, []) && children.every((c) => ['paragraph', 'bulletList', 'orderedList'].includes(c.type ?? '') && fits(c));
+      return onlyAttrs(node, []) && children.every((c) => ['paragraph', 'bulletList', 'orderedList'].includes(c.type ?? '') && fits(c, depth + 1));
     case 'image':
       return onlyAttrs(node, ['src', 'alt', 'title']);
     case 'table':
     case 'tableRow':
-      return children.every(fits);
+      return children.every((c) => fits(c, depth + 1));
     case 'tableCell':
     case 'tableHeader':
-      return onlyAttrs(node, ['colspan', 'rowspan']) && children.length <= 1 && children.every((c) => c.type === 'paragraph' && fits(c));
+      return onlyAttrs(node, ['colspan', 'rowspan']) && children.length <= 1 && children.every((c) => c.type === 'paragraph' && fits(c, depth + 1));
     default:
       return false;
   }
@@ -70,7 +74,8 @@ function inlineHtml(nodes: TipTapNode[] = []): string {
     .join('');
 }
 
-function blockHtml(node: TipTapNode): string {
+function blockHtml(node: TipTapNode, depth = 0): string {
+  if (depth > MAX_BLOCK_DEPTH) return '';
   const children = node.content ?? [];
   switch (node.type) {
     case 'paragraph':
@@ -80,13 +85,13 @@ function blockHtml(node: TipTapNode): string {
       return `<h${level}>${inlineHtml(children)}</h${level}>`;
     }
     case 'blockquote':
-      return `<blockquote>${children.map(blockHtml).join('')}</blockquote>`;
+      return `<blockquote>${children.map((c) => blockHtml(c, depth + 1)).join('')}</blockquote>`;
     case 'codeBlock':
       return `<pre><code>${escapeHtml(children.map((c) => c.text ?? '').join(''))}</code></pre>`;
     case 'bulletList':
     case 'orderedList': {
       const tag = node.type === 'orderedList' ? 'ol' : 'ul';
-      const items = children.map((li) => `<li>${(li.content ?? []).map((c) => (c.type === 'paragraph' ? inlineHtml(c.content) : blockHtml(c))).join('')}</li>`);
+      const items = children.map((li) => `<li>${(li.content ?? []).map((c) => (c.type === 'paragraph' ? inlineHtml(c.content) : blockHtml(c, depth + 1))).join('')}</li>`);
       return `<${tag}>${items.join('')}</${tag}>`;
     }
     case 'horizontalRule':

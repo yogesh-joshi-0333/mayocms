@@ -4,7 +4,8 @@
  * Outside links are only requested after the address was checked to be public (private,
  * loopback and link-local addresses are never contacted), one at a time with a pause between
  * requests, HEAD first and GET when the server refuses HEAD. The last report is kept in
- * site_settings (no extra table).
+ * site_settings (no extra table); findings stay listed until the address is checked again
+ * or leaves the content, so a capped run never drops older broken links.
  */
 
 import { and, eq, inArray, ne } from 'drizzle-orm';
@@ -187,17 +188,48 @@ export async function runExternalLinkCheck(db: MayoDB, opts: RunLinkCheckOptions
   const total = entries.length;
   const truncated = total > maxLinks;
   // Rotate the starting point between capped runs so addresses past the cap are reached too.
-  const previous = truncated ? await getLinkReport(db) : null;
+  const previous = await getLinkReport(db);
   const start = truncated && previous ? previous.nextOffset % total : 0;
   const todo = truncated ? [...entries.slice(start), ...entries.slice(0, start)].slice(0, maxLinks) : entries;
   const nextOffset = truncated ? (start + todo.length) % total : 0;
-  const broken: LinkResult[] = [];
+  // Findings from earlier runs stay listed until the address is checked again
+  // or leaves the content: a capped run must not make old broken links vanish
+  // just because rotation did not reach them this time. Keys are normalised
+  // the same way checked addresses are, so stored spellings with credentials
+  // or a fragment still match (and are never stored back).
+  const previousByUrl = new Map<string, LinkResult>();
+  for (const b of previous?.broken ?? []) {
+    const key = externalUrl(b.url, origin)?.toString() ?? b.url;
+    if (!previousByUrl.has(key)) previousByUrl.set(key, b);
+  }
+  const checkedUrls = new Set(todo.map((e) => e.url.toString()));
+  const brokenByUrl = new Map<string, LinkResult>();
+  for (const [key, b] of previousByUrl) {
+    if (b.status === 'ok' || checkedUrls.has(key)) continue;
+    const entry = byUrl.get(key);
+    if (!entry) continue;
+    brokenByUrl.set(key, { ...b, url: key, posts: entry.posts });
+  }
   for (let i = 0; i < todo.length; i++) {
     const e = todo[i]!;
+    const key = e.url.toString();
     const r = await checkOneLink(e.url, opts.probe);
-    if (r.status !== 'ok') broken.push({ url: e.url.toString(), ...r, posts: e.posts });
+    const before = previousByUrl.get(key);
+    if (r.status === 'error' && before && before.status !== 'error' && before.status !== 'ok') {
+      // A temporary failure says nothing about whether the page exists, so the
+      // last definite verdict stands until a recheck actually answers.
+      brokenByUrl.set(key, {
+        ...before,
+        url: key,
+        detail: `still listed from the last check; the latest check hit a temporary error${r.httpStatus ? ` (HTTP ${r.httpStatus})` : ''} and will be checked again`,
+        posts: e.posts,
+      });
+    } else if (r.status !== 'ok') {
+      brokenByUrl.set(key, { url: key, ...r, posts: e.posts });
+    }
     if (delayMs > 0 && i < todo.length - 1) await new Promise((res) => setTimeout(res, delayMs));
   }
+  const broken = [...brokenByUrl.values()].sort((a, b) => a.url.localeCompare(b.url));
   const internalRaw = await runBrokenInternalLinks(db);
   const report: LinkReport = {
     checkedAt: new Date().toISOString(),
@@ -233,7 +265,9 @@ export async function getLinkReport(db: MayoDB): Promise<LinkReport | null> {
   const r = raw as Record<string, unknown>;
   if (typeof r.checkedAt !== 'string' || !Array.isArray(r.broken)) return null;
   const broken: LinkResult[] = [];
-  for (const item of r.broken.slice(0, 1000)) {
+  // Retained findings can add up past one capped run, so allow well over the
+  // per-run cap; the bound only guards against a malformed stored report.
+  for (const item of r.broken.slice(0, 10000)) {
     if (!item || typeof item !== 'object') continue;
     const b = item as Record<string, unknown>;
     if (typeof b.url !== 'string' || typeof b.status !== 'string' || !LINK_STATUSES.has(b.status)) continue;
@@ -288,21 +322,29 @@ function linkKey(raw: string): string {
 }
 
 function replaceHrefs(node: unknown, from: string, to: string): number {
-  if (!node || typeof node !== 'object') return 0;
-  if (Array.isArray(node)) return node.reduce<number>((n, c) => n + replaceHrefs(c, from, to), 0);
-  const rec = node as Record<string, unknown>;
+  // Iterative: stored blocks nested far beyond the validator cap must not overflow.
   const fromKey = linkKey(from);
   let n = 0;
-  const attrs = rec.attrs && typeof rec.attrs === 'object' ? (rec.attrs as Record<string, unknown>) : null;
-  if (attrs) {
-    const key = rec.type === 'link' ? 'href' : rec.type === 'hero' ? 'ctaUrl' : rec.type === 'button' ? 'url' : null;
-    if (key && typeof attrs[key] === 'string' && (attrs[key] === from || linkKey(attrs[key]) === fromKey)) {
-      attrs[key] = to;
-      n++;
+  const stack: unknown[] = [node];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || typeof current !== 'object') continue;
+    if (Array.isArray(current)) {
+      for (const child of current) stack.push(child);
+      continue;
     }
+    const rec = current as Record<string, unknown>;
+    const attrs = rec.attrs && typeof rec.attrs === 'object' ? (rec.attrs as Record<string, unknown>) : null;
+    if (attrs) {
+      const key = rec.type === 'link' ? 'href' : rec.type === 'hero' ? 'ctaUrl' : rec.type === 'button' ? 'url' : null;
+      if (key && typeof attrs[key] === 'string' && (attrs[key] === from || linkKey(attrs[key]) === fromKey)) {
+        attrs[key] = to;
+        n++;
+      }
+    }
+    if (Array.isArray(rec.marks)) stack.push(rec.marks);
+    if (Array.isArray(rec.content)) stack.push(rec.content);
   }
-  if (Array.isArray(rec.marks)) n += replaceHrefs(rec.marks, from, to);
-  if (Array.isArray(rec.content)) n += replaceHrefs(rec.content, from, to);
   return n;
 }
 

@@ -6,18 +6,18 @@
  * Related: TASK-403, TASK-404, Rule 4 (Security by Design)
  */
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
-import { and, desc, eq, inArray, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from 'drizzle-orm';
 import sharp from 'sharp';
 import { withImageSlot } from './image-slots.js';
 import { getEnvConfig } from '../../config/env.js';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
-import { mediaAssets } from '../../db/schema.js';
+import { mediaAssets, siteSettings } from '../../db/schema.js';
 import { getStorageProvider, mediaPublicUrl, type StorageProvider } from './storage-provider.js';
 import { assertFolderExists } from './media-folders.js';
-import { findMediaReferrers } from './media-usage.js';
+import { findMediaReferrers, findUsedMediaIds } from './media-usage.js';
 import { scanBuffer } from './av-scan.js';
 import { checkDeclaredUpload, findPdfActions, looksLikeSvg, pdfHasTrailingData } from './upload-validator.js';
 import { checkAudioFileName, checkDeclaredAudioType, sniffAudio, validateAudio } from './audio-validator.js';
@@ -44,6 +44,12 @@ export interface MediaAssetVariants {
   focalPoint?: MediaFocalPoint | null;
   /** Marked "decorative": it needs no description, so it is never listed as missing alt text and renders alt="". */
   decorative?: boolean;
+  /** Words about the file (tasks 63/66); kept here so no migration is needed, like decorative. */
+  title?: string | null;
+  caption?: string | null;
+  description?: string | null;
+  /** sha256 of the uploaded bytes, for duplicate detection. Older files have none. */
+  checksum?: string;
 }
 
 export interface MediaAssetDTO {
@@ -59,6 +65,13 @@ export interface MediaAssetDTO {
   variants: MediaAssetVariants;
   focalPoint?: MediaFocalPoint | null;
   decorative: boolean;
+  title: string | null;
+  caption: string | null;
+  description: string | null;
+  /** sha256 of the uploaded bytes, or null for files uploaded before checksums were kept. */
+  checksum: string | null;
+  /** The oldest other asset with the same checksum, or null when this file is not a copy. */
+  duplicateOf: string | null;
   uploadedBy: string;
   /** media_folders.id, or null at the top level. */
   folderId: string | null;
@@ -154,10 +167,81 @@ function toMediaDTO(row: typeof mediaAssets.$inferSelect): MediaAssetDTO {
     variants,
     focalPoint: variants.focalPoint ?? null,
     decorative: variants.decorative === true,
+    title: variants.title ?? null,
+    caption: variants.caption ?? null,
+    description: variants.description ?? null,
+    checksum: variants.checksum ?? null,
+    duplicateOf: null,
     uploadedBy: row.uploadedBy,
     folderId: row.folderId ?? null,
     createdAt: row.createdAt,
   };
+}
+
+/** Parses variants_json, tolerating damaged rows. */
+function parseVariants(row: typeof mediaAssets.$inferSelect): MediaAssetVariants {
+  if (!row.variantsJson) return {};
+  try {
+    return JSON.parse(row.variantsJson) as MediaAssetVariants;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Fills duplicateOf on DTOs: the oldest other asset sharing the checksum.
+ * One query for the whole page; the LIKE narrows to candidate rows, then the
+ * parsed checksum must match exactly.
+ */
+async function attachDuplicateOf(db: MayoDB, dtos: MediaAssetDTO[]): Promise<MediaAssetDTO[]> {
+  const checksums = [...new Set(dtos.map((d) => d.checksum).filter((c): c is string => !!c))];
+  if (checksums.length === 0) return dtos;
+  const rows = await execAll(
+    db.select().from(mediaAssets).where(or(...checksums.map((c) => like(mediaAssets.variantsJson, `%"checksum":"${c}"%`))))
+  );
+  const byChecksum = new Map<string, Array<{ id: string; createdAt: string }>>();
+  for (const row of rows) {
+    const checksum = parseVariants(row).checksum;
+    if (!checksum) continue;
+    const list = byChecksum.get(checksum) ?? [];
+    list.push({ id: row.id, createdAt: row.createdAt });
+    byChecksum.set(checksum, list);
+  }
+  for (const list of byChecksum.values()) list.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  for (const dto of dtos) {
+    if (!dto.checksum) continue;
+    const oldest = (byChecksum.get(dto.checksum) ?? []).find((r) => r.id !== dto.id);
+    // Only a later copy points at the original; the original itself is not a duplicate.
+    const self = (byChecksum.get(dto.checksum) ?? []).find((r) => r.id === dto.id);
+    dto.duplicateOf = oldest && self && (oldest.createdAt < self.createdAt || (oldest.createdAt === self.createdAt && oldest.id < self.id)) ? oldest.id : null;
+  }
+  return dtos;
+}
+
+/** The media quota in bytes from the media_quota_mb setting, or null for no quota. */
+export async function getMediaQuotaBytes(db: MayoDB): Promise<number | null> {
+  const row = await execGet(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'media_quota_mb')));
+  const mb = row ? Number.parseFloat(row.value) : Number.NaN;
+  if (!Number.isFinite(mb) || mb <= 0) return null;
+  return Math.floor(mb * 1024 * 1024);
+}
+
+async function totalMediaBytes(db: MayoDB): Promise<number> {
+  const row = await execGet(db.select({ bytes: sql<number>`coalesce(sum(${mediaAssets.fileSize}), 0)` }).from(mediaAssets));
+  return Number(row?.bytes ?? 0);
+}
+
+/** Refuses an upload that would take the library over its quota (task 64). */
+async function assertWithinQuota(db: MayoDB, incomingBytes: number, replacingBytes = 0): Promise<void> {
+  const quota = await getMediaQuotaBytes(db);
+  if (quota === null) return;
+  const used = await totalMediaBytes(db);
+  if (used - replacingBytes + incomingBytes > quota) {
+    throw new MediaError('MEDIA_QUOTA_EXCEEDED', 'This upload would take the media library over its size limit.', 413, {
+      quotaBytes: quota,
+      usedBytes: used,
+    });
+  }
 }
 
 /**
@@ -204,8 +288,11 @@ export async function processAndStoreMedia(
     folderId?: string | null;
     /** The type the client declared (multipart part type or Content-Type); audio must match its content. */
     declaredMime?: string;
+    /** Replace-file checks the quota itself, net of the file being replaced. */
+    skipQuotaCheck?: boolean;
   }
 ): Promise<MediaAssetDTO> {
+  if (!params.skipQuotaCheck) await assertWithinQuota(db, params.buffer.length);
   if (params.folderId) await assertFolderExists(db, params.folderId);
   const detectedMime = detectMimeFromMagicBytes(params.buffer);
   if (!detectedMime && sniffAudio(params.buffer)) {
@@ -277,14 +364,14 @@ export async function processAndStoreMedia(
           width: null,
           height: null,
           altText: params.altText ?? null,
-          variantsJson: JSON.stringify({}),
+          variantsJson: JSON.stringify({ checksum: createHash('sha256').update(params.buffer).digest('hex') }),
           uploadedBy: params.uploadedBy,
           folderId: params.folderId ?? null,
           createdAt: nowIso,
         }));
 
       const row = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
-      return toMediaDTO(row);
+      return (await attachDuplicateOf(db, [toMediaDTO(row)]))[0]!;
     }
 
     // Image pipeline via Sharp -> WebP + 3 responsive variants
@@ -344,6 +431,7 @@ export async function processAndStoreMedia(
       medium: medUrl,
       large: largeUrl,
       original: originalUrl,
+      checksum: createHash('sha256').update(params.buffer).digest('hex'),
     };
 
     await execRun(db.insert(mediaAssets)
@@ -363,7 +451,7 @@ export async function processAndStoreMedia(
       }));
 
     const row = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
-    return toMediaDTO(row);
+    return (await attachDuplicateOf(db, [toMediaDTO(row)]))[0]!;
   } catch (err) {
     await cleanupUploaded();
     throw err;
@@ -376,7 +464,7 @@ export async function processAndStoreMedia(
  */
 async function storeAudio(
   db: MayoDB,
-  params: { buffer: Buffer; originalName: string; altText?: string; uploadedBy: string; uploadsDir: string; storage?: StorageProvider; declaredMime?: string; folderId?: string | null }
+  params: { buffer: Buffer; originalName: string; altText?: string; uploadedBy: string; uploadsDir: string; storage?: StorageProvider; declaredMime?: string; folderId?: string | null; skipQuotaCheck?: boolean }
 ): Promise<MediaAssetDTO> {
   const limitMb = getEnvConfig().MAX_AUDIO_UPLOAD_SIZE_MB;
   if (params.buffer.length > limitMb * 1024 * 1024) {
@@ -404,7 +492,7 @@ async function storeAudio(
       width: null,
       height: null,
       altText: params.altText ?? null,
-      variantsJson: JSON.stringify({}),
+      variantsJson: JSON.stringify({ checksum: createHash('sha256').update(params.buffer).digest('hex') }),
       uploadedBy: params.uploadedBy,
           folderId: params.folderId ?? null,
       createdAt: now.toISOString(),
@@ -414,7 +502,7 @@ async function storeAudio(
     throw err;
   }
   const row = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
-  return toMediaDTO(row);
+  return (await attachDuplicateOf(db, [toMediaDTO(row)]))[0]!;
 }
 
 /** Pictures not marked decorative (the flag lives in variants_json, so no migration is needed). */
@@ -436,6 +524,11 @@ export async function listMediaAssets(
     missingAlt?: boolean;
     /** A folder id, or 'root' for files not in any folder. */
     folder?: string;
+    /** Only files nothing references (task 63). */
+    unused?: boolean;
+    /** Only files that share their checksum with another file (task 63). */
+    duplicate?: boolean;
+    sort?: 'newest' | 'oldest' | 'name' | 'size';
   } = {}
 ): Promise<{ items: MediaAssetDTO[]; pagination: { total: number; page: number; limit: number; totalPages: number } }> {
   const page = Math.max(1, options.page ?? 1);
@@ -444,8 +537,13 @@ export async function listMediaAssets(
 
   const conditions: SQL[] = [];
   if (search) {
-    const pattern = `%${search}%`;
-    const cond = or(like(mediaAssets.originalName, pattern), like(mediaAssets.altText, pattern));
+    // % and _ in the search are letters, not wildcards; caption/title live in variants_json.
+    const pattern = `%${search.toLowerCase().replace(/[!%_]/g, '!$&')}%`;
+    const cond = or(
+      sql`lower(${mediaAssets.originalName}) LIKE ${pattern} ESCAPE '!'`,
+      sql`lower(coalesce(${mediaAssets.altText}, '')) LIKE ${pattern} ESCAPE '!'`,
+      sql`lower(coalesce(${mediaAssets.variantsJson}, '')) LIKE ${pattern} ESCAPE '!'`
+    );
     if (cond) conditions.push(cond);
   }
   if (options.type) {
@@ -465,24 +563,58 @@ export async function listMediaAssets(
   }
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+  const order =
+    options.sort === 'oldest'
+      ? [asc(mediaAssets.createdAt), asc(mediaAssets.id)]
+      : options.sort === 'name'
+        ? [asc(sql`lower(${mediaAssets.originalName})`), asc(mediaAssets.id)]
+        : options.sort === 'size'
+          ? [desc(mediaAssets.fileSize), asc(mediaAssets.id)]
+          : [desc(mediaAssets.createdAt), asc(mediaAssets.id)];
+  const offset = (page - 1) * limit;
+
+  // Unused/duplicate are worked out from scans, so those lists filter before paging in memory.
+  if (options.unused || options.duplicate) {
+    let rows = await execAll(db.select().from(mediaAssets).where(whereClause).orderBy(...order));
+    if (options.unused) {
+      const used = await findUsedMediaIds(db);
+      rows = rows.filter((r) => !used.has(r.id.toLowerCase()));
+    }
+    if (options.duplicate) {
+      const counts = new Map<string, number>();
+      for (const r of rows) {
+        const checksum = parseVariants(r).checksum;
+        if (checksum) counts.set(checksum, (counts.get(checksum) ?? 0) + 1);
+      }
+      rows = rows.filter((r) => {
+        const checksum = parseVariants(r).checksum;
+        return !!checksum && (counts.get(checksum) ?? 0) > 1;
+      });
+    }
+    const total = rows.length;
+    return {
+      items: await attachDuplicateOf(db, rows.slice(offset, offset + limit).map(toMediaDTO)),
+      pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    };
+  }
+
   const countRow = await execGet(db
     .select({ count: sql<number>`count(*)` })
     .from(mediaAssets)
     .where(whereClause));
   const total = Number(countRow?.count ?? 0);
   const totalPages = Math.max(1, Math.ceil(total / limit));
-  const offset = (page - 1) * limit;
 
   const rows = await execAll(db
     .select()
     .from(mediaAssets)
     .where(whereClause)
-    .orderBy(desc(mediaAssets.createdAt))
+    .orderBy(...order)
     .limit(limit)
     .offset(offset));
 
   return {
-    items: rows.map(toMediaDTO),
+    items: await attachDuplicateOf(db, rows.map(toMediaDTO)),
     pagination: { total, page, limit, totalPages },
   };
 }
@@ -493,6 +625,12 @@ export async function getMediaStats(db: MayoDB): Promise<{
   totalBytes: number;
   byType: Record<'image' | 'pdf' | 'audio' | 'other', { count: number; bytes: number }>;
   missingAlt: number;
+  /** Files nothing references. */
+  unused: number;
+  /** Extra copies: files beyond the first with the same checksum. */
+  duplicateCopies: number;
+  quotaBytes: number | null;
+  remainingBytes: number | null;
 }> {
   const rows = await execAll(db
     .select({ mime: mediaAssets.mimeType, count: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${mediaAssets.fileSize}), 0)` })
@@ -517,7 +655,24 @@ export async function getMediaStats(db: MayoDB): Promise<{
     .select({ count: sql<number>`count(*)` })
     .from(mediaAssets)
     .where(and(like(mediaAssets.mimeType, 'image/%'), or(sql`${mediaAssets.altText} IS NULL`, eq(mediaAssets.altText, '')), NOT_DECORATIVE)));
-  return { total, totalBytes, byType, missingAlt: Number(alt?.count ?? 0) };
+  const all = await execAll(db.select({ id: mediaAssets.id, variantsJson: mediaAssets.variantsJson }).from(mediaAssets));
+  const used = await findUsedMediaIds(db);
+  const checksumCounts = new Map<string, number>();
+  for (const r of all) {
+    const checksum = r.variantsJson ? (JSON.parse(r.variantsJson) as MediaAssetVariants).checksum : undefined;
+    if (checksum) checksumCounts.set(checksum, (checksumCounts.get(checksum) ?? 0) + 1);
+  }
+  const quotaBytes = await getMediaQuotaBytes(db);
+  return {
+    total,
+    totalBytes,
+    byType,
+    missingAlt: Number(alt?.count ?? 0),
+    unused: all.filter((r) => !used.has(r.id.toLowerCase())).length,
+    duplicateCopies: [...checksumCounts.values()].reduce((sum, n) => sum + Math.max(0, n - 1), 0),
+    quotaBytes,
+    remainingBytes: quotaBytes === null ? null : Math.max(0, quotaBytes - totalBytes),
+  };
 }
 
 export async function updateMediaAltText(
@@ -531,7 +686,7 @@ export async function updateMediaAltText(
 export async function updateMediaMetadata(
   db: MayoDB,
   id: string,
-  patch: { altText?: string; focalPoint?: MediaFocalPoint | null; decorative?: boolean },
+  patch: { altText?: string; focalPoint?: MediaFocalPoint | null; decorative?: boolean; title?: string; caption?: string; description?: string },
   /** When set, only this user's own uploads may be changed. */
   ownerId?: string
 ): Promise<MediaAssetDTO> {
@@ -543,14 +698,7 @@ export async function updateMediaMetadata(
     throw new MediaError('MEDIA_FORBIDDEN', 'You can only edit media you uploaded.', 403);
   }
 
-  let variants: MediaAssetVariants = {};
-  if (existing.variantsJson) {
-    try {
-      variants = JSON.parse(existing.variantsJson) as MediaAssetVariants;
-    } catch {
-      variants = {};
-    }
-  }
+  const variants = parseVariants(existing);
   if (patch.focalPoint !== undefined) {
     variants.focalPoint = patch.focalPoint;
   }
@@ -558,6 +706,12 @@ export async function updateMediaMetadata(
     if (patch.decorative) variants.decorative = true;
     else delete variants.decorative;
   }
+  for (const key of ['title', 'caption', 'description'] as const) {
+    if (patch[key] !== undefined) variants[key] = patch[key]!.trim() || null;
+  }
+  const variantsChanged =
+    patch.focalPoint !== undefined || patch.decorative !== undefined ||
+    patch.title !== undefined || patch.caption !== undefined || patch.description !== undefined;
 
   await execRun(
     db
@@ -565,12 +719,101 @@ export async function updateMediaMetadata(
       .set({
         // A decorative picture has an empty description on purpose.
         ...(patch.altText !== undefined ? { altText: patch.altText } : patch.decorative ? { altText: '' } : {}),
-        ...(patch.focalPoint !== undefined || patch.decorative !== undefined ? { variantsJson: JSON.stringify(variants) } : {}),
+        ...(variantsChanged ? { variantsJson: JSON.stringify(variants) } : {}),
       })
       .where(eq(mediaAssets.id, id))
   );
   const updated = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
-  return toMediaDTO(updated);
+  return (await attachDuplicateOf(db, [toMediaDTO(updated)]))[0]!;
+}
+
+/** Where one asset is used (GET /media/:id/usage); 404 when the asset does not exist. */
+export async function getMediaUsage(db: MayoDB, id: string): Promise<{ id: string; inUse: boolean; referrers: Awaited<ReturnType<typeof findMediaReferrers>> }> {
+  const existing = await execGet(db.select({ id: mediaAssets.id }).from(mediaAssets).where(eq(mediaAssets.id, id)));
+  if (!existing) throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
+  const referrers = await findMediaReferrers(db, id);
+  return { id, inUse: referrers.length > 0, referrers };
+}
+
+/**
+ * Replaces the file behind an asset (task 63): same id, folder, alt text and words,
+ * new picture/document. The new file goes through the whole upload pipeline first,
+ * so a refused replacement leaves the old file untouched.
+ */
+export async function replaceMediaAsset(
+  db: MayoDB,
+  id: string,
+  params: {
+    buffer: Buffer;
+    originalName: string;
+    declaredMime?: string;
+    uploadedBy: string;
+    uploadsDir: string;
+    storage?: StorageProvider;
+    /** When set, only this user's own uploads may be replaced. */
+    ownerId?: string;
+  }
+): Promise<MediaAssetDTO> {
+  const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
+  if (!existing) throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
+  if (params.ownerId !== undefined && existing.uploadedBy !== params.ownerId) {
+    throw new MediaError('MEDIA_FORBIDDEN', 'You can only edit media you uploaded.', 403);
+  }
+  await assertWithinQuota(db, params.buffer.length, existing.fileSize);
+  const storage = params.storage ?? getStorageProvider(params.uploadsDir);
+  const fresh = await processAndStoreMedia(db, {
+    buffer: params.buffer,
+    originalName: params.originalName,
+    declaredMime: params.declaredMime,
+    altText: existing.altText ?? undefined,
+    uploadedBy: params.uploadedBy,
+    uploadsDir: params.uploadsDir,
+    storage,
+    folderId: existing.folderId ?? null,
+    skipQuotaCheck: true,
+  });
+  try {
+    const oldVariants = parseVariants(existing);
+    const variants: MediaAssetVariants = {
+      ...fresh.variants,
+      ...(oldVariants.title !== undefined ? { title: oldVariants.title } : {}),
+      ...(oldVariants.caption !== undefined ? { caption: oldVariants.caption } : {}),
+      ...(oldVariants.description !== undefined ? { description: oldVariants.description } : {}),
+      ...(oldVariants.focalPoint !== undefined ? { focalPoint: oldVariants.focalPoint } : {}),
+      ...(oldVariants.decorative !== undefined ? { decorative: oldVariants.decorative } : {}),
+      checksum: fresh.checksum ?? undefined,
+    };
+    const freshRow = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, fresh.id))))!;
+    await execRun(
+      db.update(mediaAssets).set({
+        fileName: freshRow.fileName,
+        originalName: fresh.originalName,
+        mimeType: fresh.mimeType,
+        fileSize: fresh.fileSize,
+        width: fresh.width,
+        height: fresh.height,
+        variantsJson: JSON.stringify(variants),
+      }).where(eq(mediaAssets.id, id))
+    );
+  } catch (err) {
+    await deleteMediaAsset(db, fresh.id, params.uploadsDir, storage, { force: true }).catch(() => undefined);
+    throw err;
+  }
+  // The fresh row is now a duplicate record of the same files; drop the row, keep the files.
+  await execRun(db.delete(mediaAssets).where(eq(mediaAssets.id, fresh.id)));
+  // Remove the old files (not any key the new file reuses).
+  const dir = posix.dirname(existing.fileName);
+  const oldVariants = parseVariants(existing);
+  const keep = new Set([fresh.url, fresh.variants.thumbnail, fresh.variants.medium, fresh.variants.large, fresh.variants.original]
+    .filter(Boolean).map((u) => posix.basename(new URL(u!, 'http://local').pathname)));
+  for (const url of [`/uploads/${existing.fileName}`, oldVariants.thumbnail, oldVariants.medium, oldVariants.large, oldVariants.original]) {
+    if (!url) continue;
+    const base = posix.basename(new URL(url, 'http://local').pathname);
+    if (keep.has(base)) continue;
+    await storage.deleteObject(`${dir}/${base}`).catch(() => undefined);
+  }
+  const updated = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
+  return (await attachDuplicateOf(db, [toMediaDTO(updated)]))[0]!;
 }
 
 export async function cropMediaAsset(
@@ -649,24 +892,37 @@ export async function bulkUpdateMediaAlt(
   return editable.length;
 }
 
+export interface BulkDeleteResult {
+  id: string;
+  deleted: boolean;
+  /** Why it was kept (MEDIA_IN_USE / MEDIA_NOT_FOUND), when deleted is false. */
+  code?: string;
+  referrers?: unknown;
+}
+
+/** Deletes each asset it can; in-use and missing files are reported per item, not silently skipped. */
 export async function bulkDeleteMediaAssets(
   db: MayoDB,
   ids: string[],
   uploadsDir: string,
   storage: StorageProvider = getStorageProvider(uploadsDir),
   options: { force?: boolean } = {}
-): Promise<number> {
-  let deleted = 0;
+): Promise<{ deleted: number; results: BulkDeleteResult[] }> {
+  const results: BulkDeleteResult[] = [];
   for (const id of ids) {
     try {
       await deleteMediaAsset(db, id, uploadsDir, storage, options);
-      deleted += 1;
+      results.push({ id, deleted: true });
     } catch (err) {
-      // In-use files are skipped (not deleted); the caller sees a lower count.
-      if (!(err instanceof MediaError && (err.code === 'MEDIA_NOT_FOUND' || err.code === 'MEDIA_IN_USE'))) throw err;
+      if (err instanceof MediaError && (err.code === 'MEDIA_NOT_FOUND' || err.code === 'MEDIA_IN_USE')) {
+        const referrers = (err.details as { referrers?: unknown } | undefined)?.referrers;
+        results.push({ id, deleted: false, code: err.code, ...(referrers !== undefined ? { referrers } : {}) });
+      } else {
+        throw err;
+      }
     }
   }
-  return deleted;
+  return { deleted: results.filter((r) => r.deleted).length, results };
 }
 
 export async function getFocalPointsForUrls(

@@ -3006,6 +3006,7 @@
           }
         ],
         "x-permissions": [
+          "media:read",
           "posts:read"
         ]
       }
@@ -3110,6 +3111,7 @@
           }
         ],
         "x-permissions": [
+          "media:read",
           "posts:read"
         ]
       },
@@ -3294,6 +3296,7 @@
           }
         ],
         "x-permissions": [
+          "media:read",
           "posts:read"
         ]
       }
@@ -3453,6 +3456,81 @@
           }
         },
         "x-request-schema": "CropMediaSchema"
+      }
+    },
+    "/api/v1/media/{id}/replace": {
+      "post": {
+        "operationId": "post_api_v1_media_id_replace",
+        "tags": [
+          "media"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "media:upload"
+        ]
+      }
+    },
+    "/api/v1/media/{id}/usage": {
+      "get": {
+        "operationId": "get_api_v1_media_id_usage",
+        "tags": [
+          "media"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "media:read",
+          "posts:read"
+        ]
       }
     },
     "/api/v1/menus": {

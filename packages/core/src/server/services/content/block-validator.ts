@@ -1,4 +1,7 @@
+import { checkJsonSize, MAX_JSON_DEPTH } from '../shared/json-size.js';
 import { sanitizeHref } from './tiptap-html.js';
+
+export { checkJsonSize, MAX_JSON_DEPTH, type JsonSizeCheck } from '../shared/json-size.js';
 
 const MAX_DEPTH = 32;
 const MAX_NODES = 5000;
@@ -98,8 +101,15 @@ type Result = { valid: true } | { valid: false; message: string; tooLarge?: true
 export const MAX_BLOCKS_BYTES = 1_500_000;
 
 export function validateContentBlocks(blocks: unknown[]): Result {
-  if (Buffer.byteLength(JSON.stringify(blocks)) > MAX_BLOCKS_BYTES) {
-    return { valid: false, message: `Content is larger than ${MAX_BLOCKS_BYTES} bytes.`, tooLarge: true };
+  const size = checkJsonSize(blocks, { maxBytes: MAX_BLOCKS_BYTES });
+  if (!size.ok) {
+    if (size.reason === 'too-large') {
+      return { valid: false, message: `Content is larger than ${MAX_BLOCKS_BYTES} bytes.`, tooLarge: true };
+    }
+    if (size.reason === 'too-deep') {
+      return { valid: false, message: `Content is nested more than ${MAX_JSON_DEPTH} levels deep.` };
+    }
+    return { valid: false, message: 'Content must be plain JSON data without circular references.' };
   }
   return validateLevel(blocks, 1, { nodes: 0 }, null);
 }
@@ -217,8 +227,8 @@ function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }
       if (!isUnset(attrs.layout) && attrs.layout !== 'full') {
         return { valid: false, message: 'Design block "layout" must be "full" or unset.' };
       }
-      if (!isUnset(attrs.project) && (!isRecord(attrs.project) || JSON.stringify(attrs.project).length > 2_000_000)) {
-        return { valid: false, message: 'Design block "project" must be an object of at most 2 MB.' };
+      if (!isUnset(attrs.project) && (!isRecord(attrs.project) || !checkJsonSize(attrs.project, { maxChars: 2_000_000 }).ok)) {
+        return { valid: false, message: 'Design block "project" must be an object of at most 2 MB and not nested too deeply.' };
       }
     }
 

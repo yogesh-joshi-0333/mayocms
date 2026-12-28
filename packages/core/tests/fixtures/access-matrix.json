@@ -73,6 +73,8 @@
     "DELETE /media/:id": "deny,deny,deny",
     "PATCH /media/:id": "deny,deny,deny",
     "POST /media/:id/crop": "deny,deny,deny",
+    "GET /media/:id/usage": "deny,allow,deny",
+    "POST /media/:id/replace": "deny,deny,deny",
     "POST /media/bulk-alt": "deny,deny,deny",
     "POST /media/bulk-delete": "deny,deny,deny",
     "GET /media/folders": "deny,allow,deny",
