@@ -4160,3 +4160,6 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - CI note: the PostgreSQL job on this PR failed once on the
   backup-bundle-memory RSS budget (66.4 MiB vs 64 MiB, unrelated code);
   budget unchanged, job re-run by this commit.
+- CI note 2: the MySQL job then failed once on a jobs-v2 timing assertion
+  (maxActive, all jobs processed; unrelated code, also seen on main).
+  Assertion unchanged, job re-run by this commit.
