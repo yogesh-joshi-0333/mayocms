@@ -10,16 +10,18 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { siteSettings } from '../../db/schema.js';
-import { execGet, execRun } from '../../db/async-adapter.js';
+import { execAll, execGet, execRun, execUpdateReturning } from '../../db/async-adapter.js';
 import { getSiteDir } from '../../config/paths.js';
 
 /** Biggest file a plugin may store through ctx.files.put (it travels over the worker channel). */
 export const PLUGIN_FILE_MAX_BYTES = 10 * 1024 * 1024;
 export const DOWNLOAD_TTL_DEFAULT_S = 15 * 60;
 export const DOWNLOAD_TTL_MAX_S = 24 * 60 * 60;
+/** Most downloads one signed link may allow when the plugin sets `maxUses` (#100). */
+export const DOWNLOAD_MAX_USES = 1000;
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SLUG_RE = /^[a-z0-9-]+$/;
@@ -99,14 +101,38 @@ export interface DownloadGrant {
   /** File name the browser saves as (defaults to name). */
   filename: string;
   expiresAt: number;
+  /** Downloads this link allows, or null for no limit within its lifetime. */
+  maxUses: number | null;
+  /** This link's own id, for counting its uses; null on links made without a limit. */
+  tokenId: string | null;
 }
 
-/** Signs a link for one of the plugin's private files. ttlSeconds: 1..86400 (default 900). */
+const usesKey = (tokenId: string) => `download_uses:${tokenId}`;
+
+/** Forgets use counters of links that have expired (their tokens can never be used again). */
+async function pruneExpiredUses(db: MayoDB, now: number): Promise<void> {
+  const rows = await execAll(db.select().from(siteSettings).where(like(siteSettings.key, 'download_uses:%')));
+  for (const row of rows) {
+    let expiresAt = 0;
+    try {
+      expiresAt = Number((JSON.parse(row.value ?? '{}') as { e?: unknown }).e) || 0;
+    } catch {
+      expiresAt = 0;
+    }
+    if (expiresAt <= now) await execRun(db.delete(siteSettings).where(eq(siteSettings.key, row.key)));
+  }
+}
+
+/**
+ * Signs a link for one of the plugin's private files. ttlSeconds: 1..86400 (default 900).
+ * maxUses (1..1000): the link stops working after that many downloads (#100); without it
+ * the link works until it expires.
+ */
 export async function createDownloadToken(
   db: MayoDB,
   slug: string,
   name: unknown,
-  opts: { ttlSeconds?: unknown; filename?: unknown } = {},
+  opts: { ttlSeconds?: unknown; filename?: unknown; maxUses?: unknown } = {},
   now: number = Date.now()
 ): Promise<{ token: string; expiresAt: number }> {
   if (!SLUG_RE.test(slug)) throw new Error(`Invalid plugin slug '${slug}'.`);
@@ -115,10 +141,24 @@ export async function createDownloadToken(
   if (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < 1 || ttl > DOWNLOAD_TTL_MAX_S) {
     throw new Error(`files.signedUrl: ttlSeconds must be a whole number from 1 to ${DOWNLOAD_TTL_MAX_S}.`);
   }
+  const maxUses = opts.maxUses === undefined ? null : opts.maxUses;
+  if (maxUses !== null && (typeof maxUses !== 'number' || !Number.isInteger(maxUses) || maxUses < 1 || maxUses > DOWNLOAD_MAX_USES)) {
+    throw new Error(`files.signedUrl: maxUses must be a whole number from 1 to ${DOWNLOAD_MAX_USES}.`);
+  }
   const filename = opts.filename === undefined ? name : opts.filename;
   if (!isValidPluginFileName(filename)) throw new Error('files.signedUrl: invalid download file name.');
   const expiresAt = now + ttl * 1000;
-  const payload = Buffer.from(JSON.stringify({ p: slug, f: name, n: filename, e: expiresAt })).toString('base64url');
+  const tokenId = maxUses === null ? null : randomBytes(16).toString('hex');
+  if (tokenId) {
+    await pruneExpiredUses(db, now);
+    // The counter starts at signing time, so claiming a use is only ever a compare-and-swap.
+    await execRun(
+      db.insert(siteSettings).values({ key: usesKey(tokenId), value: JSON.stringify({ u: 0, e: expiresAt }), isPublic: false }).onConflictDoNothing()
+    );
+  }
+  const payload = Buffer.from(
+    JSON.stringify({ p: slug, f: name, n: filename, e: expiresAt, ...(tokenId ? { j: tokenId, m: maxUses } : {}) })
+  ).toString('base64url');
   return { token: `${payload}.${sign(await getDownloadSecret(db), payload)}`, expiresAt };
 }
 
@@ -131,7 +171,7 @@ export async function verifyDownloadToken(db: MayoDB, token: string, now: number
   const expected = Buffer.from(sign(await getDownloadSecret(db), payload));
   const given = Buffer.from(sig);
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
-  let data: { p?: unknown; f?: unknown; n?: unknown; e?: unknown };
+  let data: { p?: unknown; f?: unknown; n?: unknown; e?: unknown; j?: unknown; m?: unknown };
   try {
     data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
   } catch {
@@ -140,5 +180,46 @@ export async function verifyDownloadToken(db: MayoDB, token: string, now: number
   if (typeof data.p !== 'string' || !SLUG_RE.test(data.p)) return null;
   if (!isValidPluginFileName(data.f) || !isValidPluginFileName(data.n)) return null;
   if (typeof data.e !== 'number' || !Number.isFinite(data.e) || data.e <= now) return null;
-  return { plugin: data.p, name: data.f, filename: data.n, expiresAt: data.e };
+  const limited = data.j !== undefined || data.m !== undefined;
+  if (limited && (typeof data.j !== 'string' || !/^[a-f0-9]{32}$/.test(data.j))) return null;
+  if (limited && (typeof data.m !== 'number' || !Number.isInteger(data.m) || data.m < 1 || data.m > DOWNLOAD_MAX_USES)) return null;
+  return {
+    plugin: data.p,
+    name: data.f,
+    filename: data.n,
+    expiresAt: data.e,
+    maxUses: limited ? (data.m as number) : null,
+    tokenId: limited ? (data.j as string) : null,
+  };
+}
+
+/**
+ * Spends one use of a limited link. True when the download may go ahead. The counter lives
+ * in site_settings (`download_uses:<id>`) and is changed with a compare-and-swap update,
+ * so two downloads at the same moment cannot both take the last use. Links without a
+ * limit always pass and write nothing.
+ */
+export async function claimDownloadUse(db: MayoDB, grant: DownloadGrant, now: number = Date.now()): Promise<boolean> {
+  if (grant.maxUses === null || !grant.tokenId) return true;
+  const key = usesKey(grant.tokenId);
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key)));
+    if (!row) return false; // No counter: the link was not made here, or its count was pruned.
+    let uses = 0;
+    try {
+      uses = Number((JSON.parse(row.value ?? '{}') as { u?: unknown }).u) || 0;
+    } catch {
+      uses = 0;
+    }
+    if (uses >= grant.maxUses) return false;
+    const next = JSON.stringify({ u: uses + 1, e: grant.expiresAt });
+    const changed = await execUpdateReturning(
+      db.update(siteSettings).set({ value: next, updatedAt: new Date(now).toISOString() }).where(and(eq(siteSettings.key, key), eq(siteSettings.value, row.value))),
+      () => db.select().from(siteSettings).where(eq(siteSettings.key, key))
+    );
+    // MySQL rereads after the update, so check the value is the one we wrote.
+    if (changed && (changed as { value?: string }).value === next) return true;
+    if (changed && !(changed as { value?: string }).value) return true;
+  }
+  return false;
 }

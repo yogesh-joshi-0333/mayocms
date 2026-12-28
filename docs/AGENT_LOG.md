@@ -3567,3 +3567,40 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: plugin page SEO, sitemap addresses, download use limit
+
+- A plugin public page can return `seo: { title, description, image, canonical,
+  product, breadcrumbs }` (plain fields only). Mayo checks them (same-site
+  canonical, `/uploads/…` or https picture, plain non-negative price, ISO
+  currency, availability enum) and builds the head tags and schema.org
+  Product + Offer / BreadcrumbList JSON-LD itself; raw structured-data text is
+  never accepted, and SEO is ignored on a 404 page. Printed by the Default
+  theme, HTML-template themes and `<MayoHead />` (via `getRouteSeo` locals
+  `mayoCanonical` / `mayoProductJsonLd`). Code: `shared/seo.ts`
+  (`buildProductJsonLd`), `plugin-pages.ts` (`parsePluginPageSeo`),
+  `theme-api.ts`, `theme-service.ts`. Tests: `tests/unit/product-seo.test.ts`,
+  `tests/integration/shop-seo-sitemap.test.ts`.
+- New filter `sitemap_urls` (permission `hooks:sitemap_urls`): plugins add
+  their pages to `/sitemap.xml` as `{ path, lastmod?, image? }`. Same-site
+  paths only (Mayo's own paths refused), de-duplicated, capped at 10,000,
+  and counted in the sitemap paging so each address is in exactly one file.
+  Code: `services/content/sitemap.ts`. Contract: `docs/extension-api.md`
+  §1.6/§1.14, types `MayoPageSeo` / `MayoSitemapUrl` in `plugin-api.ts`.
+- `ctx.files.signedUrl(name, { maxUses })` (1–1000): a signed download link
+  stops after that many downloads. The counter is a `site_settings` row made
+  at signing time and spent with a compare-and-swap update, so parallel
+  downloads cannot both take the last use; a refused download spends nothing;
+  expired counters are pruned when a new limited link is signed. Code:
+  `plugin-files.ts` (`claimDownloadUse`), `routes/downloads.ts`. Test:
+  `tests/unit/plugin-files.test.ts`.
+- Also proven: a subscriber-level account is refused admin-only API routes
+  (`/users`, `PUT /settings`, `/plugins` all 403) in
+  `shop-seo-sitemap.test.ts`; expired membership levels already stop working
+  at once (`plugin-members.test.ts`).
+- Verified: build, lint (0 errors), typecheck, and the targeted unit and
+  integration suites named above plus plugin-pages, seo-step3,
+  plugin-members, core-filters-wave1, plugin-docs-contract and sitemap.
+  Not done here: the shop-side use of these contracts (product fields,
+  reviews, feeds) and an `access_grants` ledger table; membership levels and
+  the download counter cover the checked cases without a migration.

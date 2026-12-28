@@ -9,7 +9,7 @@ import { createReadStream, statSync } from 'node:fs';
 import { Router, type Request, type Response } from 'express';
 import { getDatabase, type MayoDB } from '../db/client.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
-import { resolvePluginFile, verifyDownloadToken } from '../services/plugins/plugin-files.js';
+import { claimDownloadUse, resolvePluginFile, verifyDownloadToken } from '../services/plugins/plugin-files.js';
 import { getRunningPluginPermissions } from '../services/plugins/plugin-loader.js';
 import { API_VERSION } from '../http/api-version.js';
 
@@ -41,6 +41,8 @@ export function downloadsRouter(deps: DownloadsRouterDeps = {}): Router {
       if (!grant || !pluginAllowed(grant.plugin)) return notFound();
       const path = resolvePluginFile(grant.plugin, grant.name, deps.siteDir);
       if (!path) return notFound();
+      // A limited link spends one use only once the download will really be served (#100).
+      if (!(await claimDownloadUse(getDb(), grant))) return notFound();
       res.status(200);
       res.setHeader('Content-Type', 'application/octet-stream');
       res.setHeader('Content-Length', String(statSync(path).size));

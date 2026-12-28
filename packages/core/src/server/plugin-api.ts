@@ -133,9 +133,45 @@ export interface MayoPageSection {
 }
 /** A finished page Mayo prints in the look of the theme, from plain data (docs/extension-api.md §1.14). */
 export type MayoPageView = PluginViewInput;
+/**
+ * Plain SEO fields for a plugin page (docs/extension-api.md §1.14): Mayo checks them and
+ * builds the head tags and JSON-LD itself. Raw structured-data text is never accepted.
+ */
+export interface MayoPageSeo {
+  title?: string;
+  description?: string;
+  /** `/uploads/…` on this site, or an https address. */
+  image?: string;
+  /** Same-site path, e.g. '/shop/mug'. Off-site canonicals are dropped. */
+  canonical?: string;
+  product?: {
+    name?: string;
+    description?: string;
+    image?: string;
+    sku?: string;
+    brand?: string;
+    /** The price a visitor sees: a number or plain decimal string, never negative. */
+    price: number | string;
+    /** ISO 4217 code, e.g. 'INR'. */
+    currency: string;
+    availability: 'in_stock' | 'out_of_stock' | 'preorder';
+    ratingValue?: number;
+    reviewCount?: number;
+  };
+  breadcrumbs?: Array<{ name: string; path: string }>;
+}
+/** One address a plugin adds to the sitemap (filter `sitemap_urls`, permission `hooks:sitemap_urls`). */
+export interface MayoSitemapUrl {
+  /** Same-site path, e.g. '/shop/mug'. */
+  path: string;
+  /** ISO date/time the page last changed. */
+  lastmod?: string;
+  /** `/uploads/…` on this site, or an https address. */
+  image?: string;
+}
 export type MayoPageResult =
-  | { title: string; html: string; view?: MayoPageView; sections?: MayoPageSection[]; after?: MayoPageSection[]; status?: 200 | 404 }
-  | { title: string; view: MayoPageView; html?: string; after?: MayoPageSection[]; status?: 200 | 404 }
+  | { title: string; html: string; view?: MayoPageView; sections?: MayoPageSection[]; after?: MayoPageSection[]; seo?: MayoPageSeo; status?: 200 | 404 }
+  | { title: string; view: MayoPageView; html?: string; after?: MayoPageSection[]; seo?: MayoPageSeo; status?: 200 | 404 }
   | { redirect: string };
 
 export interface MayoCheckoutInput {
@@ -439,6 +475,8 @@ export interface MayoPluginContext {
     on(name: 'the_content', handler: (value: string | unknown[], context?: unknown) => string | unknown[] | Promise<string | unknown[]>, opts?: MayoHookOptions): void;
     /** Needs `hooks:wp_nav_menu_items`. The menu links (context `{ location }`); the result is checked (safe hrefs, one submenu level, max 50). */
     on(name: 'wp_nav_menu_items', handler: (value: MayoMenuItem[], context?: unknown) => MayoMenuItem[] | Promise<MayoMenuItem[]>, opts?: MayoHookOptions): void;
+    /** Needs `hooks:sitemap_urls`. Add your pages (e.g. products) to the sitemap; same-site paths only, checked and capped. */
+    on(name: 'sitemap_urls', handler: (value: MayoSitemapUrl[], context?: unknown) => MayoSitemapUrl[] | Promise<MayoSitemapUrl[]>, opts?: MayoHookOptions): void;
     /** Another plugin's filter (`<plugin-slug>/<name>`); needs `hooks:<plugin-slug>/<name>`. */
     on(name: `${string}/${string}`, handler: (value: unknown, context?: unknown) => unknown, opts?: MayoHookOptions): void;
     /** Remove one of your own handlers. */
@@ -610,9 +648,10 @@ export interface MayoPluginContext {
     list(): Promise<{ name: string; size: number }[]>;
     /**
      * A signed link `/api/v1/downloads/<token>` valid for ttlSeconds (1-86400, default 900).
+     * `maxUses` (1-1000) also stops the link after that many downloads.
      * Check the visitor's right to the file (purchase, licence, membership) before you hand it out.
      */
-    signedUrl(name: string, options?: { ttlSeconds?: number; filename?: string }): Promise<{ url: string; expiresAt: string }>;
+    signedUrl(name: string, options?: { ttlSeconds?: number; filename?: string; maxUses?: number }): Promise<{ url: string; expiresAt: string }>;
   };
   secrets: {
     /** Needs `secrets:read`. The plugin's own secret by name (never another plugin's), or null when it is not set. */

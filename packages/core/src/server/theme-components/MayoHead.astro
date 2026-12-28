@@ -16,7 +16,7 @@ interface Props {
 
 const settings = await getDefaultSettings();
 const currentPath = Astro.url.pathname;
-const canonical = getCanonicalUrl(Astro.url.pathname, Astro.url.search);
+const canonical = Astro.locals.mayoCanonical ?? getCanonicalUrl(Astro.url.pathname, Astro.url.search);
 const wpHeadHtml = await applyThemeFilter('wp_head', '', { path: currentPath });
 const slotHeadHtml = await getSlot('head', { path: currentPath });
 
@@ -96,5 +96,6 @@ const nextUrl = Astro.locals.mayoNext;
 
 <script type="application/ld+json" set:html={jsonLdScript(jsonLd)} />
 {breadcrumbLd && <script type="application/ld+json" set:html={jsonLdScript(breadcrumbLd)} />}
+{Astro.locals.mayoProductJsonLd && <script type="application/ld+json" set:html={jsonLdScript(Astro.locals.mayoProductJsonLd)} />}
 {wpHeadHtml && <Fragment set:html={wpHeadHtml} />}
 {slotHeadHtml && <Fragment set:html={slotHeadHtml} />}

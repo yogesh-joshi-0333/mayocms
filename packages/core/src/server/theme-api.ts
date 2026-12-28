@@ -22,7 +22,7 @@ import {
   type PublicSiteSettings,
 } from './services/content/public-content-service.js';
 import { canonicalUrl } from './services/content/canonical-url.js';
-import { pagedLinks, withXDefault, type Crumb } from '../shared/seo.js';
+import { buildProductJsonLd, pagedLinks, withXDefault, type Crumb } from '../shared/seo.js';
 import { getEnvConfig } from './config/env.js';
 import { getFocalPointsForUrls } from './services/media/media-service.js';
 import { getFormByIdOrSlug } from '../plugins/form-builder/form-service.js';
@@ -348,11 +348,30 @@ export async function getAlternates(postId: string, origin: string): Promise<Arr
 export async function getRouteSeo(
   route: Pick<ThemeRoute, 'kind' | 'status' | 'locale' | 'post' | 'page' | 'hasNextPage'> & { preview?: boolean },
   url: URL
-): Promise<{ mayoBreadcrumbs?: Crumb[]; mayoPrev?: string; mayoNext?: string }> {
-  const out: { mayoBreadcrumbs?: Crumb[]; mayoPrev?: string; mayoNext?: string } = {};
+): Promise<{ mayoBreadcrumbs?: Crumb[]; mayoPrev?: string; mayoNext?: string; mayoCanonical?: string; mayoProductJsonLd?: Record<string, unknown> }> {
+  const out: { mayoBreadcrumbs?: Crumb[]; mayoPrev?: string; mayoNext?: string; mayoCanonical?: string; mayoProductJsonLd?: Record<string, unknown> } = {};
   if (route.status !== 200 || route.preview) return out;
   const siteUrl = getEnvConfig().SITE_URL;
-  if (route.post && (route.kind === 'single' || route.kind === 'page')) {
+  // A plugin page's checked SEO (S4): canonical, breadcrumbs and Product JSON-LD built here
+  // from plain fields, with addresses made absolute from SITE_URL like every canonical.
+  const pluginSeo = route.post?.seo;
+  if (pluginSeo) {
+    const canonicalPath = pluginSeo.canonicalPath ?? url.pathname;
+    out.mayoCanonical = canonicalUrl(siteUrl, canonicalPath);
+    if (pluginSeo.breadcrumbs.length >= 2) {
+      out.mayoBreadcrumbs = pluginSeo.breadcrumbs.map((c) => ({ name: c.name, url: canonicalUrl(siteUrl, c.path) }));
+    }
+    if (pluginSeo.product) {
+      const image = pluginSeo.product.image
+        ? pluginSeo.product.image.startsWith('/')
+          ? canonicalUrl(siteUrl, pluginSeo.product.image)
+          : pluginSeo.product.image
+        : null;
+      const ld = buildProductJsonLd({ ...pluginSeo.product, image, url: out.mayoCanonical });
+      if (ld) out.mayoProductJsonLd = ld;
+    }
+  }
+  if (route.post && !out.mayoBreadcrumbs && (route.kind === 'single' || route.kind === 'page')) {
     const [category] = await getPublicTerms('category', route.post.id);
     if (category) {
       const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));

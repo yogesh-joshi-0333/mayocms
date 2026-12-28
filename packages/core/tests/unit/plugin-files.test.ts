@@ -62,7 +62,7 @@ describe('R2.3 protected downloads (files:private)', () => {
     const now = 1_000_000;
     const { token, expiresAt } = await createDownloadToken(db, 'shop', 'ebook.pdf', { ttlSeconds: 60, filename: 'My-Book.pdf' }, now);
     expect(expiresAt).toBe(now + 60_000);
-    expect(await verifyDownloadToken(db, token, now + 59_000)).toEqual({ plugin: 'shop', name: 'ebook.pdf', filename: 'My-Book.pdf', expiresAt });
+    expect(await verifyDownloadToken(db, token, now + 59_000)).toEqual({ plugin: 'shop', name: 'ebook.pdf', filename: 'My-Book.pdf', expiresAt, maxUses: null, tokenId: null });
     expect(await verifyDownloadToken(db, token, now + 60_000)).toBeNull();
     const [payload, sig] = token.split('.') as [string, string];
     const forged = Buffer.from(JSON.stringify({ p: 'shop', f: 'other.pdf', n: 'other.pdf', e: now + 60_000 })).toString('base64url');
@@ -102,6 +102,35 @@ describe('R2.3 protected downloads (files:private)', () => {
       expect((await fetch(`${base}/downloads/${missing}`)).status).toBe(404);
       allowed.clear();
       expect((await fetch(`${base}/downloads/${token}`)).status).toBe(404);
+    });
+
+    it('enforces maxUses: the link stops working after that many downloads (#100)', async () => {
+      putPluginFile('shop', 'ebook.pdf', b64('PDF!'), siteDir);
+      const { token } = await createDownloadToken(db, 'shop', 'ebook.pdf', { maxUses: 2 });
+      expect((await verifyDownloadToken(db, token))?.maxUses).toBe(2);
+      expect((await fetch(`${base}/downloads/${token}`)).status).toBe(200);
+      expect((await fetch(`${base}/downloads/${token}`)).status).toBe(200);
+      expect((await fetch(`${base}/downloads/${token}`)).status).toBe(404);
+      // A second link for the same file has its own count.
+      const { token: other } = await createDownloadToken(db, 'shop', 'ebook.pdf', { maxUses: 1 });
+      expect((await fetch(`${base}/downloads/${other}`)).status).toBe(200);
+      expect((await fetch(`${base}/downloads/${other}`)).status).toBe(404);
+    });
+
+    it('does not spend a use on a refused download (plugin off, file missing)', async () => {
+      putPluginFile('shop', 'ebook.pdf', b64('PDF!'), siteDir);
+      const { token } = await createDownloadToken(db, 'shop', 'ebook.pdf', { maxUses: 1 });
+      allowed.clear();
+      expect((await fetch(`${base}/downloads/${token}`)).status).toBe(404);
+      allowed.add('shop');
+      expect((await fetch(`${base}/downloads/${token}`)).status).toBe(200);
+      expect((await fetch(`${base}/downloads/${token}`)).status).toBe(404);
+    });
+
+    it('refuses a maxUses outside 1..1000', async () => {
+      for (const maxUses of [0, -1, 1.5, 1001, '2']) {
+        await expect(createDownloadToken(db, 'shop', 'ebook.pdf', { maxUses })).rejects.toThrow(/maxUses/);
+      }
     });
   });
 });

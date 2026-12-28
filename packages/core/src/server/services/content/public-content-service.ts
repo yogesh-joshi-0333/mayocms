@@ -16,6 +16,7 @@ import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
 import { mediaPublicUrl } from '../media/storage-provider.js';
 import { isFontFamilyKey, type FontFamilyKey } from '../../../shared/fonts.js';
+import type { PluginPageSeoData } from '../../../shared/seo.js';
 import { readUiTokens, type UiTokens } from '../../../shared/ui-tokens.js';
 import { getActivePreviewDraft } from '../themes/customizer-preview.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
@@ -104,6 +105,8 @@ export interface PublicPostDTO {
   seoTitle: string | null;
   seoDescription: string | null;
   ogImage?: string | null;
+  /** Plugin pages only: checked canonical/product/breadcrumb SEO (shared/seo.ts), printed by the head. */
+  seo?: PluginPageSeoData;
   visibility?: 'public' | 'members' | 'password';
   /** Set by theme routing: true when a members-only body/fields were stripped for this viewer. */
   locked?: boolean;

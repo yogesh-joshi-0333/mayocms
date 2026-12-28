@@ -11,6 +11,7 @@
  * /category, /tag, /login, …) are refused, and each path belongs to one plugin.
  */
 
+import { formatSeoPrice, safeSitePath, type PluginPageSeoData } from '../../../shared/seo.js';
 import { isReservedPath } from '../content/redirect-service.js';
 import { sanitizePluginHtml, stripAllTags } from '../content/html-sanitizer.js';
 import type { PublicPostDTO } from '../content/public-content-service.js';
@@ -86,6 +87,81 @@ export interface PluginPageViewer {
   permissions: string[];
 }
 
+/** Checked `seo` a plugin page returned (S4): plain fields only, core builds the head tags and JSON-LD. */
+export interface ParsedPluginPageSeo extends PluginPageSeoData {
+  title: string | null;
+  description: string | null;
+  image: string | null;
+}
+
+const plainText = (value: unknown, max: number): string | null => {
+  if (typeof value !== 'string') return null;
+  const text = stripAllTags(value).replace(/\s+/g, ' ').trim().slice(0, max);
+  return text || null;
+};
+
+const safeSeoImage = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  const image = value.trim();
+  if (/^\/uploads\/[A-Za-z0-9_\-./]{1,300}$/.test(image) && !image.includes('..')) return image;
+  try {
+    const url = new URL(image);
+    return url.protocol === 'https:' && image.length <= 500 ? url.href : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Checks the `seo` object of a plugin page result. Anything unsafe or malformed is dropped
+ * field by field (the page still renders): off-site canonicals, non-https images, a product
+ * with a bad price/currency, and any raw structured data a plugin tries to pass.
+ */
+export function parsePluginPageSeo(value: unknown, _pagePath: string): ParsedPluginPageSeo {
+  const empty: ParsedPluginPageSeo = { title: null, description: null, image: null, canonicalPath: null, product: null, breadcrumbs: [] };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return empty;
+  const o = value as Record<string, unknown>;
+  const title = plainText(o.title, 200);
+  const image = safeSeoImage(o.image);
+  let product: PluginPageSeoData['product'] = null;
+  const p = o.product;
+  if (p && typeof p === 'object' && !Array.isArray(p)) {
+    const raw = p as Record<string, unknown>;
+    const name = plainText(raw.name, 200) ?? title;
+    const price = typeof raw.price === 'number' || typeof raw.price === 'string' ? formatSeoPrice(raw.price) : null;
+    const currency = typeof raw.currency === 'string' ? raw.currency.trim().toUpperCase() : '';
+    const availability = raw.availability === 'out_of_stock' || raw.availability === 'preorder' ? raw.availability : raw.availability === 'in_stock' ? 'in_stock' : null;
+    if (name && price && /^[A-Z]{3}$/.test(currency) && availability) {
+      product = {
+        name,
+        description: plainText(raw.description, 500) ?? undefined,
+        image: safeSeoImage(raw.image) ?? image,
+        sku: plainText(raw.sku, 100) ?? undefined,
+        brand: plainText(raw.brand, 100) ?? undefined,
+        price,
+        currency,
+        availability,
+        ratingValue: typeof raw.ratingValue === 'number' ? raw.ratingValue : undefined,
+        reviewCount: typeof raw.reviewCount === 'number' ? raw.reviewCount : undefined,
+      };
+    }
+  }
+  const breadcrumbs = (Array.isArray(o.breadcrumbs) ? o.breadcrumbs.slice(0, 10) : []).flatMap((crumb) => {
+    const c = (crumb ?? {}) as { name?: unknown; path?: unknown };
+    const name = plainText(c.name, 100);
+    const path = safeSitePath(c.path);
+    return name && path ? [{ name, path }] : [];
+  });
+  return {
+    title,
+    description: plainText(o.description, 500),
+    image,
+    canonicalPath: safeSitePath(o.canonical),
+    product,
+    breadcrumbs,
+  };
+}
+
 export type PluginPageResult =
   | { kind: 'page'; status: 200 | 404; post: PublicPostDTO }
   | { kind: 'redirect'; location: string };
@@ -107,12 +183,14 @@ export async function resolvePluginPage(url: URL, user: PluginPageViewer | null,
   } catch {
     out = null;
   }
-  const o = (out && typeof out === 'object' ? out : {}) as { title?: unknown; html?: unknown; status?: unknown; redirect?: unknown; forms?: unknown; sections?: unknown; after?: unknown; view?: unknown };
+  const o = (out && typeof out === 'object' ? out : {}) as { title?: unknown; html?: unknown; status?: unknown; redirect?: unknown; forms?: unknown; sections?: unknown; after?: unknown; view?: unknown; seo?: unknown };
   if (typeof o.redirect === 'string' && /^\/(?!\/)[^\s\\]*$/.test(o.redirect)) return { kind: 'redirect', location: o.redirect };
   const view = parsePluginView(o.view, (problem) => pluginEngine.warn({ plugin: found.entry.plugin, path: found.entry.path, problem }, 'The view of this plugin page is not valid: its html is shown instead'));
   const failed = !view && typeof o.html !== 'string';
   const status = o.status === 404 || failed ? 404 : 200;
   const title = stripAllTags(typeof o.title === 'string' ? o.title : failed ? 'Not available' : '').slice(0, 200) || 'Page';
+  // SEO only on a page that exists: a 404 product must not carry Offer data for crawlers.
+  const seo = status === 200 && !drawer ? parsePluginPageSeo(o.seo, pathname) : null;
   const html = failed ? '<p>This page is not available right now.</p>' : view ? '' : sanitizePluginHtml(o.html as string, { images: true });
   const post: PublicPostDTO = {
     id: `plugin-page:${found.entry.plugin}:${pathname}`,
@@ -132,8 +210,10 @@ export async function resolvePluginPage(url: URL, user: PluginPageViewer | null,
     authorName: '',
     publishedAt: null,
     updatedAt: new Date().toISOString(),
-    seoTitle: null,
-    seoDescription: null,
+    seoTitle: seo?.title ?? null,
+    seoDescription: seo?.description ?? null,
+    ogImage: seo?.image ?? null,
+    ...(seo ? { seo: { canonicalPath: seo.canonicalPath, product: seo.product, breadcrumbs: seo.breadcrumbs } } : {}),
     visibility: 'public',
     locked: false,
     customFields: {},
