@@ -9,6 +9,7 @@ import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
+import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 
 // Security follow-up F8: a comment can only be added to a post the visitor could read, and a reply only to an
 // approved comment on the same post.
@@ -142,6 +143,27 @@ describe('comments only on posts the visitor can read', () => {
     expect(del.json.error?.code).toBe('COMMENT_NOT_FOUND');
     const real = await comment('', ids.open!);
     expect((await call('owner', 'DELETE', `/api/v1/comments/${real.json.data!.id}`)).status).toBe(200);
+  });
+
+  it('an approved comment drops only its own post from the page cache (task 218 step 1)', async () => {
+    publicRouteCache.invalidateAll();
+    const cached = async (path: string) => (await fetch(`${baseUrl}${path}`)).headers.get('x-cache');
+    // Warm both posts, then prove both are served from the cache.
+    await cached('/post/open');
+    await cached('/post/other');
+    expect(await cached('/post/open')).toBe('HIT');
+    expect(await cached('/post/other')).toBe('HIT');
+
+    // A pending visitor comment changes nothing a visitor can see: both copies stay.
+    expect((await comment('', ids.open!)).status).toBe(201);
+    expect(await cached('/post/open')).toBe('HIT');
+    expect(await cached('/post/other')).toBe('HIT');
+
+    // The owner's comment is approved at once: its post is re-rendered, the other stays cached.
+    expect((await comment('owner', ids.open!)).status).toBe(201);
+    expect(await cached('/post/other')).toBe('HIT');
+    expect(await cached('/post/open')).toBe('MISS');
+    expect(await cached('/post/open')).toBe('HIT');
   });
 
   it('answers 400 for an unknown status filter, 200 for a known one', async () => {

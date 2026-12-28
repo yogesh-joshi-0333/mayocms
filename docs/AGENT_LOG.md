@@ -3520,3 +3520,50 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Tests: `revision-retention`, `ai-proposals`, `redirects`, `webhooks`,
   `payments`, `background-jobs`, `content-bulk` and `model-builder`
   integration tests extended with paging/400 assertions.
+
+## 2026-12-27: selective cache invalidation step 1, compiled-theme safety, backup memory test
+
+- **Selective invalidation (task 218, step 1).** `RouteCache.invalidatePaths(paths)` drops
+  only the copies of the given paths: `?page=` and `#consent=` suffixes, trailing slash,
+  one locale-prefix segment and percent-encoding are normalised away; literal `xml:` keys
+  match exactly and an `xml:` key ending in `:` matches by prefix (`xml:sitemap:`). It
+  still bumps the shared version like `invalidateAll` (which now returns the dropped
+  count), so other servers drop everything — the version carries no paths. Wired only
+  where it is safe: comments (create/moderate/delete drop the post's paths only when the
+  approved state actually changes; no drop when neither side is approved) and redirects
+  (create/patch/delete drop old and new source paths; CSV import collects created paths
+  and falls back to `invalidateAll` past 50). Published-post mutations still invalidate
+  everything, pending the owner's decision on widget staleness. Tests:
+  `tests/unit/route-cache-invalidate-paths.test.ts` (incl. measured: 6 of 200 entries
+  dropped for one comment) and an X-Cache HIT-retained assertion in
+  `tests/integration/comments-visibility.test.ts`.
+- **Compiled-theme safety (task 31).** Two gaps fixed. (1) Rollback restored the kept
+  copy with no scan or trust check: a blocked compiled version nobody had confirmed
+  could be served at once (if active) or activated later under the current version's
+  trust. `rollbackTheme` now scans the kept copy first (blocked non-compiled: refused;
+  revoked: refused; blocked compiled: needs the trust recorded for that copy or a fresh
+  super-admin `confirmRisk`, audited as `theme.risk_confirmed` with `via: 'rollback'`).
+  Trust is recorded per version (`theme_trusted_prev:<slug>` as `<trust>:<version>`) and
+  swaps with the files, so rolling back to a version confirmed when installed needs no
+  new confirmation, while a hand-planted copy inherits none. (2) Download/delete were
+  super-admin-only for `astro` but not `astro-ssr`; both types are covered now. New
+  `tests/integration/theme-compiled-permissions.test.ts` (admin upload refused even with
+  the correct `confirmSha256`, planted blocked activation 403/409/200 + audit row, admin
+  rollback/download/delete 403, warning-only upload without confirmation, template theme
+  still admin-manageable), regression tests in `theme-compiled-trust.test.ts`, and
+  `NO_FS_ACCESS` / `NO_PROCESS_MUTATION` / warning-only cases in
+  `tests/unit/security-scanner-astro-ssr.test.ts`.
+- **Backup memory (task 26).** `tests/unit/backup-bundle-memory.test.ts`: a sparse
+  128 MiB file with markers at start/middle/end streams through plain and encrypted
+  create/check/restore with sampled-RSS and maxrss growth asserted under 64 MiB, markers
+  verified by positioned reads. Measurement runs in a fresh `node --expose-gc` child
+  against the built code after a tiny encrypted warm-up and one unmeasured full pass:
+  in the Vitest worker the encrypted-create phase alone grew sampled RSS 78-81 MiB from
+  chunk-buffer churn (lazy GC), and a first pass in a fresh process grew it 45-106 MiB
+  from allocator/scrypt arenas, so neither is a stable signal at this budget; the
+  steady-state pass measured +26-41 MiB sampled and +0-1.4 MiB maxrss. File size and
+  budget unchanged. The test refuses to run against a stale `dist` (build first).
+- Verified locally: `npm run build`, `npm run typecheck`, `npm run lint` (0 errors;
+  74 pre-existing warnings, none in changed files), the targeted unit/integration files
+  above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
+  10 skipped). Full suite not run locally; CI to confirm.

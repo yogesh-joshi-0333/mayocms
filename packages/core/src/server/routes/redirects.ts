@@ -67,7 +67,12 @@ export function redirectsRouter(): Router {
     try {
       const { db } = getDatabase(getDbPath());
       const report = await importRedirectsCsv(db, parsed.data.csv, parsed.data.dryRun);
-      if (!parsed.data.dryRun) publicRouteCache.invalidateAll();
+      // A handful of new sources: drop only their cached copies. A bulk import is not worth
+      // picking through entry by entry, so past 50 the whole cache goes (task 218 step 1).
+      if (!parsed.data.dryRun && report.created > 0) {
+        if (report.created > 50) publicRouteCache.invalidateAll();
+        else publicRouteCache.invalidatePaths(report.createdPaths);
+      }
       sendOk(res, report);
     } catch (err) {
       handleError(err, res, next);
@@ -84,7 +89,7 @@ export function redirectsRouter(): Router {
     try {
       const { db } = getDatabase(getDbPath());
       const created = await createRedirect(db, parsed.data);
-      publicRouteCache.invalidateAll();
+      publicRouteCache.invalidatePaths([created.fromPath]);
       sendOk(res, created, 201);
     } catch (err) {
       handleError(err, res, next);
@@ -100,8 +105,10 @@ export function redirectsRouter(): Router {
 
     try {
       const { db } = getDatabase(getDbPath());
+      const before = (await listRedirects(db)).find((r) => r.id === String(req.params.id));
       const updated = await updateRedirect(db, String(req.params.id), parsed.data);
-      publicRouteCache.invalidateAll();
+      // Both addresses: the old source may serve a page again, the new one must stop serving its cached copy.
+      publicRouteCache.invalidatePaths([before?.fromPath, updated.fromPath].filter((p): p is string => Boolean(p)));
       sendOk(res, updated);
     } catch (err) {
       handleError(err, res, next);
@@ -111,8 +118,10 @@ export function redirectsRouter(): Router {
   router.delete('/:id', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { db } = getDatabase(getDbPath());
+      const before = (await listRedirects(db)).find((r) => r.id === String(req.params.id));
       await deleteRedirect(db, String(req.params.id));
-      publicRouteCache.invalidateAll();
+      if (before) publicRouteCache.invalidatePaths([before.fromPath]);
+      else publicRouteCache.invalidateAll();
       sendOk(res, { deleted: true });
     } catch (err) {
       handleError(err, res, next);

@@ -213,7 +213,11 @@ export function themesRouter(): Router {
           });
           return;
         }
-        const theme = await rollbackTheme(db, slug, getBaseDir());
+        const confirmRisk = user.roleId === 'super-admin' && req.body?.confirmRisk === true;
+        const theme = await rollbackTheme(db, slug, getBaseDir(), { confirmRisk });
+        if (confirmRisk && theme.security?.status === 'blocked') {
+          await recordAudit(db, { actorId: user.id, action: 'theme.risk_confirmed', targetType: 'theme', targetId: slug, details: { version: theme.version, via: 'rollback' } });
+        }
         res.status(200).json({
           success: true,
           data: { theme, previousVersion: getPreviousThemeManifest(slug, getBaseDir())?.version ?? null },
@@ -421,7 +425,7 @@ export function themesRouter(): Router {
       if (user.roleId !== 'super-admin') {
         const { db } = getDatabase(getDbPath());
         const theme = (await listInstalledThemes(db, getBaseDir())).find((t) => t.slug === String(req.params.slug));
-        if (theme?.type === 'astro') {
+        if (theme?.type === 'astro' || theme?.type === 'astro-ssr') {
           res.status(403).json({
             success: false,
             error: { code: 'AUTH_FORBIDDEN', message: `${action} an Astro theme requires the super-admin role.`, httpStatus: 403 },

@@ -17,6 +17,7 @@ import { execAll, execGet, execRun } from '../db/async-adapter.js';
 import { comments, posts, siteSettings, users } from '../db/schema.js';
 import { optionalAuth, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
+import { postPublicPath } from '../services/content/redirect-service.js';
 import { getSiteDir } from '../config/paths.js';
 import { lockedPostIds } from '../services/content/post-access.js';
 import { sendMail } from '../services/email/mailer.js';
@@ -51,6 +52,30 @@ async function getBoolSetting(key: string, fallback: boolean): Promise<boolean> 
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key)));
   if (!row) return fallback;
   return row.value === 'true';
+}
+
+/** The public addresses a comment shows on: the post's own path, plus the language-suffix-free form a translation is served under. */
+function commentCachePaths(post: { slug: string; postTypeSlug: string; locale: string }): string[] {
+  const paths = [postPublicPath(post.postTypeSlug, post.slug)];
+  const suffix = `-${post.locale}`;
+  if (post.locale && post.slug.toLowerCase().endsWith(suffix.toLowerCase()) && post.slug.length > suffix.length) {
+    paths.push(postPublicPath(post.postTypeSlug, post.slug.slice(0, -suffix.length)));
+  }
+  return paths;
+}
+
+/**
+ * Drops only the commented post's cached copies (task 218 step 1). A comment that was not
+ * approved and still is not changes nothing a visitor can see, so the caller does not call
+ * this then. If the post row is gone the safe answer is the old one: drop everything.
+ */
+async function invalidateCommentPost(postId: string): Promise<void> {
+  const { db } = getDatabase(getDbPath());
+  const post = await execGet(
+    db.select({ slug: posts.slug, postTypeSlug: posts.postTypeSlug, locale: posts.locale }).from(posts).where(eq(posts.id, postId))
+  );
+  if (post) publicRouteCache.invalidatePaths(commentCachePaths(post));
+  else publicRouteCache.invalidateAll();
 }
 
 export function commentsRouter(): Router {
@@ -136,7 +161,7 @@ export function commentsRouter(): Router {
       req.userSession?.user.roleId === 'super-admin' || !!req.userSession?.user.permissions.includes('comments:moderate');
     const post = await execGet(
       db
-        .select({ id: posts.id, title: posts.title, authorId: posts.authorId, status: posts.status, visibility: posts.visibility })
+        .select({ id: posts.id, title: posts.title, authorId: posts.authorId, status: posts.status, visibility: posts.visibility, slug: posts.slug, postTypeSlug: posts.postTypeSlug, locale: posts.locale })
         .from(posts)
         .where(eq(posts.id, parsed.data.postId))
     );
@@ -200,7 +225,7 @@ export function commentsRouter(): Router {
       }));
 
     if (status === 'approved') {
-      publicRouteCache.invalidateAll();
+      publicRouteCache.invalidatePaths(commentCachePaths(post));
     }
     // The commenter's email is personal data: not sent to plugins.
     fireHook('comment_post', { commentId: id, postId: parsed.data.postId, status, authorName: parsed.data.authorName, userId: req.userSession?.user.id ?? null, parentId: parsed.data.parentId ?? null, content: parsed.data.content });
@@ -263,7 +288,10 @@ export function commentsRouter(): Router {
       return;
     }
     await execRun(db.update(comments).set({ status: parsed.data.status }).where(eq(comments.id, id)));
-    publicRouteCache.invalidateAll();
+    // Only a change into or out of `approved` changes what visitors see on the post.
+    if (before.status !== parsed.data.status && (before.status === 'approved' || parsed.data.status === 'approved')) {
+      await invalidateCommentPost(before.postId);
+    }
     if (before && before.status !== parsed.data.status) {
       fireHook('transition_comment_status', { commentId: id, postId: before.postId, oldStatus: before.status, newStatus: parsed.data.status });
     }
@@ -278,7 +306,7 @@ export function commentsRouter(): Router {
   router.delete('/:id', requirePermission('comments:moderate'), async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
-    const gone = await execGet(db.select({ postId: comments.postId }).from(comments).where(eq(comments.id, id)));
+    const gone = await execGet(db.select({ postId: comments.postId, status: comments.status }).from(comments).where(eq(comments.id, id)));
     if (!gone) {
       res.status(404).json({
         success: false,
@@ -289,7 +317,7 @@ export function commentsRouter(): Router {
     }
     await execRun(db.delete(comments).where(eq(comments.id, id)));
     fireHook('delete_comment', { commentId: id, postId: gone.postId });
-    publicRouteCache.invalidateAll();
+    if (gone.status === 'approved') await invalidateCommentPost(gone.postId);
 
     res.status(200).json({
       success: true,

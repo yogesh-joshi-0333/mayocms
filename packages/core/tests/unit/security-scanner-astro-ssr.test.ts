@@ -38,6 +38,43 @@ describe('security scan of compiled astro-ssr themes', () => {
     expect(rules).toEqual(expect.arrayContaining(['NO_DYNAMIC_CODE_EXEC', 'NO_FS_MUTATION']));
   });
 
+  it.each([
+    ['import fs', "import { readFileSync } from 'node:fs';\nexport const x = typeof readFileSync;"],
+    ['require fs/promises', "const fs = require('fs/promises');\nexport const x = typeof fs;"],
+    ['from fs', "import fs from 'fs';\nexport const x = typeof fs;"],
+  ])('flags filesystem access (%s) in compiled chunks as blocked', (_n, code) => {
+    const dir = theme({ 'dist/server/chunks/a.mjs': code });
+    const report = scanPackageSecurity(dir, 'theme');
+    expect(report.status).toBe('blocked');
+    expect(report.findings.some((f) => f.rule === 'NO_FS_ACCESS' && f.severity === 'critical')).toBe(true);
+  });
+
+  it.each([
+    ['process.exit', 'process.exit(1);'],
+    ['process.kill', 'process.kill(123);'],
+    ['process.chdir', "process.chdir('/');"],
+  ])('flags process control (%s) in compiled chunks as blocked', (_n, code) => {
+    const dir = theme({ 'server/entry.mjs': code });
+    const report = scanPackageSecurity(dir, 'theme');
+    expect(report.status).toBe('blocked');
+    expect(report.findings.some((f) => f.rule === 'NO_PROCESS_MUTATION' && f.severity === 'critical')).toBe(true);
+  });
+
+  it('warning-only findings (env, fetch) give status warning, never blocked', () => {
+    const dir = theme({
+      'server/entry.mjs': "export const handler = async () => fetch('https://example.com/' + process.env.HOME);",
+    });
+    const report = scanPackageSecurity(dir, 'theme');
+    expect(report.status).toBe('warning');
+    expect(report.findings.map((f) => f.rule).sort()).toEqual(['ENV_ACCESS', 'NETWORK_FETCH']);
+    expect(report.findings.every((f) => f.severity === 'warning')).toBe(true);
+  });
+
+  it('one critical finding among warnings still blocks', () => {
+    const dir = theme({ 'server/entry.mjs': 'const x = process.env.HOME; process.exit(0); export const y = x;' });
+    expect(scanPackageSecurity(dir, 'theme').status).toBe('blocked');
+  });
+
   it('a clean compiled theme stays safe', () => {
     const dir = theme({ 'dist/server/entry.mjs': 'export const x = 1;' });
     expect(scanPackageSecurity(dir, 'theme').status).toBe('safe');
