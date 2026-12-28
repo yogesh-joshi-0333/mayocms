@@ -7934,6 +7934,98 @@
         ]
       }
     },
+    "/api/v1/webhooks/{id}/deliveries/{deliveryId}/redeliver": {
+      "post": {
+        "operationId": "post_api_v1_webhooks_id_deliveries_deliveryId_redeliver",
+        "tags": [
+          "webhooks"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "deliveryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
+    "/api/v1/webhooks/{id}/rotate-secret": {
+      "post": {
+        "operationId": "post_api_v1_webhooks_id_rotate_secret",
+        "tags": [
+          "webhooks"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "x-request-schema": "RotateSecretSchema"
+      }
+    },
     "/api/v1/webhooks/{id}/test": {
       "post": {
         "operationId": "post_api_v1_webhooks_id_test",

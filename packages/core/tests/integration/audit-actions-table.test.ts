@@ -86,7 +86,7 @@ describe('sensitive actions and a restore', () => {
 
   it('keeps names, never values, and leaves out what failed', async () => {
     const before = (await actions()).length;
-    await call('POST', '/webhooks', { name: 'Notify', url: 'https://example.com/hook-SECRETPART', events: ['content.published'] });
+    await call('POST', '/webhooks', { name: 'Notify', url: 'https://example.com/hook-SECRETPART', events: ['save_post'] });
     await call('POST', '/auth/app-passwords', { name: 'Phone', password: 'Password123' });
     expect((await fetch(`${base}/api/v1/webhooks`, { method: 'POST', headers, body: '{}' })).status).toBe(400);
     const entries = (await listAudit(db(), { limit: 100 })).slice(before);

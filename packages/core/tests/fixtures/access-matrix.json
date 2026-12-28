@@ -219,6 +219,8 @@
     "DELETE /webhooks/:id": "deny,deny,deny",
     "PUT /webhooks/:id": "deny,deny,deny",
     "GET /webhooks/:id/deliveries": "deny,deny,deny",
+    "POST /webhooks/:id/deliveries/:deliveryId/redeliver": "deny,deny,deny",
+    "POST /webhooks/:id/rotate-secret": "deny,deny,deny",
     "POST /webhooks/:id/test": "deny,deny,deny"
   }
 }

@@ -3567,3 +3567,28 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+## 2026-12-28: webhooks v2 — rotation, redelivery, sealed secrets, auto-disable
+
+- Task 145/146 slice (local batch, no PR yet): unknown webhook events are
+  refused (`INVALID_WEBHOOK_EVENT`) and duplicates de-duplicated; receiver
+  URLs with a user name/password or `#fragment` are refused.
+- Signing secrets are stored sealed (`enc1:` AES-GCM bound to the webhook)
+  when `MAYO_SECRET_KEY` is set, legacy plain rows still deliver, and
+  `mayo secrets:rotate` re-seals webhook secrets (a plain one is sealed).
+  `POST /webhooks/:id/rotate-secret` sets a new secret (shown once, old one
+  stops at once); admin "New secret" button.
+- `POST /webhooks/:id/deliveries/:deliveryId/redeliver` queues a fresh copy
+  (202); delivery log pages (`?page`/`?limit`, `meta.pagination`), filters
+  by `?status` (unknown status 400), 404s an unknown webhook, and shows the
+  sent payload with secret-looking values redacted (admin "Send again" +
+  payload view). Both new actions are in the audit log with plain words.
+- Queued deliveries are skipped (logged, not retried) while a webhook is
+  turned off, except an explicit test; a webhook turns itself off after 5
+  deliveries in a row use up all 6 attempts (a success in between resets).
+- Tests: 7 new cases in `tests/integration/webhooks.test.ts` (failed before,
+  pass after; 11/11), audit-actions-table, secret-rotation,
+  webhook-retry-policy, access-matrix (2 new routes, deny/deny/deny),
+  export-secrets, outbound-callers, plugin-secret-sealing. Build, lint
+  (0 errors, 74 pre-existing warnings), typecheck pass. OpenAPI regenerated.
+- Left in 145/146: more event types (needs hooks that fire them), delivery
+  log in admin does not page yet (API does).
