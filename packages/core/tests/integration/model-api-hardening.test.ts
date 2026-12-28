@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { sqlFor } from '../../src/server/services/schema/model-service.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
 // Tasks 140/141/150/151/152 slice: model list filter operators and caps, sparse
@@ -110,10 +111,22 @@ describe('model API hardening (filters, ETag, batch, new field kinds)', () => {
 
   it('a non-unique index is created for an indexed field and duplicates still fit', async () => {
     const conn = getDatabase();
-    const rows = conn.sqlite!.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'm_gadget'").all() as Array<{ name: string; sql: string | null }>;
+    const sql = sqlFor(conn);
+    // Read the index list from each engine's own catalog; `unique` is true for a UNIQUE index.
+    let rows: Array<{ name: string; unique: boolean }>;
+    if (conn.dialect === 'postgres') {
+      rows = (await sql.all("SELECT indexname AS name, indexdef AS def FROM pg_indexes WHERE tablename = 'm_gadget'"))
+        .map((r) => ({ name: String(r.name), unique: /UNIQUE/i.test(String(r.def ?? '')) }));
+    } else if (conn.dialect === 'mysql') {
+      rows = (await sql.all("SELECT INDEX_NAME AS name, NON_UNIQUE AS non_unique FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'm_gadget'"))
+        .map((r) => ({ name: String(r.name), unique: Number(r.non_unique) === 0 }));
+    } else {
+      rows = (await sql.all("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'm_gadget'"))
+        .map((r) => ({ name: String(r.name), unique: /UNIQUE/i.test(String(r.sql ?? '')) }));
+    }
     const ix = rows.find((r) => r.name.includes('sku'));
     expect(ix, JSON.stringify(rows)).toBeTruthy();
-    expect(ix!.sql ?? '').not.toMatch(/UNIQUE/i);
+    expect(ix!.unique, JSON.stringify(rows)).toBe(false);
     expect(await names('/api/v1/models/gadget?sku=A1')).toEqual(['100% cotton', 'alpha']);
   });
 

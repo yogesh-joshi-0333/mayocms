@@ -8,7 +8,9 @@ import { createHash } from 'node:crypto';
 import pino from 'pino';
 import sharp from 'sharp';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { eq } from 'drizzle-orm';
+import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
+import { execRun } from '../../src/server/db/async-adapter.js';
 import { sqlFor } from '../../src/server/services/schema/model-service.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
@@ -120,8 +122,10 @@ describe('media library v2 (63/64/66)', () => {
   });
 
   it('reports usage and filters unused / duplicate files', async () => {
-    const sql = sqlFor(getDatabase(process.env.DATABASE_PATH!));
-    await sql.run('INSERT INTO site_settings (key, value, is_public) VALUES (?, ?, 0)', ['logo_media_test', first.url]);
+    // Through the query builder so the reserved column name and the boolean are right on every engine.
+    const { db } = getDatabase(process.env.DATABASE_PATH!);
+    const { siteSettings } = schemaFor(db);
+    await execRun(db.insert(siteSettings).values({ key: 'logo_media_test', value: first.url, isPublic: false }));
     const usage = await send('GET', `/api/v1/media/${first.id}/usage`);
     expect(usage.status).toBe(200);
     expect(usage.json.data.inUse).toBe(true);
@@ -204,15 +208,16 @@ describe('media library v2 (63/64/66)', () => {
     expect(stats.quotaBytes).toBeNull();
     expect(stats.remainingBytes).toBeNull();
 
-    const sql = sqlFor(getDatabase(process.env.DATABASE_PATH!));
-    await sql.run('INSERT INTO site_settings (key, value, is_public) VALUES (?, ?, 0)', ['media_quota_mb', '0.000001']);
+    const { db } = getDatabase(process.env.DATABASE_PATH!);
+    const { siteSettings } = schemaFor(db);
+    await execRun(db.insert(siteSettings).values({ key: 'media_quota_mb', value: '0.000001', isPublic: false }));
     const over = await upload(await png(30, 30, 77), 'over-quota.png');
     expect(over.status).toBe(413);
     expect(over.json.error.code).toBe('MEDIA_QUOTA_EXCEEDED');
     const capped = (await send('GET', '/api/v1/media/stats')).json.data;
     expect(capped.quotaBytes).toBe(1);
     expect(capped.remainingBytes).toBe(0);
-    await sql.run("DELETE FROM site_settings WHERE key = 'media_quota_mb'");
+    await execRun(db.delete(siteSettings).where(eq(siteSettings.key, 'media_quota_mb')));
   });
 
   it('bulk delete reports a result per file, keeping in-use files', async () => {

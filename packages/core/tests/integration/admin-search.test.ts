@@ -100,13 +100,14 @@ describe('admin global search (command palette)', () => {
     const [ownerRow] = await execAll(db.select({ id: users.id }).from(users));
     await execRun(
       db.insert(mediaAssets).values([
-        { id: 'media-alpha', fileName: 'alpha-cover.webp', originalName: 'alpha-cover.png', mimeType: 'image/png', fileSize: 1, uploadedBy: ownerRow.id, createdAt: now, altText: 'Alpha cover art' },
+        { id: 'media-alpha', fileName: 'alpha-cover.webp', originalName: 'alpha-cover.png', mimeType: 'image/png', fileSize: 1, variantsJson: '{}', uploadedBy: ownerRow.id, createdAt: now, altText: 'Alpha cover art' },
         ...Array.from({ length: 10 }, (_, i) => ({
           id: `media-cap-${i}`,
           fileName: `captest-${i}.webp`,
           originalName: `captest-${i}.png`,
           mimeType: 'image/png',
           fileSize: 1,
+          variantsJson: '{}', // the upload path always writes it; PostgreSQL requires it
           uploadedBy: ownerRow.id,
           createdAt: now,
         })),
