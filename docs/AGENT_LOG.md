@@ -3567,3 +3567,25 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: plugin secret hosts (Audit 213) and storage totals (220)
+
+- A secret declared in plugin.json may now name `hosts` (max 10 exact host
+  names, optionally with a port, no wildcard): the `{{secret:name}}`
+  placeholder in `ctx.http.fetch` is then refused for every other host,
+  before the secret is read, and the consent screen names the hosts. Without
+  `hosts` the old behaviour stays (any host the plugin may call). Published
+  `docs/plugins/plugin.schema.json` regenerated.
+- Totals, not only per-item caps: `ctx.storage` is capped at 10 MB and 1000
+  keys per plugin (`MAYO_PLUGIN_STORAGE_MAX_MB`), private files at 100 MB
+  and 1000 files (`MAYO_PLUGIN_FILES_MAX_MB`), and one `ctx.options` value
+  at 256 KB. Storage/option keys must be 1-128 printable characters without
+  spaces. Replacing a value or file with a smaller one is always allowed.
+- Tests: `tests/unit/plugin-secret-hosts-quotas.test.ts` (9 tests, written
+  first and seen failing), plus the plugin-http, declarations, schema,
+  files, data-delete, secrets, env-docs and plugin integration suites.
+  Build, lint (0 errors) and typecheck pass. Not verified: MySQL/PostgreSQL
+  `length()` counting (approximate for non-ASCII), live hosts, the PC.
+- Still open in phase 12: CPU limits for plugin workers (needs a design for
+  worker CPU time), the override warning (no audit point as written), and
+  secrets without a `hosts` list still work for every approved host.

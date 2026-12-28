@@ -37,7 +37,7 @@ my-plugin/
 | `permissions` | string[] | | See 1.3. Undeclared capabilities are denied at runtime |
 | `settings` | `PluginSettingField[]` | | Declarative settings form rendered in Admin → Plugins → Settings (requires `admin:page`). Fields: `{ key, label, type: "text" \| "textarea" \| "number" \| "boolean" \| "select" \| "password", options?, default? }`. A `password` is write-only: the admin sees only that it is saved, `ctx.options.get` cannot read it, and the plugin uses it as `{{secret:<key>}}` in the headers or body of `ctx.http.fetch`. Saved in the plugin options store and read via `ctx.options.get(key)` (a key never saved reads as `null`, so fall back to the default yourself). Saving clears the public page cache. |
 | `defaultActive`, `apiPrefix`, `adminPath`, `adminLabel` | | | Built-in plugins only |
-| `secrets` | `{ name, label, description? }[]` | | Secrets the plugin keeps (max 20, unique lowercase names). Listed on the consent screen; stored sealed; read with `ctx.secrets.get` (needs `secrets:read`) |
+| `secrets` | `{ name, label, description?, hosts? }[]` | | Secrets the plugin keeps (max 20, unique lowercase names). Listed on the consent screen; stored sealed; read with `ctx.secrets.get` (needs `secrets:read`). `hosts` (max 10 exact host names, optionally with a port, no wildcard) ties the `{{secret:name}}` placeholder in `ctx.http.fetch` to those hosts only; without it the placeholder works for every host the plugin may call |
 | `uninstall` | | `ask` | What deleting the plugin does with its data: `ask` (the admin chooses), `keep` (data stays) or `drop` (data is removed) |
 
 ### 1.3 Permissions (admin must consent; re-upload ⇒ re-consent)
@@ -140,7 +140,7 @@ module.exports = {
 
 `posts.create({ title })` saves a draft post owned by the signed-in visitor whose request you are handling, else the first administrator. A post created from inside your `save_post` or `transition_post_status` handler does not fire those hooks again.
 
-`options.set` stores text (pass strings). `storage.set` stores JSON, and `storage.get` returns that JSON as text: read it with `JSON.parse(await ctx.storage.get(key) ?? 'null')`.
+`options.set` stores text (pass strings, max 256 KB per value; keys are 1-128 printable characters without spaces, and may not start with `secret_`). `storage.set` stores JSON (max 1 MB per value, 10 MB and 1000 keys per plugin in total; `MAYO_PLUGIN_STORAGE_MAX_MB` raises the total), and `storage.get` returns that JSON as text: read it with `JSON.parse(await ctx.storage.get(key) ?? 'null')`. Private files (`ctx.files.put`) are capped at 10 MB per file, 1000 files and 100 MB per plugin in total (`MAYO_PLUGIN_FILES_MAX_MB`). Replacing a value or file with a smaller one is always allowed, even past a total.
 
 **Route protection.** The third argument sets who may call a route, and Mayo checks this before any plugin code runs. `GET` routes are public when it is left out. **`post`, `put`, `patch` and `delete` routes must name it**: a plugin with a write route and no `auth` option stops at activation, so a forgotten option can never open a route to everyone.
 

@@ -15,6 +15,7 @@ import type { MayoDB } from '../../db/client.js';
 import { siteSettings } from '../../db/schema.js';
 import { execGet, execRun } from '../../db/async-adapter.js';
 import { getSiteDir } from '../../config/paths.js';
+import { PLUGIN_FILES_MAX_COUNT, pluginFilesMaxBytes } from './plugin-limits.js';
 
 /** Biggest file a plugin may store through ctx.files.put (it travels over the worker channel). */
 export const PLUGIN_FILE_MAX_BYTES = 10 * 1024 * 1024;
@@ -41,14 +42,38 @@ function filePath(slug: string, name: unknown, siteDir?: string): string {
   return join(pluginFilesDir(slug, siteDir), name);
 }
 
-/** Stores (or replaces) a private file from base64 content. */
-export function putPluginFile(slug: string, name: unknown, base64: unknown, siteDir?: string): { name: string; size: number } {
+/**
+ * Stores (or replaces) a private file from base64 content. Totals are capped
+ * too (Audit 220): at most `PLUGIN_FILES_MAX_COUNT` files and
+ * `MAYO_PLUGIN_FILES_MAX_MB` (default 100 MB) per plugin. Replacing a file
+ * counts its new size once, and shrinking is always allowed.
+ */
+export function putPluginFile(
+  slug: string,
+  name: unknown,
+  base64: unknown,
+  siteDir?: string,
+  limits: { maxTotalBytes?: number; maxFiles?: number } = {}
+): { name: string; size: number } {
   const path = filePath(slug, name, siteDir);
   if (typeof base64 !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) {
     throw new Error('files.put: content must be a base64 string.');
   }
   const bytes = Buffer.from(base64, 'base64');
   if (bytes.length > PLUGIN_FILE_MAX_BYTES) throw new Error('files.put: file is larger than 10 MB.');
+  const maxTotalBytes = limits.maxTotalBytes ?? pluginFilesMaxBytes();
+  const maxFiles = limits.maxFiles ?? PLUGIN_FILES_MAX_COUNT;
+  const existing = listPluginFiles(slug, siteDir);
+  const old = existing.find((f) => f.name === name);
+  if (!old && existing.length >= maxFiles) {
+    throw new Error(`files.put: private-files limit reached (${maxFiles} files per plugin). Delete a file first.`);
+  }
+  const totalAfter = existing.reduce((sum, f) => sum + f.size, 0) - (old?.size ?? 0) + bytes.length;
+  if (totalAfter > maxTotalBytes && bytes.length > (old?.size ?? 0)) {
+    throw new Error(
+      `files.put: private-files limit reached (${Math.round(maxTotalBytes / (1024 * 1024))} MB per plugin; raise MAYO_PLUGIN_FILES_MAX_MB if the host has room).`
+    );
+  }
   mkdirSync(pluginFilesDir(slug, siteDir), { recursive: true });
   writeFileSync(path, bytes);
   return { name: name as string, size: bytes.length };

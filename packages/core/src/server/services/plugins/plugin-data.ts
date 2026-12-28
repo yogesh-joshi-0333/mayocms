@@ -6,11 +6,17 @@
  */
 
 import { existsSync, readdirSync, rmSync } from 'node:fs';
-import { eq, inArray, like, or } from 'drizzle-orm';
+import { eq, inArray, like, or, sql } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { schemaFor } from '../../db/client.js';
 import { execAll, execRun } from '../../db/async-adapter.js';
 import { pluginFilesDir } from './plugin-files.js';
+import {
+  isValidPluginDataKey,
+  PLUGIN_OPTION_MAX_BYTES,
+  PLUGIN_STORAGE_MAX_KEYS,
+  pluginStorageMaxBytes,
+} from './plugin-limits.js';
 
 export interface PluginDataSummary {
   secrets: number;
@@ -59,6 +65,78 @@ export async function deletePluginData(db: MayoDB, slug: string, siteDir?: strin
   }
   rmSync(pluginFilesDir(slug, siteDir), { recursive: true, force: true });
   return summary;
+}
+
+async function upsertSetting(db: MayoDB, key: string, value: string): Promise<void> {
+  const { siteSettings } = schemaFor(db);
+  const nowIso = new Date().toISOString();
+  await execRun(
+    db
+      .insert(siteSettings)
+      .values({ key, value, isPublic: false, updatedAt: nowIso })
+      .onConflictDoUpdate({ target: siteSettings.key, set: { value, updatedAt: nowIso } })
+  );
+}
+
+/**
+ * `ctx.storage.set` with a total quota (Audit 220): one value stays under 1 MB,
+ * and all of a plugin's storage together under `MAYO_PLUGIN_STORAGE_MAX_MB`
+ * (default 10 MB) in at most `PLUGIN_STORAGE_MAX_KEYS` keys. Replacing a value
+ * with a smaller one is always allowed, even when the plugin is already over.
+ * Sizes are counted with SQL `length()` (characters on SQLite/PostgreSQL, bytes
+ * on MySQL), so the total is approximate for non-ASCII text.
+ */
+export async function setPluginStorageValue(
+  db: MayoDB,
+  slug: string,
+  key: unknown,
+  value: unknown,
+  limits: { maxBytes?: number; maxKeys?: number } = {}
+): Promise<true> {
+  if (!isValidPluginDataKey(key)) throw new Error('storage.set: key must be 1-128 printable characters without spaces.');
+  const valStr = JSON.stringify(value ?? null);
+  const newBytes = Buffer.byteLength(valStr);
+  if (newBytes > 1024 * 1024) throw new Error('Plugin storage 1 MB limit exceeded.');
+  const maxBytes = limits.maxBytes ?? pluginStorageMaxBytes();
+  const maxKeys = limits.maxKeys ?? PLUGIN_STORAGE_MAX_KEYS;
+  const prefix = `storage_${slug}_`;
+  const fullKey = `${prefix}${key}`;
+  const { siteSettings } = schemaFor(db);
+  const rows = await execAll<{ key: string; size: number }>(
+    db
+      .select({ key: siteSettings.key, size: sql<number>`length(${siteSettings.value})` })
+      .from(siteSettings)
+      .where(like(siteSettings.key, 'storage%'))
+  );
+  const own = rows.filter((r) => r.key.startsWith(prefix));
+  const old = own.find((r) => r.key === fullKey);
+  const totalAfter = own.reduce((sum, r) => sum + Number(r.size ?? 0), 0) - Number(old?.size ?? 0) + newBytes;
+  if (!old && own.length >= maxKeys) {
+    throw new Error(`storage.set: storage limit reached (${maxKeys} keys per plugin). Delete data or reuse a key.`);
+  }
+  if (totalAfter > maxBytes && newBytes > Number(old?.size ?? 0)) {
+    throw new Error(
+      `storage.set: storage limit reached (${Math.round(maxBytes / (1024 * 1024))} MB per plugin; raise MAYO_PLUGIN_STORAGE_MAX_MB if the host has room).`
+    );
+  }
+  await upsertSetting(db, fullKey, valStr);
+  return true;
+}
+
+/**
+ * `ctx.options.set`: options are settings, so one value is capped
+ * (`PLUGIN_OPTION_MAX_BYTES`) and the key must be a plain data key. Names
+ * starting with `secret_` stay refused (they would shadow secret storage).
+ */
+export async function setPluginOptionValue(db: MayoDB, slug: string, key: unknown, value: unknown): Promise<true> {
+  if (!isValidPluginDataKey(key)) throw new Error('options.set: key must be 1-128 printable characters without spaces.');
+  if (/^secret_/i.test(key)) throw new Error('Option names cannot start with "secret_".');
+  const valStr = String(value ?? '');
+  if (Buffer.byteLength(valStr) > PLUGIN_OPTION_MAX_BYTES) {
+    throw new Error(`options.set: option value is larger than ${PLUGIN_OPTION_MAX_BYTES / 1024} KB. Use ctx.storage or ctx.files for data.`);
+  }
+  await upsertSetting(db, `plugin_${slug}_${key}`, valStr);
+  return true;
 }
 
 /** Removes the record of approved permissions: a new plugin with the same slug must ask again. */

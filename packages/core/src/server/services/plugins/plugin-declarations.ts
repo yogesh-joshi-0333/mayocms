@@ -107,7 +107,11 @@ export function describePluginDeclarations(manifest: PluginManifest): PluginDecl
     out.push({
       kind: 'secrets',
       title: 'Secrets it keeps (stored sealed, never shown again)',
-      items: secrets.map((x) => `${x.name} (${x.label})${x.description ? `: ${x.description}` : ''}`),
+      items: secrets.map(
+        (x) =>
+          `${x.name} (${x.label})${x.description ? `: ${x.description}` : ''}` +
+          (x.hosts?.length ? `; only sent to ${x.hosts.join(', ')}` : '')
+      ),
     });
   }
   return out;
