@@ -22,9 +22,9 @@ import { isSecretSettingKey } from '../services/shared/secret-settings.js';
 import { requirePermission, requireSuperAdmin } from '../middleware/auth.js';
 import { runAccessibilityAudit } from '../services/ai/a11y-audit.js';
 import { restoreKeepingAudit } from '../services/audit/audit-log-service.js';
-import { enqueueJob } from '../services/jobs/job-queue.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
-import { getLinkReport, replaceLinkEverywhere } from '../services/content/link-checker.js';
+import { enqueueLinkCheck, getLinkReport, isSafeReplaceTarget, replaceLinkEverywhere } from '../services/content/link-checker.js';
+import { recordAudit } from '../services/audit/audit-log-service.js';
 import { canViewWholeSite } from './mcp.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
 import { importJsonExport, importWxrXml, type ImportReport } from '../services/importer/wxr-importer.js';
@@ -98,14 +98,14 @@ export function toolsRouter(): Router {
   router.get('/broken-links', requirePermission('posts:update'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const report = await getLinkReport(db);
-    res.json({ success: true, data: report ?? { checkedAt: null, checked: 0, truncated: false, broken: [] }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    res.json({ success: true, data: report ?? { checkedAt: null, checked: 0, total: 0, truncated: false, nextOffset: 0, broken: [], internal: { count: 0, items: [], scannedPosts: 0, truncated: false } }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
   /** POST /api/v1/tools/broken-links/run: queue a check now (runs in the job queue, slowly). */
   router.post('/broken-links/run', requirePermission('posts:update'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    await enqueueJob(db, { type: 'links:check' });
-    res.status(202).json({ success: true, data: { queued: true }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    const queued = await enqueueLinkCheck(db);
+    res.status(202).json({ success: true, data: { queued }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
   /**
@@ -119,14 +119,23 @@ export function toolsRouter(): Router {
       return;
     }
     const { to, from, apply } = parsed.data;
-    if (!/^(https?:\/\/|\/|mailto:|tel:)/i.test(to)) {
-      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'to must be an http(s) address, a site path, mailto: or tel:.' } });
+    if (!isSafeReplaceTarget(to) || from === to) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'to must be a different http(s) address without a password, a site path, mailto: or tel:.' } });
       return;
     }
     const { db } = getDatabase(getDbPath());
     const data = await replaceLinkEverywhere(db, from, to, apply === true);
     // Pages already kept for visitors still show the old address.
-    if (data.applied && data.links > 0) publicRouteCache.invalidateAll();
+    if (data.applied && data.links > 0) {
+      publicRouteCache.invalidateAll();
+      await recordAudit(db, {
+        actorId: req.userSession!.user.id,
+        action: 'content.links_replaced',
+        targetType: 'post',
+        targetId: null,
+        details: { links: data.links, posts: data.posts.length },
+      });
+    }
     res.json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 

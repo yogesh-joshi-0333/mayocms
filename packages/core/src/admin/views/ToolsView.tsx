@@ -4,6 +4,7 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Bot, Database, Download, Loader2, RotateCcw, Search, Trash2, Upload, Wrench } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 import { JobsCard } from '../components/JobsCard';
+import { BrokenLinksCard } from '../components/BrokenLinksCard';
 import { SiteHealthCard } from '../components/SiteHealthCard';
 import { DatabaseDiagnosticsCard } from '../components/DatabaseDiagnosticsCard';
 import { CapabilityNote, useHosting } from '../hooks-hosting';
@@ -514,6 +515,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
           </div>
         )}
       </div>
+      <BrokenLinksCard />
       <SiteHealthCard />
       <DatabaseDiagnosticsCard />
       <JobsCard />

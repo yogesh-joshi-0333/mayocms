@@ -7,13 +7,13 @@
  * site_settings (no extra table).
  */
 
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { backgroundJobs, posts, siteSettings } from '../../db/schema.js';
 import { getEnvConfig } from '../../config/env.js';
-import { pinnedRequest, resolvePublicAddress } from '../plugins/plugin-http.js';
-import { collectInternalHrefs } from '../ai/mcp-analysis.js';
+import { isPrivateOrReservedIp, pinnedRequest, resolvePublicAddress } from '../plugins/plugin-http.js';
+import { collectInternalHrefs, runBrokenInternalLinks } from '../ai/mcp-analysis.js';
 import { enqueueJob } from '../jobs/job-queue.js';
 import { setSetting } from '../system/first-steps.js';
 
@@ -31,11 +31,23 @@ export interface LinkResult {
   posts: Array<{ id: string; title: string }>;
 }
 
+export interface InternalLinkResult {
+  postId: string;
+  title: string;
+  slug: string;
+  href: string;
+}
+
 export interface LinkReport {
   checkedAt: string;
   checked: number;
+  /** Outside addresses found in total; `checked` may be smaller (one run is capped). */
+  total: number;
   truncated: boolean;
+  /** Where the next capped run starts, so every address is reached over successive runs. */
+  nextOffset: number;
   broken: LinkResult[];
+  internal: { count: number; items: InternalLinkResult[]; scannedPosts: number; truncated: boolean };
 }
 
 /** Returns one status for a URL; injectable so tests never touch the network. */
@@ -74,20 +86,45 @@ export function externalUrl(raw: string, origin: string | null = siteOrigin()): 
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   if (origin && url.origin === origin) return null;
   url.hash = '';
+  url.username = '';
+  url.password = '';
   return url;
 }
 
+/** True for addresses that must never be requested: private/reserved IP literals and localhost names. */
+export function isNeverRequestHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  return host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || isPrivateOrReservedIp(host);
+}
+
+const TRANSIENT_STATUSES = new Set([408, 425, 429]);
+
 export async function checkOneLink(url: URL, probe: ProbeFn = defaultProbe): Promise<Pick<LinkResult, 'status' | 'httpStatus' | 'detail'>> {
   let current = url;
+  const visited = new Set<string>();
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      if (isNeverRequestHost(current.hostname)) {
+        return { status: 'blocked', detail: 'points to a private address; not requested' };
+      }
+      const key = current.toString();
+      if (visited.has(key)) return { status: 'broken', detail: 'redirect loop' };
+      visited.add(key);
       let r = await probe(current, 'HEAD');
       if (r.status === 405 || r.status === 403 || r.status === 501 || r.status === 400) r = await probe(current, 'GET');
       if (r.status >= 300 && r.status < 400 && r.location) {
         const next = new URL(r.location, current);
         if (next.protocol !== 'http:' && next.protocol !== 'https:') return { status: 'broken', httpStatus: r.status, detail: 'redirects to an unsupported address' };
+        next.username = '';
+        next.password = '';
+        next.hash = '';
         current = next;
         continue;
+      }
+      // A busy or failing server says nothing about whether the page exists; report it as
+      // temporary so the owner does not delete a good link.
+      if (TRANSIENT_STATUSES.has(r.status) || r.status >= 500) {
+        return { status: 'error', httpStatus: r.status, detail: 'the other site answered with a temporary error; checked again next time' };
       }
       if (r.status >= 400) return { status: 'broken', httpStatus: r.status };
       return { status: 'ok', httpStatus: r.status };
@@ -97,6 +134,19 @@ export async function checkOneLink(url: URL, probe: ProbeFn = defaultProbe): Pro
     const msg = err instanceof Error ? err.message : String(err);
     if (/^SSRF blocked/.test(msg)) return { status: 'blocked', detail: 'points to a private address; not requested' };
     return { status: 'error', detail: msg.slice(0, 200) };
+  }
+}
+
+/** A replacement address may be an http(s) address without credentials, a site path, mailto: or tel:. */
+export function isSafeReplaceTarget(to: string): boolean {
+  if (!to || to !== to.trim() || /[\s\\<>"']/.test(to) || /[\u0000-\u001f\u007f]/.test(to)) return false;
+  if (to.startsWith('/')) return !to.startsWith('//');
+  if (/^(mailto|tel):/i.test(to)) return to.length > to.indexOf(':') + 1;
+  try {
+    const url = new URL(to);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password;
+  } catch {
+    return false;
   }
 }
 
@@ -133,9 +183,14 @@ export async function runExternalLinkCheck(db: MayoDB, opts: RunLinkCheckOptions
       byUrl.set(key, entry);
     }
   }
-  const entries = [...byUrl.values()];
-  const truncated = entries.length > maxLinks;
-  const todo = entries.slice(0, maxLinks);
+  const entries = [...byUrl.values()].sort((a, b) => a.url.toString().localeCompare(b.url.toString()));
+  const total = entries.length;
+  const truncated = total > maxLinks;
+  // Rotate the starting point between capped runs so addresses past the cap are reached too.
+  const previous = truncated ? await getLinkReport(db) : null;
+  const start = truncated && previous ? previous.nextOffset % total : 0;
+  const todo = truncated ? [...entries.slice(start), ...entries.slice(0, start)].slice(0, maxLinks) : entries;
+  const nextOffset = truncated ? (start + todo.length) % total : 0;
   const broken: LinkResult[] = [];
   for (let i = 0; i < todo.length; i++) {
     const e = todo[i]!;
@@ -143,31 +198,105 @@ export async function runExternalLinkCheck(db: MayoDB, opts: RunLinkCheckOptions
     if (r.status !== 'ok') broken.push({ url: e.url.toString(), ...r, posts: e.posts });
     if (delayMs > 0 && i < todo.length - 1) await new Promise((res) => setTimeout(res, delayMs));
   }
-  const report: LinkReport = { checkedAt: new Date().toISOString(), checked: todo.length, truncated, broken };
+  const internalRaw = await runBrokenInternalLinks(db);
+  const report: LinkReport = {
+    checkedAt: new Date().toISOString(),
+    checked: todo.length,
+    total,
+    truncated,
+    nextOffset,
+    broken,
+    internal: {
+      count: internalRaw.count,
+      items: internalRaw.items.slice(0, 200),
+      scannedPosts: internalRaw.scannedPosts,
+      truncated: internalRaw.truncated,
+    },
+  };
   await setSetting(db, LINK_REPORT_KEY, JSON.stringify(report));
   return report;
 }
 
+const LINK_STATUSES = new Set(['ok', 'broken', 'blocked', 'error']);
+
+/** Reads the stored report, filling fields older reports lack; a malformed report reads as none. */
 export async function getLinkReport(db: MayoDB): Promise<LinkReport | null> {
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, LINK_REPORT_KEY)));
   if (!row) return null;
+  let raw: unknown;
   try {
-    return JSON.parse(row.value) as LinkReport;
+    raw = JSON.parse(row.value);
   } catch {
     return null;
   }
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.checkedAt !== 'string' || !Array.isArray(r.broken)) return null;
+  const broken: LinkResult[] = [];
+  for (const item of r.broken.slice(0, 1000)) {
+    if (!item || typeof item !== 'object') continue;
+    const b = item as Record<string, unknown>;
+    if (typeof b.url !== 'string' || typeof b.status !== 'string' || !LINK_STATUSES.has(b.status)) continue;
+    const posts = Array.isArray(b.posts)
+      ? b.posts.filter((x): x is { id: string; title: string } => !!x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string' && typeof (x as { title?: unknown }).title === 'string').slice(0, 50)
+      : [];
+    broken.push({
+      url: b.url,
+      status: b.status as LinkStatus,
+      ...(typeof b.httpStatus === 'number' ? { httpStatus: b.httpStatus } : {}),
+      ...(typeof b.detail === 'string' ? { detail: b.detail.slice(0, 300) } : {}),
+      posts,
+    });
+  }
+  const checked = typeof r.checked === 'number' && r.checked >= 0 ? r.checked : broken.length;
+  const internalRaw = r.internal && typeof r.internal === 'object' ? (r.internal as Record<string, unknown>) : null;
+  const internalItems: InternalLinkResult[] = Array.isArray(internalRaw?.items)
+    ? internalRaw.items
+        .filter((x): x is InternalLinkResult => !!x && typeof x === 'object' && typeof (x as InternalLinkResult).href === 'string' && typeof (x as InternalLinkResult).postId === 'string')
+        .slice(0, 200)
+        .map((x) => ({ postId: x.postId, title: typeof x.title === 'string' ? x.title : '', slug: typeof x.slug === 'string' ? x.slug : '', href: x.href }))
+    : [];
+  return {
+    checkedAt: r.checkedAt,
+    checked,
+    total: typeof r.total === 'number' && r.total >= checked ? r.total : checked,
+    truncated: r.truncated === true,
+    nextOffset: typeof r.nextOffset === 'number' && r.nextOffset > 0 ? Math.floor(r.nextOffset) : 0,
+    broken,
+    internal: {
+      count: typeof internalRaw?.count === 'number' ? internalRaw.count : internalItems.length,
+      items: internalItems,
+      scannedPosts: typeof internalRaw?.scannedPosts === 'number' ? internalRaw.scannedPosts : 0,
+      truncated: internalRaw?.truncated === true,
+    },
+  };
 }
 
 /** Rewrites every link whose href equals `from`; returns the number of links changed. */
+/** Same address, different spelling: fragment, credentials and a trailing slash do not matter. */
+function linkKey(raw: string): string {
+  try {
+    const url = new URL(raw.trim());
+    url.hash = '';
+    url.username = '';
+    url.password = '';
+    url.pathname = url.pathname.replace(/\/+$/, '') || '/';
+    return url.toString().replace(/\/$/, '');
+  } catch {
+    return raw.trim().split('#')[0]!.replace(/\/+$/, '');
+  }
+}
+
 function replaceHrefs(node: unknown, from: string, to: string): number {
   if (!node || typeof node !== 'object') return 0;
   if (Array.isArray(node)) return node.reduce<number>((n, c) => n + replaceHrefs(c, from, to), 0);
   const rec = node as Record<string, unknown>;
+  const fromKey = linkKey(from);
   let n = 0;
   const attrs = rec.attrs && typeof rec.attrs === 'object' ? (rec.attrs as Record<string, unknown>) : null;
   if (attrs) {
     const key = rec.type === 'link' ? 'href' : rec.type === 'hero' ? 'ctaUrl' : rec.type === 'button' ? 'url' : null;
-    if (key && attrs[key] === from) {
+    if (key && typeof attrs[key] === 'string' && (attrs[key] === from || linkKey(attrs[key]) === fromKey)) {
       attrs[key] = to;
       n++;
     }
@@ -190,7 +319,6 @@ export async function replaceLinkEverywhere(db: MayoDB, from: string, to: string
   );
   const hits: ReplaceResult['posts'] = [];
   for (const p of rows) {
-    if (!p.contentBlocks.includes(JSON.stringify(from).slice(1, -1))) continue;
     let blocks: unknown;
     try {
       blocks = JSON.parse(p.contentBlocks);
@@ -208,6 +336,20 @@ export async function replaceLinkEverywhere(db: MayoDB, from: string, to: string
 }
 
 const LINK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Queues a check now unless one is already running or due; a future weekly job does not block. */
+export async function enqueueLinkCheck(db: MayoDB, nowMs: number = Date.now()): Promise<boolean> {
+  const rows = await execAll(
+    db
+      .select({ status: backgroundJobs.status, runAt: backgroundJobs.runAt })
+      .from(backgroundJobs)
+      .where(and(eq(backgroundJobs.type, 'links:check'), inArray(backgroundJobs.status, ['pending', 'running'])))
+  );
+  const dueSoon = rows.some((r) => r.status === 'running' || Date.parse(r.runAt) <= nowMs + 5 * 60 * 1000);
+  if (dueSoon) return false;
+  await enqueueJob(db, { type: 'links:check' });
+  return true;
+}
 
 export async function scheduleNextLinkCheck(db: MayoDB, runAtMs: number = Date.now() + LINK_INTERVAL_MS): Promise<void> {
   const pending = await execGet(
