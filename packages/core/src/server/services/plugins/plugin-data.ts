@@ -129,7 +129,13 @@ export async function setPluginStorageValue(
  * True when a row was removed, false when the key was not there.
  */
 export async function deletePluginStorageValue(db: MayoDB, slug: string, key: unknown): Promise<boolean> {
-  if (!isValidPluginDataKey(key)) throw new Error('storage.delete: key must be 1-128 printable characters without spaces.');
+  // Delete is deliberately looser than set: a legacy key written before the
+  // key rule (for example with a space) must still be removable, or a plugin
+  // at the key cap could never free it. The full key is built from the
+  // plugin's own slug and matched exactly, so this cannot reach other rows.
+  if (typeof key !== 'string' || key.length < 1 || key.length > 512 || /[\u0000-\u001f\u007f]/.test(key)) {
+    throw new Error('storage.delete: key must be a non-empty string without control characters.');
+  }
   const fullKey = `storage_${slug}_${key}`;
   const { siteSettings } = schemaFor(db);
   const existing = await execAll<{ key: string }>(

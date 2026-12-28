@@ -107,11 +107,18 @@ export function describePluginDeclarations(manifest: PluginManifest): PluginDecl
     out.push({
       kind: 'secrets',
       title: 'Secrets it keeps (stored sealed, never shown again)',
-      items: secrets.map(
-        (x) =>
-          `${x.name} (${x.label})${x.description ? `: ${x.description}` : ''}` +
-          (x.hosts?.length ? `; only sent to ${x.hosts.join(', ')}` : '')
-      ),
+      items: secrets.map((x) => {
+        // `hosts` binds only the {{secret:name}} placeholder in ctx.http.fetch.
+        // With `secrets:read` the plugin can read the raw value, so the consent
+        // text must not promise the value can only go to those hosts.
+        const canRead = (manifest.permissions ?? []).includes('secrets:read');
+        const hosts = x.hosts?.length
+          ? canRead
+            ? `; placeholder only sent to ${x.hosts.join(', ')}; the plugin can also read this value (secrets:read)`
+            : `; only sent to ${x.hosts.join(', ')}`
+          : '';
+        return `${x.name} (${x.label})${x.description ? `: ${x.description}` : ''}${hosts}`;
+      }),
     });
   }
   return out;

@@ -4074,3 +4074,6 @@ No migration: title/caption/description and the sha256 checksum live in
   freeing a key at the cap, `:443` normalisation) failed before the change;
   targeted+neighbour 117/117 pass in 27 files. Build ok, lint 0 errors
   (74 pre-existing warnings), typecheck clean, OpenAPI regen no diff.
+- Consent wording: with `secrets:read` a secret's `hosts` list is described
+  as binding the placeholder only (the plugin can read the raw value);
+  `storage.delete` also accepts legacy keys with spaces so they can be freed.

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDatabase, type DatabaseConnection } from '../../src/server/db/client.js';
+import { createDatabase, schemaFor, type DatabaseConnection } from '../../src/server/db/client.js';
+import { execRun } from '../../src/server/db/async-adapter.js';
 import { runMigrations } from '../../src/server/db/migrate.js';
 import { PluginManifestSchema } from '../../src/server/services/plugins/plugin-loader.js';
 import { describePluginDeclarations } from '../../src/server/services/plugins/plugin-declarations.js';
@@ -51,6 +52,19 @@ describe('Audit 213: a declared secret can be tied to the hosts it may be sent t
       PluginManifestSchema.parse({ ...base, secrets: [{ name: 'api-key', label: 'API key', hosts: ['api.example.com'] }] })
     );
     expect(out[0]?.items[0]).toContain('only sent to api.example.com');
+    // With secrets:read the plugin can read the raw value, so hosts only
+    // bind the placeholder: the consent text must not promise more.
+    const readable = describePluginDeclarations(
+      PluginManifestSchema.parse({
+        ...base,
+        permissions: ['secrets:read', 'http:fetch:api.example.com'],
+        secrets: [{ name: 'api-key', label: 'API key', hosts: ['api.example.com'] }],
+      })
+    );
+    const line = readable.find((d) => d.kind === 'secrets')?.items[0] ?? '';
+    expect(line).toContain('placeholder only sent to api.example.com');
+    expect(line).toContain('secrets:read');
+    expect(line).not.toContain('; only sent to');
   });
 
   it('secretHostsAllow: no declaration keeps the old behaviour, a list is exact', () => {
@@ -134,7 +148,14 @@ describe('Audit 220: plugin storage, options and private files have totals, not 
     // Only the plugin's own prefixed row goes; another plugin's same key stays.
     await setPluginStorageValue(conn.db, 'other', 'a', 9, limits);
     expect(await deletePluginStorageValue(conn.db, 'shop', 'a')).toBe(true);
-    await expect(deletePluginStorageValue(conn.db, 'shop', 'bad key')).rejects.toThrow(/key/);
+    await expect(deletePluginStorageValue(conn.db, 'shop', '')).rejects.toThrow(/key/);
+    // A legacy key written before the key rule (with a space) can still be
+    // deleted, so a plugin at the cap is never stuck with it.
+    const { siteSettings } = schemaFor(conn.db);
+    await execRun(
+      conn.db.insert(siteSettings).values({ key: 'storage_shop_old key', value: '"x"', isPublic: false, updatedAt: new Date().toISOString() })
+    );
+    expect(await deletePluginStorageValue(conn.db, 'shop', 'old key')).toBe(true);
   });
 
   it.skipIf(!onSqlite)('options.set refuses an oversized value or a bad key', async () => {
