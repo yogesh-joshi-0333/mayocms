@@ -385,7 +385,7 @@ export function toolsRouter(): Router {
         data: {
           notice: await getUpdateNotice(getBaseDir()),
           state: { status: state.status, from: state.from, to: state.to, message: state.message, requested: state.requested, deadline: state.deadline },
-          snapshots: listSnapshots(getBaseDir()).map((snap) => ({ id: snap.id, from: snap.from, createdAt: snap.createdAt, hasDatabaseBackup: snap.databaseBackup !== null })),
+          snapshots: listSnapshots(getBaseDir()).slice(0, 500).map((snap) => ({ id: snap.id, from: snap.from, createdAt: snap.createdAt, hasDatabaseBackup: snap.databaseBackup !== null })), // newest 500
           canAct: canActOnUpdates(),
         },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
@@ -538,7 +538,7 @@ export function toolsRouter(): Router {
   });
 
   router.get('/backups', requirePermission('settings:manage'), (_req: Request, res: Response) => {
-    const items = listDatabaseBackups(getBackupsDir(getBaseDir()));
+    const items = listDatabaseBackups(getBackupsDir(getBaseDir())).slice(0, 500); // newest 500
     res.status(200).json({
       success: true,
       data: { items },

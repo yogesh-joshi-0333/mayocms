@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -258,5 +258,24 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     expect(outList).toContain(name);
     expect(await runCli(['backup:restore', name], { baseDir: tempBaseDir, dbPath })).toBe(`Restored database from ${name}`);
     expect((await listAudit(getDatabase(dbPath).db, { newest: true, limit: 1 }))[0]).toMatchObject({ action: 'backup.restored', targetId: name, actorId: null });
+  });
+
+  it('lists at most the newest 500 backups', async () => {
+    const dir = getBackupsDir(tempBaseDir);
+    mkdirSync(dir, { recursive: true });
+    const base = Date.now() + 60_000; // newer than the real backups above, oldest dummy first
+    for (let i = 0; i < 505; i++) {
+      const file = join(dir, `cap-${String(i).padStart(4, '0')}.db`);
+      writeFileSync(file, 'x');
+      const when = new Date(base + i * 1000);
+      utimesSync(file, when, when);
+    }
+    const res = await fetch(`${baseUrl}/api/v1/tools/backups`, { headers: { Cookie: adminCookie } });
+    expect(res.status).toBe(200);
+    const items = ((await res.json()) as { data: { items: Array<{ fileName: string }> } }).data.items;
+    expect(items).toHaveLength(500);
+    expect(items[0]?.fileName).toBe('cap-0504.db');
+    expect(items.map((b) => b.fileName)).toContain('cap-0005.db');
+    expect(items.map((b) => b.fileName)).not.toContain('cap-0004.db');
   });
 });

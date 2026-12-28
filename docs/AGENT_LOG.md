@@ -3567,3 +3567,28 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-27: WP users paging, AI audit filter validation, list caps
+
+- `GET /wp-json/wp/v2/users` pages with `?per_page`/`?page` (default and at
+  most 100) and `X-WP-Total`/`X-WP-TotalPages` headers, in both the
+  users:manage branch and the public published-author branch; the public
+  branch counts (`count(distinct …)`) and pages in SQL instead of loading
+  every author id. Test: `tests/integration/wp-v2-api.test.ts`.
+- `GET /api/v1/ai/audit?outcome=<unknown>` or `?via=<unknown>` answers 400
+  instead of an empty 200. Test: `tests/integration/ai-proposals.test.ts`.
+- Filesystem lists cap at the newest 500: `GET /api/v1/tools/backups`,
+  theme file backups (`GET /api/v1/themes/:slug/files/backups`) and update
+  snapshots in `GET /api/v1/tools/updates`. Tests:
+  `tests/integration/db-backup-restore.test.ts`,
+  `tests/integration/theme-file-editor.test.ts`.
+- Same newest-500 cap on the other unbounded lists found in `routes/*.ts`:
+  application passwords (`/api/v1/auth/app-passwords` and
+  `/wp/v2/users/me/application-passwords`) and passkeys
+  (`/api/v1/auth/passkeys`). (Redirects and post revisions, originally
+  capped here, are paged by the list-paging batch above instead.)
+  Test: `tests/integration/wp-v2-api.test.ts`.
+  Left alone as config/tree/picker
+  or already bounded: menus, taxonomies, models (incl. model changes),
+  plugins, themes, roles, webhooks, no-code routes, AI tools, marketplace
+  catalog, media folders, translations, sessions (capped at 20 per user).
