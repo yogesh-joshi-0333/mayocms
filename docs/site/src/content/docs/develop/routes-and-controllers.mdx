@@ -45,8 +45,13 @@ Code files can be `.ts`, `.js` or `.mjs`. TypeScript needs no build step: Node s
 - `path`: Express syntax, with `:param` segments.
 - `controller`: `<file in controllers/>.<function>`.
 - `middleware`: optional list of names.
+- `name`: optional unique name, e.g. `products.show`.
+- `group`: optional literal prefix, e.g. group `/shop` with path `/orders` serves `/shop/orders`.
+- `where`: optional param patterns, e.g. `{ id: '[0-9]+' }`. Checked before guards and middleware: a value outside its pattern falls through to the next route without running this route's auth or rate limits.
+- `validate`: optional checks for `body`, `query` and `params`, e.g. `{ body: { title: 'string', qty: 'int', note: 'string?' } }`. Values are coerced, unknown fields are dropped, and a failure answers 422 with details.
+- `cache`: optional seconds a shared cache may keep an anonymous GET answer.
 
-Mayo's own paths are reserved and refused: `/admin`, `/api`, `/setup`, `/wp-json`, `/uploads`, `/_astro`, `/theme-assets`, `/__mayo`, `/robots.txt`, `/sitemap.xml`.
+Mayo's own paths are reserved and refused: the prefix mounts `/admin`, `/api`, `/setup`, `/wp-json`, `/uploads`, `/_astro`, `/theme-assets`, `/__mayo` (and everything under them), plus the exact core addresses `/robots.txt`, `/sitemap.xml`, `/healthz`, `/metrics`, `/.well-known/security.txt`, favicons and feeds. Other `/.well-known/…` addresses are yours to answer.
 
 Your routes run after Mayo's security checks (CSP, install guard, CSRF origin check) and before the theme. A controller that sends nothing falls through to the theme.
 
@@ -74,6 +79,10 @@ export default class ProductController {
 | `models` | `list(model, query?)` and `get(model, idOrSlug)` for [models](/docs/develop/models/), read-only, with this user's permissions |
 | `json(data, status?)`, `html(body, status?)`, `redirect(url, status?)` | Responses |
 | `render(view, data?, status?)` | Renders `views/<view>.html` |
+| `header(name, value)`, `cookie(name, value, options?)` | Response header; cookie |
+| `back(fallback?)` | Redirect to the same-site Referer, else the fallback |
+| `notFound(message?)`, `httpError(status, code, message)` | Throw an error answered with that status |
+| `file(path, options?)`, `stream(body, contentType)` | Send a site-folder file, or a string/stream |
 
 Returning a string sends HTML; returning any other value sends JSON.
 
@@ -85,6 +94,8 @@ Returning a string sends HTML; returning any other value sends JSON.
 | `member` | Redirect to `/login?next=…` unless signed in |
 | `role:<role>` | 403 unless the user has that role |
 | `rateLimit` | Limits requests per minute per IP |
+| `permission:<permission>` | 403 unless the user holds that permission |
+| `rateLimit:<n>/m` | At most `n` requests per minute per IP for this route |
 
 Any other name loads `middleware/<name>.ts`:
 

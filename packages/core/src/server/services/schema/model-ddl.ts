@@ -18,7 +18,9 @@ export const MODEL_FIELD_TYPES = [
   'decimal',
   'boolean',
   'datetime',
+  'date',
   'select',
+  'multiselect',
   'media',
   'json',
   'slug',
@@ -46,6 +48,19 @@ export interface ModelField {
   target?: string;
   /** Computed fields: the expression (model-expression.ts), evaluated on read, never stored. */
   expression?: string;
+  /** Value a new record gets when the field is left out (scalar fields only; checked against the field). */
+  default?: unknown;
+  /** Short help text shown next to the field in the admin. */
+  help?: string;
+  /** A plain (non-unique) database index on this field, for fast filtering/sorting. */
+  index?: boolean;
+}
+
+/** A real calendar date as `YYYY-MM-DD` (2026-02-30 is not one). */
+export function isValidDateOnly(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
 export interface ModelDefinition {
@@ -90,7 +105,26 @@ const identifier = z
   .refine((n) => !RESERVED.has(n), 'This name is reserved.');
 
 const TEXT_LIKE = new Set<ModelFieldType>(['text', 'richtext', 'slug', 'email', 'url']);
-const NO_UNIQUE = new Set<ModelFieldType>(['richtext', 'json', 'boolean', 'manyToMany']);
+const NO_UNIQUE = new Set<ModelFieldType>(['richtext', 'json', 'boolean', 'manyToMany', 'multiselect', 'computed']);
+const NO_INDEX = new Set<ModelFieldType>(['richtext', 'json', 'manyToMany', 'multiselect', 'computed']);
+const NO_DEFAULT = new Set<ModelFieldType>(['json', 'media', 'belongsTo', 'manyToMany', 'computed']);
+
+function validDefault(f: { type: ModelFieldType; options?: string[]; default?: unknown; min?: number; max?: number }): boolean {
+  const v = f.default;
+  switch (f.type) {
+    case 'number': return typeof v === 'number' && Number.isFinite(v) && (f.min === undefined || v >= f.min) && (f.max === undefined || v <= f.max);
+    case 'decimal': return (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && /^-?\d{1,18}(?:\.\d{1,12})?$/.test(v));
+    case 'boolean': return typeof v === 'boolean';
+    case 'date': return isValidDateOnly(v);
+    case 'datetime': return typeof v === 'string' && !Number.isNaN(Date.parse(v));
+    case 'select': return typeof v === 'string' && (f.options ?? []).includes(v);
+    case 'multiselect': return Array.isArray(v) && v.length <= 50 && v.every((x) => typeof x === 'string' && (f.options ?? []).includes(x));
+    case 'slug': return typeof v === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v);
+    case 'email': return typeof v === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+    case 'url': return typeof v === 'string' && /^https?:\/\/\S+$/.test(v);
+    default: return typeof v === 'string';
+  }
+}
 
 const FieldInputSchema = z
   .object({
@@ -105,6 +139,9 @@ const FieldInputSchema = z
     pattern: z.string().min(1).max(200).optional(),
     options: z.array(z.string().trim().min(1).max(100)).min(1).max(100).optional(),
     target: identifier.optional(),
+    default: z.unknown().optional(),
+    help: z.string().trim().max(300).optional(),
+    index: z.boolean().optional(),
     expression: z.string().max(EXPRESSION_MAX_LENGTH, `Expressions are at most ${EXPRESSION_MAX_LENGTH} characters.`).optional(),
   })
   .strict()
@@ -112,12 +149,18 @@ const FieldInputSchema = z
     const issue = (message: string) => ctx.addIssue({ code: 'custom', message, path: [f.name] });
     if (f.type === 'computed') {
       if (!f.expression?.trim()) issue(`Computed field "${f.name}" needs an expression.`);
-      const extra = (['required', 'unique', 'min', 'max', 'pattern', 'options', 'target'] as const).filter((k) => f[k] !== undefined && f[k] !== false);
+      const extra = (['required', 'unique', 'min', 'max', 'pattern', 'options', 'target', 'default', 'index'] as const).filter((k) => f[k] !== undefined && f[k] !== false);
       if (extra.length > 0) issue(`Computed field "${f.name}" cannot have ${extra.join(', ')}.`);
       return;
     }
     if (f.expression !== undefined) issue(`Only computed fields have an expression ("${f.name}").`);
-    if (f.type === 'select' && !f.options?.length) issue(`Field "${f.name}" needs options.`);
+    if ((f.type === 'select' || f.type === 'multiselect') && !f.options?.length) issue(`Field "${f.name}" needs options.`);
+    if (f.index && NO_INDEX.has(f.type)) issue(`Field "${f.name}" (${f.type}) cannot be indexed.`);
+    if (f.index && f.unique) issue(`Field "${f.name}" is already indexed by being unique; drop one of index/unique.`);
+    if (f.default !== undefined) {
+      if (NO_DEFAULT.has(f.type)) issue(`Field "${f.name}" (${f.type}) cannot have a default.`);
+      else if (!validDefault(f)) issue(`Default of "${f.name}" is not a valid ${f.type} value.`);
+    }
     if ((f.type === 'belongsTo' || f.type === 'manyToMany') && !f.target) issue(`Relation "${f.name}" needs a target model.`);
     if (f.unique && NO_UNIQUE.has(f.type)) issue(`Field "${f.name}" (${f.type}) cannot be unique.`);
     if (f.pattern !== undefined) {
@@ -195,6 +238,7 @@ export const WP_RESERVED_SLUGS = new Set(
 export const tableName = (slug: string) => `m_${slug}`;
 export const joinTableName = (slug: string, field: string) => `m_${slug}__${field}`;
 const uniqueIndexName = (slug: string, field: string) => `ux_m_${slug}_${field}`;
+const plainIndexName = (slug: string, field: string) => `ix_m_${slug}_${field}`;
 /**
  * MySQL name of a belongsTo foreign key. Keyed by the field id so a field rename keeps it, and
  * starting with `<table>_ibfk_` so MySQL renames it itself when the model's table is renamed.
@@ -278,7 +322,7 @@ function columnType(field: ModelField, dialect: DatabaseDialect): string {
     case 'belongsTo':
       return types.key;
     default:
-      return field.unique ? types.key : types.long;
+      return field.unique || field.index ? types.key : types.long;
   }
 }
 
@@ -323,6 +367,12 @@ const createUnique = (slug: string, field: string, dialect: DatabaseDialect) => 
 };
 const dropUnique = (slug: string, field: string, dialect: DatabaseDialect) =>
   dialectDdl(dialect).dropIndex(tableName(slug), uniqueIndexName(slug, field));
+const createPlainIndex = (slug: string, field: string, dialect: DatabaseDialect) => {
+  const { quote } = dialectDdl(dialect);
+  return `CREATE INDEX ${quote(plainIndexName(slug, field))} ON ${quote(tableName(slug))} (${quote(field)})`;
+};
+const dropPlainIndex = (slug: string, field: string, dialect: DatabaseDialect) =>
+  dialectDdl(dialect).dropIndex(tableName(slug), plainIndexName(slug, field));
 
 export interface DestructiveChange {
   kind: 'removeField' | 'renameField' | 'renameModel' | 'removeModel';
@@ -364,6 +414,7 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
     for (const f of next.fields) {
       if (f.type === 'manyToMany') statements.push(createJoinTable(next.slug, f, dialect));
       if (f.unique) statements.push(createUnique(next.slug, f.name, dialect));
+      if (f.index) statements.push(createPlainIndex(next.slug, f.name, dialect));
     }
     if (next.ownerOnly) statements.push(createOwnerIndex(next.slug, dialect));
     return { statements, destructive };
@@ -398,6 +449,7 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
   for (const f of prev.fields) {
     const n = nextById.get(f.id);
     if (f.unique && (!n || !n.unique || n.name !== f.name || renamedModel)) statements.push(dropUnique(prev.slug, f.name, dialect));
+    if (f.index && (!n || !n.index || n.name !== f.name || renamedModel)) statements.push(dropPlainIndex(prev.slug, f.name, dialect));
   }
 
   if (prev.ownerOnly && (!next.ownerOnly || renamedModel)) statements.push(d.dropIndex(tableName(prev.slug), ownerIndex(prev.slug)));
@@ -480,6 +532,16 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
         statements.push(`ALTER TABLE ${table} MODIFY COLUMN ${d.quote(n.name)} ${d.types.key}`);
       }
       statements.push(createUnique(next.slug, n.name, dialect));
+    }
+  }
+
+  for (const n of next.fields) {
+    const f = prevById.get(n.id);
+    if (n.index && (!f || !f.index || f.name !== n.name || renamedModel)) {
+      if (f && !f.index && dialect === 'mysql' && columnType({ ...f, index: false }, dialect) === d.types.long) {
+        statements.push(`ALTER TABLE ${table} MODIFY COLUMN ${d.quote(n.name)} ${d.types.key}`);
+      }
+      statements.push(createPlainIndex(next.slug, n.name, dialect));
     }
   }
 

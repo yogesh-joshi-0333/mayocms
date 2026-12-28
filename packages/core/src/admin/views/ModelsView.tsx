@@ -127,9 +127,9 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
         const out: Record<string, unknown> = { ...f };
         for (const key of ['min', 'max', 'pattern', 'target', 'expression'] as const) if (out[key] === '' || out[key] === undefined) delete out[key];
         if (f.type === 'computed') {
-          for (const key of ['min', 'max', 'pattern', 'required', 'unique'] as const) delete out[key];
+          for (const key of ['min', 'max', 'pattern', 'required', 'unique', 'default', 'index'] as const) delete out[key];
         } else delete out.expression;
-        if (f.type === 'select') out.options = (optionsText ?? '').split(',').map((o) => o.trim()).filter(Boolean);
+        if (f.type === 'select' || f.type === 'multiselect') out.options = (optionsText ?? '').split(',').map((o) => o.trim()).filter(Boolean);
         else delete out.options;
         if (f.type !== 'belongsTo' && f.type !== 'manyToMany') delete out.target;
         return out;
@@ -303,7 +303,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                       ))}
                     </select>
                   </div>
-                  {f.type === 'select' ? (
+                  {f.type === 'select' || f.type === 'multiselect' ? (
                     <div className="sm:col-span-2">
                       <label htmlFor={`${id}-options`} className="block text-xs text-slate-300 mb-1">Options (comma separated)</label>
                       <input id={`${id}-options`} value={f.optionsText ?? ''} onChange={(e) => setField(i, { optionsText: e.target.value })} className={inputCls} />
@@ -343,6 +343,9 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                         </label>
                         <label className="flex items-center gap-1 text-xs text-slate-200">
                           <input type="checkbox" checked={Boolean(f.unique)} onChange={(e) => setField(i, { unique: e.target.checked })} /> Unique
+                        </label>
+                        <label className="flex items-center gap-1 text-xs text-slate-200">
+                          <input type="checkbox" checked={Boolean(f.index)} onChange={(e) => setField(i, { index: e.target.checked })} /> Indexed
                         </label>
                       </>
                     )}

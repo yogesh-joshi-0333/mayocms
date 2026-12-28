@@ -12,6 +12,7 @@
  */
 
 import { isReservedPath } from '../content/redirect-service.js';
+import { getDeveloperRoutePatterns, routeShapeKey } from '../routes/developer-patterns.js';
 import { sanitizePluginHtml, stripAllTags } from '../content/html-sanitizer.js';
 import type { PublicPostDTO } from '../content/public-content-service.js';
 import { pluginEngine } from './plugin-engine.js';
@@ -46,6 +47,8 @@ export function claimPluginPage(path: unknown, pluginSlug: string): string | nul
   if (isReservedPath(path) || THEME_PATHS.includes(first)) return `The path "${path}" is reserved by Mayo.`;
   const owner = pages.get(path);
   if (owner && owner.plugin !== pluginSlug) return `The path "${path}" is already used by the plugin "${owner.plugin}".`;
+  const developer = getDeveloperRoutePatterns().find((r) => r.method === 'GET' && routeShapeKey(r.path) === routeShapeKey(path));
+  if (developer) return `The path "${path}" is already answered by the developer route GET ${developer.path} in routes.ts.`;
   const keys: string[] = [];
   const pattern = path
     .split('/')
@@ -161,6 +164,11 @@ export function pluginPageOwner(pathname: string): string | null {
 
 /** True while an active plugin answers this path, e.g. `/cart`, so a theme can link to it. */
 export const hasPluginPage = (path: string): boolean => pluginPageOwner(path) !== null;
+
+/** Every public page an active plugin has claimed, for the unified route table. */
+export function listPluginPages(): Array<{ plugin: string; path: string }> {
+  return [...pages.values()].map((e) => ({ plugin: e.plugin, path: e.path })).sort((a, b) => a.path.localeCompare(b.path));
+}
 
 /** `<head>` tags while plugins have public pages: Mayo's page parts, and the drawer script when one has a cart. */
 export function pagePartLinks(): string {

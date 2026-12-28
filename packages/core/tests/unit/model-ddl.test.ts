@@ -214,6 +214,21 @@ describe('F12 model DDL', () => {
     expect(recordSchema(article, false, 'mysql').safeParse({ code: url }).success).toBe(false);
     expect(recordSchema(article, false, 'sqlite').safeParse({ code: url }).success).toBe(true);
     expect(recordSchema(article).safeParse({ code: url }).success).toBe(true);
+
+    // An indexed (not unique) text column is also VARCHAR(255) on MySQL, so the same cap applies.
+    const indexed: ModelDefinition = {
+      slug: 'thing', label: 'Things', publicRead: false,
+      fields: [
+        { id: 'b1', name: 'sku', label: 'SKU', type: 'text', index: true },
+        { id: 'b2', name: 'link', label: 'Link', type: 'url', index: true },
+      ],
+    };
+    expect(planModelChange(null, indexed, 'mysql').statements[0]).toContain('`sku` VARCHAR(255)');
+    expect(recordSchema(indexed, false, 'mysql').safeParse({ sku: 'a'.repeat(255) }).success).toBe(true);
+    expect(recordSchema(indexed, false, 'mysql').safeParse({ sku: 'a'.repeat(256) }).success).toBe(false);
+    expect(recordSchema(indexed, false, 'mysql').safeParse({ link: url }).success).toBe(false);
+    expect(recordSchema(indexed, false, 'sqlite').safeParse({ sku: 'a'.repeat(256) }).success).toBe(true);
+    expect(recordSchema(indexed, false, 'postgres').safeParse({ sku: 'a'.repeat(256) }).success).toBe(true);
   });
 
   it('builds record validation and TypeScript types from the fields', () => {
@@ -246,5 +261,43 @@ describe('F12 model DDL', () => {
     expect(types).toContain('  active: boolean | null;');
     expect(types).toContain('  tags: string[];');
     expect(types).toContain('  product: Product;');
+  });
+
+  it('plans plain indexes: create, toggle, rename and drop follow the field', () => {
+    const base: ModelDefinition = {
+      slug: 'gadget', label: 'Gadget', publicRead: false,
+      fields: [{ id: 'a', name: 'sku', label: 'SKU', type: 'text', index: true }],
+    };
+    expect(planModelChange(null, base, 'sqlite').statements).toContain('CREATE INDEX "ix_m_gadget_sku" ON "m_gadget" ("sku")');
+    const off: ModelDefinition = { ...base, fields: [{ id: 'a', name: 'sku', label: 'SKU', type: 'text' }] };
+    expect(planModelChange(base, off, 'sqlite').statements).toEqual(['DROP INDEX IF EXISTS "ix_m_gadget_sku"']);
+    expect(planModelChange(off, base, 'mysql').statements).toEqual([
+      'ALTER TABLE `m_gadget` MODIFY COLUMN `sku` VARCHAR(255)',
+      'CREATE INDEX `ix_m_gadget_sku` ON `m_gadget` (`sku`)',
+    ]);
+    const renamed: ModelDefinition = { ...base, fields: [{ id: 'a', name: 'code', label: 'SKU', type: 'text', index: true }] };
+    expect(planModelChange(base, renamed, 'sqlite').statements).toEqual([
+      'DROP INDEX IF EXISTS "ix_m_gadget_sku"',
+      'ALTER TABLE "m_gadget" RENAME COLUMN "sku" TO "code"',
+      'CREATE INDEX "ix_m_gadget_code" ON "m_gadget" ("code")',
+    ]);
+    const removed: ModelDefinition = { ...base, fields: [] };
+    expect(planModelChange(base, removed, 'sqlite').statements).toEqual([
+      'DROP INDEX IF EXISTS "ix_m_gadget_sku"',
+      'ALTER TABLE "m_gadget" DROP COLUMN "sku"',
+    ]);
+  });
+
+  it('refuses defaults and indexes that do not fit the field', () => {
+    const ok = (fields: unknown[]) => ModelInputSchema.safeParse({ slug: 'gadget', label: 'G', fields }).success;
+    expect(ok([{ name: 'd', label: 'D', type: 'date', default: '2026-02-28', help: 'When' }])).toBe(true);
+    expect(ok([{ name: 'd', label: 'D', type: 'date', default: '2026-02-30' }])).toBe(false);
+    expect(ok([{ name: 'c', label: 'C', type: 'multiselect', options: ['a'], default: ['a'] }])).toBe(true);
+    expect(ok([{ name: 'c', label: 'C', type: 'multiselect', options: ['a'], default: ['b'] }])).toBe(false);
+    expect(ok([{ name: 'c', label: 'C', type: 'multiselect' }])).toBe(false); // options required
+    expect(ok([{ name: 'j', label: 'J', type: 'json', default: {} }])).toBe(false);
+    expect(ok([{ name: 'j', label: 'J', type: 'json', index: true }])).toBe(false);
+    expect(ok([{ name: 't', label: 'T', type: 'text', unique: true, index: true }])).toBe(false);
+    expect(ok([{ name: 'n', label: 'N', type: 'number', min: 5, default: 1 }])).toBe(false);
   });
 });

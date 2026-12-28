@@ -45,7 +45,7 @@ function cellText(f: ModelField, v: unknown): string {
   if (v === null || v === undefined) return '';
   if (f.type === 'boolean') return v ? 'Yes' : 'No';
   if (f.type === 'datetime') return new Date(String(v)).toLocaleString();
-  if (Array.isArray(v)) return `${v.length} linked`;
+  if (Array.isArray(v)) return f.type === 'multiselect' ? v.join(', ') : `${v.length} linked`;
   if (typeof v === 'object') return JSON.stringify(v);
   const s = String(v).replace(/<[^>]*>/g, '');
   return s.length > 60 ? `${s.slice(0, 57)}…` : s;
@@ -234,7 +234,7 @@ export function unlistedIds(value: unknown, options: Array<{ id: unknown }> = []
 }
 
 function toInput(f: ModelField, v: unknown): unknown {
-  if (v === null || v === undefined) return f.type === 'manyToMany' ? [] : f.type === 'boolean' ? false : '';
+  if (v === null || v === undefined) return f.type === 'manyToMany' || f.type === 'multiselect' ? [] : f.type === 'boolean' ? false : '';
   if (f.type === 'json') return JSON.stringify(v, null, 2);
   if (f.type === 'datetime') return isoToLocalInput(v);
   return v;
@@ -331,6 +331,20 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
             ))}
           </select>
         );
+      case 'multiselect':
+        return (
+          <select
+            {...common}
+            multiple
+            value={v as string[]}
+            onChange={(e) => set(f.name, [...e.target.selectedOptions].map((o) => o.value))}
+            className={`${inputCls} min-h-24`}
+          >
+            {(f.options ?? []).map((o) => (
+              <option key={o} value={o}>{o}</option>
+            ))}
+          </select>
+        );
       case 'manyToMany':
         return (
           <select
@@ -362,7 +376,7 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
         if (f.type === 'text' && (f.max ?? 0) > 255) {
           return <textarea {...common} rows={5} maxLength={f.max} required={f.required} value={String(v)} onChange={(e) => set(f.name, e.target.value)} className={inputCls} />;
         }
-        const type = f.type === 'number' || f.type === 'decimal' ? 'number' : f.type === 'datetime' ? 'datetime-local' : f.type === 'email' ? 'email' : f.type === 'url' ? 'url' : 'text';
+        const type = f.type === 'number' || f.type === 'decimal' ? 'number' : f.type === 'datetime' ? 'datetime-local' : f.type === 'date' ? 'date' : f.type === 'email' ? 'email' : f.type === 'url' ? 'url' : 'text';
         return (
           <input
             {...common}
@@ -399,6 +413,7 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
                 {f === STATUS_FIELD && !model.can.publish && ' (needs the publish permission to change)'}
                 {f.required && <span aria-hidden="true"> *</span>}
               </label>
+              {f.help && <p className="text-xs text-slate-400 mb-1">{f.help}</p>}
               {control(f)}
               {fieldErrors[f.name] && (
                 <p id={`record-${f.name}-error`} className="text-xs text-red-300 mt-1">{fieldErrors[f.name]}</p>

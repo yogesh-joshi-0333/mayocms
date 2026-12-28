@@ -457,22 +457,27 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : '
     expect(all.json.meta.pagination).toMatchObject({ total: 2, page: 1, limit: 100, totalPages: 1 });
   });
 
-  // MySQL commits schema changes immediately: a statement that fails half-way leaves the earlier ones applied.
-  it.skipIf(!onMysql)('MySQL: a half-applied change keeps the old definition and says what was applied', async () => {
+  // MySQL cannot roll back DDL, so a value too long for the VARCHAR(255) key column is
+  // refused before any statement runs, for unique and for a plain index alike.
+  it.skipIf(!onMysql)('MySQL: making a long-valued field unique or indexed is refused before any DDL', async () => {
     expect((await send('POST', '/api/v1/schema/models', { slug: 'note', label: 'Note', fields: [{ name: 'body', label: 'Body', type: 'text' }] })).status).toBe(201);
     expect((await send('POST', '/api/v1/models/note', { body: 'x'.repeat(300) })).status).toBe(201);
     const def = (await send('GET', '/api/v1/schema/models/note')).json.data;
-    // New column first, then TEXT -> VARCHAR(255) for the unique index fails on the 300-character value.
-    const res = await send('PUT', '/api/v1/schema/models/note', {
-      ...def,
-      fields: [{ ...def.fields[0], unique: true }, { name: 'extra', label: 'Extra', type: 'text' }],
-    });
-    expect(res.status).toBe(409);
-    expect(res.json.error!.code).toBe('SCHEMA_CHANGE_FAILED');
-    expect(res.json.error!.message).toMatch(/already applied 1 of 3 statements.*definition was not changed/);
-    expect(res.json.error!.details.appliedStatements).toEqual(['ALTER TABLE `m_note` ADD COLUMN `extra` LONGTEXT']);
+    for (const flag of [{ unique: true }, { index: true }]) {
+      const res = await send('PUT', '/api/v1/schema/models/note', {
+        ...def,
+        fields: [{ ...def.fields[0], ...flag }, { name: 'extra', label: 'Extra', type: 'text' }],
+      });
+      expect(res.status, JSON.stringify(res.json)).toBe(409);
+      expect(res.json.error!.code).toBe('SCHEMA_CHANGE_FAILED');
+      expect(res.json.error!.message).toMatch(/longer than 255 characters.*nothing was changed/);
+    }
     const after = (await send('GET', '/api/v1/schema/models/note')).json.data;
     expect(after.fields.map((f: { name: string }) => f.name)).toEqual(['body']);
     expect((await send('GET', '/api/v1/models/note')).json.data.pagination.total).toBe(1);
+    // And a new over-long value for an indexed field is a 400 field error, never truncated.
+    expect((await send('POST', '/api/v1/schema/models', { slug: 'tagged', label: 'Tagged', fields: [{ name: 'sku', label: 'SKU', type: 'text', index: true }] })).status).toBe(201);
+    expect((await send('POST', '/api/v1/models/tagged', { sku: 'y'.repeat(256) })).status).toBe(400);
+    expect((await send('POST', '/api/v1/models/tagged', { sku: 'y'.repeat(255) })).status).toBe(201);
   });
 });

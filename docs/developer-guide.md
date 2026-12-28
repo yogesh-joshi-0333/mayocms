@@ -56,7 +56,10 @@ export default [
 
 - `method`: `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. `path`: Express syntax (`:param`).
 - `controller`: `<file in controllers/>.<function>`.
-- Paths under Mayo's own prefixes are refused at startup: `/admin`, `/api`, `/setup`, `/wp-json`, `/uploads`, `/_astro`, `/theme-assets`, `/__mayo`, `/robots.txt`, `/sitemap.xml`. A broad pattern such as `/:slug` never answers for them either.
+- Optional: `name` (unique, e.g. `products.show`; duplicates refuse to load), `group` (literal prefix, e.g. `/shop` + `/orders` serves `/shop/orders`), `where` (param patterns, e.g. `{ id: '[0-9]+' }`; checked before guards and middleware, so a value outside its pattern falls through to the next route without running this route's auth or rate limits), `validate` (below), and `cache` (seconds a shared cache may keep an anonymous GET answer; signed-in answers stay private). `export default defineRoutes([...])` from `mayocms` types the table.
+- `validate: { body: { title: 'string', qty: 'int', note: 'string?' }, query: { … }, params: { … } }` is checked before the controller: types are `string`, `number`, `int`, `boolean`, `email`, `url`, `slug`, `string[]`, `number[]` (`?` = optional), values are coerced (`"3"` → `3`), unknown fields are dropped, and a failure answers 422 with `details: [{ path, code, message }]`. A part may instead be any zod-like schema with `safeParse` when the site imports zod itself.
+- Paths under Mayo's own prefixes are refused at startup: `/admin`, `/api`, `/setup`, `/wp-json`, `/uploads`, `/_astro`, `/theme-assets`, `/__mayo`, `/robots.txt`, `/sitemap.xml` (and the other core mounts: `/admin-assets` and everything under it, plus the exact core addresses `/healthz`, `/readyz`, `/metrics`, `/csp-report`, `/.well-known/security.txt`, favicons, feeds and paged sitemaps; other `/.well-known/…` addresses such as `assetlinks.json` are yours to answer). A broad pattern such as `/:slug` never answers for them either. A route with the same shape as a plugin public page (e.g. a shop's `/cart`) also refuses to load, and a plugin cannot claim a path a developer route already answers.
+- `GET /api/v1/routes/table` (`settings:manage`) lists every route in serving order — core, developer, no-code, plugin pages — with `shadowedBy`/`overlaps` conflicts.
 - Developer routes run after Mayo's security middleware (CSP and other security headers, install guard, the CSRF origin check for cookie-authenticated `POST`/`PUT`/`PATCH`/`DELETE`) and before the theme. A controller that returns nothing and sends nothing falls through to the theme.
 - Mistakes (bad route, missing controller file or function, unknown middleware) stop startup with the file and route number.
 
@@ -70,6 +73,8 @@ Built in:
 | `member` | redirect to `/login?next=…` unless signed in |
 | `role:<role>` | 401 unless signed in, 403 unless the user has that role (`super-admin` always passes) |
 | `rateLimit` | `PUBLIC_RATE_LIMIT_MAX` requests per minute per IP |
+| `permission:<permission>` | 401 unless signed in, 403 unless the user holds that permission (`super-admin` always passes) |
+| `rateLimit:<n>[/s\|/m\|/h]` | at most `n` requests per second/minute/hour per IP for this route |
 
 Any other name loads `middleware/<name>.ts`:
 
@@ -108,6 +113,10 @@ export default class ProductController {
 | `theme` | the theme data API (`getSite`, `getMenu`, `getPosts`, `getPost`, `search`, `getComments`, …; see extension-api.md §2.4) |
 | `json(data, status?)`, `html(body, status?)`, `redirect(url, status?)` | responses |
 | `render(view, data?, status?)` | renders `views/<view>.html` |
+| `header(name, value)`, `cookie(name, value, options?)` | response header; cookie (HttpOnly, SameSite=Lax, `maxAge` in seconds) |
+| `back(fallback?, status?)` | redirect to the same-site Referer, else the fallback (never off-site) |
+| `notFound(message?)`, `httpError(status, code, message)` | throw an `HttpError` (also exported from `mayocms`); answered as the standard error envelope |
+| `file(relativePath, options?)`, `stream(body, contentType, status?)` | send a file from inside the site folder (escaping paths are refused), or a string/Buffer/stream |
 
 Returning a string sends HTML; returning any other value sends JSON. Pages for signed-in users get `Cache-Control: private, no-store`.
 
@@ -200,7 +209,8 @@ At startup (on an installed site) Mayo applies the files through the normal Mode
 
 | Field type | Column | Value |
 |---|---|---|
-| `text`, `slug`, `email`, `url`, `select`, `media`, `datetime` | TEXT (MySQL: VARCHAR(255) when unique) | string (`datetime` stored as ISO UTC; `url` http/https only; `media` an id or URL) |
+| `text`, `slug`, `email`, `url`, `select`, `media`, `datetime`, `date` | TEXT (MySQL: VARCHAR(255) when unique or indexed) | string (`datetime` stored as ISO UTC; `date` a real calendar date `YYYY-MM-DD`; `url` http/https only; `media` an id or URL) |
+| `multiselect` (`options`) | TEXT (JSON array) | array of option values, at most 50, duplicates dropped; not filterable or sortable |
 | `richtext` | TEXT | HTML, sanitised on save |
 | `number` | REAL / DOUBLE PRECISION / DOUBLE | number |
 | `decimal` | NUMERIC (MySQL: DECIMAL(38,10)) | string, e.g. `"49.90"` (SQLite keeps it as a float; MySQL drops trailing zeros: `"49.9"`) |
@@ -211,7 +221,7 @@ At startup (on an installed site) Mayo applies the files through the normal Mode
 
 hasMany is the inverse side of `belongsTo`: `GET /api/v1/models/<target>/<id>?include=related` and `getModelRecord()` return the ids of records pointing at it.
 
-**Validation** (server side, always): `required`; `min`/`max` (length for text types, value for number/decimal); `pattern` (regular expression, text types); `unique` (unique index, plus a 409 with the field name); select options; relation targets must exist; unknown keys are rejected.
+**Validation** (server side, always): `required`; `min`/`max` (length for text types, value for number/decimal); `pattern` (regular expression, text types); `unique` (unique index, plus a 409 with the field name); select/multiselect options; relation targets must exist; unknown keys are rejected. A field may carry `default` (scalar fields only, checked against the field when the model is saved; a new record that leaves the field out gets it, and it satisfies `required`), `help` (shown in the admin record form) and `index: true` (a plain non-unique index, created/dropped/renamed with the field; not with `unique`, `json`, `richtext`, `multiselect`, relations or computed fields).
 
 **Names.** Model slugs cannot be WordPress REST names (`posts`, `pages`, `media`, `users`, `categories`, `tags`, `comments`, `types`, `settings`, `search`, `menus`, …): 400 when creating or renaming. Model and field names: lowercase letter first, then lowercase letters, digits and single underscores, at most 24 characters, not a reserved SQL word or `id`/`created_at`/`updated_at`. They are the only identifiers that reach generated SQL; values are always parameters.
 

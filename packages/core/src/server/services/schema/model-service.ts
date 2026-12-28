@@ -23,6 +23,7 @@ import {
   builtinExprTypes,
   dialectDdl,
   hasColumn,
+  isValidDateOnly,
   joinTableName,
   ModelInputSchema,
   planModelChange,
@@ -295,6 +296,7 @@ async function applyChange(
   }
 
   await refuseDuplicates(conn, prev, next);
+  await refuseTooLongForKey(conn, prev, next);
 
   // MySQL commits every DDL statement on its own, so there the DDL runs first and the definition
   // is only written after all of it succeeded. Elsewhere DDL and definition share one transaction.
@@ -371,6 +373,33 @@ async function refuseDuplicates(conn: DatabaseConnection, prev: ModelDefinition 
     );
     if (dup) {
       throw new SchemaError('SCHEMA_CHANGE_FAILED', `The database refused the change, nothing was changed: field "${n.name}" has duplicate values, so it cannot be unique.`, 409);
+    }
+  }
+}
+
+/**
+ * On MySQL a text column that becomes unique or indexed is first turned into VARCHAR(255);
+ * a longer existing value would fail (or be truncated) part-way through, and MySQL DDL is
+ * not transactional, so refuse before any statement runs.
+ */
+async function refuseTooLongForKey(conn: DatabaseConnection, prev: ModelDefinition | null, next: ModelDefinition | null): Promise<void> {
+  if (!prev || !next || conn.dialect !== 'mysql') return;
+  const { quote } = dialectDdl(conn.dialect);
+  const textLike = new Set(['text', 'slug', 'email', 'url']);
+  const before = new Map(prev.fields.map((f) => [f.id, f]));
+  for (const n of next.fields) {
+    const f = before.get(n.id);
+    if (!f || !(n.unique || n.index) || f.unique || f.index || !textLike.has(f.type) || !textLike.has(n.type)) continue;
+    const col = quote(f.name);
+    const [long] = await sqlFor(conn).all(
+      `SELECT 1 AS x FROM ${quote(tableName(prev.slug))} WHERE ${col} IS NOT NULL AND CHAR_LENGTH(${col}) > ${MYSQL_KEY_LENGTH} LIMIT 1`
+    );
+    if (long) {
+      throw new SchemaError(
+        'SCHEMA_CHANGE_FAILED',
+        `The database refused the change, nothing was changed: field "${n.name}" has values longer than ${MYSQL_KEY_LENGTH} characters, so it cannot be ${n.unique ? 'unique' : 'indexed'} on MySQL. Shorten those values first.`,
+        409
+      );
     }
   }
 }
@@ -552,15 +581,15 @@ const SLUG_VALUE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DECIMAL_RE = /^-?\d{1,18}(?:\.\d{1,12})?$/;
 const SEARCHABLE = new Set(['text', 'richtext', 'slug', 'email', 'url', 'select']);
 /** Query-string keys of the list endpoint that are not filters. */
-export const RESERVED_QUERY = new Set(['page', 'limit', 'search', 'sort', 'include']);
+export const RESERVED_QUERY = new Set(['page', 'limit', 'search', 'sort', 'include', 'fields']);
 
-/** Unique text columns are VARCHAR(255) on MySQL (it cannot index TEXT): see `dialectDdl`. */
+/** Unique or indexed text columns are VARCHAR(255) on MySQL (it cannot index TEXT): see `dialectDdl`. */
 const MYSQL_KEY_LENGTH = 255;
 
 function fieldSchema(f: ModelField, dialect?: DatabaseConnection['dialect']): z.ZodType {
   const len = (s: z.ZodString) => {
-    // A longer value would be a database error on MySQL; make it a field error instead.
-    let out = f.unique && dialect === 'mysql' ? s.max(MYSQL_KEY_LENGTH) : s;
+    // A longer value would be a database error (or silent truncation) on MySQL; make it a field error instead.
+    let out = (f.unique || f.index) && dialect === 'mysql' ? s.max(MYSQL_KEY_LENGTH) : s;
     if (f.min !== undefined) out = out.min(f.min);
     if (f.max !== undefined) out = out.max(f.max);
     if (f.pattern !== undefined) {
@@ -600,8 +629,14 @@ function fieldSchema(f: ModelField, dialect?: DatabaseConnection['dialect']): z.
         .max(64)
         .refine((v) => !Number.isNaN(Date.parse(v)), 'Must be a date/time.')
         .transform((v) => new Date(v).toISOString());
+    case 'date':
+      return z.string().refine(isValidDateOnly, 'Must be a date as YYYY-MM-DD.');
     case 'select':
       return z.enum(f.options as [string, ...string[]]);
+    case 'multiselect': {
+      const arr = z.array(z.enum(f.options as [string, ...string[]])).max(50).transform((v) => [...new Set(v)]);
+      return f.required ? arr.refine((v) => v.length > 0, 'Pick at least one.') : arr;
+    }
     case 'media':
     case 'belongsTo':
       return z.string().min(1).max(100);
@@ -624,7 +659,8 @@ export function recordSchema(model: ModelDefinition, partial = false, dialect?: 
     if (f.type === 'computed') continue;
     const base = fieldSchema(f, dialect);
     const value = f.required ? base : base.nullable();
-    const withEmpty = z.preprocess((v) => (v === '' ? null : v), f.required && !partial ? value : value.optional());
+    const mustGive = f.required && !partial && f.default === undefined;
+    const withEmpty = z.preprocess((v) => (v === '' ? null : v), mustGive ? value : value.optional());
     shape[f.name] = withEmpty;
   }
   return z.object(shape).strict();
@@ -633,13 +669,13 @@ export function recordSchema(model: ModelDefinition, partial = false, dialect?: 
 function toDb(f: ModelField, v: unknown, conn: DatabaseConnection): unknown {
   if (v === null || v === undefined) return null;
   if (f.type === 'boolean') return dialectDdl(conn.dialect).bool(Boolean(v));
-  if (f.type === 'json') return JSON.stringify(v);
+  if (f.type === 'json' || f.type === 'multiselect') return JSON.stringify(v);
   if (f.type === 'richtext') return sanitizePluginHtml(String(v));
   return v;
 }
 
 function fromDb(f: ModelField, v: unknown, dialect: DatabaseConnection['dialect']): unknown {
-  if (v === null || v === undefined) return null;
+  if (v === null || v === undefined) return f.type === 'multiselect' ? [] : null;
   switch (f.type) {
     case 'boolean':
       return v === true || v === 1 || v === '1' || v === 't';
@@ -650,6 +686,10 @@ function fromDb(f: ModelField, v: unknown, dialect: DatabaseConnection['dialect'
       return dialect === 'mysql' ? String(v).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : String(v);
     case 'json':
       return typeof v === 'string' ? (JSON.parse(v) as unknown) : v;
+    case 'multiselect': {
+      if (Array.isArray(v)) return v;
+      try { const parsed = JSON.parse(String(v)) as unknown; return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+    }
     default:
       return v;
   }
@@ -725,8 +765,10 @@ export interface ListRecordsQuery {
   search?: string;
   /** `field` or `-field` (descending). Default `-created_at`. */
   sort?: string;
-  /** `{ field: value }` (equals) or `{ 'field.op': value }`, op: eq ne gt gte lt lte like. */
+  /** `{ field: value }` (equals) or `{ 'field.op': value }`, op: eq ne gt gte lt lte like contains in nin null between. At most 10. */
   filters?: Record<string, string>;
+  /** Sparse fieldset: only `id` plus these fields come back. Unknown names are refused. */
+  fields?: string[];
   /** Who is asking, for owner-only models (see ownerScope). */
   actor?: ModelActor | null;
   /** Only `status = 'published'` records (publishable models; see publishedOnlyFor). */
@@ -737,6 +779,9 @@ const builtinColumns = (model: ModelDefinition) => ['id', 'created_at', 'updated
 
 function filterValue(f: ModelField | undefined, raw: string, conn: DatabaseConnection): unknown {
   if (!f) return raw; // id / created_at / updated_at
+  if (f.type === 'date' && !isValidDateOnly(raw)) {
+    throw new SchemaError('VALIDATION_ERROR', `Filter on "${f.name}" needs a date as YYYY-MM-DD.`, 400);
+  }
   if (f.type === 'number' || f.type === 'decimal') {
     const n = Number(raw);
     if (!Number.isFinite(n)) throw new SchemaError('VALIDATION_ERROR', `Filter on "${f.name}" needs a number.`, 400);
@@ -750,6 +795,24 @@ function filterValue(f: ModelField | undefined, raw: string, conn: DatabaseConne
 }
 
 const OPS: Record<string, string> = { eq: '=', ne: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=' };
+const FILTER_OPS = new Set([...Object.keys(OPS), 'like', 'contains', 'in', 'nin', 'null', 'between']);
+export const MAX_MODEL_FILTERS = 10;
+const MAX_FILTER_LIST = 100;
+
+/** LIKE pattern where the caller's %, _ and ! are literal (`ESCAPE '!'` works on SQLite, PostgreSQL and MySQL). */
+const likePattern = (raw: string) => `%${raw.toLowerCase().replace(/[!%_]/g, (c) => `!${c}`)}%`;
+
+/** Keeps only `id` plus the asked-for fields; an unknown name is a 400, never silently dropped. */
+export function projectFields(model: ModelDefinition, record: ModelRecord, wanted?: string[]): ModelRecord {
+  if (!wanted || wanted.length === 0) return record;
+  const known = new Set([...builtinColumns(model), ...model.fields.map((f) => f.name)]);
+  for (const name of wanted) {
+    if (!known.has(name)) throw new SchemaError('VALIDATION_ERROR', `Unknown field "${name}".`, 400);
+  }
+  const out: Row = { id: record.id };
+  for (const name of wanted) if (name !== 'id' && name in record) out[name] = record[name];
+  return out as ModelRecord;
+}
 
 export async function listRecords(conn: DatabaseConnection, slug: string, q: ListRecordsQuery = {}): Promise<{ items: ModelRecord[]; total: number; page: number; limit: number }> {
   const model = await requireModel(conn, slug);
@@ -758,25 +821,63 @@ export async function listRecords(conn: DatabaseConnection, slug: string, q: Lis
   const where: string[] = [];
   const params: unknown[] = [];
 
-  for (const [key, raw] of Object.entries(q.filters ?? {})) {
+  const filterEntries = Object.entries(q.filters ?? {});
+  if (filterEntries.length > MAX_MODEL_FILTERS) {
+    throw new SchemaError('VALIDATION_ERROR', `At most ${MAX_MODEL_FILTERS} filters at once.`, 400);
+  }
+  for (const [key, raw] of filterEntries) {
     const [name = '', op = 'eq', ...rest] = key.split('.');
     const f = fields.get(name);
-    if (rest.length > 0 || (!f && !builtinColumns(model).includes(name)) || (!OPS[op] && op !== 'like')) {
+    if (rest.length > 0 || (!f && !builtinColumns(model).includes(name)) || !FILTER_OPS.has(op)) {
       throw new SchemaError('VALIDATION_ERROR', `Unknown filter "${key}".`, 400);
     }
     if (f?.type === 'computed') {
       // shortcut: computed values exist only after loading; filtering them would need SQL translation or a full scan.
       throw new SchemaError('VALIDATION_ERROR', `Field "${name}" is computed and cannot be filtered.`, 400);
     }
+    const list = (): string[] => {
+      const items = raw.split(',').map((v) => v.trim());
+      if (items.length === 0 || items.length > MAX_FILTER_LIST || items.some((v) => v === '')) {
+        throw new SchemaError('VALIDATION_ERROR', `Filter "${key}" needs 1 to ${MAX_FILTER_LIST} comma-separated values.`, 400);
+      }
+      return items;
+    };
     if (f?.type === 'manyToMany') {
-      if (op !== 'eq') throw new SchemaError('VALIDATION_ERROR', `Relation filter "${key}" supports only equality.`, 400);
-      where.push(`${quote('id')} IN (SELECT source_id FROM ${quote(joinTableName(model.slug, f.name))} WHERE target_id = ?)`);
-      params.push(raw);
-    } else if (f?.type === 'json' || f?.type === 'richtext') {
+      const join = quote(joinTableName(model.slug, f.name));
+      if (op === 'null') {
+        if (raw !== 'true' && raw !== 'false') throw new SchemaError('VALIDATION_ERROR', `Filter "${key}" needs true or false.`, 400);
+        where.push(`${raw === 'true' ? 'NOT ' : ''}EXISTS (SELECT 1 FROM ${join} WHERE source_id = ${quote(tableName(model.slug))}.${quote('id')})`);
+      } else if (op === 'eq' || op === 'in' || op === 'nin') {
+        const ids = op === 'eq' ? [raw] : list();
+        const marks = ids.map(() => '?').join(', ');
+        where.push(`${quote('id')} ${op === 'nin' ? 'NOT ' : ''}IN (SELECT source_id FROM ${join} WHERE target_id IN (${marks}))`);
+        params.push(...ids);
+      } else {
+        throw new SchemaError('VALIDATION_ERROR', `Relation filter "${key}" supports eq, in, nin and null.`, 400);
+      }
+    } else if (f?.type === 'json' || f?.type === 'richtext' || f?.type === 'multiselect') {
       throw new SchemaError('VALIDATION_ERROR', `Field "${name}" cannot be filtered.`, 400);
-    } else if (op === 'like') {
-      where.push(`LOWER(${quote(name)}) LIKE ?`);
-      params.push(`%${raw.toLowerCase()}%`);
+    } else if (op === 'null') {
+      if (raw !== 'true' && raw !== 'false') throw new SchemaError('VALIDATION_ERROR', `Filter "${key}" needs true or false.`, 400);
+      where.push(`${quote(name)} IS ${raw === 'true' ? '' : 'NOT '}NULL`);
+    } else if (op === 'like' || op === 'contains') {
+      where.push(`LOWER(${quote(name)}) LIKE ? ESCAPE '!'`);
+      params.push(likePattern(raw));
+    } else if (op === 'in' || op === 'nin') {
+      const values = list().map((v) => filterValue(f, v, conn));
+      where.push(`${quote(name)} ${op === 'nin' ? 'NOT ' : ''}IN (${values.map(() => '?').join(', ')})`);
+      params.push(...values);
+    } else if (op === 'between') {
+      const parts = raw.split(',').map((v) => v.trim());
+      if (parts.length !== 2 || parts.some((v) => v === '')) {
+        throw new SchemaError('VALIDATION_ERROR', `Filter "${key}" needs two comma-separated values, low first.`, 400);
+      }
+      const [lo, hi] = parts.map((v) => filterValue(f, v, conn));
+      if ((typeof lo === 'number' && typeof hi === 'number' && lo > hi) || (typeof lo === 'string' && typeof hi === 'string' && lo > hi)) {
+        throw new SchemaError('VALIDATION_ERROR', `Filter "${key}": the low value is above the high value.`, 400);
+      }
+      where.push(`${quote(name)} BETWEEN ? AND ?`);
+      params.push(lo, hi);
     } else {
       where.push(`${quote(name)} ${OPS[op]} ?`);
       params.push(filterValue(f, raw, conn));
@@ -797,8 +898,8 @@ export async function listRecords(conn: DatabaseConnection, slug: string, q: Lis
   const search = q.search?.trim().slice(0, 200);
   const searchable = model.fields.filter((f) => SEARCHABLE.has(f.type));
   if (search && searchable.length > 0) {
-    where.push(`(${searchable.map((f) => `LOWER(${quote(f.name)}) LIKE ?`).join(' OR ')})`);
-    for (let i = 0; i < searchable.length; i++) params.push(`%${search.toLowerCase()}%`);
+    where.push(`(${searchable.map((f) => `LOWER(${quote(f.name)}) LIKE ? ESCAPE '!'`).join(' OR ')})`);
+    for (let i = 0; i < searchable.length; i++) params.push(likePattern(search));
   }
 
   let order = `${quote('created_at')} DESC`;
@@ -807,7 +908,7 @@ export async function listRecords(conn: DatabaseConnection, slug: string, q: Lis
     const name = desc ? q.sort.slice(1) : q.sort;
     const f = fields.get(name);
     if (f?.type === 'computed') throw new SchemaError('VALIDATION_ERROR', `Cannot sort by "${name}": it is a computed field.`, 400);
-    const sortable = f ? !['manyToMany', 'json', 'richtext'].includes(f.type) : builtinColumns(model).includes(name);
+    const sortable = f ? !['manyToMany', 'json', 'richtext', 'multiselect'].includes(f.type) : builtinColumns(model).includes(name);
     if (!sortable) throw new SchemaError('VALIDATION_ERROR', `Cannot sort by "${name}".`, 400);
     order = `${quote(name)} ${desc ? 'DESC' : 'ASC'}`;
   }
@@ -823,7 +924,8 @@ export async function listRecords(conn: DatabaseConnection, slug: string, q: Lis
     limit,
     (page - 1) * limit,
   ]);
-  return { items: await loadRecords(conn, model, rows), total: Number(countRow?.n ?? 0), page, limit };
+  const items = (await loadRecords(conn, model, rows)).map((r) => projectFields(model, r, q.fields));
+  return { items, total: Number(countRow?.n ?? 0), page, limit };
 }
 
 /** Finds a record by id, or by the model's first slug field. */
@@ -831,7 +933,7 @@ export async function getRecord(
   conn: DatabaseConnection,
   slug: string,
   idOrSlug: string,
-  opts: { withRelated?: boolean; publishedOnly?: boolean; actor?: ModelActor | null } = {}
+  opts: { withRelated?: boolean; publishedOnly?: boolean; actor?: ModelActor | null; fields?: string[] } = {}
 ): Promise<ModelRecord | null> {
   const model = await requireModel(conn, slug);
   const { quote } = dialectDdl(conn.dialect);
@@ -845,7 +947,7 @@ export async function getRecord(
   if (scope !== undefined && rows[0]!.owner_id !== scope) return null;
   const [record] = await loadRecords(conn, model, rows);
   if (opts.withRelated) record!._related = await hasMany(conn, model.slug, record!.id, opts);
-  return record!;
+  return projectFields(model, record!, opts.fields);
 }
 
 /** hasMany: ids of records in other models whose belongsTo field points at this record. */
@@ -876,7 +978,16 @@ async function validateRecord(conn: DatabaseConnection, model: ModelDefinition, 
       computed.map((f) => ({ path: f.name, message: `"${f.name}" is a computed field and cannot be set.` }))
     );
   }
-  const parsed = recordSchema(model, partial, conn.dialect).safeParse(input ?? {});
+  let body = input ?? {};
+  if (!partial && body && typeof body === 'object' && !Array.isArray(body)) {
+    body = { ...(body as Row) };
+    for (const f of model.fields) {
+      if (f.default !== undefined && ((body as Row)[f.name] === undefined || (body as Row)[f.name] === null || (body as Row)[f.name] === '')) {
+        (body as Row)[f.name] = Array.isArray(f.default) ? [...f.default] : f.default;
+      }
+    }
+  }
+  const parsed = recordSchema(model, partial, conn.dialect).safeParse(body);
   if (!parsed.success) {
     throw new SchemaError(
       'VALIDATION_ERROR',
@@ -1090,6 +1201,8 @@ export function modelTypesSource(models: ModelDefinition[]): string {
         return f.options!.map((o) => JSON.stringify(o)).join(' | ');
       case 'manyToMany':
         return 'string[]';
+      case 'multiselect':
+        return `Array<${f.options!.map((o) => JSON.stringify(o)).join(' | ')}>`;
       default:
         return 'string';
     }
@@ -1105,7 +1218,7 @@ export function modelTypesSource(models: ModelDefinition[]): string {
     for (const f of m.fields) {
       const type = tsType(f, computed);
       if (f.type === 'computed') lines.push(`  /** Computed (read only): ${f.expression!.replace(/\*\//g, '* /')} */`);
-      lines.push(`  ${f.type === 'computed' ? 'readonly ' : ''}${f.name}: ${type}${f.required || f.type === 'manyToMany' || type === 'unknown' ? '' : ' | null'};`);
+      lines.push(`  ${f.type === 'computed' ? 'readonly ' : ''}${f.name}: ${type}${f.required || f.type === 'manyToMany' || f.type === 'multiselect' || type === 'unknown' ? '' : ' | null'};`);
     }
     lines.push('}', '');
   }

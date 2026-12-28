@@ -21,6 +21,7 @@ import {
   updateNoCodeRoute,
   type RouteAction,
 } from '../services/routes/no-code-routes.js';
+import { listAllRoutes } from '../services/routes/route-table.js';
 import { sendSchemaError } from './models.js';
 import { listRouteActions } from '../services/plugins/route-actions.js';
 import { routePluginFiles, zipFolder } from '../services/starters/starter-files.js';
@@ -54,6 +55,15 @@ export function noCodeRoutesRouter(): Router {
         },
         meta: meta(),
       });
+    })
+  );
+
+  /** GET /api/v1/routes/table: every route (core, developer, no-code, plugin) in serving order, with conflicts. */
+  router.get(
+    '/table',
+    handle(async (_req, res) => {
+      const table = await listAllRoutes({ conn: getDatabase() });
+      res.json({ success: true, data: table, meta: meta() });
     })
   );
 

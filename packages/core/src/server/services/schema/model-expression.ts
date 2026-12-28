@@ -387,7 +387,7 @@ interface FieldLike {
 function storedType(type: string): ExprType | null {
   if (type === 'number' || type === 'decimal') return 'number';
   if (type === 'boolean') return 'boolean';
-  if (type === 'json' || type === 'manyToMany' || type === 'computed') return null;
+  if (type === 'json' || type === 'manyToMany' || type === 'multiselect' || type === 'computed') return null;
   return 'string';
 }
 
