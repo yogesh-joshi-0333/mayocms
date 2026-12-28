@@ -390,7 +390,7 @@ export function themesRouter(): Router {
   /** GET /api/v1/themes/:slug/files/backups?path=…  backups of one file, newest first. */
   router.get('/:slug/files/backups', requirePermission('settings:manage'), superAdminOnly, (req: Request, res: Response, next: NextFunction) => {
     try {
-      const items = listThemeFileBackups(String(req.params.slug), String(req.query.path ?? ''), getBaseDir());
+      const items = listThemeFileBackups(String(req.params.slug), String(req.query.path ?? ''), getBaseDir()).slice(0, 500); // newest 500
       res.status(200).json({ success: true, data: { items }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       handleThemeError(err, res, next);

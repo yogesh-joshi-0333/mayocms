@@ -293,5 +293,11 @@ describe('AI proposals, policy, audit log and undo', () => {
     expect((await log('outcome=rejected')).items[0]?.detail).toBe('Not now');
     // Human tool calls are not AI calls.
     expect((await log('user=admin&via=rest&outcome=ok')).total).toBe(0);
+    // Unknown outcome/via filters answer 400 instead of an empty 200; known ones still work.
+    expect((await send('admin', 'GET', '/api/v1/ai/audit?outcome=bogus')).status).toBe(400);
+    expect((await send('admin', 'GET', '/api/v1/ai/audit?via=bogus')).status).toBe(400);
+    expect((await send('admin', 'GET', '/api/v1/ai/audit?outcome=ok&via=mcp')).status).toBe(200);
+    expect((await send('admin', 'GET', '/api/v1/ai/audit?outcome=error&via=assistant')).status).toBe(200);
+    expect((await send('admin', 'GET', '/api/v1/ai/audit')).status).toBe(200);
   });
 });

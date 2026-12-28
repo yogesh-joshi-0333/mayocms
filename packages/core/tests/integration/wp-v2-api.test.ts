@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import pino from 'pino';
 import sharp from 'sharp';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase } from '../../src/server/db/client.js';
+import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
+import { execGet, execRun } from '../../src/server/db/async-adapter.js';
+import { eq } from 'drizzle-orm';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 
@@ -490,6 +492,126 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     // Managers still get the login name, for tools that sync users.
     const managed = (await (await fetch(`${baseUrl}/wp-json/wp/v2/users`, { headers: { Cookie: adminCookie } })).json()) as Array<{ slug: string }>;
     expect(managed.map((u) => u.slug)).toContain('zz-login-handle');
+  });
+
+  it('pages /wp/v2/users (per_page default/cap 100, X-WP-Total headers) for managers and public authors', async () => {
+    // 105 extra published authors, inserted directly (no password hashing needed).
+    const { db } = getDatabase();
+    const { users, posts } = schemaFor(db);
+    const seed = Array.from({ length: 105 }, (_, i) => i + 1);
+    await execRun(
+      db.insert(users).values(
+        seed.map((i) => ({
+          id: `paging-user-${i}`,
+          wpId: 9000 + i,
+          username: `paging-user-${i}`,
+          email: `paging${i}@example.com`,
+          passwordHash: 'x',
+          displayName: `Paging Author ${i}`,
+          roleId: 'subscriber',
+        }))
+      )
+    );
+    await execRun(
+      db.insert(posts).values(
+        seed.map((i) => ({
+          id: `paging-post-${i}`,
+          wpId: 9000 + i,
+          postTypeSlug: 'post',
+          title: `Paging Post ${i}`,
+          slug: `paging-post-${i}`,
+          contentBlocks: '[]',
+          authorId: `paging-user-${i}`,
+          status: 'published' as const,
+        }))
+      )
+    );
+
+    const pageOf = async (qs: string, cookie?: string) => {
+      const res = await fetch(`${baseUrl}/wp-json/wp/v2/users${qs}`, cookie ? { headers: { Cookie: cookie } } : undefined);
+      expect(res.status).toBe(200);
+      return {
+        items: (await res.json()) as Array<{ slug: string; name: string; roles?: string[] }>,
+        total: Number(res.headers.get('X-WP-Total')),
+        totalPages: Number(res.headers.get('X-WP-TotalPages')),
+      };
+    };
+
+    // Manager branch: default per_page is 100, and per_page above 100 is capped at 100.
+    const managedDefault = await pageOf('', adminCookie);
+    expect(managedDefault.total).toBeGreaterThan(105);
+    expect(managedDefault.items).toHaveLength(100);
+    expect(managedDefault.totalPages).toBe(2);
+    const managedCapped = await pageOf('?per_page=1000&page=1', adminCookie);
+    expect(managedCapped.items).toHaveLength(100);
+    const managedPage2 = await pageOf('?per_page=1000&page=2', adminCookie);
+    expect(managedPage2.items).toHaveLength(managedDefault.total - 100);
+    const managedSlugs = [...managedCapped.items, ...managedPage2.items].map((u) => u.slug);
+    expect(new Set(managedSlugs).size).toBe(managedDefault.total);
+    expect(managedPage2.items.every((u) => Array.isArray(u.roles))).toBe(true);
+
+    // Public-author branch: same paging, published authors only, still no roles or login names.
+    const publicDefault = await pageOf('');
+    expect(publicDefault.total).toBeGreaterThan(105);
+    expect(publicDefault.items).toHaveLength(100);
+    expect(publicDefault.totalPages).toBe(2);
+    const publicPage2 = await pageOf('?per_page=1000&page=2');
+    expect(publicPage2.items).toHaveLength(publicDefault.total - 100);
+    const publicNames = [...publicDefault.items, ...publicPage2.items].map((u) => u.name);
+    expect(new Set(publicNames).size).toBe(publicDefault.total);
+    expect(publicNames).toContain('Paging Author 105');
+    expect([...publicDefault.items, ...publicPage2.items].every((u) => u.roles === undefined)).toBe(true);
+    expect(JSON.stringify(publicPage2.items)).not.toContain('paging-user-');
+
+    // A small page size pages within the same total.
+    const small1 = await pageOf('?per_page=2&page=1', adminCookie);
+    const small2 = await pageOf('?per_page=2&page=2', adminCookie);
+    expect(small1.items).toHaveLength(2);
+    expect(small1.totalPages).toBe(Math.ceil(small1.total / 2));
+    expect(small2.items.map((u) => u.slug)).not.toEqual(expect.arrayContaining(small1.items.map((u) => u.slug)));
+  });
+
+  it('lists at most the newest 500 application passwords and passkeys', async () => {
+    const { db } = getDatabase();
+    const { users, applicationPasswords, passkeys } = schemaFor(db);
+    const admin = await execGet(db.select({ id: users.id }).from(users).where(eq(users.username, 'admin')));
+    const seed = Array.from({ length: 505 }, (_, i) => i);
+    const at = (i: number) => new Date(Date.UTC(2030, 0, 1) + i * 60_000).toISOString();
+    await execRun(
+      db.insert(applicationPasswords).values(
+        seed.map((i) => ({ id: `cap-ap-${i}`, userId: admin!.id, name: `cap-ap-${i}`, tokenHash: `hash-${i}`, createdAt: at(i) }))
+      )
+    );
+    await execRun(
+      db.insert(passkeys).values(
+        seed.map((i) => ({
+          id: `cap-pk-${i}`,
+          userId: admin!.id,
+          credentialId: `cap-cred-${i}`,
+          publicKeySpki: 'x',
+          name: `cap-pk-${i}`,
+          createdAt: at(i),
+        }))
+      )
+    );
+
+    const wpList = (await (
+      await fetch(`${baseUrl}/wp-json/wp/v2/users/me/application-passwords`, { headers: { Cookie: adminCookie } })
+    ).json()) as Array<{ name: string }>;
+    expect(wpList).toHaveLength(500);
+    expect(wpList[0]?.name).toBe('cap-ap-504');
+
+    const authList = (await (
+      await fetch(`${baseUrl}/api/v1/auth/app-passwords`, { headers: { Cookie: adminCookie } })
+    ).json()) as { data: Array<{ name: string }> };
+    expect(authList.data).toHaveLength(500);
+    expect(authList.data[0]?.name).toBe('cap-ap-504');
+
+    const passkeyList = (await (
+      await fetch(`${baseUrl}/api/v1/auth/passkeys`, { headers: { Cookie: adminCookie } })
+    ).json()) as { data: Array<{ name: string }> };
+    expect(passkeyList.data).toHaveLength(500);
+    expect(passkeyList.data[0]?.name).toBe('cap-pk-504');
   });
 
 });

@@ -565,7 +565,7 @@ export function authRouter(): Router {
    */
   router.get('/app-passwords', requireAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = await listApplicationPasswords(db, req.userSession!.user.id);
+    const items = (await listApplicationPasswords(db, req.userSession!.user.id)).slice(0, 500); // newest 500
     res.status(200).json({
       success: true,
       data: items,
@@ -626,7 +626,7 @@ export function authRouter(): Router {
    */
   router.get('/passkeys', requireAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = await listUserPasskeys(db, req.userSession!.user.id);
+    const items = (await listUserPasskeys(db, req.userSession!.user.id)).slice(0, 500); // newest 500
     res.status(200).json({
       success: true,
       data: items,
