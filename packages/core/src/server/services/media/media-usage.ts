@@ -7,10 +7,11 @@
  * asset contains its id. Matches are verified against the id boundary to avoid prefix noise.
  */
 
+import { posix } from 'node:path';
 import { eq, like, or } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
-import { execAll } from '../../db/async-adapter.js';
-import { posts, postCustomFields, siteSettings } from '../../db/schema.js';
+import { execAll, execGet } from '../../db/async-adapter.js';
+import { mediaAssets, posts, postCustomFields, siteSettings } from '../../db/schema.js';
 
 export interface MediaReferrer {
   kind: 'post' | 'featured_image' | 'seo_image' | 'custom_field' | 'setting';
@@ -25,6 +26,21 @@ function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * The ids an asset's addresses may contain: its own id, plus the stored file
+ * name's id when they differ (a file replaced before replace kept the existing
+ * addresses was renamed to a fresh id, and embeds made since use that name).
+ */
+async function assetAddressIds(db: MayoDB, mediaId: string): Promise<string[]> {
+  const row = await execGet(db.select({ fileName: mediaAssets.fileName }).from(mediaAssets).where(eq(mediaAssets.id, mediaId)));
+  const ids = [mediaId];
+  const stored = row ? posix.basename(row.fileName).match(UUID_RE)?.[0] : undefined;
+  if (stored && stored.toLowerCase() !== mediaId.toLowerCase()) ids.push(stored);
+  return ids;
+}
+
 /** Returns up to `limit` places that still reference the asset. */
 export async function findMediaReferrers(
   db: MayoDB,
@@ -32,7 +48,9 @@ export async function findMediaReferrers(
   limit: number = MAX_REFERRERS
 ): Promise<MediaReferrer[]> {
   const out: MediaReferrer[] = [];
-  const needle = `%${escapeLike(mediaId)}%`;
+  const addressIds = await assetAddressIds(db, mediaId);
+  const needles = addressIds.map((a) => `%${escapeLike(a)}%`);
+  const mentions = (value: string | null | undefined) => Boolean(value && addressIds.some((a) => value.includes(a)));
   const room = () => limit - out.length;
 
   const featured = await execAll(
@@ -45,17 +63,17 @@ export async function findMediaReferrers(
       db
         .select({ id: posts.id, title: posts.title, ogImage: posts.ogImage, blocks: posts.contentBlocks })
         .from(posts)
-        .where(or(like(posts.contentBlocks, needle), like(posts.ogImage, needle)))
+        .where(or(...needles.flatMap((n) => [like(posts.contentBlocks, n), like(posts.ogImage, n)])))
         .limit(room() + featured.length)
     );
     const seen = new Set(out.map((r) => `${r.kind}:${r.id}`));
     for (const p of rows) {
       if (room() <= 0) break;
-      if (p.ogImage?.includes(mediaId) && !seen.has(`seo_image:${p.id}`)) {
+      if (mentions(p.ogImage) && !seen.has(`seo_image:${p.id}`)) {
         out.push({ kind: 'seo_image', id: p.id, label: p.title });
         seen.add(`seo_image:${p.id}`);
       }
-      if (room() > 0 && p.blocks.includes(mediaId) && !seen.has(`post:${p.id}`)) {
+      if (room() > 0 && mentions(p.blocks) && !seen.has(`post:${p.id}`)) {
         out.push({ kind: 'post', id: p.id, label: p.title });
         seen.add(`post:${p.id}`);
       }
@@ -67,7 +85,7 @@ export async function findMediaReferrers(
       db
         .select({ postId: postCustomFields.postId })
         .from(postCustomFields)
-        .where(like(postCustomFields.fieldValue, needle))
+        .where(or(...needles.map((n) => like(postCustomFields.fieldValue, n))))
         .limit(room())
     );
     for (const f of fields) out.push({ kind: 'custom_field', id: f.postId, label: f.postId });
@@ -75,7 +93,7 @@ export async function findMediaReferrers(
 
   if (room() > 0) {
     const settings = await execAll(
-      db.select({ key: siteSettings.key }).from(siteSettings).where(like(siteSettings.value, needle)).limit(room())
+      db.select({ key: siteSettings.key }).from(siteSettings).where(or(...needles.map((n) => like(siteSettings.value, n)))).limit(room())
     );
     for (const s of settings) out.push({ kind: 'setting', id: s.key, label: s.key });
   }
@@ -83,12 +101,12 @@ export async function findMediaReferrers(
   return out.slice(0, limit);
 }
 
-const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-
 /**
  * Every media id referenced anywhere findMediaReferrers looks, in one scan of each table
  * (for the unused filter and stats, where asking per asset would repeat the scan).
- * Stored files are named <id>.<ext>, so a reference contains the id.
+ * Stored files are named <id>.<ext>, so a reference contains the id; an asset whose
+ * stored name carries a different id (see assetAddressIds) counts as used when that
+ * name is referenced.
  */
 export async function findUsedMediaIds(db: MayoDB): Promise<Set<string>> {
   const used = new Set<string>();
@@ -108,5 +126,10 @@ export async function findUsedMediaIds(db: MayoDB): Promise<Set<string>> {
   for (const f of fieldRows) scan(f.value);
   const settingRows = await execAll(db.select({ value: siteSettings.value }).from(siteSettings));
   for (const s of settingRows) scan(s.value);
+  const assetRows = await execAll(db.select({ id: mediaAssets.id, fileName: mediaAssets.fileName }).from(mediaAssets));
+  for (const a of assetRows) {
+    const stored = posix.basename(a.fileName).match(UUID_RE)?.[0]?.toLowerCase();
+    if (stored && stored !== a.id.toLowerCase() && used.has(stored)) used.add(a.id.toLowerCase());
+  }
   return used;
 }

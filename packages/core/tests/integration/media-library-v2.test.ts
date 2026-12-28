@@ -16,9 +16,10 @@ import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 // checksum duplicate detection, replace-file, quota, media:read, list validation/sort,
 // bulk-delete per-item results.
 interface Asset {
-  id: string; url: string; originalName: string; fileSize: number; width: number; height: number;
+  id: string; url: string; originalName: string; mimeType: string; fileSize: number; width: number; height: number;
   altText: string | null; folderId: string | null; title: string | null; caption: string | null;
   description: string | null; checksum: string | null; duplicateOf: string | null;
+  variants: { thumbnail?: string; medium?: string; large?: string; original?: string };
 }
 interface ApiJson {
   data: Asset & {
@@ -26,6 +27,7 @@ interface ApiJson {
     referrers: Array<{ kind: string; id: string; label: string }>;
     unused: number; duplicateCopies: number; quotaBytes: number | null; remainingBytes: number | null;
     deleted: number; results: Array<{ id: string; deleted: boolean; code?: string; referrers?: unknown[] }>;
+    total: number; post: { id: string };
   };
   error: { code: string };
 }
@@ -47,11 +49,15 @@ describe('media library v2 (63/64/66)', () => {
   };
   const png = (w: number, h: number, r: number) =>
     sharp({ create: { width: w, height: h, channels: 3, background: { r, g: 40, b: 90 } } }).png().toBuffer();
-  const upload = async (buf: Buffer, name: string, path = '/api/v1/media/upload') => {
+  const upload = async (buf: Buffer, name: string, path = '/api/v1/media/upload', type = 'image/png') => {
     const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(buf)], { type: 'image/png' }), name);
+    form.append('file', new Blob([new Uint8Array(buf)], { type }), name);
     const res = await fetch(`${baseUrl}${path}`, { method: 'POST', headers: { Origin: baseUrl, Cookie: cookie }, body: form });
     return { status: res.status, json: (await res.json().catch(() => ({}))) as ApiJson };
+  };
+  const fetchBytes = async (path: string) => {
+    const res = await fetch(`${baseUrl}${path}`);
+    return { status: res.status, bytes: Buffer.from(await res.arrayBuffer()) };
   };
 
   let first: Asset;
@@ -219,5 +225,129 @@ describe('media library v2 (63/64/66)', () => {
     expect(byId[first.id].referrers.length).toBeGreaterThan(0);
     expect(byId[dupe.id].deleted).toBe(true);
     expect(byId['missing-id']).toMatchObject({ deleted: false, code: 'MEDIA_NOT_FOUND' });
+  });
+
+  it('replace keeps every existing address working with the new bytes, and usage/delete still see the embed', async () => {
+    const asset = (await upload(await png(120, 90, 210), 'embed.png')).json.data;
+    const addresses = [asset.url, asset.variants.thumbnail!, asset.variants.medium!, asset.variants.large!, asset.variants.original!];
+    const before = new Map<string, Buffer>();
+    for (const address of addresses) {
+      const got = await fetchBytes(address);
+      expect(got.status, address).toBe(200);
+      before.set(address, got.bytes);
+    }
+    const post = await send('POST', '/api/v1/content/post', {
+      title: 'Embeds the picture', status: 'published',
+      contentBlocks: [
+        { type: 'image', attrs: { src: asset.url, alt: 'main' } },
+        { type: 'image', attrs: { src: asset.variants.large, alt: 'large' } },
+      ],
+    });
+    expect(post.status).toBe(201);
+    const postId = post.json.data.post.id;
+    const totalBefore = (await send('GET', '/api/v1/media/stats')).json.data.total;
+
+    const replacement = await png(60, 40, 30);
+    const res = await upload(replacement, 'embed-new.png', `/api/v1/media/${asset.id}/replace`);
+    expect(res.status).toBe(200);
+    const replaced = res.json.data.asset;
+    expect(replaced.id).toBe(asset.id);
+    expect(replaced.url).toBe(asset.url);
+    expect(replaced.variants.thumbnail).toBe(asset.variants.thumbnail);
+    expect(replaced.variants.medium).toBe(asset.variants.medium);
+    expect(replaced.variants.large).toBe(asset.variants.large);
+    expect(replaced.variants.original).toBe(asset.variants.original);
+    expect(replaced.width).toBe(60);
+    expect(replaced.height).toBe(40);
+    expect(replaced.checksum).toBe(createHash('sha256').update(replacement).digest('hex'));
+    // No second library row for the replacement.
+    expect((await send('GET', '/api/v1/media/stats')).json.data.total).toBe(totalBefore);
+
+    for (const address of addresses) {
+      const got = await fetchBytes(address);
+      expect(got.status, address).toBe(200);
+      expect(got.bytes.equals(before.get(address)!), address).toBe(false);
+    }
+    const main = await fetchBytes(asset.url);
+    expect(main.bytes.length).toBe(replaced.fileSize);
+    expect((await sharp(main.bytes).metadata()).width).toBe(60);
+
+    const usage = await send('GET', `/api/v1/media/${asset.id}/usage`);
+    expect(usage.json.data.inUse).toBe(true);
+    expect(usage.json.data.referrers).toContainEqual({ kind: 'post', id: postId, label: 'Embeds the picture' });
+    const blocked = await send('DELETE', `/api/v1/media/${asset.id}`);
+    expect(blocked.status).toBe(409);
+    expect(blocked.json.error.code).toBe('MEDIA_IN_USE');
+  });
+
+  it('replace with a different kind of file is refused and leaves the old file untouched', async () => {
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+    const doc = (await upload(pdf, 'report.pdf', '/api/v1/media/upload', 'application/pdf')).json.data;
+    expect(doc.url).toMatch(/\.pdf$/);
+
+    const asImage = await upload(await png(40, 40, 90), 'report.png', `/api/v1/media/${doc.id}/replace`);
+    expect(asImage.status).toBe(415);
+    expect(asImage.json.error.code).toBe('MEDIA_REPLACE_TYPE_MISMATCH');
+    const stillDoc = await fetchBytes(doc.url);
+    expect(stillDoc.status).toBe(200);
+    expect(stillDoc.bytes.equals(pdf)).toBe(true);
+
+    const picture = (await upload(await png(40, 40, 91), 'picture.png')).json.data;
+    const asPdf = await upload(pdf, 'picture.pdf', `/api/v1/media/${picture.id}/replace`, 'application/pdf');
+    expect(asPdf.status).toBe(415);
+    expect(asPdf.json.error.code).toBe('MEDIA_REPLACE_TYPE_MISMATCH');
+    expect((await fetchBytes(picture.url)).status).toBe(200);
+
+    // Same kind still replaces in place: a PDF for a PDF keeps its address.
+    const pdfV2 = Buffer.from('%PDF-1.4\n% second version, a little longer\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+    const swapped = await upload(pdfV2, 'report-v2.pdf', `/api/v1/media/${doc.id}/replace`, 'application/pdf');
+    expect(swapped.status).toBe(200);
+    expect(swapped.json.data.asset.id).toBe(doc.id);
+    expect(swapped.json.data.asset.url).toBe(doc.url);
+    expect(swapped.json.data.asset.fileSize).toBe(pdfV2.length);
+    expect((await fetchBytes(doc.url)).bytes.equals(pdfV2)).toBe(true);
+  });
+
+  it('replace with another image format keeps the main and variant addresses; only the original follows the new format', async () => {
+    const asset = (await upload(await png(80, 60, 150), 'format.png')).json.data;
+    const jpeg = await sharp({ create: { width: 50, height: 50, channels: 3, background: { r: 20, g: 160, b: 60 } } }).jpeg().toBuffer();
+    const res = await upload(jpeg, 'format.jpg', `/api/v1/media/${asset.id}/replace`, 'image/jpeg');
+    expect(res.status).toBe(200);
+    const replaced = res.json.data.asset;
+    expect(replaced.url).toBe(asset.url);
+    expect(replaced.variants.thumbnail).toBe(asset.variants.thumbnail);
+    expect(replaced.variants.medium).toBe(asset.variants.medium);
+    expect(replaced.variants.large).toBe(asset.variants.large);
+    expect(replaced.variants.original).toContain(asset.id);
+    expect(replaced.variants.original).toMatch(/-original\.jpg$/);
+    for (const address of [asset.url, asset.variants.thumbnail!, asset.variants.medium!, asset.variants.large!, replaced.variants.original!]) {
+      expect((await fetchBytes(address)).status, address).toBe(200);
+    }
+    expect((await sharp((await fetchBytes(asset.url)).bytes).metadata()).width).toBe(50);
+  });
+
+  it('usage and delete protection recognise a file whose stored name differs from its id (replaced before the fix)', async () => {
+    const asset = (await upload(await png(30, 30, 44), 'legacy.png')).json.data;
+    // Simulate a row replaced by the old code: files renamed to a fresh id, embeds use that name.
+    const alias = '123e4567-e89b-42d3-a456-426614174000';
+    const dir = asset.url.replace(/^\/uploads\//, '').split('/').slice(0, 2).join('/');
+    const sql = sqlFor(getDatabase(process.env.DATABASE_PATH!));
+    await sql.run('UPDATE media_assets SET file_name = ?, variants_json = ? WHERE id = ?', [
+      `${dir}/${alias}.webp`,
+      JSON.stringify({ thumbnail: `/uploads/${dir}/${alias}-thumb.webp`, medium: `/uploads/${dir}/${alias}-med.webp`, large: `/uploads/${dir}/${alias}-large.webp`, original: `/uploads/${dir}/${alias}-original.png` }),
+      asset.id,
+    ]);
+    const post = await send('POST', '/api/v1/content/post', {
+      title: 'Embeds the renamed file', status: 'published',
+      contentBlocks: [{ type: 'image', attrs: { src: `/uploads/${dir}/${alias}.webp`, alt: 'renamed' } }],
+    });
+    expect(post.status).toBe(201);
+
+    const usage = await send('GET', `/api/v1/media/${asset.id}/usage`);
+    expect(usage.json.data.inUse).toBe(true);
+    expect(usage.json.data.referrers).toContainEqual({ kind: 'post', id: post.json.data.post.id, label: 'Embeds the renamed file' });
+    expect((await send('DELETE', `/api/v1/media/${asset.id}`)).status).toBe(409);
+    const unusedIds = (await send('GET', '/api/v1/media?unused=1&limit=100')).json.data.items.map((i) => i.id);
+    expect(unusedIds).not.toContain(asset.id);
   });
 });
