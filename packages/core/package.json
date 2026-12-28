@@ -68,7 +68,8 @@
     "test:coverage": "node scripts/run-vitest.mjs run --coverage",
     "test:e2e": "playwright test",
     "test:watch": "node scripts/run-vitest.mjs watch",
-    "plugin:schema": "node --input-type=module -e \"const m = await import('./dist/server/services/plugins/plugin-loader.js'); (await import('node:fs')).writeFileSync('../../docs/plugins/plugin.schema.json', JSON.stringify(m.pluginManifestJsonSchema(), null, 2) + '\\n');\""
+    "plugin:schema": "node --input-type=module -e \"const m = await import('./dist/server/services/plugins/plugin-loader.js'); (await import('node:fs')).writeFileSync('../../docs/plugins/plugin.schema.json', JSON.stringify(m.pluginManifestJsonSchema(), null, 2) + '\\n');\"",
+    "settings:catalogue": "tsx scripts/settings-catalogue.ts"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.12",

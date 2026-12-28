@@ -165,16 +165,16 @@ describe('server settings in the admin', () => {
   });
 
   it('address: used in links and passkeys without a restart', async () => {
-    expect((await save('address', { SITE_URL: 'https://example.com/blog' })).status).toBe(400);
+    expect((await save('address', { SITE_URL: 'https://example.com/blog' })).status).toBe(422);
     expect((await save('address', { SITE_URL: 'https://shop.example.com/' })).status).toBe(200);
     expect(await (await fetch(`${baseUrl}/robots.txt`)).text()).toContain('https://shop.example.com/');
     expect(getPasskeyRelyingParty()).toEqual({ origins: ['https://shop.example.com'], rpId: 'shop.example.com' });
   });
 
   it('security: limits, proxies and allowed websites apply without a restart', async () => {
-    expect((await save('security', { TRUST_PROXY: 'everyone' })).status).toBe(400);
-    expect((await save('security', { CORS_ORIGIN: '*' })).status).toBe(400);
-    expect((await save('security', { SESSION_TTL_DAYS: 0 })).status).toBe(400);
+    expect((await save('security', { TRUST_PROXY: 'everyone' })).status).toBe(422);
+    expect((await save('security', { CORS_ORIGIN: '*' })).status).toBe(422);
+    expect((await save('security', { SESSION_TTL_DAYS: 0 })).status).toBe(422);
     expect((await save('security', { SEARCH_RATE_LIMIT_MAX: 1, TRUST_PROXY: '1', SESSION_TTL_DAYS: 30 })).status).toBe(200);
     const search = async (ip: string) => (await fetch(`${baseUrl}/api/v1/search?q=x`, { headers: { 'X-Forwarded-For': ip } })).status;
     expect(await search('203.0.113.1')).toBe(200);
@@ -195,9 +195,9 @@ describe('server settings in the admin', () => {
     await new Promise<void>((r) => bucket.listen(0, '127.0.0.1', r));
     const s3 = { STORAGE_PROVIDER: 's3', S3_ENDPOINT: `http://127.0.0.1:${(bucket.address() as AddressInfo).port}`, S3_BUCKET: 'media', S3_ACCESS_KEY_ID: 'id' };
     const incomplete = await save('storage', s3);
-    expect(incomplete.status).toBe(400);
+    expect(incomplete.status).toBe(422);
     expect(incomplete.text).toContain('Secret access key');
-    expect((await save('storage', { ...s3, S3_SECRET_ACCESS_KEY: 'very-secret', BACKUP_S3_BUCKET: 'media' })).status).toBe(400);
+    expect((await save('storage', { ...s3, S3_SECRET_ACCESS_KEY: 'very-secret', BACKUP_S3_BUCKET: 'media' })).status).toBe(422);
     const saved = await save('storage', { ...s3, S3_SECRET_ACCESS_KEY: 'very-secret' });
     expect(saved.status, saved.text).toBe(200);
     expect(saved.text).not.toContain('very-secret');

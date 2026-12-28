@@ -11,8 +11,11 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
-import type { DatabaseConnection, MayoDB } from '../../db/client.js';
-import { execTransaction } from '../../db/async-adapter.js';
+import { and, eq, inArray } from 'drizzle-orm';
+import { schemaFor, type DatabaseConnection, type MayoDB } from '../../db/client.js';
+import { isEmailConfigured, sendMail } from '../email/mailer.js';
+import { enqueueJob } from '../jobs/job-queue.js';
+import { execAll, execGet, execTransaction } from '../../db/async-adapter.js';
 import type { AuthenticatedUser } from '../auth/auth-service.js';
 import { getBackupsDir } from '../db/backup-service.js';
 import { createSiteBackup } from '../db/logical-backup.js';
@@ -20,7 +23,15 @@ import type { Sql } from '../schema/model-service.js';
 import { ensureAiTables } from './tables.js';
 import { getTool, ToolError, type AiTool, type ToolContext } from './tool-registry.js';
 
-export type ProposalStatus = 'pending' | 'applying' | 'applied' | 'rejected' | 'stale' | 'undone';
+export type ProposalStatus = 'pending' | 'applying' | 'applied' | 'rejected' | 'stale' | 'undone' | 'expired';
+
+/** Most proposals that may wait for review at once; the next write tool is refused (#172). */
+export const MAX_PENDING_PROPOSALS = 50;
+/** A pending proposal expires this long after it was made and can no longer be approved (#172). */
+export const PROPOSAL_TTL_MS = 14 * 24 * 60 * 60_000;
+export const proposalExpiresAt = (createdAt: string): string => new Date(Date.parse(createdAt) + PROPOSAL_TTL_MS).toISOString();
+export const isProposalExpired = (createdAt: string, now: Date = new Date()): boolean =>
+  Number.isFinite(Date.parse(createdAt)) && Date.parse(createdAt) + PROPOSAL_TTL_MS <= now.getTime();
 
 export interface FieldChange {
   field: string;
@@ -44,6 +55,8 @@ export interface Proposal {
   result: unknown;
   backup: string | null;
   createdAt: string;
+  /** When a pending proposal stops being approvable (createdAt + 14 days). */
+  expiresAt: string;
   reviewedAt: string | null;
 }
 
@@ -84,8 +97,67 @@ function rowToProposal(r: Record<string, unknown>): Proposal {
     result: parse(r.result),
     backup: s('backup'),
     createdAt: String(r.created_at),
+    expiresAt: proposalExpiresAt(String(r.created_at)),
     reviewedAt: s('reviewed_at'),
   };
+}
+
+/** Marks every pending proposal older than the TTL as expired. Returns how many. */
+export async function expireProposals(conn: DatabaseConnection, now: Date = new Date()): Promise<number> {
+  const sql = await aiTables(conn);
+  const cutoff = new Date(now.getTime() - PROPOSAL_TTL_MS).toISOString();
+  const rows = await sql.all("SELECT id FROM mayo_ai_proposals WHERE status = 'pending' AND created_at <= ?", [cutoff]);
+  for (const row of rows) {
+    await sql.run("UPDATE mayo_ai_proposals SET status = 'expired' WHERE id = ? AND status = 'pending'", [row.id]);
+  }
+  return rows.length;
+}
+
+/** Queues the daily expiry sweep if none is waiting (best effort; lazy expiry also runs on read). */
+export async function scheduleProposalExpiry(db: MayoDB, runAtMs: number = Date.now() + 24 * 60 * 60_000): Promise<void> {
+  const { backgroundJobs } = schemaFor(db);
+  const pending = await execGet(
+    db.select({ id: backgroundJobs.id }).from(backgroundJobs).where(and(eq(backgroundJobs.type, 'ai:expire-proposals'), eq(backgroundJobs.status, 'pending')))
+  );
+  if (pending) return;
+  await enqueueJob(db, { type: 'ai:expire-proposals', runAt: new Date(runAtMs).toISOString() });
+}
+
+/**
+ * Emails the people who may approve proposals (active super-admins and holders of
+ * `settings:manage`) that one is waiting. Best effort and only when mail is configured;
+ * the proposal input/diff is never included. Never throws.
+ */
+export async function notifyApprovers(conn: DatabaseConnection, proposal: Proposal): Promise<void> {
+  try {
+    if (!isEmailConfigured()) return;
+    const { users, rolePermissions } = schemaFor(conn.db);
+    const approverRoles = await execAll(
+      conn.db.select({ roleId: rolePermissions.roleId }).from(rolePermissions).where(eq(rolePermissions.permissionId, 'settings:manage'))
+    );
+    const roleIds = [...new Set(['super-admin', ...approverRoles.map((r) => r.roleId)])];
+    const approvers = await execAll(
+      conn.db.select({ email: users.email }).from(users).where(and(inArray(users.roleId, roleIds), eq(users.status, 'active')))
+    );
+    for (const a of approvers) {
+      await sendMail({
+        to: a.email,
+        subject: 'An AI proposal is waiting for review',
+        text: [
+          `An AI client (${proposal.authorName ?? proposal.authorId}, via ${proposal.via}) proposed a change and nothing has been changed yet.`,
+          '',
+          `Proposal: ${proposal.id}`,
+          `Tool: ${proposal.tool}`,
+          `Target: ${proposal.target}`,
+          `It expires on ${proposal.expiresAt.slice(0, 10)} if nobody reviews it.`,
+          '',
+          'Review it under Admin → AI Proposals, where you can see the diff and approve or reject it.',
+        ].join('\n'),
+      });
+    }
+  } catch {
+    /* a notification must never fail the proposal */
+  }
 }
 
 /** Stores a proposal for a write tool call; checks the caller's permissions first. */
@@ -95,16 +167,29 @@ export async function createProposal(ctx: ToolContext, tool: AiTool, input: unkn
   const before = await tool.snapshot(ctx, input);
   const after = await tool.preview(ctx, input, before);
   const sql = await aiTables(ctx.conn);
+  await expireProposals(ctx.conn);
+  const [pending] = await sql.all("SELECT COUNT(*) AS n FROM mayo_ai_proposals WHERE status = 'pending'");
+  if (Number(pending?.n ?? 0) >= MAX_PENDING_PROPOSALS) {
+    throw new ToolError(
+      'AI_QUEUE_FULL',
+      `${MAX_PENDING_PROPOSALS} AI proposals are already waiting for review. A human must approve or reject some in Admin → AI Proposals before more can be made.`,
+      429
+    );
+  }
   const id = randomUUID();
   const diff = { before: before.state, after, changes: diffStates(before.state, after) };
   await sql.run(
     'INSERT INTO mayo_ai_proposals (id, tool, input, target, diff, base_hash, status, author_id, author_name, via, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [id, tool.name, JSON.stringify(input), before.target, JSON.stringify(diff), stateHash(before.state), 'pending', ctx.user.id, ctx.user.username, ctx.via, new Date().toISOString()]
   );
-  return (await getProposal(ctx.conn, id))!;
+  const proposal = (await getProposal(ctx.conn, id))!;
+  void notifyApprovers(ctx.conn, proposal);
+  void scheduleProposalExpiry(ctx.db).catch(() => undefined);
+  return proposal;
 }
 
 export async function getProposal(conn: DatabaseConnection, id: string): Promise<Proposal | null> {
+  await expireProposals(conn);
   const sql = await aiTables(conn);
   const [row] = await sql.all('SELECT * FROM mayo_ai_proposals WHERE id = ?', [id]);
   return row ? rowToProposal(row) : null;
@@ -114,6 +199,7 @@ export async function listProposals(
   conn: DatabaseConnection,
   q: { status?: string; authorId?: string; page?: number; limit?: number } = {}
 ): Promise<{ items: Proposal[]; total: number; page: number; limit: number }> {
+  await expireProposals(conn);
   const sql = await aiTables(conn);
   const where: string[] = [];
   const params: unknown[] = [];
@@ -159,6 +245,7 @@ const inTx = <T>(conn: DatabaseConnection, tool: AiTool, fn: (db: MayoDB) => Pro
 export async function approveProposal(conn: DatabaseConnection, siteDir: string, reviewer: AuthenticatedUser, id: string, note = ''): Promise<Proposal> {
   const p = await getProposal(conn, id);
   if (!p) throw new ToolError('NOT_FOUND', 'Proposal not found.', 404);
+  if (p.status === 'expired') throw new ToolError('PROPOSAL_EXPIRED', 'This proposal expired 14 days after it was made, so it can no longer be approved. Ask the AI for a new proposal.', 409);
   if (p.status !== 'pending') throw new ToolError('NOT_PENDING', `This proposal is ${p.status}.`, 409);
   const ctx = reviewerContext(conn, siteDir, reviewer);
   const { tool, input } = await recheck(ctx, p);
@@ -205,6 +292,7 @@ export async function approveProposal(conn: DatabaseConnection, siteDir: string,
 export async function rejectProposal(conn: DatabaseConnection, reviewer: AuthenticatedUser, id: string, note = ''): Promise<Proposal> {
   const p = await getProposal(conn, id);
   if (!p) throw new ToolError('NOT_FOUND', 'Proposal not found.', 404);
+  if (p.status === 'expired') throw new ToolError('PROPOSAL_EXPIRED', 'This proposal already expired, so there is nothing to reject.', 409);
   if (p.status !== 'pending') throw new ToolError('NOT_PENDING', `This proposal is ${p.status}.`, 409);
   const sql = await aiTables(conn);
   await claim(sql, id, 'pending');

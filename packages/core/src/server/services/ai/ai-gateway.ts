@@ -60,7 +60,7 @@ export function effectiveMode(policy: AiPolicy, roleId: string): PolicyMode {
 }
 
 export interface ProposalResult {
-  proposal: Pick<Proposal, 'id' | 'status' | 'tool' | 'target' | 'diff'>;
+  proposal: Pick<Proposal, 'id' | 'status' | 'tool' | 'target' | 'diff' | 'createdAt' | 'expiresAt'>;
   message: string;
 }
 
@@ -158,7 +158,7 @@ export async function invokeTool(ctx: ToolContext, name: string, rawInput: unkno
       const p = await createProposal(ctx, tool, input);
       await audit('proposal', undefined, p.id);
       const proposal: ProposalResult = {
-        proposal: { id: p.id, status: p.status, tool: p.tool, target: p.target, diff: p.diff },
+        proposal: { id: p.id, status: p.status, tool: p.tool, target: p.target, diff: p.diff, createdAt: p.createdAt, expiresAt: p.expiresAt },
         message: `Nothing was changed yet: proposal ${p.id} waits for a human to approve it in Admin → AI Proposals.`,
       };
       return proposal;

@@ -124,7 +124,7 @@ describe('G15: branding settings, setup logo upload, and /setup redirect', () =>
       primaryColor: '#2563eb',
       fontFamily: 'comic-sans',
     });
-    expect(badFont.status).toBe(400);
+    expect(badFont.status).toBe(422);
 
     const longFooter = await send('PUT', '/api/v1/settings', {
       siteTitle: 'Brand Site',
@@ -133,7 +133,7 @@ describe('G15: branding settings, setup logo upload, and /setup redirect', () =>
       primaryColor: '#2563eb',
       footerText: 'x'.repeat(301),
     });
-    expect(longFooter.status).toBe(400);
+    expect(longFooter.status).toBe(422);
 
     const update = await send('PUT', '/api/v1/settings', {
       siteTitle: 'Brand Site',
@@ -176,8 +176,8 @@ describe('G15: branding settings, setup logo upload, and /setup redirect', () =>
     expect(full.status).toBe(200);
 
     expect((await send('PATCH', '/api/v1/settings', { adminColor: '#6d28d9' }, false)).status).toBe(401);
-    expect((await send('PATCH', '/api/v1/settings', {})).status).toBe(400);
-    expect((await send('PATCH', '/api/v1/settings', { adminColor: 'red' })).status).toBe(400);
+    expect((await send('PATCH', '/api/v1/settings', {})).status).toBe(422);
+    expect((await send('PATCH', '/api/v1/settings', { adminColor: 'red' })).status).toBe(422);
 
     const patch = await send('PATCH', '/api/v1/settings', { adminColor: '#6d28d9' });
     expect(patch.status).toBe(200);

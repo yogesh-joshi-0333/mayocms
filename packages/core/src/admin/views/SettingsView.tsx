@@ -2,10 +2,11 @@ import { ADMIN_PRESETS, brandStyle, SITE_PRESETS } from '../ui';
 import { ColorPalette } from '../components/ColorPalette';
 import { LanguagesPanel } from '../components/LanguagesPanel';
 import { ServerSettingsPanel } from '../components/ServerSettingsPanel';
+import { SettingsTransferPanel } from '../components/SettingsTransferPanel';
 import { TelemetryPanel } from '../components/TelemetryPanel';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { FONT_FAMILY_KEYS, FONT_FAMILY_LABELS, type FontFamilyKey } from '../../shared/fonts';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { CheckCircle2, Image as ImageIcon, Loader2, Palette, Save, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -20,7 +21,7 @@ interface SettingsViewProps {
   initialTab?: SettingsTab;
 }
 
-export type SettingsTab = 'general' | 'reading' | 'discussion' | 'datetime' | 'languages' | 'privacy' | ServerTab;
+export type SettingsTab = 'general' | 'reading' | 'discussion' | 'writing' | 'datetime' | 'languages' | 'privacy' | 'transfer' | ServerTab;
 
 /** Server settings, one tab per group of services/system/server-settings.ts; only a Super Admin sees them. */
 type ServerTab = 'address' | 'email' | 'storage' | 'uploads' | 'security';
@@ -40,6 +41,7 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
     registrationOpen: false,
     commentsEnabled: true,
     commentModeration: true,
+    revisionsPerPost: 50,
     timezone: 'UTC',
     dateFormat: 'YYYY-MM-DD',
     faviconUrl: '',
@@ -51,6 +53,16 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [restartKeys, setRestartKeys] = useState<string[]>([]);
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    void fetch('/api/v1/settings/restart-required')
+      .then((res) => res.json())
+      .then((json: { data?: { required?: boolean; keys?: string[] } }) => {
+        if (json.data?.required) setRestartKeys(json.data.keys ?? []);
+      })
+      .catch(() => undefined);
+  }, [isSuperAdmin]);
   // Leaving with edits that were not saved asks first (U40).
   const guard = useUnsavedGuard(JSON.stringify(form), true);
 
@@ -100,7 +112,7 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
           <Palette className="w-6 h-6 text-blue-400" /> Site Settings & Branding
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Configure General, Reading, Discussion, Date & Time, and White-Label Branding.
+          Configure General, Reading, Discussion, Writing, Date & Time, and White-Label Branding.
         </p>
       </div>
 
@@ -110,10 +122,11 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
             ['general', 'General & Branding'],
             ['reading', 'Reading'],
             ['discussion', 'Discussion'],
+            ['writing', 'Writing'],
             ['datetime', 'Date & Time'],
             ['languages', 'Languages'],
             ['privacy', 'Privacy'],
-            ...(isSuperAdmin ? SERVER_TABS : []),
+            ...(isSuperAdmin ? [...SERVER_TABS, ['transfer', 'Export & history'] as const] : []),
           ] as const
         ).map(([id, label]) => (
           <button
@@ -138,6 +151,13 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
         </div>
       )}
 
+      {restartKeys.length > 0 && (
+        <div className="p-3.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm" role="status">
+          Restart Mayo to apply the changed <code className="font-mono">mayo.config</code> setting(s):{' '}
+          {restartKeys.join(', ')}. Settings saved in this admin apply at once and need no restart.
+        </div>
+      )}
+
       {savedNotice && (
         <div className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -149,6 +169,8 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
         <LanguagesPanel adminColor={form.adminColor} />
       ) : SERVER_TABS.some(([id]) => id === tab) ? (
         <ServerSettingsPanel key={tab} groupId={tab} adminColor={form.adminColor} />
+      ) : tab === 'transfer' ? (
+        <SettingsTransferPanel adminColor={form.adminColor} />
       ) : tab === 'privacy' ? (
         <TelemetryPanel adminColor={form.adminColor} />
       ) : (
@@ -382,6 +404,23 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
               />
               Comment must be manually approved before appearing publicly
             </label>
+          </div>
+        )}
+
+        {tab === 'writing' && (
+          <div>
+            <label htmlFor="settings-revisions-per-post" className="block text-sm font-medium text-slate-200 mb-1.5">
+              Revisions kept per post
+            </label>
+            <input id="settings-revisions-per-post"
+              type="number"
+              min={0}
+              max={500}
+              value={form.revisionsPerPost ?? 50}
+              onChange={(e) => setForm({ ...form, revisionsPerPost: Number(e.target.value) })}
+              className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            />
+            <p className="mt-1 text-xs text-slate-400">How many old versions of each post are kept. 0 keeps none.</p>
           </div>
         )}
 

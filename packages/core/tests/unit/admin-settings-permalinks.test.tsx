@@ -34,3 +34,22 @@ describe('settings API has no permalink structure leftover', () => {
     expect(src).not.toMatch(/permalink_structure/);
   });
 });
+
+describe('settings groups and transfer tab (phase 9, 158/159)', () => {
+  it('has a Writing tab with the revisions field', () => {
+    const html = renderToStaticMarkup(createElement(SettingsView, { settings, onSettingsUpdated: noop, initialTab: 'writing' }));
+    expect(html).toMatch(/Writing/);
+    expect(html).toMatch(/id="settings-revisions-per-post"/);
+  });
+
+  it('shows Export & history only to a Super Admin, with export/import/reset/history', () => {
+    const plain = renderToStaticMarkup(createElement(SettingsView, { settings, onSettingsUpdated: noop }));
+    expect(plain).not.toMatch(/Export &amp; history/);
+    const html = renderToStaticMarkup(createElement(SettingsView, { settings, onSettingsUpdated: noop, isSuperAdmin: true, initialTab: 'transfer' }));
+    expect(html).toMatch(/Export &amp; history/);
+    expect(html).toMatch(/Download settings file/);
+    expect(html).toMatch(/Import a settings file/);
+    expect(html).toMatch(/Reset to defaults/);
+    expect(html).toMatch(/History/);
+  });
+});

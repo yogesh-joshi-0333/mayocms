@@ -210,10 +210,18 @@ const HELP_LINES: string[] = [
       '  plugin:pack <dir> [--out <file.zip>]          Pack a plugin folder into an uploadable ZIP (runs plugin:check first)',
       '  theme:pack <dir> [--out <file.zip>]           Pack an HTML theme folder into an uploadable ZIP (runs theme:check first)',
       '  secrets:rotate                                Re-encrypt stored secrets under a new MAYO_SECRET_KEY (old key in MAYO_SECRET_KEY_PREVIOUS)',
+      '  config:export [file]                          Write site + saved server settings as JSON (secrets never included); no file prints it',
+      '  config:import <file> [--dry-run]              Import a settings file from config:export; --dry-run only shows what would change',
+      '  config:reset --force                          Settings back to defaults (account passwords are forgotten; history keeps a way back)',
       '  generate:types                                Generate TS types for post types and models',
       '  ai:context                                    Write AGENTS.md (site context for AI tools) into the site folder',
       '  ai "<prompt>" [--user <login>] [--json]       Ask the AI assistant (provider set in Admin → AI Policy & Log); writes become proposals per the AI policy',
       '  ai:tool [<name> --json \'{...}\'] [--user <login>] [--ai]\n                                                List AI tools, or run one as a user (default: first super admin); --ai = as an AI client',
+      '  ai:tools                                      List AI tools (same as ai:tool with no name)',
+      '  ai:call <name> [--json \'{...}\'] [--user <login>] [--ai]\n                                                Run one AI tool (same as ai:tool <name>)',
+      '  ai:proposals [--status <status>] [--limit <n>]  List AI proposals waiting for review (default: pending)',
+      '  ai:policy [<off|read|proposals|direct>]       Show the AI policy, or set the site mode',
+      '  ai:audit [--limit <n>]                        Show the newest AI audit log entries',
       '  plugin:run <slug> <command> [args...]         Run a command an active plugin provides (permission cli:commands)',
       '  marketplace:keygen [keyId]                    Create an Ed25519 publisher keypair',
       '  marketplace:sign <zip> --key <private-key-file> Print the SHA-256 and signature for a package',
@@ -439,6 +447,34 @@ export async function runCli(
     const report = await rotateSecrets(getDatabase(dbPath));
     if (report.unreadable.length) throw new Error(`Re-sealed ${report.rotated} secret(s), but could not open: ${report.unreadable.join(', ')}. Set MAYO_SECRET_KEY_PREVIOUS to the key they were sealed with and run again.`);
     return `Re-sealed ${report.rotated} secret(s) under the current MAYO_SECRET_KEY. You can now remove MAYO_SECRET_KEY_PREVIOUS.`;
+  }
+
+  if (command === 'config:export' || command === 'config:import' || command === 'config:reset') {
+    const { getDatabase } = await database();
+    const transfer = await import('./services/system/settings-transfer.js');
+    const db = getDatabase(dbPath).db;
+    if (command === 'config:export') {
+      const text = `${JSON.stringify(await transfer.exportSettings(db), null, 2)}\n`;
+      const file = args.find((a) => !a.startsWith('-'));
+      if (!file) return text.trimEnd();
+      writeFileSync(resolve(baseDir, file), text);
+      return `Settings written to ${file} (secrets are never included).`;
+    }
+    if (command === 'config:reset') {
+      if (!args.includes('--force')) throw new Error('config:reset puts every setting back to its default. Add --force to do it (the settings history keeps a way back).');
+      const result = await transfer.resetSettings(db, null);
+      return `Settings reset to defaults (${result.diff.length} changed; account passwords forgotten).`;
+    }
+    const file = args.find((a) => !a.startsWith('-'));
+    if (!file) throw new Error('Usage: mayo config:import <file> [--dry-run]');
+    const raw: unknown = JSON.parse(readFileSync(resolve(baseDir, file), 'utf8'));
+    if (args.includes('--dry-run')) {
+      const { diff } = await transfer.previewSettingsImport(db, raw);
+      return diff.length ? diff.map((d) => `${d.scope}:${d.key}: ${JSON.stringify(d.from)} -> ${JSON.stringify(d.to)}`).join('\n') : 'Nothing would change.';
+    }
+    const result = await transfer.importSettings(db, raw, null);
+    const skipped = result.skippedLocked.length ? ` Skipped (set in the environment): ${result.skippedLocked.join(', ')}.` : '';
+    return `Imported settings (${result.diff.length} changed).${skipped}`;
   }
 
   if (command === 'db:status') {
@@ -902,11 +938,12 @@ export async function runCli(
     return { id: row.id, username: row.username, email: row.email, displayName: row.displayName, avatarUrl: row.avatarUrl ?? null, roleId: row.roleId, permissions: await getPermissionsForRole(conn.db, row.roleId) };
   };
 
-  if (command === 'ai:tool') {
+  if (command === 'ai:tool' || command === 'ai:tools' || command === 'ai:call') {
     const name = args.find((a, i) => !a.startsWith('-') && !['--json', '--user'].includes(args[i - 1] ?? ''));
     await import('./services/ai/builtin-tools.js');
     const { listTools } = await import('./services/ai/tool-registry.js');
-    if (!name) return listTools().map((t) => `${t.name}\t${t.kind}\t${t.permission ?? 'signed-in'}\t${t.description}`).join('\n');
+    if (command === 'ai:call' && !name) throw new Error('Usage: mayo ai:call <name> [--json \'{...}\'] [--user <login>] [--ai]');
+    if (!name || command === 'ai:tools') return listTools().map((t) => `${t.name}\t${t.kind}\t${t.permission ?? 'signed-in'}\t${t.description}`).join('\n');
     const { getDatabase } = await database();
     const { invokeTool } = await import('./services/ai/ai-gateway.js');
     const conn = getDatabase(dbPath);
@@ -919,6 +956,42 @@ export async function runCli(
     const user = await cliUser(conn);
     const result = await invokeTool({ conn, db: conn.db, user, siteDir: baseDir, ai: args.includes('--ai'), via: 'cli' }, name, input);
     return JSON.stringify(result, null, 2);
+  }
+
+  if (command === 'ai:proposals' || command === 'ai:policy' || command === 'ai:audit') {
+    const { getDatabase } = await database();
+    const conn = getDatabase(dbPath);
+    const limit = Math.min(200, Math.max(1, Number(flagValue(args, 'limit') ?? 50) || 50));
+    if (command === 'ai:proposals') {
+      const { listProposals } = await import('./services/ai/proposals.js');
+      const status = flagValue(args, 'status') ?? 'pending';
+      const { items, total } = await listProposals(conn, { status: status === 'all' ? undefined : status, limit });
+      if (args.includes('--json')) return JSON.stringify({ items, total }, null, 2);
+      if (!items.length) return `No ${status} AI proposals.`;
+      return items
+        .map((pr) => `${pr.id}\t${pr.status}\t${pr.tool}\t${pr.target}\tby ${pr.authorName ?? pr.authorId} via ${pr.via}\texpires ${pr.expiresAt.slice(0, 10)}`)
+        .join('\n');
+    }
+    if (command === 'ai:audit') {
+      const { listAudit } = await import('./services/ai/ai-gateway.js');
+      const { items, total } = await listAudit(conn, { limit });
+      if (args.includes('--json')) return JSON.stringify({ items, total }, null, 2);
+      if (!items.length) return 'No AI audit entries yet.';
+      return items.map((e) => `${e.createdAt}\t${e.outcome}\t${e.tool}\t${e.username ?? e.userId} via ${e.via}${e.detail ? `\t${e.detail}` : ''}`).join('\n');
+    }
+    const { getAiPolicy, setAiPolicy, POLICY_MODES } = await import('./services/ai/ai-gateway.js');
+    const mode = args.find((a) => !a.startsWith('-'));
+    if (mode) {
+      if (!(POLICY_MODES as readonly string[]).includes(mode)) {
+        throw new Error(`Usage: mayo ai:policy [${POLICY_MODES.join('|')}]`);
+      }
+      const current = await getAiPolicy(conn);
+      const policy = await setAiPolicy(conn, { site: mode, roles: current.roles });
+      return `AI policy site mode is now '${policy.site}'. Role overrides: ${JSON.stringify(policy.roles)}`;
+    }
+    const policy = await getAiPolicy(conn);
+    if (args.includes('--json')) return JSON.stringify(policy, null, 2);
+    return `AI policy: site mode '${policy.site}' (off, read, proposals, direct). Role overrides: ${JSON.stringify(policy.roles)}`;
   }
 
   if (command === 'ai') {

@@ -4077,3 +4077,89 @@ No migration: title/caption/description and the sha256 checksum live in
 - Consent wording: with `secrets:read` a secret's `hosts` list is described
   as binding the placeholder only (the plugin can read the raw value);
   `storage.delete` also accepts legacy keys with spaces so they can be freed.
+## 2026-12-27: settings registry, transfer, restart banner (phase 9, tasks 156-159)
+
+Phase 9 had no partly-done task, so the first four were taken; 156 was mostly built already
+(typed `mayo.config`, mail/storage in the admin), the rest was missing.
+
+- 156: `mayo.config` gains typed `mail{}` and `storage{}` (validated, field-named errors,
+  backup bucket must differ from the media bucket). Passwords/secret keys deliberately have
+  no config field; they stay in the environment or the encrypted admin settings.
+- 157: `services/system/settings-registry.ts` is the one catalogue (site + server + config-file
+  entries, plugin entries from a manifest), 13 attributes each. `docs/configuration.md` and
+  `docs/settings.schema.json` are generated (`npm run settings:catalogue` in packages/core);
+  `tests/unit/settings-registry.test.ts` fails on drift or an unregistered setting.
+- 158: settings validation answers 422 with `error.details` naming the field (site, server,
+  cross-field, locales, telemetry; existing tests updated from 400). Timezone already existed;
+  a Writing tab now exposes `revisionsPerPost`. Restart banner: `GET /settings/restart-required`
+  (Super Admin) names `mayo.config` keys changed since boot; the admin shows a banner until
+  restart. Saved admin settings apply at once and never trigger it.
+- 159: export/import/reset/history/revert. API `GET /settings/export`, `POST /settings/import`
+  (`dryRun` diff first), `POST /settings/reset`, `GET /settings/history`,
+  `POST /settings/history/:id/revert` (Super Admin or `settings:server`); CLI
+  `config:export|import|reset`; admin tab "Export & history". Secrets are never exported
+  or imported; an import, reset or revert that changes the mail/storage account forgets
+  that account's saved password (the account guard), and a partly invalid import file
+  changes nothing (the dry run refuses it with the same 422). History (last 20, before/after
+  snapshots) lives in `mayo_ai_settings` `settings-history`; audit rows
+  `settings.exported/imported/reset/reverted`. Version 0 flat exports migrate to version 1;
+  unknown keys/versions and secret keys are refused by name. Environment-locked server
+  settings are skipped on import and named in the result.
+- Verified: build; targeted tests (settings-registry, settings-transfer, site-config,
+  server-settings, branding-and-setup, admin-color, admin-settings-permalinks, cli-docs,
+  openapi-drift, reference-docs, env-example) all pass; lint 0 errors (79 warnings, mostly
+  pre-existing); typecheck clean; CLI smoke on a temp site (migrate, export, import --dry-run,
+  reset refused without --force, reset --force). OpenAPI regenerated.
+- Not done / remains: full test suite and browser/PC checks not run; plugin settings are in
+  the registry as entries but are not part of export/import (per-plugin values stay with the
+  plugin); phase 9 tasks 160-171 untouched.
+## 2026-12-28: AI rate limits, proposal cap/expiry, MCP resources/prompts/CLI (phase 10 #172/#173, partly)
+
+- **#172:** AI clients are rate-limited per application password (the session now carries `appPasswordId`, never the token) or per user: `AI_RATE_LIMIT_MAX` (30/minute) and `AI_RATE_LIMIT_DAILY_MAX` (1000/day), `ai`/`ai-daily` policies in `middleware/rate-limit.ts`, applied to every MCP call, AI-flagged `/api/v1/ai/*` calls and assistant chat; 429 `RATE_LIMITED` with `Retry-After`. Humans browsing Admin → AI are not throttled. Env keys are in `.env.example`, the configuration page and Admin → Server settings (Security).
+- **#172 proposals:** at most 50 pending (`AI_QUEUE_FULL`, 429; MCP tool errors now carry their code), pending proposals expire after 14 days (`expiresAt`, status `expired`, approve/reject answer 409 `PROPOSAL_EXPIRED`; daily `ai:expire-proposals` job seeded on proposal creation plus lazy expiry on read/list/create), and approvers (active super-admins + `settings:manage` holders) are emailed on a new proposal when mail is configured (diff never emailed). Admin proposals screen gained the Expired filter.
+- **#173:** MCP resources `mayo://models` and `mayo://schema` (editor-level), resource template `mayo://posts/{id}` read through the gateway with `get_post` visibility, `resources/templates/list`, prompts `review_draft`/`seo_audit`/`alt_text_batch` (arguments quoted as untrusted data), editor-only resources/prompts hidden in list calls, real package version in `serverInfo` and the MCP GET info, cross-site `Origin` refused. CLI: `ai:tools`, `ai:call`, `ai:proposals`, `ai:policy` (show or set site mode), `ai:audit`.
+- Verified by: `tests/integration/ai-phase10.test.ts` (10 tests, written first: 9 failed before the change), plus `ai-proposals`, `mcp-permissions`, `mcp-errors`, `mcp-standard-clients` and `ai-context` (two exact-match expectations updated for the new prompts/error code), `npm run build`, `npm run typecheck`, `npm run lint` (0 errors). Full suite and PostgreSQL/MySQL runs: not run locally.
+- Still open in phase 10: #172 per-token policy mode (a token's own mode; today the token is marked AI and limited, the mode is site/role), #173 token scope `mcp`, MCP=REST=CLI parity test for every tool and a CI conformance run; #174/#175/#178 wait on owner decisions, #176/#177 not started.
+
+## 2026-12-28: settings + AI limits combined; transfer safety fixes (phase 9 #156-159, phase 10 #172/#173 partly)
+
+- The phase 9 and phase 10 entries above land together. Grouping drift fixed: the
+  generated settings catalogue/schema now include `AI_RATE_LIMIT_MAX` /
+  `AI_RATE_LIMIT_DAILY_MAX` from the phase 10 server-settings fields.
+- Import atomicity: `planGroupSave` in `server-settings.ts` validates a group (field
+  checks, cross-field check, account guard) without writing; save, import and the
+  import dry run all plan through it. An import plans every group first and writes
+  the saved settings once, so a file invalid in any group (for example a backup
+  bucket equal to the media bucket) changes nothing — site values, mail account,
+  saved password and history all stay as they were — and `dryRun` answers the same
+  422 instead of previewing a file the import would refuse.
+- Reset/revert account guard: `replaceSavedServerSettings` now forgets a group's
+  saved secrets when the snapshot's mail/storage account differs from the account
+  now saved, so resetting (account cleared) forgets its password and reverting that
+  reset after a new account was entered does not send the new password to the old
+  server. Secrets whose account is unchanged stay; admin/CLI/docs wording updated.
+- `CHANGELOG.md` gains a Breaking entry for settings validation answering 422
+  (was 400) on `PUT`/`PATCH /settings`, `PUT /settings/locales`,
+  `PUT /settings/telemetry` and server-settings saves, plus the settings
+  registry/transfer Added entry.
+- Verified: build; new settings-transfer cases failed before the fix (reset kept
+  the password, dry run answered 200, revert kept the new account's password) and
+  pass after; phase 9 + phase 10 targeted/neighbour suites 156/156 pass in 29
+  files; lint 0 errors (84 warnings); typecheck clean; OpenAPI regen no diff;
+  settings catalogue regenerated. Full suite, PostgreSQL/MySQL and browser
+  click-through not run locally. Still open: phase 9 tasks 160-171, plugin settings
+  in export/import, and the phase 10 leftovers in its entry above.
+- Review fix on the same PR: settings import now validates the site part
+  with the same schema as PUT/PATCH /settings (moved to
+  services/system/site-settings-schema.ts, one source of rules; v0 and v1,
+  dry run included, defaults for missing fields never overwrite), so an
+  imported logo/help address, font, tagline, footer or date format the form
+  would refuse is a 422 naming the field and changes nothing. New
+  fail-first settings-transfer case; telemetry validation test updated to
+  the 422 contract with details.
+- CI note: the PostgreSQL job on this PR failed once on the
+  backup-bundle-memory RSS budget (66.4 MiB vs 64 MiB, unrelated code);
+  budget unchanged, job re-run by this commit.
+- CI note 2: the MySQL job then failed once on a jobs-v2 timing assertion
+  (maxActive, all jobs processed; unrelated code, also seen on main).
+  Assertion unchanged, job re-run by this commit.
