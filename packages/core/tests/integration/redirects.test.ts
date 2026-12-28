@@ -236,4 +236,96 @@ describe('B2: redirects manager (C21)', () => {
     expect(csv).toContain('/page-a,/a,301,0');
     expect(csv).toContain('/page-b,/b,301,0');
   });
+
+  it('serves 307 and 308 redirects keeping the method', async () => {
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '/temp-307', toUrl: '/there', statusCode: 307 })).status).toBe(201);
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '/perm-308', toUrl: '/there', statusCode: 308 })).status).toBe(201);
+    const r307 = await fetch(`${baseUrl}/temp-307`, { redirect: 'manual' });
+    expect(r307.status).toBe(307);
+    expect(r307.headers.get('location')).toBe('/there');
+    const r308 = await fetch(`${baseUrl}/perm-308`, { redirect: 'manual' });
+    expect(r308.status).toBe(308);
+    expect(r308.headers.get('location')).toBe('/there');
+    // Other codes are still refused.
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '/code-303', toUrl: '/there', statusCode: 303 })).status).toBe(400);
+  });
+
+  it('answers 410 Gone with no target and noindex, and converts to and from 410', async () => {
+    const created = await send('POST', '/api/v1/redirects', { fromPath: '/gone-page', statusCode: 410 });
+    expect(created.status).toBe(201);
+    const gone = ((await created.json()) as { data: { id: string; toUrl: string; statusCode: number } }).data;
+    expect(gone).toMatchObject({ toUrl: '', statusCode: 410 });
+
+    const res = await fetch(`${baseUrl}/gone-page`, { redirect: 'manual' });
+    expect(res.status).toBe(410);
+    expect(res.headers.get('location')).toBeNull();
+    expect(res.headers.get('x-robots-tag')).toContain('noindex');
+
+    // A 410 with a target is a mistake, not a redirect.
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '/gone-two', toUrl: '/there', statusCode: 410 })).status).toBe(400);
+    // Pointing at a 410 address is fine (no loop through it).
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '/to-gone', toUrl: '/gone-page', statusCode: 301 })).status).toBe(201);
+
+    // Back to a redirect needs a target; to 410 drops the old target.
+    expect((await send('PATCH', `/api/v1/redirects/${gone.id}`, { statusCode: 301 })).status).toBe(400);
+    expect((await send('PATCH', `/api/v1/redirects/${gone.id}`, { statusCode: 301, toUrl: '/back' })).status).toBe(200);
+    expect((await fetch(`${baseUrl}/gone-page`, { redirect: 'manual' })).status).toBe(301);
+    const toGone = await send('PATCH', `/api/v1/redirects/${gone.id}`, { statusCode: 410 });
+    expect(((await toGone.json()) as { data: { toUrl: string } }).data.toUrl).toBe('');
+    expect((await fetch(`${baseUrl}/gone-page`, { redirect: 'manual' })).status).toBe(410);
+  });
+
+  it('imports and exports 307, 308 and 410 rows in CSV', async () => {
+    const csv = 'from,to,status\n/csv-307,/x,307\n/csv-308,/x,308\n/csv-gone,,410\n/csv-bad,/x,303\n';
+    const real = (await (await send('POST', '/api/v1/redirects/import', { csv, dryRun: false })).json()) as {
+      data: { created: number; errors: Array<{ code: string }> };
+    };
+    expect(real.data.created).toBe(3);
+    expect(real.data.errors.map((e) => e.code)).toEqual(['INVALID_STATUS']);
+    expect((await fetch(`${baseUrl}/csv-gone`, { redirect: 'manual' })).status).toBe(410);
+    const exported = await (await send('GET', '/api/v1/redirects/export.csv')).text();
+    expect(exported).toContain('/csv-307,/x,307,');
+    expect(exported).toContain('/csv-gone,,410,');
+  });
+
+  it('caps source and target length in CSV rows too, not only in the form', async () => {
+    const csv = `from,to,status\n/${'a'.repeat(301)},/x,301\n/long-target,/${'b'.repeat(1001)},301\n`;
+    const dry = (await (await send('POST', '/api/v1/redirects/import', { csv, dryRun: true })).json()) as {
+      data: { created: number; errors: Array<{ code: string }> };
+    };
+    expect(dry.data.created).toBe(0);
+    expect(dry.data.errors).toHaveLength(2);
+  });
+
+  it('logs public 404s, lists the most hit first, and clears one when a redirect is made', async () => {
+    expect((await fetch(`${baseUrl}/missing-page-xyz`)).status).toBe(404);
+    expect((await fetch(`${baseUrl}/missing-page-xyz`)).status).toBe(404);
+    expect((await fetch(`${baseUrl}/also-missing-xyz`)).status).toBe(404);
+    // App addresses are not logged.
+    await fetch(`${baseUrl}/api/v1/no-such-endpoint`);
+    await fetch(`${baseUrl}/favicon.ico`);
+
+    const list = async () =>
+      ((await (await send('GET', '/api/v1/redirects/not-found')).json()) as {
+        data: { items: Array<{ path: string; hits: number; lastSeenAt: string }> };
+      }).data.items;
+    await vi.waitFor(async () => {
+      const items = await list();
+      expect(items[0]).toMatchObject({ path: '/missing-page-xyz', hits: 2 });
+      expect(items.some((i) => i.path === '/also-missing-xyz')).toBe(true);
+      expect(items.some((i) => i.path.startsWith('/api'))).toBe(false);
+      expect(items.some((i) => i.path === '/favicon.ico')).toBe(false);
+    }, { timeout: 3000, interval: 50 });
+
+    // Anonymous visitors cannot read the log.
+    expect((await send('GET', '/api/v1/redirects/not-found', undefined, false)).status).toBeGreaterThanOrEqual(401);
+
+    // Making the redirect clears its log line.
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '/missing-page-xyz', toUrl: '/home', statusCode: 301 })).status).toBe(201);
+    expect((await list()).some((i) => i.path === '/missing-page-xyz')).toBe(false);
+
+    // A line can also be dismissed.
+    expect((await send('DELETE', '/api/v1/redirects/not-found?path=%2Falso-missing-xyz')).status).toBe(200);
+    expect((await list()).some((i) => i.path === '/also-missing-xyz')).toBe(false);
+  });
 });

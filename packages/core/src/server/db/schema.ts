@@ -661,6 +661,18 @@ export const redirects = sqliteTable('redirects', {
     .default(sql`CURRENT_TIMESTAMP`),
 });
 
+/** Public addresses that answered 404, counted, so the owner can redirect the ones people still ask for (#118). No IP or user agent is kept. */
+export const notFoundLog = sqliteTable(
+  'not_found_log',
+  {
+    path: text('path').primaryKey(),
+    hits: integer('hits').notNull().default(1),
+    firstSeenAt: text('first_seen_at').notNull(),
+    lastSeenAt: text('last_seen_at').notNull(),
+  },
+  (table) => [index('idx_not_found_log_hits').on(table.hits)]
+);
+
 // -----------------------------------------------------------------------------
 // Shared state for running several servers on one database (B10, MAYO_SHARED_STATE=db):
 // rate-limit windows, one-time challenges, the singleton-work lease and cache versions.

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { count, desc, eq, sql } from 'drizzle-orm';
+import { asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { getEnvConfig } from '../../config/env.js';
 import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
@@ -15,6 +15,12 @@ export class RedirectError extends Error {
     this.httpStatus = httpStatus;
   }
 }
+
+/** 301/308 permanent, 302/307 temporary (307/308 keep the request method), 410 Gone (no target). */
+export type RedirectStatusCode = 301 | 302 | 307 | 308 | 410;
+export const REDIRECT_STATUS_CODES: readonly RedirectStatusCode[] = [301, 302, 307, 308, 410];
+export const MAX_REDIRECT_FROM_LENGTH = 300;
+export const MAX_REDIRECT_TO_LENGTH = 1000;
 
 // Backslash (browsers read it as '/') and C0/DEL control characters.
 const UNSAFE_URL_CHARS = /[\\\u0000-\u001f\u007f]/;
@@ -51,6 +57,9 @@ export function normalizeRedirectPath(raw: string): string {
 
 function normalizeSourcePath(raw: string): string {
   const fromPath = normalizeRedirectPath(raw);
+  if (fromPath.length > MAX_REDIRECT_FROM_LENGTH) {
+    throw new RedirectError('INVALID_FROM_PATH', `Source path can be at most ${MAX_REDIRECT_FROM_LENGTH} characters.`, 400);
+  }
   if (UNSAFE_URL_CHARS.test(fromPath)) {
     throw new RedirectError('INVALID_FROM_PATH', 'Source path contains invalid characters.', 400);
   }
@@ -62,6 +71,9 @@ function normalizeSourcePath(raw: string): string {
 
 export function validateRedirectTarget(raw: string): string {
   const trimmed = raw.trim();
+  if (trimmed.length > MAX_REDIRECT_TO_LENGTH) {
+    throw new RedirectError('INVALID_TO_URL', `Target URL can be at most ${MAX_REDIRECT_TO_LENGTH} characters.`, 400);
+  }
   if (!trimmed) {
     throw new RedirectError('INVALID_TO_URL', 'Target URL is required.', 400);
   }
@@ -93,6 +105,20 @@ export function validateRedirectTarget(raw: string): string {
   return parsed.href;
 }
 
+/**
+ * The stored target for a status code: a 410 has none (a target with it is a mistake), every other
+ * code needs a valid one. `undefined` on update keeps the stored target unless the code becomes 410.
+ */
+function resolveTarget(statusCode: RedirectStatusCode, raw: string | undefined, existing = ''): string {
+  if (statusCode === 410) {
+    if (raw !== undefined && raw.trim() !== '' && raw !== existing) {
+      throw new RedirectError('INVALID_TO_URL', 'A 410 (Gone) redirect has no target URL.', 400);
+    }
+    return '';
+  }
+  return validateRedirectTarget(raw ?? existing);
+}
+
 /** The local path a target points at (relative, or absolute on SITE_URL's host), else null. */
 function extractComparablePath(toUrl: string): string | null {
   if (toUrl.startsWith('/')) {
@@ -117,6 +143,7 @@ async function assertNoLoop(
   pending?: Map<string, string>
 ): Promise<void> {
   const { redirects } = schemaFor(db);
+  if (!toUrl) return; // 410: nothing to loop through.
   const directTarget = extractComparablePath(toUrl);
   if (!directTarget) return;
   if (directTarget === fromPath) {
@@ -140,7 +167,7 @@ async function assertNoLoop(
     }
     visited.add(cursor);
     const nextTo = byFrom.get(cursor);
-    cursor = nextTo ? extractComparablePath(nextTo) : null;
+    cursor = nextTo ? extractComparablePath(nextTo) : null; // '' is a 410: the chain ends there.
   }
 }
 
@@ -165,11 +192,11 @@ export async function listRedirects(db: MayoDB, options: { limit?: number; offse
 
 export async function createRedirect(
   db: MayoDB,
-  input: { fromPath: string; toUrl: string; statusCode: 301 | 302 }
+  input: { fromPath: string; toUrl?: string; statusCode: RedirectStatusCode }
 ) {
   const { redirects } = schemaFor(db);
   const fromPath = normalizeSourcePath(input.fromPath);
-  const toUrl = validateRedirectTarget(input.toUrl);
+  const toUrl = resolveTarget(input.statusCode, input.toUrl);
 
   const existing = await execGet(db.select().from(redirects).where(eq(redirects.fromPath, fromPath)));
   if (existing) {
@@ -191,13 +218,14 @@ export async function createRedirect(
     })
   );
   invalidateRedirectCache();
+  await clearNotFound(db, fromPath).catch(() => {});
   return (await execGet(db.select().from(redirects).where(eq(redirects.id, id))))!;
 }
 
 export async function updateRedirect(
   db: MayoDB,
   id: string,
-  input: { fromPath?: string; toUrl?: string; statusCode?: 301 | 302 }
+  input: { fromPath?: string; toUrl?: string; statusCode?: RedirectStatusCode }
 ) {
   const { redirects } = schemaFor(db);
   const existing = await execGet(db.select().from(redirects).where(eq(redirects.id, id)));
@@ -206,8 +234,8 @@ export async function updateRedirect(
   }
 
   const nextFrom = input.fromPath !== undefined ? normalizeSourcePath(input.fromPath) : existing.fromPath;
-  const nextTo = input.toUrl !== undefined ? validateRedirectTarget(input.toUrl) : existing.toUrl;
-  const nextCode = input.statusCode ?? (existing.statusCode as 301 | 302);
+  const nextCode = input.statusCode ?? (existing.statusCode as RedirectStatusCode);
+  const nextTo = resolveTarget(nextCode, input.toUrl, existing.toUrl);
 
   if (nextFrom !== existing.fromPath) {
     const conflict = await execGet(db.select().from(redirects).where(eq(redirects.fromPath, nextFrom)));
@@ -333,6 +361,7 @@ export async function redirectOnSlugChange(
     db.insert(redirects).values({ id: randomUUID(), fromPath: from, toUrl: to, statusCode: 301, hits: 0, createdAt: new Date().toISOString() })
   );
   invalidateRedirectCache();
+  await clearNotFound(db, from).catch(() => {});
   return true;
 }
 
@@ -408,11 +437,13 @@ export async function importRedirectsCsv(db: MayoDB, csv: string, dryRun: boolea
     const line = i + firstLine;
     try {
       const status = code === '' ? 301 : Number(code);
-      if (status !== 301 && status !== 302) throw new RedirectError('INVALID_STATUS', 'Status must be 301 or 302.', 400);
+      if (!(REDIRECT_STATUS_CODES as readonly number[]).includes(status)) {
+        throw new RedirectError('INVALID_STATUS', `Status must be one of ${REDIRECT_STATUS_CODES.join(', ')}.`, 400);
+      }
       const key = normalizeSourcePath(from);
       if (seen.has(key)) throw new RedirectError('REDIRECT_EXISTS', `'${key}' appears twice in the file.`, 409);
       if (dryRun) {
-        const target = validateRedirectTarget(to);
+        const target = resolveTarget(status as RedirectStatusCode, to);
         const { redirects } = schemaFor(db);
         if (await execGet(db.select({ id: redirects.id }).from(redirects).where(eq(redirects.fromPath, key)))) {
           throw new RedirectError('REDIRECT_EXISTS', `A redirect from '${key}' already exists.`, 409);
@@ -420,7 +451,7 @@ export async function importRedirectsCsv(db: MayoDB, csv: string, dryRun: boolea
         await assertNoLoop(db, key, target, undefined, pending);
         pending.set(key, target);
       } else {
-        await createRedirect(db, { fromPath: from, toUrl: to, statusCode: status });
+        await createRedirect(db, { fromPath: from, toUrl: to, statusCode: status as RedirectStatusCode });
       }
       seen.add(key);
       report.created += 1;
@@ -431,4 +462,71 @@ export async function importRedirectsCsv(db: MayoDB, csv: string, dryRun: boolea
     }
   }
   return report;
+}
+
+// ---------------------------------------------------------------------------
+// The 404 log (#118): public addresses that answered 404, counted, so the owner can turn the ones
+// people still ask for into redirects. Path and counts only: no IP, user agent or referrer is kept.
+// ---------------------------------------------------------------------------
+
+/** Distinct missing paths kept; past this the least-hit, longest-unseen lines make room. */
+export const MAX_NOT_FOUND_PATHS = 500;
+/** Asset files a browser or bot asks for; a missing one is not a page the owner can redirect usefully. */
+const ASSET_EXTENSION = /\.(?:ico|png|jpe?g|gif|svg|webp|avif|css|js|mjs|map|woff2?|ttf|otf|eot)$/i;
+
+/** Counts one public 404. Reserved, over-long and asset paths are skipped; never throws to the caller. */
+export async function recordNotFound(db: MayoDB, requestPath: string): Promise<void> {
+  let path: string;
+  try {
+    path = normalizeRedirectPath(requestPath);
+  } catch {
+    return;
+  }
+  if (path.length > MAX_REDIRECT_FROM_LENGTH || UNSAFE_URL_CHARS.test(path)) return;
+  if (isReservedPath(path) || ASSET_EXTENSION.test(path)) return;
+  const { notFoundLog } = schemaFor(db);
+  const now = new Date().toISOString();
+  const existing = await execGet(db.select({ path: notFoundLog.path }).from(notFoundLog).where(eq(notFoundLog.path, path)));
+  await execRun(
+    db
+      .insert(notFoundLog)
+      .values({ path, hits: 1, firstSeenAt: now, lastSeenAt: now })
+      .onConflictDoUpdate({
+        target: notFoundLog.path,
+        set: { hits: sql`${notFoundLog.hits} + 1`, lastSeenAt: now },
+      })
+  );
+  if (existing) return;
+  const [row] = await execAll(db.select({ total: count() }).from(notFoundLog));
+  const excess = Number(row?.total ?? 0) - MAX_NOT_FOUND_PATHS;
+  if (excess <= 0) return;
+  const stale = await execAll(
+    db.select({ path: notFoundLog.path }).from(notFoundLog).orderBy(asc(notFoundLog.hits), asc(notFoundLog.lastSeenAt)).limit(excess)
+  );
+  if (stale.length) await execRun(db.delete(notFoundLog).where(inArray(notFoundLog.path, stale.map((r) => r.path))));
+}
+
+/** The most-hit missing pages first (the top 100 by default). */
+export async function listNotFound(db: MayoDB, limit = 100) {
+  const { notFoundLog } = schemaFor(db);
+  return execAll(
+    db.select().from(notFoundLog).orderBy(desc(notFoundLog.hits), desc(notFoundLog.lastSeenAt)).limit(Math.min(Math.max(limit, 1), 100))
+  );
+}
+
+/** Drops one log line (a redirect now covers it, or the owner dismissed it). */
+export async function clearNotFound(db: MayoDB, path: string): Promise<void> {
+  const { notFoundLog } = schemaFor(db);
+  let normalized: string;
+  try {
+    normalized = normalizeRedirectPath(path);
+  } catch {
+    return;
+  }
+  await execRun(db.delete(notFoundLog).where(eq(notFoundLog.path, normalized)));
+}
+
+/** Empties the 404 log. */
+export async function clearAllNotFound(db: MayoDB): Promise<void> {
+  await execRun(db.delete(schemaFor(db).notFoundLog));
 }

@@ -6,26 +6,32 @@ import { sendError, sendOk } from '../http/respond.js';
 import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import {
+  clearAllNotFound,
+  clearNotFound,
   countRedirects,
   createRedirect,
   deleteRedirect,
   exportRedirectsCsv,
   importRedirectsCsv,
+  listNotFound,
   listRedirects,
   RedirectError,
   updateRedirect,
 } from '../services/content/redirect-service.js';
 
+const StatusCodeSchema = z.union([z.literal(301), z.literal(302), z.literal(307), z.literal(308), z.literal(410)]);
+
 const CreateRedirectSchema = z.object({
   fromPath: z.string().trim().min(1).max(300),
-  toUrl: z.string().trim().min(1).max(1000),
-  statusCode: z.union([z.literal(301), z.literal(302)]).default(301),
+  // Left out (or empty) for 410 Gone, which has no target.
+  toUrl: z.string().trim().max(1000).optional(),
+  statusCode: StatusCodeSchema.default(301),
 });
 
 const UpdateRedirectSchema = z.object({
   fromPath: z.string().trim().min(1).max(300).optional(),
-  toUrl: z.string().trim().min(1).max(1000).optional(),
-  statusCode: z.union([z.literal(301), z.literal(302)]).optional(),
+  toUrl: z.string().trim().max(1000).optional(),
+  statusCode: StatusCodeSchema.optional(),
 });
 
 function handleError(err: unknown, res: Response, next: NextFunction): void {
@@ -48,6 +54,21 @@ export function redirectsRouter(): Router {
     sendOk(res, { items }, 200, {
       pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
     });
+  });
+
+  // The most-hit public addresses that answered 404, so the owner can redirect them.
+  router.get('/not-found', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    sendOk(res, { items: await listNotFound(db) });
+  });
+
+  // Dismiss one 404 log line (?path=/old), or the whole log when no path is given.
+  router.delete('/not-found', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const path = typeof req.query.path === 'string' ? req.query.path : '';
+    if (path) await clearNotFound(db, path);
+    else await clearAllNotFound(db);
+    sendOk(res, { deleted: true });
   });
 
   router.get('/export.csv', requirePermission('settings:manage'), async (_req: Request, res: Response) => {

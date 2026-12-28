@@ -469,6 +469,17 @@ export const pgRedirects = pgTable('redirects', {
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+export const pgNotFoundLog = pgTable(
+  'not_found_log',
+  {
+    path: text('path').primaryKey(),
+    hits: integer('hits').notNull().default(1),
+    firstSeenAt: text('first_seen_at').notNull(),
+    lastSeenAt: text('last_seen_at').notNull(),
+  },
+  (table) => [index('idx_not_found_log_hits').on(table.hits)]
+);
+
 export const pgSharedState = pgTable(
   'shared_state',
   {

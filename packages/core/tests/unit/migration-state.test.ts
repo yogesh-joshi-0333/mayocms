@@ -97,17 +97,17 @@ describe.skipIf(!onSqlite)('db:rollback only undoes a migration that ships a dow
     cpSync(MIGRATIONS, folder, { recursive: true });
     writeFileSync(
       join(folder, `${lastTag(folder)}.down.sql`),
-      'DROP INDEX `idx_media_folder`;\n--> statement-breakpoint\nALTER TABLE `media_assets` DROP COLUMN `folder_id`;\n--> statement-breakpoint\nDROP TABLE `media_folders`;'
+      'DROP INDEX `idx_not_found_log_hits`;\n--> statement-breakpoint\nDROP TABLE `not_found_log`;'
     );
     const conn = createDatabase(join(dir, 'b.db'));
     await runDialectMigrations(conn, { sqlite: folder });
     const undone = await rollbackLastMigration(conn, { sqlite: folder });
     expect(undone).toBe(lastTag(folder));
     const sqlite = requireSqlite(conn);
-    expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE name = 'media_folders'").get()).toBeUndefined();
+    expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE name = 'not_found_log'").get()).toBeUndefined();
     expect((sqlite.prepare('SELECT status FROM mayo_migration_state WHERE id = 1').get() as { status: string }).status).toBe('ok');
     await runDialectMigrations(conn, { sqlite: folder });
-    expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE name = 'media_folders'").get()).toBeDefined();
+    expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE name = 'not_found_log'").get()).toBeDefined();
     conn.close();
   });
 });

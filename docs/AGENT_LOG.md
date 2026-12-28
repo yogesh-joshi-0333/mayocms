@@ -3567,3 +3567,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: redirects finish (#118): 307/308/410 and the 404 log
+
+- Redirects now accept 301, 302, 307, 308 and 410 everywhere (service, API, CSV import/export, Admin screen, AI tool for 307/308). A 410 has no target: creating one with a target is refused, converting to 410 drops the old target, converting back needs a target, and visitors get a plain 410 page with `X-Robots-Tag: noindex` and no `Location`. Loop checks end at a 410. Source/target length caps (300/1000) now also apply to CSV rows, not only the form.
+- Public 404s are counted in the new `not_found_log` table (SQLite `0026`, PostgreSQL `0016`, MySQL `0012`; path, hits, first/last seen only — no IP or user agent; reserved and asset paths skipped; at most 500 paths kept, least-hit pruned). `GET /api/v1/redirects/not-found` lists the top 100 (`settings:manage`), `DELETE` dismisses one line or clears the log, and creating a redirect (or a slug-change auto-301) clears its line. The Admin Redirects screen shows "Missing pages (404)" with a Create redirect action that fills the form. OpenAPI and the access matrix updated.
+- Fail-first: 7 new tests failed before, pass after. Verified locally: build, `tests/integration/redirects.test.ts` + `tests/unit/admin-redirects-codes.test.ts` (16), migrations-lock/state, schema-for/parity, openapi-drift, access-matrix, logical-backup, lint (0 errors), typecheck. Not verified: PostgreSQL/MySQL migration run (no live database here), the Admin screen in a browser.
+- Still open in phase 7: regex redirects were not added (no acceptance criterion needs them; length caps are the limit work done), and the rest of phase 7 (116, 117, 119-132) is untouched; 119 still waits on the owner's 410-for-deleted-posts answer.

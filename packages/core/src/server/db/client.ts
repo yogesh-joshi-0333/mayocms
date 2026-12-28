@@ -183,6 +183,7 @@ const PG_SCHEMA_MAP = {
   keptFolders: pgSchema.pgKeptFolders,
   licences: pgSchema.pgLicences,
   redirects: pgSchema.pgRedirects,
+  notFoundLog: pgSchema.pgNotFoundLog,
   sharedState: pgSchema.pgSharedState,
 } as unknown as typeof schema;
 
@@ -220,6 +221,7 @@ const MYSQL_SCHEMA_MAP = {
   keptFolders: mysqlSchema.myKeptFolders,
   licences: mysqlSchema.myLicences,
   redirects: mysqlSchema.myRedirects,
+  notFoundLog: mysqlSchema.myNotFoundLog,
   sharedState: mysqlSchema.mySharedState,
 } as unknown as typeof schema;
 
