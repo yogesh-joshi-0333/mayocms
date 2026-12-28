@@ -3567,3 +3567,35 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: developer routes v2 and the unified route table (tasks 147/148 slice)
+
+- `routes.ts` entries gain optional `name` (unique; duplicates refuse to load),
+  `group` (literal prefix), `where` (param patterns; a value outside its
+  pattern falls through to the next route), `validate` (field specs for
+  body/query/params with coercion, unknown fields dropped, 422 with
+  `details`; or any zod-like `safeParse` schema), and `cache` (seconds a
+  shared cache may keep an anonymous GET answer). `defineRoutes()` and
+  `HttpError` are exported from `mayocms`.
+- Built-in middleware gains `permission:<permission>` and
+  `rateLimit:<n>[/s|/m|/h]` (per route). Controllers gain `ctx.header`,
+  `ctx.cookie`, `ctx.back` (same-site Referer only), `ctx.notFound`,
+  `ctx.httpError`, `ctx.file` (site folder only) and `ctx.stream`; thrown
+  `HttpError`s answer with the standard error envelope.
+- Unified route table (`services/routes/route-table.ts`): core mounts,
+  developer, no-code and plugin pages in serving order with
+  `shadowedBy`/`overlaps`, served at `GET /api/v1/routes/table`
+  (`settings:manage`; OpenAPI and access matrix updated). A plugin page
+  cannot claim a developer route's shape, a developer route cannot shadow a
+  plugin page, and saving a no-code route over a plugin page is a 409.
+- Reserved paths now cover every core mount (`/healthz`, `/readyz`,
+  `/metrics`, `/admin-assets`, `/.well-known`, `/csp-report`, favicons,
+  paged sitemaps), guarded by a contract test over `CORE_ROUTES`.
+- Tests: `tests/integration/site-routes-v2.test.ts` (12),
+  `tests/unit/route-table.test.ts` (4); targeted run with site-routes,
+  no-code-routes, plugin-pages, redirects, access-matrix and reference-docs:
+  71 passed. Build, lint (0 errors) and typecheck pass.
+- Still open in 147/148: `mayo routes:list` CLI (reads the same service;
+  left out tonight because `cli.ts` is touched by several queued batches),
+  middleware-order snapshot test, and theme paths (`/login`, `/search`, …)
+  are still allowed for developer/no-code routes.

@@ -19,8 +19,29 @@ export class RedirectError extends Error {
 // Backslash (browsers read it as '/') and C0/DEL control characters.
 const UNSAFE_URL_CHARS = /[\\\u0000-\u001f\u007f]/;
 
-/** Paths owned by the app itself; redirects must never shadow them. */
-const RESERVED_PREFIXES = ['/admin', '/api', '/setup', '/uploads', '/wp-json', '/_astro', '/theme-assets', '/plugin-assets', '/__mayo', '/robots.txt', '/sitemap.xml', '/feed.xml'];
+/** Paths owned by the app itself; redirects, developer/no-code routes and plugin pages must never shadow them. */
+const RESERVED_PREFIXES = [
+  '/admin',
+  '/admin-assets',
+  '/api',
+  '/setup',
+  '/uploads',
+  '/wp-json',
+  '/_astro',
+  '/theme-assets',
+  '/plugin-assets',
+  '/__mayo',
+  '/.well-known',
+  '/healthz',
+  '/readyz',
+  '/metrics',
+  '/csp-report',
+  '/favicon.svg',
+  '/favicon.ico',
+  '/robots.txt',
+  '/sitemap.xml',
+  '/feed.xml',
+];
 
 function safeDecode(path: string): string {
   try {
@@ -33,6 +54,8 @@ function safeDecode(path: string): string {
 /** True when `path` is one of the app's own routes, matched on segment boundaries (`/admin-old` is not). */
 export function isReservedPath(path: string): boolean {
   const p = safeDecode(path).toLowerCase();
+  // Paged sitemaps (/sitemap-2.xml) are core routes too, but /sitemap-guide is a normal page.
+  if (/^\/sitemap-[^/]+\.xml$/.test(p)) return true;
   return RESERVED_PREFIXES.some((prefix) => p === prefix || p.startsWith(`${prefix}/`));
 }
 

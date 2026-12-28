@@ -4666,6 +4666,23 @@
         }
       }
     },
+    "/api/v1/routes/table": {
+      "get": {
+        "operationId": "get_api_v1_routes_table",
+        "tags": [
+          "routes"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        }
+      }
+    },
     "/api/v1/routes/{id}": {
       "put": {
         "operationId": "put_api_v1_routes_id",

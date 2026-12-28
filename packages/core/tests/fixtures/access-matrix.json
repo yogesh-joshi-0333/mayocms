@@ -125,6 +125,7 @@
     "PUT /routes/:id": "deny,deny,deny",
     "GET /routes/:id/plugin.zip": "deny,deny,deny",
     "GET /routes/default-template": "deny,deny,deny",
+    "GET /routes/table": "deny,deny,deny",
     "DELETE /schema/fields/:fieldId": "deny,deny,deny",
     "PATCH /schema/fields/:fieldId": "deny,deny,deny",
     "GET /schema/models": "deny,deny,deny",
