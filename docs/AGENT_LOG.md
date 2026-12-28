@@ -3567,3 +3567,26 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+## 2026-12-28: sitemap v2 archives/hreflang, Atom/JSON and archive feeds (task 117 slice)
+
+- `/sitemap.xml` now also lists category, tag and author archives that hold
+  at least one public published post (members/password/draft-only archives,
+  suspended and post-less authors stay out), with the newest change as
+  `lastmod` for home and archives. Home and archives count towards the
+  per-file size limit; the ordered list (home, archives, posts) is sliced
+  per file so no address moves between files.
+- Translated posts carry `xhtml:link` hreflang alternates for every public
+  translation plus `x-default` (members/password translations excluded).
+- Feeds: `/feed.atom` and `/feed.json` join `/feed.xml`, and each category,
+  tag and author has its own feed in all three formats
+  (`/category/<slug>/feed.xml`, `/tag/<slug>/feed.atom`,
+  `/author/<username>/feed.json`, …). Items carry author and categories;
+  unknown term/author feeds answer 404, an empty archive is an empty feed.
+  MayoHead and the default theme advertise all three site feeds, and
+  redirects can no longer shadow the new feed addresses.
+- Still open in task 117: a per-model (post type) sitemap flag — that needs
+  a settings/schema decision. `security.txt` already existed.
+- Tests: new `tests/integration/sitemap-feeds-v2.test.ts` (11 tests, all
+  failed before the change); sitemap/feed/post-password/protected-access/
+  redirects/seo/locale suites pass (46 tests). Build ok, lint 0 errors
+  (74 pre-existing warnings), typecheck 0 errors. Local only: not pushed.
