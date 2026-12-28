@@ -3567,3 +3567,36 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: plugin testing harness, ctx drift check, plugin/theme check (#136, #137 slice)
+
+- `createPluginHarness(dir, { permissions? })` in `mayocms/testing`: throw-away
+  site plus install/activate through the real installer and sandboxed runner in
+  one call; a refused activation (permission-denied example in the docs) closes
+  and deletes the site before throwing.
+- Drift check `tests/unit/plugin-ctx-drift.test.ts`: runner ctx members =
+  `MayoPluginContext`, runner `callHostApi` methods = host handlers in
+  plugin-loader, `MayoPermission` = exact + patterned catalogue (exported as
+  `PLUGIN_EXACT_PERMISSIONS` / `PLUGIN_PERMISSION_PATTERNS`), `MayoPluginManifest`
+  = manifest schema fields. It found and fixed: missing `services:` permission,
+  missing manifest fields (`mayo`, `requires`, `uninstall`, `blocks`, `assets`,
+  `content`, `secrets`, `provides.services`, …), `password` setting type,
+  `res.redirect()` in route types, `save_post`/`transition_post_status`
+  `actorId`/`source` and optional `title`, hook inventory marking
+  `wp_nav_menu_items` planned, and the theme schema stripping
+  `license`/`tags`/`screenshots`.
+- `mayo plugin:check <dir> [--json]` / `mayo theme:check <dir> [--json]`
+  (`services/plugins/package-check.ts`): manifest schema, permissions, entry
+  inside the folder, models/content/secrets/settings consistency, Mayo range
+  and the installer security scanner, no site or database; exit 1 on errors.
+  `plugin:pack`/`theme:pack` run the same check first and refuse a failing
+  folder. Compiled `astro-ssr` themes warn instead of failing on the scan.
+  All 12 free plugins and 19 free themes pass (mac screenshots missing = warning).
+- Docs: extension-api §1.22 (check, testing, ctx stability policy), testing and
+  package-and-publish pages, CLI reference, threat model refreshed
+  (quotas/health, sealed secrets, pre-publish check).
+- Tests: `tests/unit/plugin-ctx-drift.test.ts`, `tests/unit/package-check.test.ts`,
+  harness case in `tests/integration/plugin-test-kit.test.ts`, check step in
+  `tests/integration/docs-package-publish.test.ts`. Still open from #137:
+  automated install/activate/deactivate/uninstall cycle + a11y smoke as a
+  certification suite and release-workflow gates.

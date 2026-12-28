@@ -5,7 +5,9 @@
 
 import { isSecretSettingKey } from '../shared/secret-settings.js';
 
-const EXACT_PERMISSIONS = new Set([
+/** Every permission without a parameter. plugin-api.ts MayoPermission must list the same set (#136 drift test). */
+export const PLUGIN_EXACT_PERMISSIONS: ReadonlyArray<string> = [
+
   'posts:read',
   'posts:read:all',
   'posts:write',
@@ -36,7 +38,12 @@ const EXACT_PERMISSIONS = new Set([
   'routes:action',
   'members:read',
   'members:grant',
-]);
+];
+
+/** Prefixes of patterned permissions (`hooks:save_post`, `services:shop/orders`, …). */
+export const PLUGIN_PERMISSION_PATTERNS: ReadonlyArray<string> = ['hooks:', 'services:', 'options:read:', 'http:fetch:'];
+
+const EXACT_PERMISSIONS = new Set(PLUGIN_EXACT_PERMISSIONS);
 
 export function isValidPluginPermission(perm: string): boolean {
   if (EXACT_PERMISSIONS.has(perm)) return true;

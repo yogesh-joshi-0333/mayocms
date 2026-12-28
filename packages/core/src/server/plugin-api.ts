@@ -16,12 +16,12 @@ import type { PluginViewInput } from './services/plugins/plugin-views.js';
 export interface MayoActionPayloads {
   init: { version: string };
   rest_api_init: { namespaces: string[] };
-  save_post: { postId: string; postTypeSlug: string; title: string; status: string; isNew: boolean };
+  save_post: { postId: string; postTypeSlug: string; title?: string; status: string; isNew: boolean; actorId?: string | null; source?: string };
   /** Model Builder records, any model: ids only. */
   record_created: { model: string; id: string; ownerId: string | null };
   record_updated: { model: string; id: string; ownerId: string | null };
   record_deleted: { model: string; id: string; ownerId: string | null };
-  transition_post_status: { postId: string; postTypeSlug: string; oldStatus: string | null; newStatus: string };
+  transition_post_status: { postId: string; postTypeSlug: string; oldStatus: string | null; newStatus: string; actorId?: string | null; source?: string };
   deleted_post: { postId: string; postTypeSlug: string };
   user_register: { userId: string; username: string; email: string; roleId: string };
   wp_login: { userId: string; username: string; ipAddress: string };
@@ -92,6 +92,7 @@ export type MayoPermission =
   | 'users:roles:own'
   | 'rest:register'
   | `http:fetch:${string}`
+  | `services:${string}`
   | 'admin:page'
   | 'site:render'
   | 'site:data'
@@ -245,25 +246,39 @@ export interface MayoConsentBanner {
 export interface PluginSettingField {
   key: string;
   label: string;
-  type: 'text' | 'textarea' | 'number' | 'boolean' | 'select';
+  type: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'password';
   options?: string[];
   default?: string | number | boolean;
 }
 
 /** plugin.json */
 export interface MayoPluginManifest {
+  /** 2 for Plugin Platform v2 manifests; optional (every v2 field is optional). */
+  manifestVersion?: 1 | 2;
   slug: string;
   name: string;
   version: string;
+  /** Which Mayo versions this works on, e.g. ">=0.1.0 <2". Checked on install and activation. */
+  mayo?: string;
+  /** Plugins this one needs: checked on activation; they start first. */
+  requires?: Array<{ slug: string; version?: string }>;
+  /** What deleting the plugin does with the data it owns (default "ask"). */
+  uninstall?: 'ask' | 'keep' | 'drop';
   description?: string;
   author?: string;
   /** Third-party plugins: a .cjs or .js file. */
   entry?: string;
+  /** Built-in plugins only: active without approval. */
+  defaultActive?: boolean;
+  /** Built-in plugins only: REST prefix, admin path and label. */
+  apiPrefix?: string;
+  adminPath?: string;
+  adminLabel?: string;
   permissions?: MayoPermission[];
   /** Declarative settings rendered in Admin -> Plugins -> Settings (requires `admin:page`). */
   settings?: PluginSettingField[];
   /** Hooks this plugin fires for others, without the slug prefix (full name `<slug>/<name>`). */
-  provides?: { actions?: MayoProvidedHook[]; filters?: MayoProvidedHook[] };
+  provides?: { actions?: MayoProvidedHook[]; filters?: MayoProvidedHook[]; services?: Array<{ name: string; description: string }> };
   /** Admin menus and pages that Mayo renders from this description (see extension-api.md §1.9). */
   admin?: MayoPluginAdmin;
   /** The plugin's own tables in the Model Builder format; slugs are short names (table `<plugin>_<name>`). Needs `models:own`. */
@@ -272,6 +287,23 @@ export interface MayoPluginManifest {
   capabilities?: Array<{ name: string; description: string; roles?: string[] }>;
   /** Roles (id `<slug>-<name>`) holding only this plugin's capabilities and the subscriber's. */
   roles?: Array<{ name: string; label: string; description?: string; capabilities?: string[] }>;
+  /** Post-editor blocks: a settings form that inserts one of this plugin's shortcodes. */
+  blocks?: Array<{
+    name: string;
+    label: string;
+    description?: string;
+    shortcode: string;
+    fields?: Array<{ key: string; label: string; type?: 'text' | 'number' | 'select' | 'boolean'; options?: string[]; default?: string; required?: boolean }>;
+  }>;
+  /** CSS in assets/, served at /plugin-assets/<slug>/ (never JavaScript). */
+  assets?: { styles?: string[] };
+  /** Post types (with fields) and taxonomies; needs `content:types`. */
+  content?: {
+    postTypes?: Array<Record<string, unknown>>;
+    taxonomies?: Array<{ slug: string; name: string; hierarchical?: boolean }>;
+  };
+  /** Secrets the plugin keeps: listed on the consent screen; read with `secrets:read`. */
+  secrets?: Array<{ name: string; label: string; description?: string }>;
 }
 
 /** 'user' (any signed-in user) or a permission such as 'settings:manage'. */
@@ -372,6 +404,8 @@ export interface MayoRouteResponse {
   status(code: number): MayoRouteResponse;
   json(data: unknown): void;
   send(data: unknown): void;
+  /** Redirect to a page of this site (or a payment provider's checkout); Mayo refuses anything else. */
+  redirect(url: string): void;
 }
 
 export type MayoRouteHandler = (req: MayoRouteRequest, res: MayoRouteResponse) => void | Promise<void>;

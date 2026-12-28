@@ -52,6 +52,7 @@ Run it with `npx vitest run`.
 | Member | What it does |
 | --- | --- |
 | `createTestSite({ siteTitle? })` | Starts the site and signs in as admin. |
+| `createPluginHarness(dir, { permissions?, siteTitle? })` | One call: starts the site and installs + activates the plugin folder (real installer, scanner and sandboxed runner). Returns the site plus `slug`. If activation is refused — for example a permission is not granted — the site is closed and deleted before the error is thrown, so nothing is left running. |
 | `site.installPlugin(dir, { permissions? })` | Zips the folder (dot files, `node_modules` and symlinks left out), uploads and activates it. Throws with the server's message if the scanner or activation refuses it. Pass `permissions` to test what happens when a permission is not granted. |
 | `site.request(method, path, body?)` | `fetch` as the signed-in admin, JSON body, CSRF `Origin` header set. |
 | `site.get(path)` | `fetch` signed out (public pages, public APIs). |
@@ -60,3 +61,14 @@ Run it with `npx vitest run`.
 
 One site per test file: the site sets `MAYO_SITE_DIR` for the process, so keep Vitest's default
 one-file-per-worker setup and do not run two sites in the same file at once.
+
+## Testing a denied permission
+
+Pass a smaller `permissions` list than `plugin.json` declares. Activation is refused and the
+harness cleans up after itself:
+
+```ts
+import { createPluginHarness } from 'mayocms/testing';
+
+await expect(createPluginHarness(pluginDir, { permissions: [] })).rejects.toThrow(/activate/);
+```

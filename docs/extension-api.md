@@ -197,8 +197,8 @@ if (!answer) return; // my-shop is off, or it failed
 |---|---|
 | `init` | `{ version }` |
 | `rest_api_init` | `{ namespaces: ['mayo/v1', 'wp/v2'] }` |
-| `save_post` | `{ postId, postTypeSlug, title, status, isNew }` |
-| `transition_post_status` | `{ postId, postTypeSlug, oldStatus, newStatus }` |
+| `save_post` | `{ postId, postTypeSlug, title?, status, isNew, actorId?, source? }` (`actorId`: who did it, or `null`; `source`: `rest`, `wp-rest`, `mcp`, `plugin`, …) |
+| `transition_post_status` | `{ postId, postTypeSlug, oldStatus, newStatus, actorId?, source? }` |
 | `record_created`, `record_updated`, `record_deleted` | `{ model, id, ownerId }` (ids only, every model) |
 | `deleted_post` | `{ postId, postTypeSlug }` |
 | `user_register` | `{ userId, username, email, roleId }` |
@@ -633,6 +633,12 @@ await ctx.members.restriction(postId);                     // members:read -> ['
   It only applies while the post's visibility is "members". Signed-in users without any of the levels then see it locked exactly like visitors (theme pages, `getPost`/`getPosts`/`search` in themes, `GET /api/v1/content/...`): no body, no custom fields. Users who can edit posts (`posts:update`) always see it. Only the plugin that restricted a post can change it. Stored in site settings (`member_restrict:<postId>`, never public).
 - Not yet: comments on a level-restricted post follow the plain members rule; an admin screen for restrictions.
 
+### 1.22 Checking a package, testing, and API stability
+
+- **`mayo plugin:check <dir> [--json]` / `mayo theme:check <dir> [--json]`** validate a folder before packing, with no site or database: manifest schema (unknown fields are warnings), permission catalogue, entry file inside the folder, declared models/content/secrets/settings consistency, Mayo version range, and the same security scanner the installer uses. Exit code 1 (or a thrown report in `--json`) on errors. `plugin:pack` and `theme:pack` run the same check first and refuse to pack a failing folder. A compiled `astro-ssr` theme scans "blocked" by design, so there the findings are warnings (upload needs a trusted signature or super-admin confirmation, §2.5). The check does not run plugin code or build a theme; install/activate/deactivate/uninstall cycling is covered by the test kit below.
+- **Testing:** `mayocms/testing` exports `createTestSite()` and `createPluginHarness(dir, { permissions? })`, which installs and activates the plugin through the real installer and sandboxed runner on a throw-away site; a refused activation closes and deletes the site before throwing, so permission-denied tests leave nothing running.
+- **Stability policy:** `ctx` members, hook/filter names and payload fields, permission names and `plugin.json`/`theme.json` fields in this document are the public contract. Within a major Mayo version they are only added to, never renamed or removed, and payload fields are never repurposed; a removal or meaning change needs a major version and a migration note in the changelog. The `mayo` range in a manifest states the versions a package was tested with. Drift between the runner, the host RPC table, the `mayocms/plugin` types, the permission/manifest catalogues and this document is caught by `tests/unit/plugin-ctx-drift.test.ts` and `tests/unit/reference-docs.test.ts`.
+
 ---
 
 ## 2. Themes
@@ -654,6 +660,7 @@ Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML tem
 | `mayo` | string | optional Mayo version range (e.g. `">=0.1.0 <2"`; `>=` `>` `<=` `<` `^` `~`). Outside it, a theme upload shows a warning. In `plugin.json` the same field is enforced: upload and activation are refused (`INCOMPATIBLE_MAYO`) |
 | `entry` | string | `astro-ssr` only, default `server/entry.mjs` (must stay inside the theme folder) |
 | `assetsDir` | string | default `assets`, served at `/theme-assets/*` |
+| `license`, `tags`, `screenshots` | string, string[], string[] | optional marketplace listing fields; kept as declared |
 
 ### 2.2 Template hierarchy
 
