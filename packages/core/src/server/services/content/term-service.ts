@@ -31,7 +31,9 @@ export async function mergeTerms(conn: DatabaseConnection, sourceId: string, tar
     await sql.run('DELETE FROM post_terms WHERE term_id = ?', [sourceId]);
     const src: Array<{ parent_id: string | null }> = (await sql.all('SELECT parent_id FROM terms WHERE id = ?', [sourceId])) as Array<{ parent_id: string | null }>;
     const newParent = src[0]?.parent_id === targetId ? null : (src[0]?.parent_id ?? null);
-    await sql.run('UPDATE terms SET parent_id = ? WHERE parent_id = ? AND id <> ?', [newParent, sourceId, targetId]);
+    // The target moves up too when it was a child of the source: leaving it
+    // out would keep its parent_id pointing at the term being deleted.
+    await sql.run('UPDATE terms SET parent_id = ? WHERE parent_id = ?', [newParent, sourceId]);
     await sql.run('DELETE FROM terms WHERE id = ?', [sourceId]);
   });
 }
