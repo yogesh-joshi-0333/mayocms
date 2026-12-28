@@ -4157,3 +4157,6 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   would refuse is a 422 naming the field and changes nothing. New
   fail-first settings-transfer case; telemetry validation test updated to
   the 422 contract with details.
+- CI note: the PostgreSQL job on this PR failed once on the
+  backup-bundle-memory RSS budget (66.4 MiB vs 64 MiB, unrelated code);
+  budget unchanged, job re-run by this commit.
