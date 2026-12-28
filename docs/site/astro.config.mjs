@@ -122,6 +122,7 @@ export default defineConfig({
             { label: 'REST API', slug: 'reference/rest-api' },
             { label: 'Plugin API', slug: 'reference/plugin-api' },
             { label: 'Marketplace packages', slug: 'reference/marketplace' },
+            { label: 'Versions and support', slug: 'reference/versions-and-support' },
           ],
         },
       ],

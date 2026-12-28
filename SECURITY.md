@@ -16,6 +16,8 @@ Mayo is pre-release. Only the newest code on `main` (v0.1.x) gets security fixes
 | `main` / 0.1.x | Yes |
 | Older commits | No |
 
+The planned support windows after the first release (proposed, not yet confirmed) and the end-of-life rule are on [Versions and support](https://mayo.devyogesh.com/docs/reference/versions-and-support/) ([source](docs/site/src/content/docs/reference/versions-and-support.mdx)).
+
 ## Response Targets and Disclosure Process
 
 These are targets for a small project, not contractual guarantees.

@@ -1,0 +1,94 @@
+---
+title: Versions and support
+description: How Mayo numbers its releases, what counts as a breaking change, which versions get fixes, and which Node.js and database versions are supported.
+---
+
+This page says which Mayo versions get fixes, for how long, and what may change between versions. It applies to Mayo core (`mayocms`) and the site creator (`create-mayo`), which are always released together with the same version number.
+
+:::caution[Proposed numbers]
+Mayo has no published release yet. Times on this page marked **Proposed** are the project's planned defaults. They are not promises until the maintainer confirms them, and this page will say so when they are confirmed.
+:::
+
+## Where Mayo is today
+
+- The version in the code is **0.1.0**. It has not been tagged or published to npm yet, so the only supported code is the newest commit on `main`.
+- Mayo is in **beta**: not ready for production sites, and things can change before 1.0.
+- To see which version a site runs: `npx mayo --version` in an installed site, or `npm run cli -- --version` in the repository. The admin dashboard also shows the version and whether a newer release exists.
+
+## How versions are numbered
+
+Mayo uses [semantic versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
+
+| Change | Before 1.0 (0.x) | From 1.0 |
+|---|---|---|
+| Patch (`0.2.0` → `0.2.1`) | Fixes only, no breaking changes | Fixes only, no breaking changes |
+| Minor (`0.2` → `0.3`) | New features. **May include breaking changes**, always listed under **Breaking** in the [changelog](https://github.com/yogesh-joshi-0333/mayocms/blob/main/CHANGELOG.md) | New features, no breaking changes |
+| Major (`1.x` → `2.0`) | | Breaking changes, after the deprecation period below |
+
+A release is cut with `npm run release -- <version>`, which dates the `[Unreleased]` section of `CHANGELOG.md`. The release notes are that changelog section.
+
+## What counts as a breaking change
+
+A change is breaking when a site, plugin, theme or script that worked before stops working, or works differently, without being changed. This covers the public surfaces listed in [GOVERNANCE.md](https://github.com/yogesh-joshi-0333/mayocms/blob/main/GOVERNANCE.md):
+
+- the REST API under `/api/v1` (removing a route or field, changing a status code, error code or the meaning of a field);
+- the plugin and theme APIs in the [plugin API reference](/docs/reference/plugin-api/) and `docs/extension-api.md` (manifest fields, permissions, `ctx`, hooks and filters, theme data);
+- [CLI](/docs/reference/cli/) command names and options;
+- `mayo.config`, environment variables and settings;
+- database migrations (a migration that has shipped is never edited; fixes go in a new one).
+
+Anything not documented in those places is internal and can change in any release. Adding a new optional field, route, hook or command is not breaking.
+
+How a breaking change is announced, and how long the old form keeps working, is in the [deprecation policy](https://github.com/yogesh-joshi-0333/mayocms/blob/main/docs/deprecation-policy.md): before 1.0 it is listed under **Breaking** in the same release; from 1.0 a feature is marked deprecated first and keeps working for at least two minor releases and 90 days before removal in a major release.
+
+## Which versions get fixes
+
+### Now (no release published)
+
+| Version | Bug fixes | Security fixes |
+|---|---|---|
+| `main` (0.1.x) | Yes | Yes |
+| Anything older | No | No |
+
+### After the first release (Proposed)
+
+| Version | Bug fixes | Security fixes |
+|---|---|---|
+| Newest 0.x minor | Yes | Yes |
+| Previous 0.x minor | No | **Proposed:** for 3 months after the next minor is released |
+| Older 0.x minors | No | No |
+| From 1.0: long-term support (LTS) lines | Critical fixes | **Proposed:** 18 months from the release of that line |
+
+Fixes are released as a new patch version of the supported line. There are no backports to unsupported versions.
+
+## End of life
+
+A version is **end of life (EOL)** when it no longer gets any fixes, including security fixes (see the tables above). An EOL version keeps working: Mayo never switches a site off because it is old. But new vulnerabilities in it will not be fixed, and support questions about it will be answered with "please update first".
+
+- The date a version becomes EOL is written in the changelog entry of the release that starts the countdown, and on this page.
+- Security advisories list the affected and fixed versions, so you can see whether your version is affected (see [SECURITY.md](https://github.com/yogesh-joshi-0333/mayocms/blob/main/SECURITY.md)).
+- To leave an EOL version, update to the newest release (`npx mayo update` makes a backup first; `update:rollback` goes back). Read the **Breaking** entries of every minor version you skip.
+
+## Node.js
+
+Mayo runs on the two Node.js long-term support lines: **Node 24.11+** and **Node 26.13+** (the `engines` field of `mayocms`). CI builds and tests on both. `mayo doctor` checks the Node version.
+
+**Proposed:** when a Node.js line reaches its upstream end of life, the next Mayo minor release stops supporting it, and the changelog lists it under **Breaking**. A new Node.js LTS line is added in a minor release once CI passes on it.
+
+## Databases
+
+| Database | Status |
+|---|---|
+| SQLite (built in) | Supported, the default |
+| PostgreSQL | Experimental: passes the test suite in CI, not yet tested on real sites |
+| MySQL 8.0+ / MariaDB 10.6+ | Experimental: passes the test suite in CI, not yet tested on real sites |
+
+See [Databases](/docs/develop/databases/).
+
+## Plugins and themes
+
+A plugin or theme says which Mayo versions it runs on with the `mayo` version range in `plugin.json` or `theme.json` (for example `">=0.2.0 <1"`). A plugin outside its range cannot be uploaded or switched on; a theme outside its range shows a warning. See the [plugin API reference](/docs/reference/plugin-api/). Plugin and theme authors decide their own support; this page covers Mayo core only.
+
+## Getting help
+
+Questions and bug reports: see [SUPPORT.md](https://github.com/yogesh-joshi-0333/mayocms/blob/main/SUPPORT.md). Security problems: never open a public issue; follow [SECURITY.md](https://github.com/yogesh-joshi-0333/mayocms/blob/main/SECURITY.md).
