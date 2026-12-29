@@ -7,6 +7,7 @@ import { JobsCard } from '../components/JobsCard';
 import { BrokenLinksCard } from '../components/BrokenLinksCard';
 import { SiteHealthCard } from '../components/SiteHealthCard';
 import { DatabaseDiagnosticsCard } from '../components/DatabaseDiagnosticsCard';
+import { GenericImportCard } from '../components/GenericImportCard';
 import { CapabilityNote, useHosting } from '../hooks-hosting';
 
 interface ToolsViewProps {
@@ -516,6 +517,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
         )}
       </div>
       <BrokenLinksCard />
+      <GenericImportCard />
       <SiteHealthCard />
       <DatabaseDiagnosticsCard />
       <JobsCard />

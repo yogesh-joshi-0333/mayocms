@@ -4405,3 +4405,42 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   theme-recommends, free-themes, mayo-range, plugin-ctx-drift,
   packages-readonly, theme-editor-scan-wording: 292 passed), lint 0 errors,
   typecheck clean, build ok, OpenAPI regenerated with no diff.
+
+## 2026-12-28: generic import — CSV, JSON, Markdown, RSS/Atom, Ghost, CSV into a model (tasks 76/77)
+
+- `POST /api/v1/tools/import-generic` (`settings:manage`, file upload or JSON
+  body) imports CSV rows or a JSON array into posts (title/content/slug/
+  excerpt/status/date/tags/categories/type columns), one Markdown post with
+  frontmatter, RSS/Atom feed items, and Ghost exports (posts/pages, tags
+  joined by id). With `model: "<slug>"`, CSV rows become model records with
+  number/boolean/JSON coercion; unknown columns are reported, not fatal.
+- Markdown and RSS/Atom imports default to draft (Markdown publishes only
+  with explicit `draft: false` or `status: published` in frontmatter), so
+  imported posts are reviewed before they go live.
+- `preview: true` is a dry run that writes nothing. A post whose type+slug
+  already exists is skipped, so re-running after an interruption resumes
+  instead of duplicating. At most 1000 rows/items per file. HTML bodies go
+  through the WordPress-import block parser with script/style/frame bodies
+  stripped first; Markdown links with unsafe targets become plain text.
+- Code: `services/importer/generic-import.ts`, `routes/import-generic.ts`
+  (own file; the WordPress/Mayo import in `routes/tools.ts` is untouched),
+  admin card `GenericImportCard` on Tools, docs in the WordPress-import guide,
+  OpenAPI regenerated. Not done: WP media import and Medium's HTML zip
+  (a Medium RSS feed imports); multi-file Markdown folders.
+- Tests: `tests/unit/generic-import.test.ts`,
+  `tests/integration/generic-import.test.ts`,
+  `tests/unit/admin-generic-import-card.test.tsx` (all written fail-first).
+
+## 2026-12-29: generic import review fix — Ghost visibility is preserved
+
+- Review blocker: a Ghost post with `visibility: "members"` or `"paid"` was
+  imported as public (the field was ignored and the write path hard-coded
+  `visibility: 'public'`), widening access to restricted content.
+- `GenericPost` now carries `visibility`; Ghost `members`/`paid`/`tiers` (and
+  any unrecognised non-empty value, fail-closed) map to Mayo members-only,
+  only explicit `public` or a missing field stays public, and the write path
+  stores the mapped value. Members-only posts also stay out of the search
+  index through the existing `syncPostToFts` visibility check.
+- Tests: unit mapping for public/members/paid/tiers/missing and an
+  integration check of the stored `visibility` for public/members/paid Ghost
+  posts, both written fail-first.
