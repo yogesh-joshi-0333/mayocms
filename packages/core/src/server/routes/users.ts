@@ -493,6 +493,27 @@ export function usersRouter(): Router {
       return;
     }
     const { db } = getDatabase(getDbPath());
+    // Same target-rank rule as editing an account: exporting a stronger
+    // account's personal data needs at least that account's rank.
+    const target = await execGet(
+      db.select({ roleId: users.roleId }).from(users)
+        .where(sql`lower(${users.email}) = ${parsed.data.email.toLowerCase()}`),
+    );
+    if (target && req.userSession?.user) {
+      const targetCheck = await canModifyTargetUser(db, req.userSession.user, target.roleId);
+      if (!targetCheck.ok) {
+        res.status(targetCheck.status ?? 403).json({
+          success: false,
+          error: {
+            code: targetCheck.code ?? 'PRIVILEGE_ESCALATION',
+            message: 'You cannot export the personal data of an account whose role has permissions you do not hold.',
+            httpStatus: targetCheck.status ?? 403,
+          },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+    }
     const data = await exportPersonalData(db, parsed.data.email, req.userSession?.user.id ?? null);
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Disposition', 'attachment; filename="personal-data.json"');

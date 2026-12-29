@@ -4184,7 +4184,11 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   retention days (`form_submission_retention_days`, 0 = keep forever) with a
   daily purge sweep in the background process.
 - Anonymous `GET /` and `/robots.txt` set no cookie (asserted in tests).
-- Tests: `tests/integration/privacy-personal-data.test.ts` (9, failed before;
+- Review fixes: erasing a super-admin requires another ACTIVE super-admin
+  (suspended/erased rows do not count), and export follows the same
+  target-rank rule as editing an account (a `users:manage` admin cannot
+  export a super-admin's data).
+- Tests: `tests/integration/privacy-personal-data.test.ts` (10, failed before;
   exact-address matching and super-admin-only erase included),
   `tests/unit/seo.test.ts`, `tests/unit/admin-privacy-panel.test.tsx`;
   access-matrix + OpenAPI regenerated. Not done: comment retention, plugin

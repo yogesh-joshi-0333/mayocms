@@ -164,6 +164,9 @@ describe('privacy: personal data, retention, AI crawlers', () => {
     });
     // Export stays a users:manage action; erasing is super-admin only.
     expect((await asManager('/api/v1/users/privacy/export', { email: 'guest@example.com' })).status).toBe(200);
+    // But export follows the same target-rank rule as editing an account: a
+    // users:manage admin cannot export a super-admin's personal data.
+    expect((await asManager('/api/v1/users/privacy/export', { email: 'admin@example.com' })).status).toBe(403);
     const refused = await asManager('/api/v1/users/privacy/erase', { email: 'guest@example.com', confirm: true });
     expect(refused.status).toBe(403);
     const comment = (await sql().all("SELECT author_name FROM comments WHERE id = 'c2'"))[0] as Record<string, string>;
@@ -234,5 +237,22 @@ describe('privacy: personal data, retention, AI crawlers', () => {
     expect(erased).toContain('comments anonymised: 1');
     const comment = (await sql().all("SELECT author_name FROM comments WHERE id = 'c2'"))[0] as Record<string, string>;
     expect(comment.author_name).toBe('Deleted user');
+  });
+
+  it('refuses to erase the last active super-admin even when erased/suspended super-admins exist', async () => {
+    const second = await send('POST', '/api/v1/users', {
+      username: 'second', email: 'second@example.com', displayName: 'Second',
+      password: 'Password123!', roleId: 'super-admin',
+    });
+    expect(second.status).toBe(201);
+    // Erasing the second super-admin is fine while the first is active; the
+    // erased row keeps the super-admin role but is suspended.
+    expect((await send('POST', '/api/v1/users/privacy/erase', { email: 'second@example.com', confirm: true })).status).toBe(200);
+    // Now admin@example.com is the only ACTIVE super-admin. The erased row
+    // must not count, so even the CLI cannot erase the last active one.
+    await expect(runCli(['privacy:erase', 'admin@example.com', '--yes'], { baseDir: siteDir, dbPath: process.env.DATABASE_PATH }))
+      .rejects.toThrow(/only super admin|lock everyone out/i);
+    const admin = (await sql().all("SELECT email, status FROM users WHERE email = 'admin@example.com'"))[0] as Record<string, string>;
+    expect(admin).toMatchObject({ email: 'admin@example.com', status: 'active' });
   });
 });

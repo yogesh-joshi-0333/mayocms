@@ -11,7 +11,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { count, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import {
@@ -162,8 +162,14 @@ export async function erasePersonalData(
     throw new PrivacyError('PRIVACY_SELF_ERASE', 'You cannot erase your own account. Ask another admin, or use the server command line.');
   }
   if (user?.roleId === 'super-admin') {
-    const row = await execGet(db.select({ total: count() }).from(users).where(eq(users.roleId, 'super-admin')));
-    if ((row?.total ?? 0) <= 1) {
+    // Another ACTIVE super-admin must remain: suspended or already-erased
+    // super-admin rows cannot sign in, so they do not count (same rule as
+    // demoting/suspending a super-admin in routes/users.ts).
+    const other = await execGet(
+      db.select({ id: users.id }).from(users)
+        .where(and(eq(users.roleId, 'super-admin'), eq(users.status, 'active'), ne(users.id, user.id))),
+    );
+    if (!other) {
       throw new PrivacyError('PRIVACY_LAST_SUPER_ADMIN', 'This is the only super admin; erasing it would lock everyone out. Make another super admin first.');
     }
   }
