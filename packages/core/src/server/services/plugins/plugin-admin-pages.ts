@@ -80,6 +80,9 @@ const FormComponent = z.object({
   }),
 });
 
+/** A link that downloads what a GET route answers with `res.file(name, text)`. */
+const DownloadComponent = z.object({ type: z.literal('download'), title: Label.optional(), label: Label, path: RestPath, help: z.string().max(300).optional() });
+
 const ChartComponent = z.object({
   type: z.literal('chart'),
   title: Label.optional(),
@@ -99,6 +102,7 @@ const DetailComponent = z.object({
 });
 
 const LeafComponentSchema = z.discriminatedUnion('type', [
+  DownloadComponent,
   MarkdownComponent,
   NoticeComponent,
   StatsComponent,
@@ -124,6 +128,7 @@ const TabsComponent = z.object({
 });
 
 export const AdminComponentSchema = z.discriminatedUnion('type', [
+  DownloadComponent,
   MarkdownComponent,
   NoticeComponent,
   StatsComponent,
