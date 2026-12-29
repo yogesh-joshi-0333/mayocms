@@ -22,7 +22,7 @@ import { scanPackageSecurity, type SecurityScanReport } from '../shared/security
 import { keepFolders } from '../shared/kept-folders.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { ThemeError } from './theme-error.js';
-import { getThemesRootDir, markThemeNeedsBuild, ThemeManifestSchema } from './theme-service.js';
+import { getThemesRootDir, markThemeNeedsBuild, parseInstalledThemeManifest, ThemeManifestSchema } from './theme-service.js';
 
 export const MAX_FILE_BYTES = 512 * 1024;
 const MAX_FILES = 2000;
@@ -69,8 +69,9 @@ function editableThemeDir(slug: string, baseDir: string): { dir: string; type: s
   }
   let type = 'template';
   try {
-    const parsed = ThemeManifestSchema.safeParse(JSON.parse(readFileSync(join(dir, 'theme.json'), 'utf8')));
-    if (parsed.success) type = parsed.data.type ?? 'template';
+    // Installed theme, read leniently; saving theme.json below stays strict.
+    const manifest = parseInstalledThemeManifest(JSON.parse(readFileSync(join(dir, 'theme.json'), 'utf8')));
+    if (manifest) type = manifest.type ?? 'template';
   } catch {
     // An unreadable theme.json can still be fixed in the editor.
   }

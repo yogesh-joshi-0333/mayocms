@@ -9,12 +9,13 @@
  *   - user:unlock <username>
  *   - scaffold:theme <slug>
  *   - scaffold:plugin <slug>
- *   - plugin:pack <dir> | theme:pack <dir>
+ *   - plugin:pack <dir> | theme:pack <dir> (themes:pack)
+ *   - themes:validate <dir> | themes:new <slug>
  */
 
 // Only light modules are imported here. Each command loads what it needs, so --help, make:* and
 // the other file commands do not wait for the server, Astro and the database drivers.
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { accessSync, constants as fsConstants, existsSync, mkdirSync, statfsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { isSupportedNode } from './services/shared/node-version.js';
 import { tmpdir } from 'node:os';
@@ -211,6 +212,9 @@ const HELP_LINES: string[] = [
       '  theme:check <dir> [--json]                    Check a theme folder (manifest, entry, security scan); exit 1 on errors',
       '  plugin:pack <dir> [--out <file.zip>]          Pack a plugin folder into an uploadable ZIP (runs plugin:check first)',
       '  theme:pack <dir> [--out <file.zip>]           Pack an HTML theme folder into an uploadable ZIP (runs theme:check first)',
+      '  themes:validate <dir>                         Check theme.json and warn about a missing 404 or external resources',
+      '  themes:new <slug> [--astro]                   Same as scaffold:theme',
+      '  themes:pack <dir> [--out <file.zip>]          Same as theme:pack',
       '  secrets:rotate                                Re-encrypt stored secrets under a new MAYO_SECRET_KEY (old key in MAYO_SECRET_KEY_PREVIOUS)',
       '  config:export [file]                          Write site + saved server settings as JSON (secrets never included); no file prints it',
       '  config:import <file> [--dry-run]              Import a settings file from config:export; --dry-run only shows what would change',
@@ -644,8 +648,50 @@ export async function runCli(
     return `Erased ${r.email}: account anonymised: ${r.userAnonymised ? 'yes' : 'no account'}, comments anonymised: ${r.commentsAnonymised}, form submissions deleted: ${r.formSubmissionsDeleted}, sessions revoked: ${r.sessionsRevoked}.`;
   }
 
-  if (command === 'make:theme' || command === 'make:plugin') {
-    return runCli([command === 'make:theme' ? 'scaffold:theme' : 'scaffold:plugin', ...args], options);
+  if (command === 'make:theme' || command === 'make:plugin' || command === 'themes:new') {
+    return runCli([command === 'make:plugin' ? 'scaffold:plugin' : 'scaffold:theme', ...args], options);
+  }
+
+  if (command === 'themes:validate' || command === 'theme:validate') {
+    const dirArg = args.find((a) => !a.startsWith('-'));
+    if (!dirArg) throw new Error('Usage: mayo themes:validate <dir>');
+    const themeDir = resolve(dirArg);
+    const manifestPath = join(themeDir, 'theme.json');
+    if (!existsSync(manifestPath)) throw new Error(`theme.json not found in ${themeDir}`);
+    let raw: unknown;
+    try { raw = JSON.parse(readFileSync(manifestPath, 'utf8')); } catch { throw new Error('theme.json is not valid JSON'); }
+    const { validateThemeManifest } = await import('./services/themes/theme-manifest.js');
+    const report = validateThemeManifest(raw);
+    if (!report.manifest) throw new Error(`Invalid theme.json: ${report.errors.join('; ')}`);
+    const warnings = [...report.warnings];
+    const m = report.manifest;
+    const has404 = m.type === 'astro'
+      ? ['templates/404.astro', 'pages/404.astro'].some((f) => existsSync(join(themeDir, f)))
+      : m.type === 'template' ? existsSync(join(themeDir, '404.html')) : true;
+    if (!has404) warnings.push('no 404 template: visitors who open a missing page get the default theme\'s 404 page');
+    for (const shot of m.screenshots ?? []) {
+      if (!existsSync(join(themeDir, shot))) warnings.push(`screenshot "${shot}" is listed in theme.json but the file is missing`);
+    }
+    // External resources: the public CSP allows images only from the site itself by default,
+    // so a hot-linked file usually shows as broken. Name the host, not the whole address.
+    const hosts = new Set<string>();
+    const scan = (dir: string, depth: number) => {
+      if (depth > 6) return;
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) scan(full, depth + 1);
+        else if (entry.isFile() && /\.(html|htm|css|astro)$/i.test(entry.name)) {
+          const text = readFileSync(full, 'utf8');
+          for (const match of text.matchAll(/(?:src|href)\s*=\s*["']https?:\/\/([^/"'\s]+)|url\(\s*["']?https?:\/\/([^/"')\s]+)/gi)) {
+            hosts.add((match[1] ?? match[2])!.toLowerCase());
+          }
+        }
+      }
+    };
+    scan(themeDir, 0);
+    for (const host of [...hosts].sort()) warnings.push(`external resource from ${host}: the site content policy may block it; ship the file inside the theme instead`);
+    return [`Theme '${m.slug}' ${m.version} (${m.type}) is valid.`, ...warnings.map((w) => `Warning: ${w}`)].join('\n');
   }
 
   if (command === 'make:model' && args.includes('--table')) {
@@ -802,7 +848,7 @@ export async function runCli(
     return formatPackageCheck(report);
   }
 
-  if (command === 'plugin:pack' || command === 'theme:pack') {
+  if (command === 'plugin:pack' || command === 'theme:pack' || command === 'themes:pack') {
     const kind = command === 'plugin:pack' ? 'plugin' : 'theme';
     const outIdx = args.findIndex((a) => a === '--out');
     const outArg = outIdx >= 0 ? args[outIdx + 1] : undefined;
@@ -816,6 +862,11 @@ export async function runCli(
       throw new Error(`${kind}.json not found in ${sourceDir}`);
     }
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    if (kind === 'theme') {
+      const { validateThemeManifest } = await import('./services/themes/theme-manifest.js');
+      const report = validateThemeManifest(manifest);
+      if (!report.manifest) throw new Error(`Invalid theme.json: ${report.errors.join('; ')}`);
+    }
     const slug = validateSlug(String(manifest.slug ?? ''));
     // Pack only what the installer would accept (#137): same check as plugin:check / theme:check.
     const { checkPluginPackage, checkThemePackage, formatPackageCheck } = await import('./services/plugins/package-check.js');
@@ -844,7 +895,8 @@ export async function runCli(
     addDir(sourceDir, slug);
     mkdirSync(dirname(outZipPath), { recursive: true });
     zip.writeZip(outZipPath);
-    return [`Packed ${kind} '${slug}' (${count} files) -> ${outZipPath}`, ...report.warnings.map((w) => `  warning: ${w}`)].join('\n');
+    const sha256 = createHash('sha256').update(readFileSync(outZipPath)).digest('hex');
+    return [`Packed ${kind} '${slug}' (${count} files) -> ${outZipPath}`, `sha256 ${sha256}`, ...report.warnings.map((w) => `  warning: ${w}`)].join('\n');
   }
 
   if (command === 'scaffold:plugin') {

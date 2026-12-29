@@ -5,7 +5,7 @@
  * in `site_settings`, and renders active custom themes (compiled Astro SSR or HTML templates).
  */
 
-import { incompatibility, isMayoRange, satisfiesMayo } from '../shared/mayo-range.js';
+import { incompatibility, satisfiesMayo } from '../shared/mayo-range.js';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, join, resolve, sep } from 'node:path';
@@ -13,7 +13,6 @@ import { pathToFileURL } from 'node:url';
 import AdmZip from 'adm-zip';
 import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
-import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
 import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { getSiteDir, PACKAGE_DIR } from '../../config/paths.js';
@@ -48,34 +47,8 @@ import {
   ThemeBuildError,
 } from './astro-theme-builder.js';
 
-export const ThemeManifestSchema = z.object({
-  slug: z.string().regex(/^[a-z0-9-]+$/, 'Theme slug must be lowercase alphanumeric/hyphens'),
-  name: z.string().min(1).max(80),
-  version: z.string().min(1).max(30),
-  /** Which Mayo versions this works on, e.g. ">=0.1.0 <2". Checked on install and activation. */
-  mayo: z.string().max(60).refine(isMayoRange, 'mayo must be a version range such as ">=0.1.0".').optional(),
-  /** Plugins this theme looks best with (e.g. a shop theme and Mayo Shop). Only shown as a hint; never installed by itself. */
-  recommends: z
-    .array(
-      z.object({
-        slug: z.string().regex(/^[a-z0-9-]+$/).max(60),
-        version: z.string().max(60).refine(isMayoRange, 'version must be a range such as ">=1.0.0".').optional(),
-      }),
-    )
-    .max(10)
-    .optional(),
-  description: z.string().optional().default(''),
-  author: z.string().optional().default('Community'),
-  type: z.enum(['builtin', 'astro', 'astro-ssr', 'template']).default('template'),
-  entry: z.string().optional().default('server/entry.mjs'),
-  assetsDir: z.string().optional().default('assets'),
-  /** Marketplace listing fields (free themes declare them; kept, not stripped). */
-  license: z.string().max(60).optional(),
-  tags: z.array(z.string().min(1).max(40)).max(20).optional(),
-  screenshots: z.array(z.string().min(1).max(200)).max(10).optional(),
-});
-
-export type ThemeManifest = z.infer<typeof ThemeManifestSchema>;
+export { parseInstalledThemeManifest, ThemeManifestSchema, validateThemeManifest, type ThemeManifest } from './theme-manifest.js';
+import { parseInstalledThemeManifest, validateThemeManifest, type ThemeManifest } from './theme-manifest.js';
 
 export interface UnmetRecommendation {
   slug: string;
@@ -103,6 +76,15 @@ export interface InstalledTheme {
   version: string;
   mayo?: string;
   recommends?: ThemeManifest['recommends'];
+  license?: string;
+  tags?: string[];
+  parent?: string;
+  requires?: ThemeManifest['requires'];
+  supports?: string[];
+  screenshots?: string[];
+  settings?: ThemeManifest['settings'];
+  regions?: ThemeManifest['regions'];
+  templates?: ThemeManifest['templates'];
   /** Filled by the list route: recommended plugins that are missing or too old. */
   unmetRecommends?: UnmetRecommendation[];
   description: string;
@@ -112,9 +94,6 @@ export interface InstalledTheme {
   directory: string | null;
   entry?: string;
   assetsDir?: string;
-  license?: string;
-  tags?: string[];
-  screenshots?: string[];
   security?: SecurityScanReport;
   /** Free theme shipped inside the mayocms package (packages/core/themes/<slug>): selectable without upload. */
   bundled?: boolean;
@@ -160,11 +139,11 @@ function listBundledThemes(activeSlug: string, skip: Set<string>): InstalledThem
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name === 'default' || skip.has(entry.name)) continue;
     try {
-      const parsed = ThemeManifestSchema.safeParse(JSON.parse(readFileSync(join(root, entry.name, 'theme.json'), 'utf8')));
-      if (!parsed.success || parsed.data.slug !== entry.name) continue;
+      const manifest = parseInstalledThemeManifest(JSON.parse(readFileSync(join(root, entry.name, 'theme.json'), 'utf8')));
+      if (!manifest || manifest.slug !== entry.name) continue;
       out.push({
-        ...parsed.data,
-        isActive: activeSlug === parsed.data.slug,
+        ...manifest,
+        isActive: activeSlug === manifest.slug,
         directory: join(root, entry.name),
         bundled: true,
         security: { status: 'safe', scannedFiles: 0, findings: [] },
@@ -233,11 +212,11 @@ export async function listInstalledThemes(
 
     try {
       const raw = JSON.parse(readFileSync(manifestPath, 'utf8')) as unknown;
-      const parsed = ThemeManifestSchema.safeParse(raw);
-      if (parsed.success) {
-        if (parsed.data.slug === 'default') {
+      const manifest = parseInstalledThemeManifest(raw);
+      if (manifest) {
+        if (manifest.slug === 'default') {
           themes[0] = {
-            ...parsed.data,
+            ...manifest,
             type: 'builtin',
             isActive: activeSlug === 'default',
             directory: join(root, entry.name),
@@ -247,11 +226,11 @@ export async function listInstalledThemes(
         }
         const themeDir = join(root, entry.name);
         themes.push({
-          ...parsed.data,
-          isActive: activeSlug === parsed.data.slug,
+          ...manifest,
+          isActive: activeSlug === manifest.slug,
           directory: themeDir,
           security: scanPackageSecurity(themeDir, 'theme'),
-          ...(parsed.data.type === 'astro' && (await themeNeedsBuild(db, parsed.data.slug)) ? { needsBuild: true } : {}),
+          ...(manifest.type === 'astro' && (await themeNeedsBuild(db, manifest.slug)) ? { needsBuild: true } : {}),
         });
       }
     } catch {
@@ -273,9 +252,9 @@ export function findServedTheme(slug: string, baseDir: string = getSiteDir()): I
     const manifestPath = join(dir, 'theme.json');
     if (!existsSync(manifestPath)) return null;
     try {
-      const parsed = ThemeManifestSchema.safeParse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-      if (!parsed.success || parsed.data.slug !== slug) return null;
-      return { ...parsed.data, isActive: true, directory: dir, ...(bundled ? { bundled: true } : {}) };
+      const manifest = parseInstalledThemeManifest(JSON.parse(readFileSync(manifestPath, 'utf8')));
+      if (!manifest || manifest.slug !== slug) return null;
+      return { ...manifest, isActive: true, directory: dir, ...(bundled ? { bundled: true } : {}) };
     } catch {
       return null;
     }
@@ -319,8 +298,7 @@ const THEME_SLUG = /^[a-z0-9-]+$/;
 
 function readThemeManifestAt(dir: string): ThemeManifest | null {
   try {
-    const parsed = ThemeManifestSchema.safeParse(JSON.parse(readFileSync(join(dir, 'theme.json'), 'utf8')));
-    return parsed.success ? parsed.data : null;
+    return parseInstalledThemeManifest(JSON.parse(readFileSync(join(dir, 'theme.json'), 'utf8')));
   } catch {
     return null;
   }
@@ -438,6 +416,7 @@ export async function installThemeFromZip(
   let parsedManifest: ThemeManifest | null = null;
   let replacedExisting = false;
   let replacedVersion: string | undefined;
+  let manifestWarnings: string[] = [];
 
   const sha256 = createHash('sha256').update(zipBuffer).digest('hex');
   const trust = options.signedBy ? 'signed' : options.confirmedSha256?.toLowerCase() === sha256 ? 'confirmed' : null;
@@ -451,12 +430,11 @@ export async function installThemeFromZip(
       throw new ThemeError('INVALID_THEME_MANIFEST', 'theme.json is not valid JSON.');
     }
 
-    const parsed = ThemeManifestSchema.safeParse(json);
+    const report = validateThemeManifest(json);
+    const parsed = report.manifest ? { success: true as const, data: report.manifest } : { success: false as const };
+    manifestWarnings = report.warnings;
     if (!parsed.success) {
-      throw new ThemeError(
-        'INVALID_THEME_MANIFEST',
-        `Invalid theme.json: ${parsed.error.issues.map((i) => i.message).join(', ')}`
-      );
+      throw new ThemeError('INVALID_THEME_MANIFEST', `Invalid theme.json: ${report.errors.join(', ')}`);
     }
 
     if (parsed.data.slug === 'default') {
@@ -534,9 +512,9 @@ export async function installThemeFromZip(
   // Belongs to exactly these files: every install writes it anew.
   await upsertSetting(db, themeTrustKey(parsedManifest!.slug), trust ?? '', false);
   const activeSlug = await getActiveThemeSlug(db);
-  const warnings = themeCompatibilityWarnings(targetDir, parsedManifest!.type ?? 'template');
+  const warnings = [...manifestWarnings, ...themeCompatibilityWarnings(targetDir, parsedManifest!.type ?? 'template')];
   // A warning only: published themes exist whose range was written too strictly to enforce.
-  const unfit = incompatibility(parsedManifest!.name, parsedManifest!.mayo);
+  const unfit = incompatibility(parsedManifest!.name, parsedManifest!.requires?.mayo ?? parsedManifest!.mayo);
   if (unfit) warnings.push(unfit);
   const isActive = activeSlug === parsedManifest!.slug;
   if (isActive && parsedManifest!.type === 'astro') {

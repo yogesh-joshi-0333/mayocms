@@ -659,13 +659,24 @@ Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML tem
 | Field | Type | Notes |
 |---|---|---|
 | `slug` | `^[a-z0-9-]+$` | |
-| `name`, `version` | string | |
+| `name` | string | max 80 |
+| `version` | string | semver, e.g. `1.0.0` (pre-release allowed) |
 | `description`, `author` | string | optional |
 | `type` | `template` (default) \| `astro` \| `astro-ssr` | `astro` (source) and `astro-ssr` (prebuilt) run server code **unsandboxed** in the main process; upload and activation need `super-admin` (`plugins:manage` is not enough) |
 | `mayo` | string | optional Mayo version range (e.g. `">=0.1.0 <2"`; `>=` `>` `<=` `<` `^` `~`). Outside it, a theme upload shows a warning. In `plugin.json` the same field is enforced: upload and activation are refused (`INCOMPATIBLE_MAYO`) |
 | `entry` | string | `astro-ssr` only, default `server/entry.mjs` (must stay inside the theme folder) |
 | `assetsDir` | string | default `assets`, served at `/theme-assets/*` |
-| `license`, `tags`, `screenshots` | string, string[], string[] | optional marketplace listing fields; kept as declared |
+| `license` | string | optional, SPDX id such as `MIT` (max 60) |
+| `tags` | string[] | optional, max 10 of max 30 |
+| `parent` | string | optional slug of the parent theme (never itself); declared for inheritance, not yet applied |
+| `requires` | `{ mayo?, plugins?: [{ slug, version? }] }` | optional; `requires.mayo` outside this Mayo warns on upload like `mayo` |
+| `supports` | string[] | optional feature tokens (`rtl`, `dark-mode`, …), max 30 |
+| `screenshots` | string[] | optional theme-relative image paths (max 10), never a URL or `..` |
+| `settings` | `[{ key, label, type, group?, options?, default? }]` | optional settings schema; `type` is `text`, `textarea`, `number`, `boolean`, `color`, `select` (needs `options`), `image` or `url`; keys unique, `default` must fit the type. Declared only: the customiser does not read it yet |
+| `regions` | `[{ id, label }]` | optional widget/menu regions, ids unique; declared only |
+| `templates` | `[{ slug, name, for? }]` | optional named templates an editor can pick; `for` is `post`, `page` or `any`; slugs unique; declared only |
+
+These rules gate upload, `themes:validate`/`themes:pack` and editing `theme.json`. A theme already installed before manifest v2 (for example `version: "1.0"`, more than 10 tags, or a screenshot that is not a theme-relative image path) is read leniently instead: it stays listed, active and served, and only a declaration that does not fit v2 is dropped. Unknown top-level fields are ignored and reported as a warning on upload (so a newer theme still loads on an older Mayo). The JSON Schema is `docs/themes/theme.schema.json`, kept in step with the code by a test. `mayo themes:validate <dir>` checks a folder before upload (exit 1 on an invalid manifest; warnings for a missing 404 template, a missing screenshot file and external resources); `mayo themes:pack <dir>` validates, packs and prints the ZIP's sha256; `mayo themes:new <slug>` is `scaffold:theme`.
 
 ### 2.2 Template hierarchy
 

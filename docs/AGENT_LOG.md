@@ -4369,3 +4369,39 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   Build ok, lint 0 errors, typecheck 0 errors.
 - Still open: editor UI for autosave offer/lock warning/compare/scheduled
   change/assignment (APIs ready); calendar view for editorial work.
+
+## 2026-12-28: theme manifest v2 + themes CLI (tasks 107/108, partly)
+
+- New light module `services/themes/theme-manifest.ts` holds `ThemeManifestSchema`
+  (re-exported from `theme-service.ts`, so imports are unchanged) plus
+  `validateThemeManifest` (unknown top-level fields warn, never fail) and
+  `THEME_MANIFEST_JSON_SCHEMA`. All v2 fields are optional: `license`, `tags`
+  (kept now, not stripped), `parent` (never itself), `requires`
+  (`mayo` range + plugin ranges), `supports`, `screenshots` (theme-relative
+  image paths only), `settings` (typed, select needs options, default must fit,
+  keys unique), `regions` and `templates` (ids/slugs unique). `version` must be
+  semver for new uploads. Upload warnings now include unknown fields and a
+  `requires.mayo` mismatch; installed-theme listings carry the new fields.
+  Installed themes are read leniently (`parseInstalledThemeManifest`): pre-v2
+  bounds for the tightened fields, and an optional field that does not fit v2
+  is dropped rather than the theme, so a legacy theme (version "1.0", more
+  than 10 tags, an odd screenshot path) stays listed, active and served.
+  Strict validation still gates install/upload, `themes:validate`/`themes:pack`,
+  package check and saving `theme.json` in the editor.
+- `docs/themes/theme.schema.json` is the published schema; a unit test fails on
+  drift from the code. Docs: `docs/extension-api.md` §2.1, CLI reference,
+  CHANGELOG (Extension API).
+- CLI: `themes:validate <dir>` (invalid manifest refuses; warnings for missing
+  404 template, missing screenshot file, external resources by host),
+  `themes:new` (= `scaffold:theme`), `themes:pack` (= `theme:pack`, now
+  validates the manifest first and prints the ZIP sha256; `plugin:pack` also
+  prints its sha256).
+- Declared only, not applied yet: parent inheritance, settings in the
+  customiser, regions/widgets and per-entry template choice (tasks 109/110/111).
+- Verified locally: fail-first
+  `tests/unit/theme-manifest-v2.test.ts` (17 tests, including a legacy
+  version-"1.0" theme staying listed/active/served while the same manifest is
+  refused on ZIP install), targeted neighbours (theme-manifest-v2,
+  theme-recommends, free-themes, mayo-range, plugin-ctx-drift,
+  packages-readonly, theme-editor-scan-wording: 292 passed), lint 0 errors,
+  typecheck clean, build ok, OpenAPI regenerated with no diff.
