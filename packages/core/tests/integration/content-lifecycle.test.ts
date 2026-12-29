@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -10,6 +10,7 @@ import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
 import { execAll, execGet, execRun } from '../../src/server/db/async-adapter.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+import { getLocaleConfig } from '../../src/server/services/content/i18n-service.js';
 import { publishDueScheduledPosts } from '../../src/server/services/content/scheduler.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -330,5 +331,16 @@ describe('content lifecycle: full revisions, autosave, lock, scheduled change, e
     } finally {
       await execRun(db().update(users).set({ roleId: 'super-admin' }).where(eq(users.id, editor2Id)));
     }
+  });
+
+  // SQLite only: the driver shows the SQL. Autosaves share the settings table, and this runs on every public page.
+  it.skipIf(Boolean(process.env.DATABASE_URL))('reading the languages does not load the whole settings table', async () => {
+    const client = getDatabase(process.env.DATABASE_PATH).sqlite as unknown as { prepare: (sql: string) => unknown };
+    const prepare = vi.spyOn(client, 'prepare');
+    await getLocaleConfig(db());
+    const reads = prepare.mock.calls.map(([sql]) => sql).filter((q) => q.includes('site_settings'));
+    prepare.mockRestore();
+    expect(reads.length).toBeGreaterThan(0);
+    for (const q of reads) expect(q).toMatch(/where/i);
   });
 });

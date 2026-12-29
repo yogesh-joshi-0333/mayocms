@@ -103,7 +103,7 @@ export async function saveDesignTemplate(postType: string, template: DesignTempl
 
 /** Every saved template (post type → template), for the Theme Builder screen. */
 export async function listDesignTemplates(database: MayoDB = db()): Promise<Record<string, DesignTemplate>> {
-  const rows = await database.select().from(siteSettings);
+  const rows = await database.select({ key: siteSettings.key }).from(siteSettings);
   const out: Record<string, DesignTemplate> = {};
   for (const row of rows as Array<{ key: string }>) {
     if (!row.key.startsWith('design_template:')) continue;

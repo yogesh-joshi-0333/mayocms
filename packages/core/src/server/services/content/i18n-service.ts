@@ -35,7 +35,8 @@ export interface HreflangLink {
 
 export async function getLocaleConfig(db: MayoDB): Promise<LocaleConfig> {
   const { siteSettings } = schemaFor(db);
-  const rows = await execAll(db.select().from(siteSettings));
+  // Named keys only: the table also holds autosaves, and this runs on every public page.
+  const rows = await execAll(db.select().from(siteSettings).where(inArray(siteSettings.key, ['default_locale', 'supported_locales'])));
   const map = new Map(rows.map((r) => [r.key, r.value]));
 
   const defaultLocale = map.get('default_locale') || 'en';
