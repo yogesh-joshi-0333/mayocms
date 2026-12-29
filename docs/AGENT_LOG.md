@@ -4252,6 +4252,7 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Migration neighbours updated for the new last migrations: the PostgreSQL search-index test looks its journal entry up by tag instead of assuming it is last, and the install-crash upgrade test only adds the folder_id column while seeding when the old schema lacks it.
 - A pre-existing marketplace-licence test flake (the fake store rebuilt its zip per request, so the catalog hash could stop matching the download across a timestamp boundary) is fixed by caching the zip per version in that test.
 - Still open in phase 7: regex redirects were not added (no acceptance criterion needs them; length caps are the limit work done), and the rest of phase 7 (116, 119-132; 117 partly done earlier) is untouched; 119 still waits on the owner's 410-for-deleted-posts answer.
+
 ## 2026-12-28: content list v2 slice (phase 4: #53, #54, #56)
 
 - `GET /api/v1/content/:postType` sorts (`sort=createdAt|updatedAt|publishedAt|title`,
@@ -4326,3 +4327,39 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   Not done here: the shop-side use of these contracts (product fields,
   reviews, feeds) and an `access_grants` ledger table; membership levels and
   the download counter cover the checked cases without a migration.
+
+## 2026-12-28: content lifecycle (tasks 57/60/70/71, partly)
+
+- Revisions now archive a full snapshot (excerpt, slug, SEO, og image,
+  featured image, sticky, parent, locale, visibility, term ids, custom
+  field values) inside the existing `content_blocks` column as a
+  `{ mayoRevision: 2, blocks, snapshot }` envelope — no migration, and old
+  title+blocks-only rows still list, compare and restore. Restore brings
+  the snapshot back (terms/custom fields that no longer exist are skipped;
+  a taken slug and password visibility without a stored password are not
+  restored) and archives the current state first. Compare also reports
+  `fieldChanges`.
+- New per-post working state in `site_settings` (no new tables), same
+  edit-access rule as the post: per-user autosave
+  (`PUT/GET/DELETE /content/:type/:id/autosave`, stale flag, 30-day expiry,
+  cleared by a real save, never touches the post or revisions); advisory
+  edit lock with 90-second heartbeat (`POST/GET/DELETE .../lock`, 409
+  `POST_LOCKED` naming the holder, expired locks can be taken over);
+  scheduled change to a live page (`PUT/GET/DELETE .../scheduled-change`,
+  scheduler swaps it in when due — catch-up after downtime — archives a
+  revision first, drops the plan if the post is no longer published);
+  editorial assignment and review comments (`.../assignment`,
+  `.../review-comments`, assignee must exist, comments capped at 100 x
+  2000 chars, resolve toggle). `schedule-status` now also reports expiry,
+  scheduled change and assignment. Deleting a post clears its lifecycle
+  rows. Access matrix and OpenAPI regenerated.
+- Editor: the schedule date/time is typed and shown in the site's time
+  zone (Settings) instead of the browser's, and labelled with it
+  (`isoToSiteInput`/`siteInputToIso` in `shared/site-date.ts`).
+- Tests: `tests/integration/content-lifecycle.test.ts` (8, all failed
+  before), `tests/unit/site-date.test.ts` (+1). Related suites pass
+  (revision retention/restore-cache, schedule reliability, scheduled
+  publish side effects, revision diff, access matrix, content bulk).
+  Build ok, lint 0 errors, typecheck 0 errors.
+- Still open: editor UI for autosave offer/lock warning/compare/scheduled
+  change/assignment (APIs ready); calendar view for editorial work.

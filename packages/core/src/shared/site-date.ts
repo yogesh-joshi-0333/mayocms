@@ -118,3 +118,16 @@ export function siteTimeToIso(local: string, timezone?: string | null): string |
   for (let i = 0; i < 2; i++) at += wanted - shown(at);
   return new Date(at).toISOString();
 }
+
+/** A stored date (ISO, UTC) as a `datetime-local` value in the site's time zone. '' when empty or invalid. */
+export function isoToSiteInput(iso: unknown, timezone?: string | null): string {
+  if (typeof iso !== 'string' || !iso || Number.isNaN(Date.parse(iso))) return '';
+  return formatSiteDate(iso, { timezone, dateFormat: 'YYYY-MM-DD[T]HH:mm' });
+}
+
+/** A `datetime-local` value typed in the editor, read in the site's time zone, as UTC ISO. Null when empty/invalid. */
+export function siteInputToIso(local: unknown, timezone?: string | null): string | null {
+  if (typeof local !== 'string' || !local.trim()) return null;
+  const text = local.trim();
+  return siteTimeToIso(text.length === 16 ? `${text}:00` : text, timezone);
+}

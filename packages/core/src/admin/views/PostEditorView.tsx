@@ -1,11 +1,10 @@
 import { brandStyle } from '../ui';
-import { formatSiteDateTime } from '../../shared/site-date';
+import { formatSiteDateTime, isoToSiteInput, siteInputToIso } from '../../shared/site-date';
 import { alertDialog, confirmDialog } from '../components/Dialog';
 import { DESIGN_CHANNEL } from './VisualDesignPage';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, History, Loader2, Palette, RotateCcw, Save } from 'lucide-react';
 import { TipTapEditor } from '../editor/TipTapEditor';
-import { isoToLocalInput, tomorrowLocalInput } from '../../shared/local-datetime';
 import { AUTOSAVE_UNSENT_FIELDS, mergeSavedSnapshot, useUnsavedGuard } from '../editor/unsaved-guard';
 import { classifySaveProblem, draftDiffers, draftKey, dropDraft, keepDraft, readDraft, saveProblemMessage, type LocalDraft } from '../editor/local-draft';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
@@ -264,7 +263,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       setVisibility(p.visibility === 'members' || p.visibility === 'password' ? p.visibility : 'public');
       setParentId(p.parentId ?? '');
       setIsSticky(Boolean(p.isSticky));
-      setPublishedAt(isoToLocalInput(p.publishedAt));
+      setPublishedAt(isoToSiteInput(p.publishedAt, settings.timezone));
       setStatus(
         p.status === 'trash'
           ? 'draft'
@@ -381,9 +380,10 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
           featuredImageId: featuredImage?.id ?? null,
           parentId: parentId || null,
           isSticky,
+          // Typed in the site's time zone (Settings), stored in UTC.
           publishedAt:
             saveStatus === 'scheduled' && publishedAt
-              ? new Date(publishedAt).toISOString()
+              ? siteInputToIso(publishedAt, settings.timezone) ?? undefined
               : undefined,
           status: saveStatus,
           visibility,
@@ -550,7 +550,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
             value={status}
             onChange={(e) =>
               {
-              if (e.target.value === 'scheduled' && !publishedAt) setPublishedAt(tomorrowLocalInput());
+              if (e.target.value === 'scheduled' && !publishedAt) setPublishedAt(isoToSiteInput(new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), settings.timezone));
               setStatus(
                 e.target.value as
                   | 'draft'
@@ -739,7 +739,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
             {status === 'scheduled' && (
               <div>
                 <label htmlFor="post-editor-publish-at-utc-local" className="block text-xs font-medium text-slate-300 mb-1">
-                  Publish At (UTC/Local)
+                  Publish at (site time zone{settings.timezone ? `: ${settings.timezone}` : ''})
                 </label>
                 <input id="post-editor-publish-at-utc-local"
                   type="datetime-local"

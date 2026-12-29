@@ -68,3 +68,16 @@ describe('timeZoneNames (U6: searchable time zone list)', () => {
     expect(isValidTimeZone('Rajkot')).toBe(false);
   });
 });
+
+describe('editor schedule input in the site time zone (task 60)', () => {
+  it('isoToSiteInput shows the stored time in the site zone, not the browser zone', async () => {
+    const { isoToSiteInput, siteInputToIso } = await import('../../src/shared/site-date');
+    expect(isoToSiteInput('2026-03-01T20:30:00.000Z', 'Asia/Kolkata')).toBe('2026-03-02T02:00');
+    expect(isoToSiteInput('2026-03-01T20:30:00.000Z', 'UTC')).toBe('2026-03-01T20:30');
+    expect(isoToSiteInput(null, 'Asia/Kolkata')).toBe('');
+    expect(isoToSiteInput('junk', 'Asia/Kolkata')).toBe('');
+    // Round trip: what the editor types is read in the site zone.
+    expect(siteInputToIso('2026-03-02T02:00', 'Asia/Kolkata')).toBe('2026-03-01T20:30:00.000Z');
+    expect(siteInputToIso('', 'Asia/Kolkata')).toBeNull();
+  });
+});
