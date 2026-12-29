@@ -117,6 +117,21 @@
           "type": "number",
           "default": 30
         },
+        "embedsClickToLoad": {
+          "description": "On (default): videos and maps in posts show a placeholder and load from the provider only when a visitor clicks, so no third-party request happens before that. A post or page can override this. Off loads embeds straight away.",
+          "type": "boolean",
+          "default": true
+        },
+        "webhookAutoDisableAfter": {
+          "description": "After this many deliveries in a row have used up every retry, the webhook is turned off and admins get a notice: 5, 10 (default), 20, or 0 to never turn it off automatically.",
+          "type": "number",
+          "default": 10
+        },
+        "aiMonthlyBudgetTokens": {
+          "description": "Cap on the built-in AI assistant tokens per calendar month. 0 (default) means no cap. When set, the assistant warns at 80% and stops at 100% until next month.",
+          "type": "number",
+          "default": 0
+        },
         "timezone": {
           "description": "IANA time zone name (for example Europe/Berlin or Asia/Kolkata) used for scheduling and dates.",
           "type": "string",

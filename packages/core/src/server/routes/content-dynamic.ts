@@ -129,6 +129,8 @@ const PostFieldsSchema = z.object({
     .optional()
     .nullable(),
   isSticky: z.boolean().optional(),
+  /** Embed click-to-load override for this post/page; null (default) follows the global setting. */
+  embedsClickToLoad: z.boolean().optional().nullable(),
   status: STATUS.optional(),
   visibility: z.enum(['public', 'members', 'password']).optional(),
   /** Needed when visibility is `password` and no password is set yet; `null` clears it. */
@@ -417,6 +419,7 @@ export function contentDynamicRouter(): Router {
           contentBlocks: summaryOnly ? sql<string>`'[]'` : posts.contentBlocks,
           parentId: posts.parentId,
           isSticky: posts.isSticky,
+          embedsClickToLoad: posts.embedsClickToLoad,
           status: posts.status,
           visibility: posts.visibility,
           seoTitle: posts.seoTitle,
@@ -453,6 +456,7 @@ export function contentDynamicRouter(): Router {
         contentBlocks: locked ? [] : (JSON.parse(row.contentBlocks) as unknown[]),
         parentId: row.parentId,
         isSticky: row.isSticky,
+        embedsClickToLoad: row.embedsClickToLoad ?? null,
         status: row.status,
         visibility: row.visibility,
         author: { id: row.authorId, displayName: row.authorName },
@@ -616,6 +620,7 @@ export function contentDynamicRouter(): Router {
           featuredImageId: input.featuredImageId ?? null,
           parentId: input.parentId ?? null,
           isSticky: input.isSticky ?? false,
+          embedsClickToLoad: input.embedsClickToLoad ?? null,
           authorId: req.userSession!.user.id,
           status: input.status,
           visibility: input.visibility ?? 'public',
@@ -676,6 +681,7 @@ export function contentDynamicRouter(): Router {
           contentBlocks: input.contentBlocks,
           parentId: input.parentId ?? null,
           isSticky: input.isSticky ?? false,
+          embedsClickToLoad: input.embedsClickToLoad ?? null,
           status: input.status,
           publishedAt,
           createdAt: nowIso,
@@ -718,6 +724,7 @@ export function contentDynamicRouter(): Router {
           contentBlocks: posts.contentBlocks,
           parentId: posts.parentId,
           isSticky: posts.isSticky,
+          embedsClickToLoad: posts.embedsClickToLoad,
           status: posts.status,
           visibility: posts.visibility,
           seoTitle: posts.seoTitle,
@@ -824,6 +831,7 @@ export function contentDynamicRouter(): Router {
           contentBlocks: finalContentBlocks,
           parentId: row.parentId,
           isSticky: row.isSticky,
+          embedsClickToLoad: row.embedsClickToLoad ?? null,
           status: row.status,
           visibility: row.visibility,
           seoTitle: row.seoTitle,
@@ -1022,6 +1030,7 @@ export function contentDynamicRouter(): Router {
     if (input.featuredImageId !== undefined) updateValues.featuredImageId = input.featuredImageId;
     if (input.parentId !== undefined) updateValues.parentId = input.parentId;
     if (input.isSticky !== undefined) updateValues.isSticky = input.isSticky;
+    if (input.embedsClickToLoad !== undefined) updateValues.embedsClickToLoad = input.embedsClickToLoad;
     if (input.publishedAt !== undefined) updateValues.publishedAt = input.publishedAt;
     if (input.seoTitle !== undefined) updateValues.seoTitle = input.seoTitle;
     if (input.seoDescription !== undefined) updateValues.seoDescription = input.seoDescription;

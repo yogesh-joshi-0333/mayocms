@@ -1,5 +1,6 @@
 import { checkJsonSize, MAX_JSON_DEPTH } from '../shared/json-size.js';
 import { sanitizeHref } from './tiptap-html.js';
+import { normalizeEmbedUrl } from './embeds.js';
 
 export { checkJsonSize, MAX_JSON_DEPTH, type JsonSizeCheck } from '../shared/json-size.js';
 
@@ -21,6 +22,7 @@ const ALLOWED_BLOCK_TYPES = new Set([
   'callout',
   'gallery',
   'form',
+  'embed',
   'columns',
   'button',
   'rawHtml',
@@ -194,6 +196,12 @@ function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }
         attrs.images.some((img) => !isRecord(img) || typeof img.url !== 'string' || !isSafeUrl(img.url) || !isOptionalString(img.alt))
       ) {
         return { valid: false, message: 'Gallery images must be an array of { url: string, alt?: string }.' };
+      }
+    }
+
+    if (node.type === 'embed') {
+      if (!isOptionalString(attrs?.title) || typeof attrs?.url !== 'string' || !normalizeEmbedUrl(attrs.url)) {
+        return { valid: false, message: 'Embed block needs a YouTube, Vimeo, Google Maps or OpenStreetMap https URL.' };
       }
     }
 

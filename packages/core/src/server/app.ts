@@ -15,6 +15,7 @@ import { auditActions } from './middleware/audit-actions.js';
 import { createRateLimiter } from './middleware/rate-limit.js';
 import { robotsTxt } from '../shared/seo.js';
 import { areAiCrawlersAllowed, isIndexingAllowed } from './services/content/search-visibility.js';
+import { EMBED_FRAME_SOURCES } from './services/content/embeds.js';
 import { fireHook } from './services/plugins/core-hooks.js';
 import { ensurePaymentPermission, startPaymentDelivery } from './services/payments/payment-service.js';
 import { servePluginAsset } from './services/plugins/plugin-assets.js';
@@ -150,6 +151,10 @@ export async function createApp(config: AppConfig): Promise<Express> {
           connectSrc: ["'self'"],
           fontSrc: ["'self'"],
           objectSrc: ["'none'"],
+          // 'self' stays: the Customise preview frames this same site (before embeds
+          // it came from default-src). Embed blocks add only the allow-listed
+          // providers (embeds.ts); click-to-load is the default.
+          frameSrc: ["'self'", ...EMBED_FRAME_SOURCES],
           frameAncestors: ["'none'"],
           // Browsers send violation reports here (see the /csp-report route below).
           reportUri: ['/csp-report'],

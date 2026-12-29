@@ -1087,10 +1087,10 @@ export async function handleCustomThemeRequest(
     // Visual-editor layout (Theme Builder template or the post's own design) replaces the article.
     const layout = await resolveDesignLayout(post);
     if (layout) {
-      const body = layout.hasContentSlot ? blocksToHtml((await withFormsRendered(layout.contentBlocks)) as TipTapNode[]) : '';
+      const body = layout.hasContentSlot ? blocksToHtml((await withFormsRendered(layout.contentBlocks)) as TipTapNode[], { embedsClickToLoad: post.embedsClickToLoad !== false }) : '';
       return `<article class="mayo-designed">${layout.before}${body}${layout.after}</article>${after}`;
     }
-    return `<article>${title}${blocksToHtml(post.contentBlocks as TipTapNode[])}</article>${after}`;
+    return `<article>${title}${blocksToHtml(post.contentBlocks as TipTapNode[], { embedsClickToLoad: post.embedsClickToLoad !== false })}</article>${after}`;
   };
 
   const segments = req.path.split('/').filter(Boolean);
@@ -1198,6 +1198,8 @@ export async function handleCustomThemeRequest(
   const [slotHead, slotBodyStart, slotBodyEnd] = await Promise.all(
     (['head', 'body:start', 'body:end'] as const).map((slot) => renderSlot(slot, { path: req.path }))
   );
+  // Click-to-load embeds need the small parts script; only ship it on pages that have one.
+  const embedScript = contentHtml.includes('data-mayo-embed=') ? '<script src="/__mayo/parts.js" defer></script>' : '';
   const html = injectSlots(renderTemplateTokens(rawTpl, {
     siteTitle: escapeHtml(site.siteTitle),
     siteTagline: escapeHtml(site.siteTagline),
@@ -1207,7 +1209,7 @@ export async function handleCustomThemeRequest(
     postDate: postDate ? `<time datetime="${escapeHtml(postDate)}">${escapeHtml(formatSiteDate(postDate, site))}</time>` : '',
     navigation: navHtml,
     content: contentHtml,
-  }), slotHead + seoHead, slotBodyStart, slotBodyEnd);
+  }), slotHead + seoHead, slotBodyStart, slotBodyEnd + embedScript);
 
   res.status(status).type('text/html; charset=utf-8').send(html);
 }

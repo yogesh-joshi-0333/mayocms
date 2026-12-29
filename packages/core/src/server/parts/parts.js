@@ -119,6 +119,22 @@
     }
   });
 
+  // Click-to-load embeds: nothing third-party loads until the visitor clicks.
+  document.addEventListener('click', (e) => {
+    const button = e.target.closest?.('.mayo-embed-load');
+    const box = button?.closest('[data-mayo-embed]');
+    if (!box) return;
+    const frame = document.createElement('iframe');
+    frame.src = box.dataset.mayoEmbed;
+    frame.title = box.dataset.mayoEmbedTitle || 'Embedded content';
+    frame.loading = 'lazy';
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
+    frame.setAttribute('allow', 'accelerometer; autoplay; encrypted-media; picture-in-picture');
+    frame.allowFullscreen = true;
+    box.replaceChildren(frame);
+  });
+
   if (matchMedia('(max-width: 760px)').matches) for (const d of document.querySelectorAll('.mv details[open]')) d.open = false;
   const own = document.querySelector('[data-mayo-count]');
   if (own) badge(Number(own.dataset.mayoCount) || 0);

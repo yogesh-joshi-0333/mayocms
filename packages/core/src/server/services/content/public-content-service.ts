@@ -21,6 +21,7 @@ import { readUiTokens, type UiTokens } from '../../../shared/ui-tokens.js';
 import { getActivePreviewDraft } from '../themes/customizer-preview.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { stripAllTags } from './html-sanitizer.js';
+import { parseEmbedsClickToLoad, resolveEmbedsClickToLoad } from './embeds.js';
 import { sanitizeHref } from './tiptap-html.js';
 import { DEFAULT_DATE_FORMAT, isValidTimeZone } from '../../../shared/site-date.js';
 
@@ -108,6 +109,8 @@ export interface PublicPostDTO {
   /** Plugin pages only: checked canonical/product/breadcrumb SEO (shared/seo.ts), printed by the head. */
   seo?: PluginPageSeoData;
   visibility?: 'public' | 'members' | 'password';
+  /** Resolved embed behaviour for this post/page (global setting + per-post override). Default true. */
+  embedsClickToLoad?: boolean;
   /** Set by theme routing: true when a members-only body/fields were stripped for this viewer. */
   locked?: boolean;
   featuredImageUrl?: string | null;
@@ -127,6 +130,15 @@ function featuredImageOf(r: { featuredImageFileName: string | null; featuredImag
 /** The visibility a reader sees: anything unknown is public; `password` must survive so themes can lock the body. */
 export function toVisibility(v: string | null | undefined): 'public' | 'members' | 'password' {
   return v === 'members' || v === 'password' ? v : 'public';
+}
+
+/** Global embed click-to-load setting (default on); a post/page override wins over it. */
+async function globalEmbedsClickToLoad(db: ReturnType<typeof getDatabase>['db']): Promise<boolean> {
+  const { siteSettings } = schemaFor(db);
+  const row = await execGet(
+    db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'embeds_click_to_load'))
+  );
+  return parseEmbedsClickToLoad(row?.value);
 }
 
 function getDbPath(): string {
@@ -338,6 +350,7 @@ export async function getPublishedPostsByTerm(
         seoDescription: posts.seoDescription,
         ogImage: posts.ogImage,
         visibility: posts.visibility,
+        embedsClickToLoad: posts.embedsClickToLoad,
         authorName: users.displayName,
         featuredImageFileName: mediaAssets.fileName,
         featuredImageAlt: mediaAssets.altText,
@@ -363,6 +376,7 @@ export async function getPublishedPostsByTerm(
   );
 
   const fields = await customFieldsFor(rows);
+  const embedsGlobal = await globalEmbedsClickToLoad(db);
   const items = await Promise.all(
     rows.map(async (r) => ({
       id: r.id,
@@ -378,6 +392,7 @@ export async function getPublishedPostsByTerm(
       seoDescription: r.seoDescription,
       ...featuredImageOf(r),
       visibility: toVisibility(r.visibility),
+    embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, r.embedsClickToLoad ?? null),
       customFields: fields.get(r.id) ?? {},
     }))
   );
@@ -414,6 +429,7 @@ export async function getPublishedPostsByAuthor(
         seoDescription: posts.seoDescription,
         ogImage: posts.ogImage,
         visibility: posts.visibility,
+        embedsClickToLoad: posts.embedsClickToLoad,
         authorName: users.displayName,
         featuredImageFileName: mediaAssets.fileName,
         featuredImageAlt: mediaAssets.altText,
@@ -436,6 +452,7 @@ export async function getPublishedPostsByAuthor(
       .offset(options.offset ?? 0)
   );
   const fields = await customFieldsFor(rows);
+  const embedsGlobal = await globalEmbedsClickToLoad(db);
   const items = rows.map((r) => ({
     id: r.id,
     postTypeSlug: r.postTypeSlug,
@@ -450,6 +467,7 @@ export async function getPublishedPostsByAuthor(
     seoDescription: r.seoDescription,
     ...featuredImageOf(r),
     visibility: toVisibility(r.visibility),
+      embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, r.embedsClickToLoad ?? null),
     customFields: fields.get(r.id) ?? {},
   }));
   return { author: { username: userRow.username, name: userRow.displayName || userRow.username }, items };
@@ -507,6 +525,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
           updatedAt: posts.updatedAt,
           seoTitle: posts.seoTitle,
           seoDescription: posts.seoDescription,
+          embedsClickToLoad: posts.embedsClickToLoad,
           authorName: users.displayName,
         featuredImageFileName: mediaAssets.fileName,
         featuredImageAlt: mediaAssets.altText,
@@ -519,6 +538,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         .where(and(eq(posts.status, 'published'), eq(posts.visibility, 'public'), inArray(posts.id, hitIds), inLocale))
     );
 
+    const embedsGlobal = await globalEmbedsClickToLoad(db);
     const byId = new Map(rows.map((r) => [r.id, r]));
     return hitIds
       .map((id) => byId.get(id))
@@ -536,6 +556,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         seoTitle: r.seoTitle,
         seoDescription: r.seoDescription,
         ...featuredImageOf(r),
+        embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, r.embedsClickToLoad ?? null),
         customFields: {},
       }));
   }
@@ -557,6 +578,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         seoDescription: posts.seoDescription,
         ogImage: posts.ogImage,
         visibility: posts.visibility,
+        embedsClickToLoad: posts.embedsClickToLoad,
         authorName: users.displayName,
         featuredImageFileName: mediaAssets.fileName,
         featuredImageAlt: mediaAssets.altText,
@@ -579,6 +601,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
   );
 
   const fields = await customFieldsFor(rows);
+  const embedsGlobal = await globalEmbedsClickToLoad(db);
   return Promise.all(
     rows.map(async (r) => ({
       id: r.id,
@@ -594,6 +617,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
       seoDescription: r.seoDescription,
       ...featuredImageOf(r),
       visibility: toVisibility(r.visibility),
+      embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, r.embedsClickToLoad ?? null),
       customFields: fields.get(r.id) ?? {},
     }))
   );
@@ -752,6 +776,7 @@ export async function getPublishedPosts(
         seoDescription: posts.seoDescription,
         ogImage: posts.ogImage,
         visibility: posts.visibility,
+        embedsClickToLoad: posts.embedsClickToLoad,
         authorName: users.displayName,
         featuredImageFileName: mediaAssets.fileName,
         featuredImageAlt: mediaAssets.altText,
@@ -768,6 +793,7 @@ export async function getPublishedPosts(
   );
 
   const fields = await customFieldsFor(rows);
+  const embedsGlobal = await globalEmbedsClickToLoad(db);
   return Promise.all(
     rows.map(async (r) => ({
       id: r.id,
@@ -783,6 +809,7 @@ export async function getPublishedPosts(
       seoDescription: r.seoDescription,
       ...featuredImageOf(r),
       visibility: toVisibility(r.visibility),
+      embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, r.embedsClickToLoad ?? null),
       customFields: fields.get(r.id) ?? {},
     }))
   );
@@ -806,6 +833,7 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
         seoDescription: posts.seoDescription,
         ogImage: posts.ogImage,
         visibility: posts.visibility,
+        embedsClickToLoad: posts.embedsClickToLoad,
         featuredImageFileName: mediaAssets.fileName,
         featuredImageAlt: mediaAssets.altText,
         featuredImageWidth: mediaAssets.width,
@@ -819,6 +847,7 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
   );
 
   if (!row) return null;
+  const embedsGlobal = await globalEmbedsClickToLoad(db);
 
   return {
     id: row.id,
@@ -834,6 +863,7 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
     seoDescription: row.seoDescription,
     ogImage: row.ogImage ?? null,
     visibility: toVisibility(row.visibility),
+    embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, row.embedsClickToLoad ?? null),
     ...featuredImageOf(row),
     customFields: (await customFieldsFor([row])).get(row.id) ?? {},
   };

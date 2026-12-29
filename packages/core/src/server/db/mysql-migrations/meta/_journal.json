@@ -92,6 +92,13 @@
       "when": 1798848000000,
       "tag": "0012_not_found_log",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798934400000,
+      "tag": "0013_embeds_click_to_load",
+      "breakpoints": true
     }
   ]
 }

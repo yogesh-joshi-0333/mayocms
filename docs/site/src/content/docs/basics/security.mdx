@@ -50,10 +50,14 @@ See [Users and roles](/docs/basics/users-and-roles/).
 
 ## Uploads
 
-- Files are checked by their content, not their name or the type the browser claims. Accepted: JPEG, PNG, WebP, GIF, AVIF, PDF, MP3 and M4A. SVG is refused, because an SVG can carry script.
+- Files are checked by their content, not their name or the type the browser claims. Accepted: JPEG, PNG, WebP, GIF, AVIF, SVG, PDF, MP3 and M4A. SVG is accepted sanitized-only: it is rebuilt from an allow-list, so script, event handlers and external references never survive, and it is served with a sandbox content-security policy.
 - Picture originals are re-encoded without camera metadata (EXIF, including GPS position); GIF and WebP keep their animation. Audio files are stored as uploaded, so MP3/M4A tags (title, artist, cover) stay in the file — remove anything private before uploading.
 - PDFs with active content (JavaScript, launch actions, embedded files, XFA forms and similar) or data appended after the end marker are refused, unless the server sets `MAYO_ALLOW_PDF_ACTIONS=1`.
 - Uploaded files are served with `X-Content-Type-Options: nosniff`; images also carry a sandbox content-security policy, and PDFs open inline in the browser viewer. When uploads live in S3-compatible storage instead, those headers are the storage provider's to set.
+
+## Embeds
+
+- Video and map embeds (YouTube, Vimeo, Google Maps, OpenStreetMap) load only after a visitor clicks, by default: no third-party request happens before the click. Change it in Settings → Privacy, or override it for one post or page in its editor. Only those providers can be framed (the content-security policy lists the same hosts).
 
 ## Rate limits
 

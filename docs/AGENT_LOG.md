@@ -4444,3 +4444,60 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Tests: unit mapping for public/members/paid/tiers/missing and an
   integration check of the stored `visibility` for public/members/paid Ghost
   posts, both written fail-first.
+## 2026-12-29 — Owner settings defaults (embeds, webhooks, AI budget, SVG)
+
+- Owner-approved defaults implemented as site settings (registry + schema +
+  API + admin, catalogue docs regenerated): `embeds_click_to_load` ON
+  (Settings → Privacy) with a per-post/page override (`posts.embeds_click_to_load`,
+  migrations 0027/0017/0013, editor select, `embedsClickToLoad` in the content
+  API); `webhook_auto_disable_after` 10 (options 5/10/20/0=never, Writing tab);
+  `ai_monthly_budget_tokens` 0 = no cap (Writing tab).
+- New `embed` block (editor slash menu, validator, renderer): YouTube/Vimeo/
+  Google Maps/OpenStreetMap https URLs only, watch/share URLs normalised to
+  privacy embed URLs, CSP `frame-src` lists the same hosts. Click-to-load
+  ships a placeholder (button + link, `parts.js` swaps in the sandboxed
+  iframe); off renders the sandboxed lazy iframe directly. Default theme,
+  HTML themes and `renderContent()` all honour the resolved setting
+  (single-post and list DTOs alike);
+  `renderEmbedBlock` is exported for themes that render blocks themselves.
+- Webhook auto-disable now reads the setting (was hardcoded 5), and on the
+  active→off transition posts an admin notice (settings:manage) and writes a
+  `webhook.auto_disabled` audit entry. Already-off webhooks get no repeat notice.
+- AI budget: assistant usage is tracked per calendar month in
+  `mayo_ai_settings` (`usage:YYYY-MM`, provider-reported tokens, text estimate
+  when a provider reports none). With a cap set, the chat result and
+  `GET /ai/assistant/settings` report `aiBudget`/`budget` (warn at 80%), and a
+  used-up month refuses before the provider call (429 `AI_BUDGET_EXCEEDED`).
+- SVG uploads are accepted sanitized-only (DP-H1): rebuilt from an
+  element/attribute allow-list (`svg-sanitizer.ts`; script, foreignObject,
+  animation, handlers, external refs and unsafe styles stripped; links
+  unwrapped; DOCTYPE entities and >512 KB refused), stored as `.svg` with
+  width/height, served nosniff + sandbox CSP. An SVG under a raster name is
+  still refused (415).
+- Deleted post = 404 verified (trash and permanent delete both 404, never
+  410; 410 remains only for an explicit redirect rule).
+- Review fixes: CSP `frame-src` keeps `'self'` ahead of the embed hosts (the
+  Customise preview frames this same site; it previously came from
+  `default-src`), and the SVG sanitizer keeps `xmlns:xlink` in canonical form
+  whenever it keeps an `xlink:href`, declaring it on the root when the upload
+  omitted it (an undeclared prefix is invalid XML). Both covered by
+  fail-first tests.
+- Tests: `tests/unit/owner-settings.test.ts` (13) and
+  `tests/integration/owner-settings.test.ts` (7) new; media-safety and
+  webhooks suites updated to the new defaults. Build, lint (0 errors) and
+  typecheck green; settings catalogue regenerated; OpenAPI regenerated with
+  no diff (settings fields are not enumerated there).
+- Not verified: real-browser click behaviour of the placeholder, PostgreSQL/
+  MySQL migration runs (SQL mirrors the post-passwords pattern), S3-served SVG
+  headers (storage provider's job, as with other images).
+
+## 2026-12-29 — Rebase onto #553 + AI usage atomicity (N1)
+
+- `batch/owner-settings` rebased onto main `dc9e76e3` (#553); only conflict
+  was this log (both sides kept). Migration numbers 0027/0017/0013 are still
+  next in sequence.
+- N1: `recordAiUsage` read + delete + insert now runs inside
+  `inTransaction`, so concurrent calls cannot interleave (lost increments /
+  UNIQUE-constraint failures) and a crash mid-write cannot wipe the month.
+  New unit test records 100+50+25 concurrently and expects 175 (failed
+  before the fix with a UNIQUE-constraint error).
