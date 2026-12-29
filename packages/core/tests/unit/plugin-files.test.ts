@@ -62,7 +62,7 @@ describe('R2.3 protected downloads (files:private)', () => {
     const now = 1_000_000;
     const { token, expiresAt } = await createDownloadToken(db, 'shop', 'ebook.pdf', { ttlSeconds: 60, filename: 'My-Book.pdf' }, now);
     expect(expiresAt).toBe(now + 60_000);
-    expect(await verifyDownloadToken(db, token, now + 59_000)).toEqual({ plugin: 'shop', name: 'ebook.pdf', filename: 'My-Book.pdf', expiresAt });
+    expect(await verifyDownloadToken(db, token, now + 59_000)).toEqual({ plugin: 'shop', name: 'ebook.pdf', filename: 'My-Book.pdf', expiresAt, maxUses: null, tokenId: null });
     expect(await verifyDownloadToken(db, token, now + 60_000)).toBeNull();
     const [payload, sig] = token.split('.') as [string, string];
     const forged = Buffer.from(JSON.stringify({ p: 'shop', f: 'other.pdf', n: 'other.pdf', e: now + 60_000 })).toString('base64url');
@@ -102,6 +102,71 @@ describe('R2.3 protected downloads (files:private)', () => {
       expect((await fetch(`${base}/downloads/${missing}`)).status).toBe(404);
       allowed.clear();
       expect((await fetch(`${base}/downloads/${token}`)).status).toBe(404);
+    });
+
+    it('enforces maxUses: the link stops working after that many downloads (#100)', async () => {
+      putPluginFile('shop', 'ebook.pdf', b64('PDF!'), siteDir);
+      const { token } = await createDownloadToken(db, 'shop', 'ebook.pdf', { maxUses: 2 });
+      expect((await verifyDownloadToken(db, token))?.maxUses).toBe(2);
+      expect((await fetch(`${base}/downloads/${token}`)).status).toBe(200);
+      expect((await fetch(`${base}/downloads/${token}`)).status).toBe(200);
+      expect((await fetch(`${base}/downloads/${token}`)).status).toBe(404);
+      // A second link for the same file has its own count.
+      const { token: other } = await createDownloadToken(db, 'shop', 'ebook.pdf', { maxUses: 1 });
+      expect((await fetch(`${base}/downloads/${other}`)).status).toBe(200);
+      expect((await fetch(`${base}/downloads/${other}`)).status).toBe(404);
+    });
+
+    it('does not spend a use on a refused download (plugin off, file missing)', async () => {
+      putPluginFile('shop', 'ebook.pdf', b64('PDF!'), siteDir);
+      const { token } = await createDownloadToken(db, 'shop', 'ebook.pdf', { maxUses: 1 });
+      allowed.clear();
+      expect((await fetch(`${base}/downloads/${token}`)).status).toBe(404);
+      allowed.add('shop');
+      expect((await fetch(`${base}/downloads/${token}`)).status).toBe(200);
+      expect((await fetch(`${base}/downloads/${token}`)).status).toBe(404);
+    });
+
+    it('spends a use only on a full GET: HEAD and Range do not count (#100)', async () => {
+      putPluginFile('shop', 'ebook.pdf', b64('PDF!'), siteDir);
+      const { token } = await createDownloadToken(db, 'shop', 'ebook.pdf', { maxUses: 1 });
+      const head = await fetch(`${base}/downloads/${token}`, { method: 'HEAD' });
+      expect(head.status).toBe(200);
+      expect(head.headers.get('content-length')).toBe('4');
+      expect(await head.text()).toBe('');
+      // A Range request is refused without the file, so it cannot bypass the limit either.
+      const range = await fetch(`${base}/downloads/${token}`, { headers: { range: 'bytes=0-1' } });
+      expect(range.status).toBe(416);
+      expect(range.headers.get('content-range')).toBe('bytes */4');
+      expect(await range.text()).not.toContain('PDF!');
+      // Neither spent the one use: the full GET still works, and only once.
+      const get = await fetch(`${base}/downloads/${token}`);
+      expect(get.status).toBe(200);
+      expect(await get.text()).toBe('PDF!');
+      expect((await fetch(`${base}/downloads/${token}`)).status).toBe(404);
+      // Once spent, HEAD and Range get the same 404 as GET.
+      expect((await fetch(`${base}/downloads/${token}`, { method: 'HEAD' })).status).toBe(404);
+      expect((await fetch(`${base}/downloads/${token}`, { headers: { range: 'bytes=0-1' } })).status).toBe(404);
+    });
+
+    it('serves an unlimited link in full when a Range header is sent (#100)', async () => {
+      putPluginFile('shop', 'ebook.pdf', b64('PDF!'), siteDir);
+      const { token } = await createDownloadToken(db, 'shop', 'ebook.pdf');
+      // Resume / download-manager probes must not break links without a use
+      // limit: as before maxUses, the whole file is served with a 200.
+      const range = await fetch(`${base}/downloads/${token}`, { headers: { range: 'bytes=2-' } });
+      expect(range.status).toBe(200);
+      expect(range.headers.get('content-length')).toBe('4');
+      expect(await range.text()).toBe('PDF!');
+      const again = await fetch(`${base}/downloads/${token}`, { headers: { range: 'bytes=0-1' } });
+      expect(again.status).toBe(200);
+      expect(await again.text()).toBe('PDF!');
+    });
+
+    it('refuses a maxUses outside 1..1000', async () => {
+      for (const maxUses of [0, -1, 1.5, 1001, '2']) {
+        await expect(createDownloadToken(db, 'shop', 'ebook.pdf', { maxUses })).rejects.toThrow(/maxUses/);
+      }
     });
   });
 });

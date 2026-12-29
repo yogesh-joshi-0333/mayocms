@@ -99,6 +99,7 @@ Only the plugin that created the order receives these (see [Payments](/docs/guid
 | `pre_comment_approved` | Status of a new comment: `pending`, `approved` or `spam` | Runs before the comment is saved. Context `{ postId, authorName, content, parentId, userId }` (no email or IP). Any other value keeps Mayo's choice. A spam comment sends no mail and the sender sees "awaiting moderation" |
 | `email_html` | HTML part of an outgoing email | Context `{ subject }`, never the recipient. For a site-wide email look (header, footer). Sanitised with the email allowlist; an empty or non-text result keeps the original. Plain-text emails and the plain-text twin are not changed |
 | `privacy_export_data` | Object | Context `{ email, userId }`. Add what your plugin holds about the person being exported; return the object with your key added. The approval screen says the email is shared |
+| `sitemap_urls` | `[{ path, lastmod?, image? }]` | Add your pages (for example products) to `/sitemap.xml`; append to the value you received. Same-site paths only (Mayo's own paths are refused), `image` is `/uploads/…` or an https address; entries are checked, de-duplicated and capped at 10,000 |
 
 To add something to the page head or footer, prefer [page slots](/docs/plugins/pages-and-shortcodes/#page-slots): they also work in HTML template themes.
 

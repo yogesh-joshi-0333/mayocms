@@ -995,8 +995,8 @@ export async function activatePluginRuntime(
             if (method === 'files.list') return listPluginFiles(slug);
             if (method === 'files.signedUrl') {
               const o = (args.options ?? {}) as Record<string, unknown>;
-              const { token, expiresAt } = await createDownloadToken(db, slug, args.name, { ttlSeconds: o.ttlSeconds, filename: o.filename });
               if (!resolvePluginFile(slug, args.name)) throw new Error('files.signedUrl: no such file.');
+              const { token, expiresAt } = await createDownloadToken(db, slug, args.name, { ttlSeconds: o.ttlSeconds, filename: o.filename, maxUses: o.maxUses });
               return { url: `/api/v1/downloads/${token}`, expiresAt: new Date(expiresAt).toISOString() };
             }
             throw new Error(`Unknown method ${method}`);

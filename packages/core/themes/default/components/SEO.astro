@@ -24,6 +24,8 @@ interface Props {
   /** Previous / next page of a paged list. */
   prev?: string;
   next?: string;
+  /** Product JSON-LD core built from a plugin page's plain fields. */
+  productJsonLd?: Record<string, unknown>;
 }
 
 const {
@@ -42,6 +44,7 @@ const {
   breadcrumbs = [],
   prev,
   next,
+  productJsonLd,
 } = Astro.props;
 const breadcrumbLd = buildBreadcrumbJsonLd(breadcrumbs);
 
@@ -102,3 +105,4 @@ const jsonLd = buildJsonLd({
 
 <script type="application/ld+json" set:html={jsonLdScript(jsonLd)} />
 {breadcrumbLd && <script type="application/ld+json" set:html={jsonLdScript(breadcrumbLd)} />}
+{productJsonLd && <script type="application/ld+json" set:html={jsonLdScript(productJsonLd)} />}
