@@ -66,6 +66,7 @@ Which WordPress hooks Mayo has, under which name, and what is planned. Mayo keep
 | `profile_update` | `profile_update` | ✅ |
 | `set_user_role` | `set_user_role` | ✅ |
 | `delete_user` | `delete_user` | ✅ |
+| — | `privacy_erase` (`{ email, userId }`, awaited; delete what your plugin holds about the erased person) + `privacy_export_data` (filter; add your plugin's data to a personal-data export) | ✅ |
 | `wp_login` / `wp_logout` | same | ✅ |
 | `wp_login_failed` | `wp_login_failed` (`{ reason, ip }`) | ✅ |
 | `password_reset` | `password_reset` | ✅ |

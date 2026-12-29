@@ -94,6 +94,7 @@ export function permissionSetsMatch(granted: string[], declared: string[]): bool
 export function describePermissionPlainEnglish(perm: string): string {
   if (perm.startsWith('hooks:')) {
     const hook = perm.slice(6);
+    if (hook === 'privacy_erase' || hook === 'privacy_export_data') return 'Be told a person\'s email address when their data is exported or erased, so the plugin can hand over or delete what it holds (personal data)';
     if (hook === 'form_submitted') return 'Receive every form submission, including what visitors typed (personal data)';
     if (hook === 'wp_login_failed') return 'Be told about failed sign-ins (with the IP address)';
     if (hook === 'user_register') return 'Be told about every new user, including their email address (personal data)';

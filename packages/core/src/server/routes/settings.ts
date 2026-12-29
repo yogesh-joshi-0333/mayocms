@@ -83,6 +83,8 @@ export function settingsRouter(): Router {
         commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
         commentModeration: (map.comment_moderation ?? 'true') === 'true',
         revisionsPerPost: parseRevisionsPerPost(map.revisions_per_post),
+        aiCrawlersAllowed: (map.ai_crawlers_allowed ?? 'true') === 'true',
+        formSubmissionRetentionDays: Math.max(0, Number.parseInt(map.form_submission_retention_days ?? '0', 10) || 0),
         timezone: map.timezone ?? 'UTC',
         dateFormat: map.date_format ?? 'YYYY-MM-DD',
       },
@@ -150,6 +152,8 @@ export function settingsRouter(): Router {
     if (data.commentsEnabled !== undefined) pairs.push(['comments_enabled', String(data.commentsEnabled), true]);
     if (data.commentModeration !== undefined) pairs.push(['comment_moderation', String(data.commentModeration), false]);
     if (data.revisionsPerPost !== undefined) pairs.push(['revisions_per_post', String(data.revisionsPerPost), false]);
+    if (data.aiCrawlersAllowed !== undefined) pairs.push(['ai_crawlers_allowed', String(data.aiCrawlersAllowed), false]);
+    if (data.formSubmissionRetentionDays !== undefined) pairs.push(['form_submission_retention_days', String(data.formSubmissionRetentionDays), false]);
     if (data.timezone !== undefined) pairs.push(['timezone', data.timezone, true]);
     if (data.dateFormat !== undefined) pairs.push(['date_format', data.dateFormat, true]);
 

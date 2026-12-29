@@ -10,7 +10,7 @@ import { getDatabase, schemaFor } from '../../db/client.js';
 import { execGet } from '../../db/async-adapter.js';
 
 const CACHE_MS = 5_000;
-let cached: { allowed: boolean; at: number } | null = null;
+let cached: { allowed: boolean; aiCrawlers: boolean; at: number } | null = null;
 
 /** Forget the remembered value; called when settings are saved. */
 export function resetIndexingCache(): void {
@@ -18,17 +18,29 @@ export function resetIndexingCache(): void {
 }
 
 /** True unless an admin switched indexing off. A site that cannot be read yet counts as allowed. */
-export async function isIndexingAllowed(): Promise<boolean> {
-  if (cached && Date.now() - cached.at < CACHE_MS) return cached.allowed;
+async function readVisibility(): Promise<{ allowed: boolean; aiCrawlers: boolean }> {
+  if (cached && Date.now() - cached.at < CACHE_MS) return cached;
   let allowed = true;
+  let aiCrawlers = true;
   try {
     const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
     const { siteSettings } = schemaFor(db);
-    const row = await execGet(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'blog_public')));
-    allowed = row?.value !== 'false';
+    const read = async (key: string) =>
+      (await execGet(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, key))))?.value;
+    allowed = (await read('blog_public')) !== 'false';
+    aiCrawlers = (await read('ai_crawlers_allowed')) !== 'false';
   } catch {
     // not installed yet, or the database is not reachable: do not hide a site because of that
   }
-  cached = { allowed, at: Date.now() };
-  return allowed;
+  cached = { allowed, aiCrawlers, at: Date.now() };
+  return cached;
+}
+
+export async function isIndexingAllowed(): Promise<boolean> {
+  return (await readVisibility()).allowed;
+}
+
+/** True unless an admin turned AI crawlers away in Settings (task 128). */
+export async function areAiCrawlersAllowed(): Promise<boolean> {
+  return (await readVisibility()).aiCrawlers;
 }

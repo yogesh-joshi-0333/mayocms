@@ -102,6 +102,16 @@
           "type": "number",
           "default": 50
         },
+        "aiCrawlersAllowed": {
+          "description": "Off adds stay-out rules for AI crawlers (GPTBot, ClaudeBot and similar) to robots.txt; a request well-behaved crawlers obey, not a lock.",
+          "type": "boolean",
+          "default": true
+        },
+        "formSubmissionRetentionDays": {
+          "description": "Form submissions older than this many days are deleted by a daily sweep; 0 keeps them forever (at most 3650).",
+          "type": "number",
+          "default": 0
+        },
         "timezone": {
           "description": "IANA time zone name (for example Europe/Berlin or Asia/Kolkata) used for scheduling and dates.",
           "type": "string",

@@ -17,7 +17,7 @@ import { getSessionCookieName, hashSessionToken } from '../services/auth/auth-se
 import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
 import { ensureAuditPermission } from '../services/audit/audit-log-service.js';
 import { permissions, rolePermissions, roles, siteSettings, users } from '../db/schema.js';
-import { requirePermission } from '../middleware/auth.js';
+import { requirePermission, requireSuperAdmin } from '../middleware/auth.js';
 import {
   canAssignRole,
   canEditRole,
@@ -35,6 +35,7 @@ import { deleteMemberLevels } from '../services/plugins/plugin-members.js';
 import { getSiteDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
 import { plainValidationMessage } from '../http/validation-message.js';
+import { erasePersonalData, exportPersonalData, PrivacyError } from '../services/privacy/personal-data.js';
 
 const InviteUserSchema = z.object({
   email: z.string().trim().email(),
@@ -479,6 +480,71 @@ export function usersRouter(): Router {
       data: { items, total: Number(totalRow?.total ?? 0), page, perPage },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
+  });
+
+  /**
+   * POST /api/v1/users/privacy/export { email }
+   * Everything the site holds about one person, as JSON (tasks 126/127). Audited.
+   */
+  router.post('/privacy/export', requirePermission('users:manage'), async (req: Request, res: Response) => {
+    const parsed = z.object({ email: z.string().trim().max(254).email() }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Give the email address of the person.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    // Same target-rank rule as editing an account: exporting a stronger
+    // account's personal data needs at least that account's rank.
+    const target = await execGet(
+      db.select({ roleId: users.roleId }).from(users)
+        .where(sql`lower(${users.email}) = ${parsed.data.email.toLowerCase()}`),
+    );
+    if (target && req.userSession?.user) {
+      const targetCheck = await canModifyTargetUser(db, req.userSession.user, target.roleId);
+      if (!targetCheck.ok) {
+        res.status(targetCheck.status ?? 403).json({
+          success: false,
+          error: {
+            code: targetCheck.code ?? 'PRIVILEGE_ESCALATION',
+            message: 'You cannot export the personal data of an account whose role has permissions you do not hold.',
+            httpStatus: targetCheck.status ?? 403,
+          },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+    }
+    const data = await exportPersonalData(db, parsed.data.email, req.userSession?.user.id ?? null);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Disposition', 'attachment; filename="personal-data.json"');
+    res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  /**
+   * POST /api/v1/users/privacy/erase { email, confirm: true }
+   * Super-admin only (export stays users:manage): erasing is irreversible and reaches
+   * accounts, comments, form submissions and plugin data. Anonymises the account and
+   * comments, deletes form submissions holding that exact address, revokes sessions
+   * and credentials, and tells plugins to erase what they hold. Audited.
+   */
+  router.post('/privacy/erase', requirePermission('users:manage'), requireSuperAdmin('Only a super-admin can erase a person. Ask a super-admin, or use the server command line.'), async (req: Request, res: Response) => {
+    const parsed = z.object({ email: z.string().trim().max(254).email(), confirm: z.literal(true) }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Give the email address and confirm: true. Erasing cannot be undone.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    try {
+      const data = await erasePersonalData(db, parsed.data.email, { actorId: req.userSession?.user.id ?? null });
+      publicRouteCache.invalidateAll();
+      res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      if (err instanceof PrivacyError) {
+        res.status(err.httpStatus).json({ success: false, error: { code: err.code, message: err.message, httpStatus: err.httpStatus }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+        return;
+      }
+      throw err;
+    }
   });
 
   /**

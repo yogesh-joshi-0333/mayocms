@@ -68,10 +68,19 @@ export function jsonLdScript(data: Record<string, unknown>): string {
  * robots.txt: crawl the public site, stay out of the admin, the API and the setup wizard, point to the sitemap.
  * With indexing switched off in the settings, everything is disallowed and there is no sitemap to offer.
  */
-export function robotsTxt(siteUrl: string, allowIndexing = true): string {
+/** Known AI training/answer crawlers an owner can turn away in Settings (task 128). */
+export const AI_CRAWLERS = ['GPTBot', 'ChatGPT-User', 'ClaudeBot', 'anthropic-ai', 'CCBot', 'Google-Extended', 'PerplexityBot', 'Bytespider', 'meta-externalagent'];
+
+export function robotsTxt(siteUrl: string, allowIndexing = true, aiCrawlersAllowed = true): string {
   if (!allowIndexing) return ['User-agent: *', 'Disallow: /', ''].join('\n');
   const base = siteUrl.trim().replace(/\/+$/, '');
-  return ['User-agent: *', 'Allow: /', 'Disallow: /admin', 'Disallow: /api/', 'Disallow: /setup', 'Disallow: /search', '', `Sitemap: ${base}/sitemap.xml`, ''].join('\n');
+  const lines = ['User-agent: *', 'Allow: /', 'Disallow: /admin', 'Disallow: /api/', 'Disallow: /setup', 'Disallow: /search', ''];
+  if (!aiCrawlersAllowed) {
+    // A request, not a lock: well-behaved crawlers obey it, members-only pages are never listed either way.
+    for (const bot of AI_CRAWLERS) lines.push(`User-agent: ${bot}`, 'Disallow: /', '');
+  }
+  lines.push(`Sitemap: ${base}/sitemap.xml`, '');
+  return lines.join('\n');
 }
 
 /**

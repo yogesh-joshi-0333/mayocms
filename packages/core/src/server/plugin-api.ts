@@ -43,6 +43,8 @@ export interface MayoActionPayloads {
   profile_update: { userId: string; username: string; displayName: string; roleId: string; status: string };
   set_user_role: { userId: string; oldRole: string; newRole: string };
   delete_user: { userId: string; roleId: string };
+  /** Awaited: an admin erased this person; delete what your plugin holds about them. The approval screen says the email is shared. */
+  privacy_erase: { email: string; userId: string | null };
   password_reset: { userId: string };
   /** Never the password. */
   wp_login_failed: { reason: string; ip: string };
@@ -473,6 +475,8 @@ export interface MayoPluginContext {
     on(name: 'the_content', handler: (value: string | unknown[], context?: unknown) => string | unknown[] | Promise<string | unknown[]>, opts?: MayoHookOptions): void;
     /** Needs `hooks:wp_nav_menu_items`. The menu links (context `{ location }`); the result is checked (safe hrefs, one submenu level, max 50). */
     on(name: 'wp_nav_menu_items', handler: (value: MayoMenuItem[], context?: unknown) => MayoMenuItem[] | Promise<MayoMenuItem[]>, opts?: MayoHookOptions): void;
+    /** Needs `hooks:privacy_export_data`. Add what your plugin holds about the person being exported (context `{ email, userId }`); return the object with your key added. */
+    on(name: 'privacy_export_data', handler: (value: Record<string, unknown>, context?: { email: string; userId: string | null }) => Record<string, unknown> | Promise<Record<string, unknown>>, opts?: MayoHookOptions): void;
     /** Another plugin's filter (`<plugin-slug>/<name>`); needs `hooks:<plugin-slug>/<name>`. */
     on(name: `${string}/${string}`, handler: (value: unknown, context?: unknown) => unknown, opts?: MayoHookOptions): void;
     /** Remove one of your own handlers. */
