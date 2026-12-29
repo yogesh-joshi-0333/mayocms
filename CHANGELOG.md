@@ -39,6 +39,11 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - **Razorpay** as a second payment gateway (hosted Payment Links, signed webhooks, refunds); plugins use the same `ctx.payments` API
 
 ### Fixed
+- Erasing a person also takes their name out of editorial assignments, review comments and edit locks; the personal-data export lists their assignments and review comments
+- Public pages no longer read every stored autosave to find the site languages
+- The JSON export leaves out autosaves, edit locks, assignments and review comments, and plugins cannot read them as options
+- Background jobs: with several workers on MySQL or MariaDB, a worker that loses a job to another one takes the next job instead of stopping early
+- Admin: the Sign Out button is no longer cut off on a phone
 - Forms of signed-in visitors and the cookie notice were refused with 403 (`Referrer-Policy` is now `same-origin`)
 
 ## [0.1.0] - 2026-12-13

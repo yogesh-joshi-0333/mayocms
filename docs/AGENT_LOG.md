@@ -4444,3 +4444,29 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Tests: unit mapping for public/members/paid/tiers/missing and an
   integration check of the stored `visibility` for public/members/paid Ghost
   posts, both written fail-first.
+
+## 2026-12-30: privacy erase, settings reads, export and job queue fixes
+
+- Erase: a person's name stayed in editorial assignments, review comments and
+  edit locks. `anonymiseLifecycleUser` now replaces it in the same transaction,
+  and the personal-data export lists assignments and review comments.
+- Settings table: autosaves live in `site_settings`, and the site-language
+  lookup on public pages read the whole table (0.65 ms normally, 64 ms with
+  1,600 autosaves of 20 KB, SQLite). It now reads its two keys; the design
+  template list and the plugin content-type owner lookup read only their rows.
+- Export: autosave, lock, scheduled-change, assignment and review keys are
+  treated as secret settings (not exported, not readable by plugins).
+- Jobs: on MySQL/MariaDB a worker that lost the race for a job stopped as if
+  the queue was empty. It now tries the next job. This was the cause of the
+  `jobs-v2` bounded-concurrency failures.
+- Plugins: `ctx.payments.listCurrencies()`.
+- Tests on Windows: `create-mayo` (no folder name with a colon) and
+  `wordpress-parity` (database closed before clean-up) and `backup-manifest`
+  (a junction, because a file link needs extra rights on Windows).
+- Admin: Sign Out is an icon with a label for screen readers below 640 px.
+- Verified by: the new tests fail without the fixes. Full suite on Windows
+  with SQLite: 2,681 passed and 1 failed (`backup-manifest`, repaired after the
+  run and passing). Lint, build and typecheck pass; header seen at 390 px. The job fix was
+  not run on MySQL or MariaDB here: the database jobs in CI cover it.
+- Open: plugin admin forms always answer "Saved." and plugin pages cannot
+  offer a file download.
