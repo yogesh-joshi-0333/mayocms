@@ -61,7 +61,7 @@ import { feedDocument, type FeedFormat, type FeedScope } from './services/conten
 import { getPublicSiteSettings } from './services/content/public-content-service.js';
 import { pluginPageOwner } from './services/plugins/plugin-pages.js';
 import { newVisitorValue, usesVisitor, visitorCookie, VISITOR_COOKIE } from './services/plugins/plugin-visitor.js';
-import { invalidateRedirectCache, isReservedPath, matchAndRecordRedirect } from './services/content/redirect-service.js';
+import { invalidateRedirectCache, isReservedPath, matchAndRecordRedirect, recordNotFound } from './services/content/redirect-service.js';
 import { ensureActiveThemeBuild, handleCustomThemeRequest } from './services/themes/theme-service.js';
 import { startThemeLiveReload } from './services/themes/live-reload.js';
 import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
@@ -631,6 +631,21 @@ export async function createApp(config: AppConfig): Promise<Express> {
     next();
   });
 
+  // The 404 log (#118): count public addresses that answer 404, for the redirect manager.
+  // Counts are buffered in memory and flushed periodically (see redirect-service), so an
+  // unauthenticated flood of 404s runs no database query per request.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if ((req.method === 'GET' || req.method === 'HEAD') && !isReservedPath(req.path)) {
+      res.once('finish', () => {
+        if (res.statusCode !== 404 || !isSystemInstalled(getSiteDir())) return;
+        recordNotFound(getDatabase().db, req.path).catch((err) =>
+          config.logger.warn({ err, path: req.path }, 'Failed to record a 404')
+        );
+      });
+    }
+    next();
+  });
+
   // ---------------------------------------------------------------------------
   // URL Redirects Middleware (before page cache & Astro SSR)
   // ---------------------------------------------------------------------------
@@ -649,6 +664,14 @@ export async function createApp(config: AppConfig): Promise<Express> {
         config.logger.warn({ err }, 'Failed to record redirect hit')
       );
       if (match) {
+        if (match.statusCode === 410) {
+          res
+            .status(410)
+            .set('X-Robots-Tag', 'noindex, follow')
+            .type('text/html')
+            .send('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>410 Gone</title></head><body><h1>410 Gone</h1><p>This page has been removed.</p></body></html>');
+          return;
+        }
         res.redirect(match.statusCode, match.toUrl);
         return;
       }

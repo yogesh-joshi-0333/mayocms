@@ -503,6 +503,17 @@ export const myRedirects = mysqlTable('redirects', {
   createdAt: createdAt(),
 });
 
+export const myNotFoundLog = mysqlTable(
+  'not_found_log',
+  {
+    path: varchar('path', { length: 768 }).primaryKey(),
+    hits: int('hits').notNull().default(1),
+    firstSeenAt: varchar('first_seen_at', { length: 64 }).notNull(),
+    lastSeenAt: varchar('last_seen_at', { length: 64 }).notNull(),
+  },
+  (table) => [index('idx_not_found_log_hits').on(table.hits)]
+);
+
 export const mySharedState = mysqlTable(
   'shared_state',
   {

@@ -4639,6 +4639,62 @@
         ]
       }
     },
+    "/api/v1/redirects/not-found": {
+      "get": {
+        "operationId": "get_api_v1_redirects_not_found",
+        "tags": [
+          "redirects"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "The most-hit public addresses that answered 404, so the owner can redirect them.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      },
+      "delete": {
+        "operationId": "delete_api_v1_redirects_not_found",
+        "tags": [
+          "redirects"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "Dismiss one 404 log line (?path=/old), or the whole log when no path is given.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
     "/api/v1/redirects/{id}": {
       "patch": {
         "operationId": "patch_api_v1_redirects_id",
