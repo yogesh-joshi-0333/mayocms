@@ -17,11 +17,20 @@ import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
 const KEY = 'MAYO-ABCDE-FGHJK-LMNPQ-RSTUV';
 
+const themeZips = new Map<string, Buffer>();
+
 function themeZip(version: string): Buffer {
-  const zip = new AdmZip();
-  zip.addFile('paid-theme/theme.json', Buffer.from(JSON.stringify({ slug: 'paid-theme', name: 'Paid Theme', version, type: 'template' })));
-  zip.addFile('paid-theme/index.html', Buffer.from('<main>{{site_title}}</main>'));
-  return zip.toBuffer();
+  // Cache per version: a rebuilt zip can carry a different timestamp, so the catalog hash would
+  // stop matching the download when the two requests cross a two-second boundary.
+  let cached = themeZips.get(version);
+  if (!cached) {
+    const zip = new AdmZip();
+    zip.addFile('paid-theme/theme.json', Buffer.from(JSON.stringify({ slug: 'paid-theme', name: 'Paid Theme', version, type: 'template' })));
+    zip.addFile('paid-theme/index.html', Buffer.from('<main>{{site_title}}</main>'));
+    cached = zip.toBuffer();
+    themeZips.set(version, cached);
+  }
+  return cached;
 }
 
 describe('paid marketplace items (licence keys)', () => {

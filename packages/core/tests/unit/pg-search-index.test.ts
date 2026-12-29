@@ -23,8 +23,9 @@ describe('PostgreSQL search index', () => {
 
   it('the migration is in the journal, in time order, and locked', () => {
     const journal = JSON.parse(read('pg-migrations', 'meta', '_journal.json')) as { entries: Array<{ tag: string; when: number }> };
-    expect(journal.entries.at(-1)!.tag).toBe('0015_post_search_index');
-    expect(journal.entries.at(-1)!.when).toBeGreaterThan(journal.entries.at(-2)!.when);
+    const index = journal.entries.findIndex((entry) => entry.tag === '0015_post_search_index');
+    expect(index).toBeGreaterThan(0);
+    expect(journal.entries[index]!.when).toBeGreaterThan(journal.entries[index - 1]!.when);
     const lock = JSON.parse(read('pg-migrations', 'migrations.lock.json')) as Record<string, string>;
     expect(lock[MIGRATION]).toBe(createHash('sha256').update(readFileSync(join(db, 'pg-migrations', MIGRATION))).digest('hex'));
   });

@@ -691,7 +691,7 @@ const createRoute = defineTool({
   inputSchema: {
     type: 'object',
     required: ['fromPath', 'toUrl'],
-    properties: { fromPath: { type: 'string' }, toUrl: { type: 'string' }, statusCode: { type: 'number', enum: [301, 302], default: 301 } },
+    properties: { fromPath: { type: 'string' }, toUrl: { type: 'string' }, statusCode: { type: 'number', enum: [301, 302, 307, 308], default: 301 } },
   },
   output: z.object({ id: z.string(), fromPath: z.string(), toUrl: z.string(), statusCode: z.number() }),
   async check(ctx) {
@@ -714,7 +714,7 @@ const createRoute = defineTool({
   async run(ctx, args) {
     await createRoute.check!(ctx, args);
     try {
-      const row = await createRedirect(ctx.db, { fromPath: args.fromPath, toUrl: args.toUrl, statusCode: args.statusCode as 301 | 302 });
+      const row = await createRedirect(ctx.db, { fromPath: args.fromPath, toUrl: args.toUrl, statusCode: args.statusCode as 301 | 302 | 307 | 308 });
       publicRouteCache.invalidateAll();
       return { id: row.id, fromPath: row.fromPath, toUrl: row.toUrl, statusCode: row.statusCode };
     } catch (err) {

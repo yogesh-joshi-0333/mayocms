@@ -59,7 +59,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | C18 | Media editing (crop, focal point), bulk actions | P2 | ✅ (focal point x/y 0–1 + `object-position` in `GalleryBlock.astro`, `POST /media/:id/crop` creating a new asset, `POST /media/bulk-alt` & `bulk-delete`, UI in `MediaLibraryModal.tsx`; test `media-editing.test.ts`) |
 | C19 | Two-factor auth (TOTP) in addition to passkeys | P1 | ✅ |
 | C20 | User self-registration toggle, profile page | P2 | ✅ (`registration_open` setting, `/register`, `/login`, `/account`, email verification, `PATCH /auth/profile`; test `members.test.ts`) |
-| C21 | Redirects manager (301/302) | P2 | ✅ (`redirects` table + migration `0013`, `/api/v1/redirects` CRUD with loop/protocol checks, Express middleware before page cache, hit counter, Admin Redirects screen; test `redirects.test.ts`) |
+| C21 | Redirects manager (301/302/307/308/410) | P2 | ✅ (`redirects` table + migration `0013`, `/api/v1/redirects` CRUD with loop/protocol checks, CSV import/export, slug-change auto-301, 410 Gone with no target, public 404 log (`not_found_log`, top 100, create-redirect action in Admin), Express middleware before page cache, hit counter, Admin Redirects screen; test `redirects.test.ts`) |
 | C22 | Scheduled publishing | — | ✅ |
 | C23 | Import from WordPress (WXR + Gutenberg blocks) | — | ✅ |
 | C24 | Export (site → WXR/JSON) | P2 | ✅ (JSON export `mayo-export-v1` + WXR 1.2 XML export `GET /api/v1/tools/export?format=wxr` with Tools UI button and round-trip test `wxr-export.test.ts`) |

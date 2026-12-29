@@ -5,14 +5,31 @@ import { brandStyle, failureMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState } from '../components/EmptyState';
 
+type RedirectStatusCode = 301 | 302 | 307 | 308 | 410;
+
 interface RedirectItem {
   id: string;
   fromPath: string;
   toUrl: string;
-  statusCode: 301 | 302;
+  statusCode: RedirectStatusCode;
   hits: number;
   createdAt: string;
 }
+
+interface NotFoundItem {
+  path: string;
+  hits: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+}
+
+const STATUS_OPTIONS: Array<{ value: RedirectStatusCode; label: string }> = [
+  { value: 301, label: '301 — Permanent' },
+  { value: 302, label: '302 — Temporary' },
+  { value: 307, label: '307 — Temporary, keep method' },
+  { value: 308, label: '308 — Permanent, keep method' },
+  { value: 410, label: '410 — Gone (no target)' },
+];
 
 interface RedirectsViewProps {
   settings: SiteBrandingSettings;
@@ -25,13 +42,14 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
 
   const [fromPath, setFromPath] = useState('');
   const [toUrl, setToUrl] = useState('');
-  const [statusCode, setStatusCode] = useState<301 | 302>(301);
+  const [statusCode, setStatusCode] = useState<RedirectStatusCode>(301);
+  const [missing, setMissing] = useState<NotFoundItem[]>([]);
   const [saving, setSaving] = useState(false);
 
   const [editing, setEditing] = useState<RedirectItem | null>(null);
   const [editFrom, setEditFrom] = useState('');
   const [editTo, setEditTo] = useState('');
-  const [editCode, setEditCode] = useState<301 | 302>(301);
+  const [editCode, setEditCode] = useState<RedirectStatusCode>(301);
 
   const loadRedirects = useCallback(async () => {
     setLoading(true);
@@ -47,6 +65,9 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
         throw new Error(json.error?.message ?? 'Failed to load redirects.');
       }
       setItems(json.data.items);
+      const missingRes = await fetch('/api/v1/redirects/not-found');
+      const missingJson = (await missingRes.json()) as { success: boolean; data?: { items: NotFoundItem[] } };
+      if (missingRes.ok && missingJson.success && missingJson.data) setMissing(missingJson.data.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load redirects.');
     } finally {
@@ -66,7 +87,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
       const res = await fetch('/api/v1/redirects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fromPath, toUrl, statusCode }),
+        body: JSON.stringify({ fromPath, toUrl: statusCode === 410 ? '' : toUrl, statusCode }),
       });
       const json = (await res.json()) as { success: boolean; error?: { message: string } };
       if (!res.ok || !json.success) {
@@ -92,7 +113,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
       const res = await fetch(`/api/v1/redirects/${editing.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fromPath: editFrom, toUrl: editTo, statusCode: editCode }),
+        body: JSON.stringify({ fromPath: editFrom, toUrl: editCode === 410 ? '' : editTo, statusCode: editCode }),
       });
       const json = (await res.json()) as { success: boolean; error?: { message: string } };
       if (!res.ok || !json.success) {
@@ -105,6 +126,13 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
     } finally {
       setSaving(false);
     }
+  };
+
+  const dismissMissing = async (path?: string) => {
+    const url = path ? `/api/v1/redirects/not-found?path=${encodeURIComponent(path)}` : '/api/v1/redirects/not-found';
+    const res = await fetch(url, { method: 'DELETE' });
+    if (res.ok) await loadRedirects();
+    else setError(await failureMessage(res, 'Failed to clear the missing-page log.'));
   };
 
   const handleDelete = async (item: RedirectItem) => {
@@ -123,7 +151,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
           <ArrowRightLeft className="w-6 h-6 text-blue-400" /> URL Redirects
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Manage 301 permanent and 302 temporary redirects. Trailing slashes are matched automatically.
+          Manage permanent (301, 308) and temporary (302, 307) redirects, or answer 410 Gone for a page removed for good. Trailing slashes are matched automatically.
         </p>
       </div>
 
@@ -157,8 +185,9 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
             <input
               id="redirect-to"
               type="text"
-              required
-              value={toUrl}
+              required={statusCode !== 410}
+              disabled={statusCode === 410}
+              value={statusCode === 410 ? '' : toUrl}
               onChange={(e) => setToUrl(e.target.value)}
               placeholder="/new-page or https://..."
               className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm font-mono"
@@ -171,11 +200,12 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
             <select
               id="redirect-status"
               value={statusCode}
-              onChange={(e) => setStatusCode(Number(e.target.value) === 302 ? 302 : 301)}
+              onChange={(e) => setStatusCode(Number(e.target.value) as RedirectStatusCode)}
               className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             >
-              <option value={301}>301 — Permanent</option>
-              <option value={302}>302 — Temporary</option>
+              {STATUS_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
             </select>
           </div>
         </div>
@@ -192,6 +222,53 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
         </div>
       </form>
 
+      {missing.length > 0 && (
+        <div className="rounded-3xl glass p-6 space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-base font-bold text-slate-100">Missing pages (404)</h2>
+            <button type="button" onClick={() => void dismissMissing()} className="text-xs text-slate-400 hover:text-slate-100">
+              Clear log
+            </button>
+          </div>
+          <p className="text-sm text-slate-400">
+            Addresses visitors asked for that do not exist, most asked first. Create a redirect for the ones that should land somewhere.
+          </p>
+          <div className="divide-y divide-slate-800">
+            {missing.map((item) => (
+              <div key={item.path} className="py-3 flex items-center justify-between gap-4">
+                <div className="min-w-0 space-y-0.5">
+                  <span className="font-mono text-sm text-slate-100 break-all">{item.path}</span>
+                  <p className="text-xs text-slate-400">
+                    {item.hits} {item.hits === 1 ? 'visit' : 'visits'} · last {new Date(item.lastSeenAt).toLocaleDateString()}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFromPath(item.path);
+                      document.getElementById('redirect-to')?.focus();
+                    }}
+                    className="px-3 py-1.5 rounded text-xs font-semibold text-white"
+                    style={brandStyle(settings.adminColor)}
+                  >
+                    Create redirect
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void dismissMissing(item.path)}
+                    aria-label={`Dismiss ${item.path}`}
+                    className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="rounded-3xl glass p-6 space-y-4">
         <h2 className="text-base font-bold text-slate-100">Configured Redirects</h2>
         {loading ? (
@@ -206,7 +283,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-mono text-sm text-slate-100">{item.fromPath}</span>
                     <span className="text-slate-500">→</span>
-                    <span className="font-mono text-sm text-blue-400 break-all">{item.toUrl}</span>
+                    <span className="font-mono text-sm text-blue-400 break-all">{item.toUrl || '— gone'}</span>
                   </div>
                   <p className="text-xs text-slate-400">
                     HTTP {item.statusCode} · {item.hits} {item.hits === 1 ? 'hit' : 'hits'}
@@ -276,8 +353,9 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
                 <input
                   id="edit-redirect-to"
                   type="text"
-                  required
-                  value={editTo}
+                  required={editCode !== 410}
+                  disabled={editCode === 410}
+                  value={editCode === 410 ? '' : editTo}
                   onChange={(e) => setEditTo(e.target.value)}
                   className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm font-mono"
                 />
@@ -289,11 +367,12 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
                 <select
                   id="edit-redirect-code"
                   value={editCode}
-                  onChange={(e) => setEditCode(Number(e.target.value) === 302 ? 302 : 301)}
+                  onChange={(e) => setEditCode(Number(e.target.value) as RedirectStatusCode)}
                   className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 >
-                  <option value={301}>301 — Permanent</option>
-                  <option value={302}>302 — Temporary</option>
+                  {STATUS_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
                 </select>
               </div>
               <div className="flex justify-end gap-2">
