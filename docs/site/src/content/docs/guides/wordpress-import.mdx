@@ -44,3 +44,33 @@ Importing is safe to repeat: each import runs in a database transaction, and a p
 ```sh
 curl -u "admin:<application password>" -F "file=@export.xml" https://example.com/api/v1/tools/import
 ```
+
+## Import from CSV, JSON, Markdown, RSS or Ghost
+
+**Tools → Import from a file** also takes:
+
+| File | What happens |
+|---|---|
+| CSV with a header row | One post per row. Columns: `title` (needed), `content` or `body`, `slug`, `excerpt`, `status` (`published`, `draft`, …), `date`, `tags` and `categories` (separated by `;`), `type` |
+| JSON array | The same fields as CSV, as `[{"title": "...", "content": "..."}]` |
+| Markdown (`.md`) | One post. Optional frontmatter: `title`, `slug`, `date`, `tags`, `draft`, `excerpt`. Without frontmatter the first heading is the title. The post is a draft unless the frontmatter says `draft: false` or `status: published` |
+| RSS or Atom feed | One draft post per item, with its date and categories as tags, ready to review before publishing. This is also how a Medium feed comes in |
+| Ghost export (`.json`) | Posts and pages with status, slug, excerpt and tags. Posts set to members, paid or tier visibility in Ghost arrive as members-only, never public |
+
+Use **Dry run first** to see the report before anything is written. A post whose
+address already exists is skipped, so importing the same file again — for
+example after an interrupted run — never makes doubles. At most 1000 rows or
+items are read from one file; split a bigger file.
+
+CSV can also fill a **model**: name the model slug on the card and each row
+becomes a record. Columns match field names; numbers, true/false and JSON are
+read as those types, and columns the model does not have are listed in the
+report and ignored.
+
+```sh
+# Dry run, then the real import
+curl -u "admin:<application password>" -F "file=@posts.csv" -F "preview=true" https://example.com/api/v1/tools/import-generic
+curl -u "admin:<application password>" -F "file=@posts.csv" https://example.com/api/v1/tools/import-generic
+# CSV into a model
+curl -u "admin:<application password>" -F "file=@books.csv" -F "model=book" https://example.com/api/v1/tools/import-generic
+```
