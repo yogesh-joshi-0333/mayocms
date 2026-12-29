@@ -26,7 +26,7 @@ A source Astro theme needs build tools, which some hosts (a Vercel Function) do 
 "compiled": { "downloadUrl": "https://example.com/my-theme-1.2.0-built.zip", "sha256": "<hex>", "signature": "<base64, same key>" }
 ```
 
-A host that cannot build themes downloads the compiled ZIP, with the same hash, signature and name checks. A host that can build keeps using `downloadUrl`. An entry without `compiled` works as before. The field is covered by the entry signature.
+A host that cannot build themes downloads the compiled ZIP, with the same hash, signature and name checks. A host that can build keeps using `downloadUrl`. An entry without `compiled` works as before. Only a theme may carry `compiled`, and a signed theme must sign its compiled ZIP too: an unsigned compiled ZIP next to a signed source is refused, so a host that cannot build never installs unsigned code. The field is covered by the entry signature.
 
 ## Paid items and licence keys
 

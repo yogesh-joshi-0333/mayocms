@@ -49,6 +49,14 @@ describe('compiled themes in the marketplace', () => {
     expect(MarketplaceItemSchema.safeParse({ ...base, compiled: { downloadUrl: compiledUrl, sha256: 'short' } }).success).toBe(false);
   });
 
+  it('refuses a compiled ZIP on a plugin, and an unsigned compiled ZIP next to a signed source', () => {
+    const sig = `${'A'.repeat(86)}==`;
+    const theme = { slug: 'loom', kind: 'theme', name: 'Loom', version: '1.0.0', downloadUrl: sourceUrl, signature: sig, publisherKeyId: 'pub' };
+    expect(MarketplaceItemSchema.safeParse({ ...theme, compiled: { downloadUrl: compiledUrl, sha256: hash } }).success).toBe(false);
+    expect(MarketplaceItemSchema.safeParse({ ...theme, compiled: { downloadUrl: compiledUrl, sha256: hash, signature: sig } }).success).toBe(true);
+    expect(MarketplaceItemSchema.safeParse({ ...theme, kind: 'plugin', compiled: { downloadUrl: compiledUrl, sha256: hash, signature: sig } }).success).toBe(false);
+  });
+
   it('downloads the compiled ZIP on a host that cannot build themes', async () => {
     toolchain.canBuild = false;
     const { fetchFn, downloads } = catalog(true);
