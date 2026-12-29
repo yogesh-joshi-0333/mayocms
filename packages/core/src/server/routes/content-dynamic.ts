@@ -1654,6 +1654,7 @@ export function contentDynamicRouter(): Router {
           continue;
         }
         if (action === 'author' || action === 'add-terms' || action === 'remove-terms') {
+          if (!canSavePostStatus(user, row.status)) { results.push({ id, ok: false, error: 'Your role cannot do this.' }); continue; }
           const nowIso = new Date().toISOString();
           let changed = false;
           if (action === 'author') {

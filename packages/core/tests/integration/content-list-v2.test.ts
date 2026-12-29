@@ -147,6 +147,21 @@ describe('content list v2', () => {
     expect(titles(await list(`termId=${termId}`))).toEqual(['Tag B']);
   });
 
+  it('bulk terms obey the post-status save rule: contributor cannot change own published post', async () => {
+    const termRes = await send('owner', 'POST', '/api/v1/taxonomies/post_tag/terms', { name: 'Guarded', slug: 'guarded' });
+    const termId = ((await termRes.json()) as { data: { term: { id: string } } }).data.term.id;
+    const published = await create('writer', 'Writer published');
+    await send('owner', 'POST', '/api/v1/content/post/bulk', { action: 'publish', ids: [published] });
+    const denied = (await (await send('writer', 'POST', '/api/v1/content/post/bulk', { action: 'add-terms', ids: [published], termIds: [termId] })).json()) as { data: { ok: number; results: Array<{ ok: boolean }> } };
+    expect(denied.data.ok).toBe(0);
+    expect(denied.data.results[0]?.ok).toBe(false);
+    expect(titles(await list(`termId=${termId}`))).toEqual([]);
+    const draft = await create('writer', 'Writer draft terms');
+    const allowed = (await (await send('writer', 'POST', '/api/v1/content/post/bulk', { action: 'add-terms', ids: [draft], termIds: [termId] })).json()) as { data: { ok: number } };
+    expect(allowed.data.ok).toBe(1);
+    expect(titles(await list(`termId=${termId}`))).toEqual(['Writer draft terms']);
+  });
+
   it('trash purge: 30 days by default, options 7/30/90/never, only old trash is deleted', async () => {
     expect(parseTrashRetentionDays(undefined)).toBe(30);
     expect(parseTrashRetentionDays('0')).toBe(0);

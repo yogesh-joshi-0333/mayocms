@@ -4283,4 +4283,4 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   of the new bulk bar, MySQL/PostgreSQL runs of the new list SQL.
 - Still open in #54/#56: saved views, select-all-matching, bulk job for >50,
   page-size choice, shared list component for users/comments/media, admin
-  controls for author/term/date filters and for the trash-retention setting.
+  controls for author/term/date filters.
