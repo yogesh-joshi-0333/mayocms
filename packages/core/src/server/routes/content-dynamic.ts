@@ -1418,7 +1418,8 @@ export function contentDynamicRouter(): Router {
 
   // --- Content lifecycle (tasks 57/60/70/71): autosave, edit lock,
   // scheduled change, editorial assignment and review comments. Same access
-  // rule as editing the post; state lives in content-lifecycle.ts.
+  // rule as editing the post (posts:update + canMutatePost); state lives in
+  // content-lifecycle.ts.
   const loadEditable = async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const { posts } = schemaFor(db);
@@ -1462,7 +1463,7 @@ export function contentDynamicRouter(): Router {
     termIds: z.array(z.string().max(64)).max(200).optional(),
     baseUpdatedAt: z.string().max(64).optional(),
   });
-  router.put('/:postType/:id/autosave', requireAuth(), async (req: Request, res: Response) => {
+  router.put('/:postType/:id/autosave', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
     const parsed = AutosaveSchema.safeParse(req.body ?? {});
@@ -1475,7 +1476,7 @@ export function contentDynamicRouter(): Router {
       meta: lifecycleMeta(),
     });
   });
-  router.get('/:postType/:id/autosave', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/:postType/:id/autosave', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
     const autosave = await getAutosave(found.db, found.row.id, req.userSession!.user.id);
@@ -1485,14 +1486,14 @@ export function contentDynamicRouter(): Router {
       meta: lifecycleMeta(),
     });
   });
-  router.delete('/:postType/:id/autosave', requireAuth(), async (req: Request, res: Response) => {
+  router.delete('/:postType/:id/autosave', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
     await clearAutosave(found.db, found.row.id, req.userSession!.user.id);
     res.status(200).json({ success: true, data: { autosave: null }, meta: lifecycleMeta() });
   });
 
-  router.post('/:postType/:id/lock', requireAuth(), async (req: Request, res: Response) => {
+  router.post('/:postType/:id/lock', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
     const user = req.userSession!.user;
@@ -1508,7 +1509,7 @@ export function contentDynamicRouter(): Router {
     }
     res.status(200).json({ success: true, data: { lock: { ...lock, mine: true } }, meta: lifecycleMeta() });
   });
-  router.get('/:postType/:id/lock', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/:postType/:id/lock', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
     const lock = await getPostLock(found.db, found.row.id);
@@ -1518,7 +1519,7 @@ export function contentDynamicRouter(): Router {
       meta: lifecycleMeta(),
     });
   });
-  router.delete('/:postType/:id/lock', requireAuth(), async (req: Request, res: Response) => {
+  router.delete('/:postType/:id/lock', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
     const released = await releasePostLock(found.db, found.row.id, req.userSession!.user.id);
@@ -1544,9 +1545,22 @@ export function contentDynamicRouter(): Router {
     ogImage: z.string().trim().max(500).optional().nullable(),
     contentBlocks: z.array(z.record(z.string(), z.unknown())).optional(),
   });
-  router.put('/:postType/:id/scheduled-change', requireAuth(), async (req: Request, res: Response) => {
+  // A scheduled change edits the live page later, so planning or cancelling
+  // one needs the same publish rights as editing it now (canSavePostStatus):
+  // a contributor refused a direct edit must not get it via the scheduler.
+  const mayScheduleChange = (req: Request, res: Response, status: string): boolean => {
+    if (canSavePostStatus(req.userSession!.user, status)) return true;
+    res.status(403).json({
+      success: false,
+      error: { code: 'AUTH_FORBIDDEN', message: 'Your role cannot change published content; ask an editor.', httpStatus: 403 },
+      meta: lifecycleMeta(),
+    });
+    return false;
+  };
+  router.put('/:postType/:id/scheduled-change', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
+    if (!mayScheduleChange(req, res, found.row.status)) return;
     const parsed = ScheduledChangeSchema.safeParse(req.body ?? {});
     if (!parsed.success) return badRequest(res, 'Give a date and time (ISO) and the fields to change then.');
     if (!blocksOk(res, parsed.data.contentBlocks)) return;
@@ -1559,19 +1573,20 @@ export function contentDynamicRouter(): Router {
     await setScheduledChange(found.db, found.row.id, change);
     res.status(200).json({ success: true, data: { scheduledChange: change }, meta: lifecycleMeta() });
   });
-  router.get('/:postType/:id/scheduled-change', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/:postType/:id/scheduled-change', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
     res.status(200).json({ success: true, data: { scheduledChange: await getScheduledChange(found.db, found.row.id) }, meta: lifecycleMeta() });
   });
-  router.delete('/:postType/:id/scheduled-change', requireAuth(), async (req: Request, res: Response) => {
+  router.delete('/:postType/:id/scheduled-change', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
+    if (!mayScheduleChange(req, res, found.row.status)) return;
     await clearScheduledChange(found.db, found.row.id);
     res.status(200).json({ success: true, data: { scheduledChange: null }, meta: lifecycleMeta() });
   });
 
-  router.put('/:postType/:id/assignment', requireAuth(), async (req: Request, res: Response) => {
+  router.put('/:postType/:id/assignment', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
     const parsed = z.object({
@@ -1596,19 +1611,19 @@ export function contentDynamicRouter(): Router {
     await setAssignment(found.db, found.row.id, assignment);
     res.status(200).json({ success: true, data: { assignment }, meta: lifecycleMeta() });
   });
-  router.get('/:postType/:id/assignment', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/:postType/:id/assignment', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
     res.status(200).json({ success: true, data: { assignment: await getAssignment(found.db, found.row.id) }, meta: lifecycleMeta() });
   });
-  router.delete('/:postType/:id/assignment', requireAuth(), async (req: Request, res: Response) => {
+  router.delete('/:postType/:id/assignment', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
     await clearAssignment(found.db, found.row.id);
     res.status(200).json({ success: true, data: { assignment: null }, meta: lifecycleMeta() });
   });
 
-  router.post('/:postType/:id/review-comments', requireAuth(), async (req: Request, res: Response) => {
+  router.post('/:postType/:id/review-comments', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
     const parsed = z.object({ body: z.string().trim().min(1).max(2000) }).safeParse(req.body ?? {});
@@ -1618,12 +1633,12 @@ export function contentDynamicRouter(): Router {
     if (!comment) return badRequest(res, 'This post already has the maximum number of review comments.');
     res.status(201).json({ success: true, data: { comment }, meta: lifecycleMeta() });
   });
-  router.get('/:postType/:id/review-comments', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/:postType/:id/review-comments', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
     res.status(200).json({ success: true, data: { items: await listReviewComments(found.db, found.row.id) }, meta: lifecycleMeta() });
   });
-  router.patch('/:postType/:id/review-comments/:commentId', requireAuth(), async (req: Request, res: Response) => {
+  router.patch('/:postType/:id/review-comments/:commentId', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
     const parsed = z.object({ resolved: z.boolean() }).safeParse(req.body ?? {});

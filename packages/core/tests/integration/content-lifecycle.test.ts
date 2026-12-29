@@ -263,4 +263,72 @@ describe('content lifecycle: full revisions, autosave, lock, scheduled change, e
     expect(r.json.data.scheduledChange).toMatchObject({ title: 'later' });
     expect(r.json.data.assignment).toMatchObject({ assigneeId: editor2Id });
   });
+
+  // Claude review B1/N1: a contributor may not edit a published post directly,
+  // so a scheduled change must not let them change the live page later either,
+  // and the lifecycle routes need posts:update, not just any signed-in user.
+  const makeUser = async (username: string, roleId: string) => {
+    const { users } = schemaFor(db());
+    const admin = await execGet(db().select().from(users).where((await import('drizzle-orm')).eq(users.id, adminId)));
+    const id = randomUUID();
+    await execRun(db().insert(users).values({
+      ...admin, id, username, email: `${username}@example.com`, displayName: username, roleId, wpId: null,
+    }));
+    return { id, cookie: await login(`${username}@example.com`) };
+  };
+  const reassign = async (postId: string, authorId: string) => {
+    const { posts } = schemaFor(db());
+    const { eq } = await import('drizzle-orm');
+    await execRun(db().update(posts).set({ authorId }).where(eq(posts.id, postId)));
+  };
+
+  it('contributor cannot schedule or cancel a change to their own published post', async () => {
+    const contributor = await makeUser('contrib1', 'contributor');
+    const post = await makePost('contrib-live');
+    await reassign(post.id, contributor.id);
+    // Direct edit of the live post is refused...
+    expect((await send('PATCH', `/api/v1/content/post/${post.id}`, { title: 'hacked' }, contributor.cookie)).status).toBe(403);
+    // ...so scheduling the same change for later is refused too.
+    const at = new Date(Date.now() + 3_600_000).toISOString();
+    const put = await send('PUT', `/api/v1/content/post/${post.id}/scheduled-change`, { at, title: 'hacked later' }, contributor.cookie);
+    expect(put.status).toBe(403);
+    expect((await send('GET', `/api/v1/content/post/${post.id}/scheduled-change`)).json.data.scheduledChange).toBeNull();
+    // Nor can they cancel a change an editor planned.
+    expect((await send('PUT', `/api/v1/content/post/${post.id}/scheduled-change`, { at, title: 'editor plan' })).status).toBe(200);
+    expect((await send('DELETE', `/api/v1/content/post/${post.id}/scheduled-change`, undefined, contributor.cookie)).status).toBe(403);
+    expect((await send('GET', `/api/v1/content/post/${post.id}/scheduled-change`)).json.data.scheduledChange.title).toBe('editor plan');
+    // A draft is fine to plan on: nothing goes live without publish rights.
+    const draft = await makePost('contrib-draft', { status: 'draft' });
+    await reassign(draft.id, contributor.id);
+    expect((await send('PUT', `/api/v1/content/post/${draft.id}/scheduled-change`, { at, title: 'draft plan' }, contributor.cookie)).status).toBe(200);
+  });
+
+  it('lifecycle routes require posts:update, not just a signed-in user', async () => {
+    const subscriber = await makeUser('sub1', 'subscriber');
+    const post = await makePost('sub-own', { status: 'draft' });
+    await reassign(post.id, subscriber.id);
+    const at = new Date(Date.now() + 3_600_000).toISOString();
+    expect((await send('PUT', `/api/v1/content/post/${post.id}/autosave`, { title: 'x' }, subscriber.cookie)).status).toBe(403);
+    expect((await send('POST', `/api/v1/content/post/${post.id}/lock`, {}, subscriber.cookie)).status).toBe(403);
+    expect((await send('PUT', `/api/v1/content/post/${post.id}/scheduled-change`, { at, title: 'x' }, subscriber.cookie)).status).toBe(403);
+    expect((await send('PUT', `/api/v1/content/post/${post.id}/assignment`, { assigneeId: editor2Id }, subscriber.cookie)).status).toBe(403);
+    expect((await send('POST', `/api/v1/content/post/${post.id}/review-comments`, { body: 'hi' }, subscriber.cookie)).status).toBe(403);
+  });
+
+  it('scheduler drops a due change when requestedBy no longer may change the live post', async () => {
+    const post = await makePost('swap-demoted');
+    const at = new Date(Date.now() + 3_600_000).toISOString();
+    // editor2 (super-admin copy) plans the change, then loses publish rights.
+    expect((await send('PUT', `/api/v1/content/post/${post.id}/scheduled-change`, { at, title: 'demoted plan' }, cookie2)).status).toBe(200);
+    const { users } = schemaFor(db());
+    const { eq } = await import('drizzle-orm');
+    await execRun(db().update(users).set({ roleId: 'contributor' }).where(eq(users.id, editor2Id)));
+    try {
+      await publishDueScheduledPosts(db(), new Date(Date.now() + 7_200_000).toISOString());
+      expect((await getPost(post.id)).title).toBe('swap-demoted');
+      expect((await send('GET', `/api/v1/content/post/${post.id}/scheduled-change`)).json.data.scheduledChange).toBeNull();
+    } finally {
+      await execRun(db().update(users).set({ roleId: 'super-admin' }).where(eq(users.id, editor2Id)));
+    }
+  });
 });

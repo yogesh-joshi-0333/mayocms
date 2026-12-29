@@ -1700,6 +1700,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ]
       },
       "get": {
@@ -1740,6 +1743,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ]
       },
       "delete": {
@@ -1780,6 +1786,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ]
       }
     },
@@ -1822,6 +1831,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ],
         "requestBody": {
           "content": {
@@ -1872,6 +1884,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ]
       },
       "delete": {
@@ -1912,6 +1927,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ]
       }
     },
@@ -2121,6 +2139,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ]
       },
       "get": {
@@ -2161,6 +2182,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ]
       },
       "delete": {
@@ -2201,6 +2225,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ]
       }
     },
@@ -2325,6 +2352,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ]
       },
       "get": {
@@ -2365,6 +2395,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ]
       }
     },
@@ -2415,6 +2448,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ]
       }
     },
@@ -2701,6 +2737,9 @@
             "appPassword": []
           }
         ],
+        "x-permissions": [
+          "posts:update"
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2750,6 +2789,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ]
       },
       "delete": {
@@ -2790,6 +2832,9 @@
           {
             "appPassword": []
           }
+        ],
+        "x-permissions": [
+          "posts:update"
         ]
       }
     },

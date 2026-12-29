@@ -4356,7 +4356,13 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Editor: the schedule date/time is typed and shown in the site's time
   zone (Settings) instead of the browser's, and labelled with it
   (`isoToSiteInput`/`siteInputToIso` in `shared/site-date.ts`).
-- Tests: `tests/integration/content-lifecycle.test.ts` (8, all failed
+- Review fix: the lifecycle routes require `posts:update` (not just a
+  signed-in user); planning or cancelling a scheduled change also needs
+  publish rights for the post's current status (`canSavePostStatus`, 403
+  otherwise), and the scheduler re-checks the requester (active account,
+  `posts:update`, may edit the post, publish rights) at apply time,
+  dropping the plan if rights were lost.
+- Tests: `tests/integration/content-lifecycle.test.ts` (11, all failed
   before), `tests/unit/site-date.test.ts` (+1). Related suites pass
   (revision retention/restore-cache, schedule reliability, scheduled
   publish side effects, revision diff, access matrix, content bulk).
