@@ -4501,3 +4501,16 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   UNIQUE-constraint failures) and a crash mid-write cannot wipe the month.
   New unit test records 100+50+25 concurrently and expects 175 (failed
   before the fix with a UNIQUE-constraint error).
+
+## 2026-12-29 — CI suite (1)(2)(4) blockers fixed
+
+- B1: default theme emits `/__mayo/parts.js` only when the rendered page
+  contains a click-to-load embed placeholder (zero-JS contract restored;
+  owner-settings test asserts script present with placeholder, absent with
+  direct iframe).
+- B2: SVG no longer gets the audio-name exemption in `checkDeclaredUpload`;
+  `evil.mp3`/`audio/mpeg` and `.svg` + `audio/mpeg` are refused again.
+- B3: migration-state rollback fixture now undoes 0027
+  (`embeds_click_to_load` drop column, asserted gone then back).
+- B4: install-crash-upgrade seeder shim for `posts.embeds_click_to_load`
+  (add-then-drop, so migration 0027 still has to add it).

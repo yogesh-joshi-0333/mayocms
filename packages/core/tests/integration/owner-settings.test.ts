@@ -103,6 +103,8 @@ describe('owner settings defaults', () => {
     expect(page.status).toBe(200);
     expect(page.text).toContain('data-mayo-embed="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"');
     expect(page.text).not.toContain('<iframe');
+    // The click handler ships only on pages with a placeholder (zero-JS contract).
+    expect(page.text).toContain('/__mayo/parts.js');
     // frame-src keeps 'self' (the Customise preview frames this same site) plus
     // only the allow-listed embed providers — nothing else may be framed.
     const frameSrc = (page.headers.get('content-security-policy') ?? '')
@@ -120,6 +122,7 @@ describe('owner settings defaults', () => {
     page = await send('GET', '/post/embed-post');
     expect(page.text).toContain('<iframe');
     expect(page.text).toContain('sandbox=');
+    expect(page.text).not.toContain('/__mayo/parts.js');
 
     // Back to inherit, global off: iframe. Global on again: placeholder.
     await send('PATCH', `/api/v1/content/post/${id}`, { embedsClickToLoad: null });

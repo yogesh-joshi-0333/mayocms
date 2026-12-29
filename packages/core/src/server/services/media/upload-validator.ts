@@ -36,7 +36,8 @@ export function checkDeclaredUpload(name: string, declared: string | undefined, 
   const types = DECLARED[mime];
   if (!exts || !types) return null;
   // Audio claims (W13) are policed by the audio pipeline; an image sent under an audio name is stored as the image it is.
-  if (/\.(mp3|m4a|mp4)$/i.test(name) || (declared ?? '').toLowerCase().startsWith('audio/')) return null;
+  // SVG is scriptable XML, so it never gets that exemption: it must arrive as .svg / image/svg+xml.
+  if (mime !== 'image/svg+xml' && (/\.(mp3|m4a|mp4)$/i.test(name) || (declared ?? '').toLowerCase().startsWith('audio/'))) return null;
   const base = name.split(/[/\\]/).pop() ?? '';
   const parts = base.toLowerCase().split('.');
   for (const inner of parts.slice(1, -1)) {

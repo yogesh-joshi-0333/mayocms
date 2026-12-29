@@ -118,6 +118,7 @@ describe('audio uploads (W13)', () => {
       ['HTML named .mp3', Buffer.from('<!doctype html><script>alert(1)</script>'.padEnd(200)), 'evil.mp3', 'audio/mpeg'],
       ['JS named .mp3', Buffer.from('alert(document.cookie);'.padEnd(200)), 'evil.mp3', 'audio/mpeg'],
       ['SVG named .mp3', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'.padEnd(200)), 'evil.mp3', 'audio/mpeg'],
+      ['SVG with a declared audio type', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'.padEnd(200)), 'evil.svg', 'audio/mpeg'],
       ['ELF named .mp3', Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1]), Buffer.alloc(200)]), 'evil.mp3', 'audio/mpeg'],
       ['EXE named .m4a', Buffer.concat([Buffer.from('MZ'), Buffer.alloc(200)]), 'evil.m4a', 'audio/mp4'],
       ['MP3 followed by HTML', Buffer.concat([tinyMp3(), Buffer.from('<html><body>x</body></html>')]), 'poly.mp3', 'audio/mpeg'],
