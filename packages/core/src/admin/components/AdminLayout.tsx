@@ -364,7 +364,7 @@ export function AdminLayout({
             ) : null}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
@@ -410,10 +410,11 @@ export function AdminLayout({
             <button
               type="button"
               onClick={() => void onLogout()}
+              aria-label="Sign Out"
               className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 rounded-full text-sm font-semibold text-slate-100 bg-slate-800 shrink-0"
             >
               <LogOut className="w-4 h-4" aria-hidden="true" />
-              <span>Sign Out</span>
+              <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
         </header>
