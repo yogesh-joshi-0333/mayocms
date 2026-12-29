@@ -2,9 +2,11 @@ import { brandStyle } from '../ui';
 import { formatSiteDateTime, isoToSiteInput, siteInputToIso, tomorrowSiteInput } from '../../shared/site-date';
 import { alertDialog, confirmDialog } from '../components/Dialog';
 import { DESIGN_CHANNEL } from './VisualDesignPage';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, History, Loader2, Palette, RotateCcw, Save } from 'lucide-react';
-import { TipTapEditor } from '../editor/TipTapEditor';
+import { TipTapEditor, type TipTapEditorHandle } from '../editor/TipTapEditor';
+import { publishAltCheck } from '../editor/editor-a11y';
+import { MissingAltPanel } from '../editor/EditorPanels';
 import { AUTOSAVE_UNSENT_FIELDS, mergeSavedSnapshot, useUnsavedGuard } from '../editor/unsaved-guard';
 import { classifySaveProblem, draftDiffers, draftKey, dropDraft, keepDraft, readDraft, saveProblemMessage, type LocalDraft } from '../editor/local-draft';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
@@ -84,6 +86,14 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
   const [revisions, setRevisions] = useState<PostRevision[]>([]);
   const [imageFieldTarget, setImageFieldTarget] = useState<string | null>(null);
   const [editorKey, setEditorKey] = useState(0);
+  const editorRef = useRef<TipTapEditorHandle>(null);
+  // The status this item had when it was opened, so the alt-text warning fires when it goes
+  // live, not on every later edit of an already-published item.
+  const loadedStatus = useRef<string>('draft');
+  const altCheck = useMemo(
+    () => publishAltCheck(contentBlocks, settings.requireAltText === true),
+    [contentBlocks, settings.requireAltText],
+  );
   const [locale, setLocale] = useState('en');
 
   // Closing or reloading the tab with unsaved changes asks first.
@@ -264,6 +274,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       setParentId(p.parentId ?? '');
       setIsSticky(Boolean(p.isSticky));
       setPublishedAt(isoToSiteInput(p.publishedAt, settings.timezone));
+      loadedStatus.current = p.status === 'trash' ? 'draft' : p.status;
       setStatus(
         p.status === 'trash'
           ? 'draft'
@@ -351,11 +362,32 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
 
   const handleSave = async (e: FormEvent, publishNow = false): Promise<boolean> => {
     e.preventDefault();
+    // "Publish" saves with the status Published, whatever the drop-down says.
+    const saveStatus = publishNow ? 'published' : status;
+    // Images with no description: warn before going live, but never block unless the site
+    // owner turned on "require a description for every image" in Settings.
+    const goingLive =
+      (saveStatus === 'published' || saveStatus === 'scheduled' || saveStatus === 'private') &&
+      loadedStatus.current !== saveStatus;
+    if (goingLive && altCheck.missing.length > 0) {
+      const list = altCheck.missing.map((m) => `• ${m.label}`).join('\n');
+      if (altCheck.blocking) {
+        setError(
+          `This site requires a description for every image before publishing. Still missing:\n${list}\nDescribe each image or mark it decorative, then publish again.`,
+        );
+        return false;
+      }
+      const goAhead = await confirmDialog({
+        title: 'Some images have no description',
+        message: `People using a screen reader will not know what these images show:\n${list}\nYou can publish now and add descriptions later, or cancel and fix them first (the list beside the editor jumps to each one).`,
+        confirmText: 'Publish anyway',
+        cancelText: 'Fix them first',
+      });
+      if (!goAhead) return false;
+    }
     setSaving(true);
     setError(null);
     setSavedMessage(null);
-    // "Publish" saves with the status Published, whatever the drop-down says.
-    const saveStatus = publishNow ? 'published' : status;
     let failCode: string | undefined;
     let failStatus: number | undefined;
     setSignedOut(false);
@@ -417,6 +449,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       }
 
       const savedText = saveStatus === 'published' && (publishNow || !isEditing) ? 'Published.' : saveStatus === 'scheduled' ? 'Saved. It will go live at the date you chose.' : 'Saved successfully.';
+      loadedStatus.current = saveStatus;
       setSavedMessage(savedText);
       if (publishNow) setStatus('published');
       // Saved: leaving the page afterwards must not ask about unsaved changes.
@@ -630,7 +663,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       </div>
 
       {error && (
-        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm whitespace-pre-line">
           {error}
           {signedOut && (
             <>
@@ -676,6 +709,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
               </label>
               <TipTapEditor
                 key={editorKey}
+                ref={editorRef}
                 initialBlocks={contentBlocks}
                 settings={settings}
                 onChange={setContentBlocks}
@@ -686,6 +720,11 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
 
         {/* Sidebar Meta + Custom Fields + Revisions */}
         <div className="space-y-5">
+          <MissingAltPanel
+            missing={altCheck.missing}
+            blocking={altCheck.blocking}
+            onJump={(blockIndex) => editorRef.current?.jumpToBlock(blockIndex)}
+          />
           <div className="rounded-3xl glass p-5 space-y-4">
             <h2 className="text-sm font-semibold text-slate-100">Publishing Details</h2>
             <div>

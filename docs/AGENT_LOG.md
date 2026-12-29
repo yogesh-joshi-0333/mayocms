@@ -4369,3 +4369,30 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   Build ok, lint 0 errors, typecheck 0 errors.
 - Still open: editor UI for autosave offer/lock warning/compare/scheduled
   change/assignment (APIs ready); calendar view for editorial work.
+
+## 2026-12-28: editor accessibility and image descriptions
+
+- Inserting an image or gallery picture no longer uses the file name as its
+  description. The author is asked to describe the image or mark it
+  decorative (an image already marked decorative in the media library skips
+  the question); decorative images store a `decorative` flag, render
+  `alt=""` with no caption, and are validated as a boolean. Media library
+  previews follow the same rule.
+- Before publishing, images with no description are listed beside the
+  editor with links that jump to each block, and publishing asks first.
+  Publishing is never blocked by default; the new Settings → Reading option
+  "Require a description for every image before publishing"
+  (`requireAltText`, off by default) makes it block.
+- The editor gained an "Add block" inserter panel (categories and search),
+  a List View outline (jump to a block, drag to reorder, Move up/down
+  buttons for keyboard-only reorder), a heading-order notice when a level
+  is skipped, and screen-reader announcements for block operations.
+- Block validation rejects a non-boolean `decorative` flag on image and
+  gallery blocks. The `requireAltText` check runs in the editor only;
+  publishing through other routes is not blocked by it.
+- Tests: `tests/unit/editor-a11y.test.ts`,
+  `tests/unit/editor-panels-a11y.test.tsx`, a `requireAltText` case in
+  `tests/integration/branding-and-setup.test.ts`, and an axe case with the
+  inserter and List View open in `tests/e2e/accessibility.e2e.ts`.
+  Dragging, focus movement and screen-reader announcements were not
+  checked in a real browser.

@@ -82,6 +82,11 @@
           "type": "number",
           "default": 10
         },
+        "requireAltText": {
+          "description": "On: the editor blocks publishing until each image is described or marked decorative. Off: it warns only.",
+          "type": "boolean",
+          "default": false
+        },
         "blogPublic": {
           "description": "Off asks search engines not to index the site and hides it from sitemaps and feeds.",
           "type": "boolean",

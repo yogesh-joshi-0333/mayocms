@@ -40,6 +40,8 @@ export const UpdateSettingsSchema = z.object({
   formSubmissionRetentionDays: z.coerce.number().int().min(0).max(3650).optional(),
   /** Days trashed content is kept before the daily purge deletes it for good: 7, 30 (default), 90, or 0 = keep forever. */
   trashRetentionDays: z.coerce.number().int().refine((v) => [0, 7, 30, 90].includes(v), 'Trash retention must be 0 (never), 7, 30 or 90 days.').optional(),
+  /** When on, the editor blocks publishing while an image has no description and is not decorative. Off by default: a warning only. */
+  requireAltText: z.boolean().optional(),
   timezone: z
     .string()
     .trim()

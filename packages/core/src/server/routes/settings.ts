@@ -87,6 +87,7 @@ export function settingsRouter(): Router {
         aiCrawlersAllowed: (map.ai_crawlers_allowed ?? 'true') === 'true',
         formSubmissionRetentionDays: Math.max(0, Number.parseInt(map.form_submission_retention_days ?? '0', 10) || 0),
         trashRetentionDays: parseTrashRetentionDays(map.trash_retention_days),
+        requireAltText: (map.require_alt_text ?? 'false') === 'true',
         timezone: map.timezone ?? 'UTC',
         dateFormat: map.date_format ?? 'YYYY-MM-DD',
       },
@@ -157,6 +158,8 @@ export function settingsRouter(): Router {
     if (data.aiCrawlersAllowed !== undefined) pairs.push(['ai_crawlers_allowed', String(data.aiCrawlersAllowed), false]);
     if (data.formSubmissionRetentionDays !== undefined) pairs.push(['form_submission_retention_days', String(data.formSubmissionRetentionDays), false]);
     if (data.trashRetentionDays !== undefined) pairs.push(['trash_retention_days', String(data.trashRetentionDays), false]);
+    // Public so every editor (not only settings managers) sees whether publishing will be blocked.
+    if (data.requireAltText !== undefined) pairs.push(['require_alt_text', String(data.requireAltText), true]);
     if (data.timezone !== undefined) pairs.push(['timezone', data.timezone, true]);
     if (data.dateFormat !== undefined) pairs.push(['date_format', data.dateFormat, true]);
 

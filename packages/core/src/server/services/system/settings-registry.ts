@@ -71,6 +71,7 @@ export const SITE_SETTING_ENTRIES: SettingEntry[] = [
   site('font_family', 'fontFamily', 'Public Theme Font', 'Font family key the public theme uses.', 'select', 'system', 'general'),
   site('registration_open', 'registrationOpen', 'Allow anyone to register', 'Lets visitors register as a Subscriber on the public /register page.', 'boolean', false, 'general'),
   site('posts_per_page', 'postsPerPage', 'Blog pages show at most', 'How many posts a blog listing page shows (1 to 100).', 'number', 10, 'reading'),
+  site('require_alt_text', 'requireAltText', 'Require a description for every image before publishing', 'On: the editor blocks publishing until each image is described or marked decorative. Off: it warns only.', 'boolean', false, 'reading'),
   site('blog_public', 'blogPublic', 'Allow search engines to index this site', 'Off asks search engines not to index the site and hides it from sitemaps and feeds.', 'boolean', true, 'reading'),
   site('comments_enabled', 'commentsEnabled', 'Allow comments on new posts', 'Whether new posts accept comments by default.', 'boolean', true, 'discussion'),
   site('comment_moderation', 'commentModeration', 'Comment must be manually approved', 'Holds every comment until an editor approves it.', 'boolean', true, 'discussion', false),

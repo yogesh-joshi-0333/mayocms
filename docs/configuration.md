@@ -24,6 +24,7 @@ Plugin settings are declared in each plugin manifest (`settings[]`) and stored a
 | `font_family` | Public Theme Font | general | select | system | no | no | 0.1.0 | Font family key the public theme uses. |
 | `registration_open` | Allow anyone to register | general | boolean | false | no | no | 0.1.0 | Lets visitors register as a Subscriber on the public /register page. |
 | `posts_per_page` | Blog pages show at most | reading | number | 10 | no | no | 0.1.0 | How many posts a blog listing page shows (1 to 100). |
+| `require_alt_text` | Require a description for every image before publishing | reading | boolean | false | no | no | 0.1.0 | On: the editor blocks publishing until each image is described or marked decorative. Off: it warns only. |
 | `blog_public` | Allow search engines to index this site | reading | boolean | true | no | no | 0.1.0 | Off asks search engines not to index the site and hides it from sitemaps and feeds. |
 | `comments_enabled` | Allow comments on new posts | discussion | boolean | true | no | no | 0.1.0 | Whether new posts accept comments by default. |
 | `comment_moderation` | Comment must be manually approved | discussion | boolean | true | no | no | 0.1.0 | Holds every comment until an editor approves it. |

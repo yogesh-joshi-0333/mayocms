@@ -44,6 +44,7 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
     commentModeration: true,
     revisionsPerPost: 50,
     trashRetentionDays: 30,
+    requireAltText: false,
     timezone: 'UTC',
     dateFormat: 'YYYY-MM-DD',
     faviconUrl: '',
@@ -387,6 +388,21 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
                 onChange={(e) => setForm({ ...form, blogPublic: e.target.checked })}
               />
               Allow search engines to index this site
+            </label>
+            <label className="flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.requireAltText ?? false}
+                onChange={(e) => setForm({ ...form, requireAltText: e.target.checked })}
+                className="mt-0.5"
+              />
+              <span>
+                Require a description for every image before publishing
+                <span className="block text-xs text-slate-400">
+                  Off: the editor warns about images with no description but still publishes. On: publishing is
+                  blocked until each image is described or marked decorative.
+                </span>
+              </span>
             </label>
           </>
         )}
