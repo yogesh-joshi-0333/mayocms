@@ -77,6 +77,7 @@ export const SITE_SETTING_ENTRIES: SettingEntry[] = [
   site('revisions_per_post', 'revisionsPerPost', 'Revisions kept per post', 'How many old versions of each post are kept (0 keeps none, at most 500).', 'number', 50, 'writing', false),
   site('ai_crawlers_allowed', 'aiCrawlersAllowed', 'Allow AI crawlers to read the public site', 'Off adds stay-out rules for AI crawlers (GPTBot, ClaudeBot and similar) to robots.txt; a request well-behaved crawlers obey, not a lock.', 'boolean', true, 'privacy', false),
   site('form_submission_retention_days', 'formSubmissionRetentionDays', 'Delete form submissions after (days)', 'Form submissions older than this many days are deleted by a daily sweep; 0 keeps them forever (at most 3650).', 'number', 0, 'privacy', false),
+  site('trash_retention_days', 'trashRetentionDays', 'Trash kept for (days)', 'How many days trashed content is kept before the daily purge deletes it for good: 7, 30 (default), 90, or 0 to keep trash forever.', 'number', 30, 'writing', false),
   site('timezone', 'timezone', 'Timezone', 'IANA time zone name (for example Europe/Berlin or Asia/Kolkata) used for scheduling and dates.', 'text', 'UTC', 'datetime'),
   site('date_format', 'dateFormat', 'Date Format', 'How dates are written on the site: YYYY MM DD, MMMM, D, HH:mm, h:mm A; [text] is kept.', 'text', 'YYYY-MM-DD', 'datetime'),
 ];

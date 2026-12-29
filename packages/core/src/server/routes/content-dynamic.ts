@@ -11,7 +11,7 @@ import { expandShortcodes } from '../services/plugins/shortcodes.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
-import { and, desc, eq, like, or, sql, type SQL, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, or, sql, type SQL, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase, schemaFor } from '../db/client.js';
 import { execAll, execGet, execRun, execTransaction, execUpdateReturning } from '../db/async-adapter.js';
@@ -65,9 +65,27 @@ import { slugifyText } from '../services/slugify.js';
 
 
 const BulkSchema = z.object({
-  action: z.enum(['publish', 'unpublish', 'trash', 'restore', 'delete']),
+  action: z.enum(['publish', 'unpublish', 'trash', 'restore', 'delete', 'author', 'add-terms', 'remove-terms']),
   ids: z.array(z.string().min(1).max(64)).min(1).max(200),
+  /** For action `author`: the user who becomes the author. */
+  authorId: z.string().min(1).max(64).optional(),
+  /** For actions `add-terms` / `remove-terms`. */
+  termIds: z.array(z.string().min(1).max(64)).min(1).max(50).optional(),
 });
+
+const LIST_STATUSES = ['all', 'draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'];
+const LIST_SORTS = ['createdAt', 'updatedAt', 'publishedAt', 'title'];
+
+/** A `from`/`to` list bound: a date (whole day) or a date-time, as ISO text; null when unreadable. */
+function listDateBound(value: string, endOfDay: boolean): string | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const day = new Date(`${value}T00:00:00.000Z`);
+    if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== value) return null;
+    return endOfDay ? `${value}T23:59:59.999Z` : `${value}T00:00:00.000Z`;
+  }
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
 
 const STATUS = z.enum(['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash']);
 
@@ -225,6 +243,19 @@ function canMutatePost(req: Request, authorId: string): boolean {
   return user ? canMutatePostRule(user, authorId) : false;
 }
 
+/** List ordering: the chosen field, unpublished (null publishedAt) last, id as a stable tiebreak. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function listOrderBy(posts: any, field: string, order: string): SQL[] {
+  const dir = order === 'asc' ? asc : desc;
+  const primary =
+    field === 'title' ? dir(sql`lower(${posts.title})`)
+    : field === 'publishedAt' ? dir(posts.publishedAt)
+    : field === 'updatedAt' ? dir(posts.updatedAt)
+    : dir(posts.createdAt);
+  const nullsLast = field === 'publishedAt' ? [sql`case when ${posts.publishedAt} is null then 1 else 0 end`] : [];
+  return [...nullsLast, primary, asc(posts.id)];
+}
+
 export function contentDynamicRouter(): Router {
   const router = Router();
 
@@ -255,8 +286,17 @@ export function contentDynamicRouter(): Router {
     const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit ?? '20'), 10) || 20));
     const requestedStatus = String(req.query.status ?? 'published');
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
-
-    // Non-published status queries require authenticated posts:read / posts:update
+    const sortField = String(req.query.sort ?? 'createdAt');
+    const sortOrder = String(req.query.order ?? 'desc');
+    const requestedLocale = typeof req.query.locale === 'string' ? req.query.locale.trim() : '';
+    const stickyRaw = typeof req.query.sticky === 'string' ? req.query.sticky : '';
+    const fromRaw = typeof req.query.from === 'string' ? req.query.from.trim() : '';
+    const toRaw = typeof req.query.to === 'string' ? req.query.to.trim() : '';
+    const fromBound = fromRaw ? listDateBound(fromRaw, false) : null;
+    const toBound = toRaw ? listDateBound(toRaw, true) : null;
+    // Non-published status queries require authenticated posts:read / posts:update.
+    // This check runs before filter validation: an anonymous caller asking for
+    // a non-published status is refused first, bogus or not.
     if (requestedStatus !== 'published') {
       const canViewNonPublished =
         req.userSession?.user.roleId === 'super-admin' ||
@@ -277,20 +317,42 @@ export function contentDynamicRouter(): Router {
       }
     }
 
-    if (!['all', 'draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'].includes(requestedStatus)) {
+    const badFilter =
+      !LIST_STATUSES.includes(requestedStatus) ? 'Unknown status filter.'
+      : !LIST_SORTS.includes(sortField) ? 'Unknown sort field. Use createdAt, updatedAt, publishedAt or title.'
+      : !['asc', 'desc'].includes(sortOrder) ? 'Unknown sort order. Use asc or desc.'
+      : requestedLocale && !LOCALE_CODE_RE.test(requestedLocale) ? 'Invalid locale code.'
+      : stickyRaw && !['1', '0', 'true', 'false'].includes(stickyRaw) ? 'sticky must be 1 or 0.'
+      : fromRaw && !fromBound ? 'from must be a date or date-time.'
+      : toRaw && !toBound ? 'to must be a date or date-time.'
+      : fromBound && toBound && fromBound > toBound ? 'from must not be after to.'
+      : null;
+    if (badFilter) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Unknown content status filter.', httpStatus: 400 },
+        error: { code: 'VALIDATION_ERROR', message: badFilter, httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
 
     const conditions: SQL[] = [eq(posts.postTypeSlug, postTypeSlug)];
-    const requestedLocale = typeof req.query.locale === 'string' ? req.query.locale.trim() : '';
     if (requestedLocale) {
       conditions.push(eq(posts.locale, requestedLocale));
     }
+    const authorId = typeof req.query.authorId === 'string' ? req.query.authorId.trim() : '';
+    if (authorId) conditions.push(eq(posts.authorId, authorId));
+    const termId = typeof req.query.termId === 'string' ? req.query.termId.trim() : '';
+    if (termId) {
+      conditions.push(sql`exists (select 1 from post_terms where post_terms.post_id = ${posts.id} and post_terms.term_id = ${termId})`);
+    }
+    const parentId = typeof req.query.parentId === 'string' ? req.query.parentId.trim() : '';
+    if (parentId === 'root') conditions.push(isNull(posts.parentId));
+    else if (parentId) conditions.push(eq(posts.parentId, parentId));
+    if (stickyRaw) conditions.push(eq(posts.isSticky, stickyRaw === '1' || stickyRaw === 'true'));
+    // created_at may be ISO text or the database default 'YYYY-MM-DD HH:MM:SS'; compare in ISO shape.
+    if (fromBound) conditions.push(sql`replace(${posts.createdAt}, ' ', 'T') >= ${fromBound}`);
+    if (toBound) conditions.push(sql`replace(${posts.createdAt}, ' ', 'T') <= ${toBound}`);
     if (requestedStatus !== 'all') {
       conditions.push(
         eq(posts.status, requestedStatus as 'draft' | 'published' | 'scheduled' | 'archived' | 'trash')
@@ -306,9 +368,9 @@ export function contentDynamicRouter(): Router {
       );
     }
     if (search) {
-      const pattern = `%${search}%`;
-      const searchCond = or(like(posts.title, pattern), like(posts.slug, pattern));
-      if (searchCond) conditions.push(searchCond);
+      // % and _ typed by the user are literal characters, not wildcards.
+      const pattern = `%${search.replace(/[!%_]/g, '!$&')}%`;
+      conditions.push(sql`(${posts.title} LIKE ${pattern} ESCAPE '!' OR ${posts.slug} LIKE ${pattern} ESCAPE '!')`);
     }
 
     // ?summary=1: list rows without the text blocks (they are not read from the database at all).
@@ -350,7 +412,7 @@ export function contentDynamicRouter(): Router {
         .from(posts)
         .innerJoin(users, eq(posts.authorId, users.id))
         .where(whereClause)
-        .orderBy(desc(posts.createdAt))
+        .orderBy(...listOrderBy(posts, sortField, sortOrder))
         .limit(limit)
         .offset(offset)
     );
@@ -387,6 +449,7 @@ export function contentDynamicRouter(): Router {
       data: {
         items,
         pagination: { total, page, limit, totalPages },
+        sort: { field: sortField, order: sortOrder },
       },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
@@ -1533,7 +1596,7 @@ export function contentDynamicRouter(): Router {
     const { action } = parsed.data;
     const ids = [...new Set(parsed.data.ids)];
     const user = req.userSession!.user;
-    const needed = action === 'delete' || action === 'trash' ? 'posts:delete' : 'posts:update';
+    const needed = action === 'delete' || action === 'trash' ? 'posts:delete' : action === 'author' ? 'posts:edit-others' : 'posts:update';
     if (!can(user, needed)) {
       res.status(403).json({
         success: false,
@@ -1543,7 +1606,30 @@ export function contentDynamicRouter(): Router {
       return;
     }
     const { db } = getDatabase(getDbPath());
-    const { posts } = schemaFor(db);
+    const { posts, postTerms, terms, users } = schemaFor(db);
+    // The new author / terms must exist before anything changes.
+    const bulkBad = async (): Promise<string | null> => {
+      if (action === 'author') {
+        if (!parsed.data.authorId) return 'authorId is required for the author action.';
+        const found = await execGet(db.select({ id: users.id }).from(users).where(eq(users.id, parsed.data.authorId)));
+        return found ? null : 'That author does not exist.';
+      }
+      if (action === 'add-terms' || action === 'remove-terms') {
+        if (!parsed.data.termIds?.length) return 'termIds is required for term actions.';
+        const found = await execAll(db.select({ id: terms.id }).from(terms).where(inArray(terms.id, parsed.data.termIds)));
+        return found.length === new Set(parsed.data.termIds).size ? null : 'One of those terms does not exist.';
+      }
+      return null;
+    };
+    const bulkProblem = await bulkBad();
+    if (bulkProblem) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: bulkProblem, httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     const target: Record<string, string> = { publish: 'published', unpublish: 'draft', trash: 'trash', restore: 'draft' };
     const results: Array<{ id: string; ok: boolean; error?: string }> = [];
     for (const id of ids) {
@@ -1564,6 +1650,29 @@ export function contentDynamicRouter(): Router {
           const conn = getDatabase(getDbPath());
           if (conn.dialect === 'sqlite') deletePostFromFts(conn.sqlite!, id);
           void pluginEngine.hooks.emit('deleted_post', { postId: id, postTypeSlug });
+          results.push({ id, ok: true });
+          continue;
+        }
+        if (action === 'author' || action === 'add-terms' || action === 'remove-terms') {
+          const nowIso = new Date().toISOString();
+          let changed = false;
+          if (action === 'author') {
+            changed = row.authorId !== parsed.data.authorId;
+            if (changed) await execRun(db.update(posts).set({ authorId: parsed.data.authorId, updatedAt: nowIso }).where(eq(posts.id, id)));
+          } else if (action === 'add-terms') {
+            const have = new Set((await execAll(db.select({ termId: postTerms.termId }).from(postTerms).where(eq(postTerms.postId, id)))).map((t) => t.termId));
+            for (const termId of new Set(parsed.data.termIds)) {
+              if (!have.has(termId)) { await execRun(db.insert(postTerms).values({ postId: id, termId })); changed = true; }
+            }
+          } else {
+            const before = (await execAll(db.select({ termId: postTerms.termId }).from(postTerms).where(and(eq(postTerms.postId, id), inArray(postTerms.termId, parsed.data.termIds!))))).length;
+            if (before > 0) {
+              await execRun(db.delete(postTerms).where(and(eq(postTerms.postId, id), inArray(postTerms.termId, parsed.data.termIds!))));
+              changed = true;
+            }
+          }
+          if (changed && action !== 'author') await execRun(db.update(posts).set({ updatedAt: nowIso }).where(eq(posts.id, id)));
+          if (changed) void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, status: row.status, isNew: false, actorId: user.id, source: 'rest' });
           results.push({ id, ok: true });
           continue;
         }
@@ -1589,7 +1698,7 @@ export function contentDynamicRouter(): Router {
     }
     publicRouteCache.invalidateAll();
     const okCount = results.filter((r) => r.ok).length;
-    await recordAudit(db, { actorId: user.id, action: `content.bulk.${action}`, targetType: postTypeSlug, targetId: null, details: { requested: ids.length, ok: okCount, failed: ids.length - okCount, ids: ids.slice(0, 200) } });
+    await recordAudit(db, { actorId: user.id, action: `content.bulk.${action}`, targetType: postTypeSlug, targetId: null, details: { requested: ids.length, ok: okCount, failed: ids.length - okCount, ids: ids.slice(0, 200), ...(parsed.data.authorId ? { authorId: parsed.data.authorId } : {}), ...(parsed.data.termIds ? { termIds: parsed.data.termIds } : {}) } });
     res.status(200).json({
       success: true,
       data: { action, ok: okCount, failed: ids.length - okCount, results },

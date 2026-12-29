@@ -112,6 +112,11 @@
           "type": "number",
           "default": 0
         },
+        "trashRetentionDays": {
+          "description": "How many days trashed content is kept before the daily purge deletes it for good: 7, 30 (default), 90, or 0 to keep trash forever.",
+          "type": "number",
+          "default": 30
+        },
         "timezone": {
           "description": "IANA time zone name (for example Europe/Berlin or Asia/Kolkata) used for scheduling and dates.",
           "type": "string",
