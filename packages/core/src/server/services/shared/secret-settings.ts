@@ -1,6 +1,6 @@
 /**
  * @module services/shared/secret-settings.ts
- * @description Site settings that are secrets: never exported, and never readable by plugins (options:read).
+ * @description Site settings that are secrets or private working state: never exported, and never readable by plugins (options:read).
  */
 
 export function isSecretSettingKey(rawKey: string): boolean {
@@ -9,6 +9,8 @@ export function isSecretSettingKey(rawKey: string): boolean {
   return (
     key === 'preview_secret' ||
     /(^|_)(secret|token|password|api_?key|private_?key)(_|$)/i.test(key) ||
+    // Unpublished drafts and editors' notes (content-lifecycle.ts).
+    /^post_(autosave|lock|scheduled_change|assignment|review):/.test(key) ||
     key.startsWith('plugin_') ||
     key.startsWith('storage_') ||
     key.startsWith('theme_build') ||
