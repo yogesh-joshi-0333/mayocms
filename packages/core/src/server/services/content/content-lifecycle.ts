@@ -1,0 +1,260 @@
+/**
+ * @module services/content/content-lifecycle.ts
+ * @description Per-post working state that needs no new tables (tasks 57/60/70/71):
+ * per-user autosaves, the advisory edit lock, a scheduled change to a live
+ * page, and editorial assignment + review comments. Stored as JSON rows in
+ * `site_settings` under prefixed keys, like schedule failure state and post
+ * expiry in scheduler.ts, so it works on SQLite/PostgreSQL/MySQL unchanged.
+ */
+
+import { randomUUID } from 'node:crypto';
+import { eq, like } from 'drizzle-orm';
+import { schemaFor, type MayoDB } from '../../db/client.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
+
+async function readJson<T>(db: MayoDB, key: string): Promise<T | null> {
+  const { siteSettings } = schemaFor(db);
+  const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key)));
+  if (!row?.value) return null;
+  try {
+    return JSON.parse(row.value) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function writeJson(db: MayoDB, key: string, value: unknown): Promise<void> {
+  const { siteSettings } = schemaFor(db);
+  const text = JSON.stringify(value);
+  await execRun(
+    db.insert(siteSettings).values({ key, value: text, isPublic: false })
+      .onConflictDoUpdate({ target: siteSettings.key, set: { value: text } })
+  );
+}
+
+async function deleteKey(db: MayoDB, key: string): Promise<void> {
+  const { siteSettings } = schemaFor(db);
+  await execRun(db.delete(siteSettings).where(eq(siteSettings.key, key)));
+}
+
+// --- Autosave (task 57): one row per user per post, never touches the post ---
+
+export interface PostAutosave {
+  title?: string;
+  excerpt?: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  contentBlocks?: Array<Record<string, unknown>>;
+  customFields?: Record<string, unknown>;
+  termIds?: string[];
+  /** The post version the autosave was written against. */
+  baseUpdatedAt?: string;
+  savedAt: string;
+}
+
+export const AUTOSAVE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const autosaveKey = (postId: string, userId: string) => `post_autosave:${postId}:${userId}`;
+
+export async function saveAutosave(db: MayoDB, postId: string, userId: string, data: Omit<PostAutosave, 'savedAt'>): Promise<PostAutosave> {
+  const autosave: PostAutosave = { ...data, savedAt: new Date().toISOString() };
+  await writeJson(db, autosaveKey(postId, userId), autosave);
+  return autosave;
+}
+
+/** The user's autosave, or null. Autosaves older than 30 days are dropped. */
+export async function getAutosave(db: MayoDB, postId: string, userId: string, nowMs: number = Date.now()): Promise<PostAutosave | null> {
+  const autosave = await readJson<PostAutosave>(db, autosaveKey(postId, userId));
+  if (!autosave) return null;
+  if (nowMs - Date.parse(autosave.savedAt) > AUTOSAVE_MAX_AGE_MS) {
+    await deleteKey(db, autosaveKey(postId, userId));
+    return null;
+  }
+  return autosave;
+}
+
+export async function clearAutosave(db: MayoDB, postId: string, userId: string): Promise<void> {
+  await deleteKey(db, autosaveKey(postId, userId));
+}
+
+// --- Edit lock (task 57): advisory, heartbeat-renewed, expires on its own ---
+
+export interface PostLock {
+  userId: string;
+  displayName: string;
+  lockedAt: string;
+  expiresAt: string;
+}
+
+export const LOCK_TTL_MS = 90_000;
+const lockKey = (postId: string) => `post_lock:${postId}`;
+
+/** The live lock on a post, or null when free or expired. */
+export async function getPostLock(db: MayoDB, postId: string, nowMs: number = Date.now()): Promise<PostLock | null> {
+  const lock = await readJson<PostLock>(db, lockKey(postId));
+  if (!lock || Date.parse(lock.expiresAt) <= nowMs) return null;
+  return lock;
+}
+
+/**
+ * Takes or renews the lock. Returns the lock when held by `userId` afterwards,
+ * or the other person's live lock with `held: false`.
+ */
+export async function acquirePostLock(
+  db: MayoDB,
+  postId: string,
+  user: { id: string; displayName: string },
+  nowMs: number = Date.now()
+): Promise<{ held: boolean; lock: PostLock }> {
+  const existing = await getPostLock(db, postId, nowMs);
+  if (existing && existing.userId !== user.id) return { held: false, lock: existing };
+  const lock: PostLock = {
+    userId: user.id,
+    displayName: user.displayName,
+    lockedAt: existing?.lockedAt ?? new Date(nowMs).toISOString(),
+    expiresAt: new Date(nowMs + LOCK_TTL_MS).toISOString(),
+  };
+  await writeJson(db, lockKey(postId), lock);
+  return { held: true, lock };
+}
+
+/** Releases the lock when `userId` holds it. False when someone else does. */
+export async function releasePostLock(db: MayoDB, postId: string, userId: string): Promise<boolean> {
+  const existing = await getPostLock(db, postId);
+  if (existing && existing.userId !== userId) return false;
+  await deleteKey(db, lockKey(postId));
+  return true;
+}
+
+// --- Scheduled change (task 71): a planned version of a live page ---
+
+export interface ScheduledChange {
+  at: string;
+  title?: string;
+  excerpt?: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  ogImage?: string | null;
+  contentBlocks?: Array<Record<string, unknown>>;
+  requestedBy: string;
+  createdAt: string;
+}
+
+const scheduledChangeKey = (postId: string) => `post_scheduled_change:${postId}`;
+
+export async function getScheduledChange(db: MayoDB, postId: string): Promise<ScheduledChange | null> {
+  return readJson<ScheduledChange>(db, scheduledChangeKey(postId));
+}
+
+export async function setScheduledChange(db: MayoDB, postId: string, change: ScheduledChange): Promise<void> {
+  await writeJson(db, scheduledChangeKey(postId), change);
+}
+
+export async function clearScheduledChange(db: MayoDB, postId: string): Promise<void> {
+  await deleteKey(db, scheduledChangeKey(postId));
+}
+
+/** Every scheduled change whose time has come, oldest first (catch-up after downtime). */
+export async function dueScheduledChanges(
+  db: MayoDB,
+  nowIso: string
+): Promise<Array<{ postId: string; change: ScheduledChange }>> {
+  const { siteSettings } = schemaFor(db);
+  const rows = await execAll(db.select().from(siteSettings).where(like(siteSettings.key, 'post_scheduled_change:%')));
+  const due: Array<{ postId: string; change: ScheduledChange }> = [];
+  for (const row of rows) {
+    let change: ScheduledChange | null = null;
+    try {
+      change = JSON.parse(row.value ?? '') as ScheduledChange;
+    } catch {
+      change = null;
+    }
+    if (change && change.at <= nowIso) due.push({ postId: row.key.slice('post_scheduled_change:'.length), change });
+  }
+  return due.sort((a, b) => a.change.at.localeCompare(b.change.at));
+}
+
+// --- Editorial workflow (task 70): assignment + review comments ---
+
+export interface PostAssignment {
+  assigneeId: string;
+  assigneeName: string;
+  note?: string;
+  dueAt?: string | null;
+  assignedBy: string;
+  assignedAt: string;
+}
+
+export interface ReviewComment {
+  id: string;
+  authorId: string;
+  authorName: string;
+  body: string;
+  resolved: boolean;
+  createdAt: string;
+  resolvedAt?: string | null;
+}
+
+export const REVIEW_COMMENTS_MAX = 100;
+const assignmentKey = (postId: string) => `post_assignment:${postId}`;
+const reviewKey = (postId: string) => `post_review:${postId}`;
+
+export async function getAssignment(db: MayoDB, postId: string): Promise<PostAssignment | null> {
+  return readJson<PostAssignment>(db, assignmentKey(postId));
+}
+
+export async function setAssignment(db: MayoDB, postId: string, assignment: PostAssignment): Promise<void> {
+  await writeJson(db, assignmentKey(postId), assignment);
+}
+
+export async function clearAssignment(db: MayoDB, postId: string): Promise<void> {
+  await deleteKey(db, assignmentKey(postId));
+}
+
+export async function listReviewComments(db: MayoDB, postId: string): Promise<ReviewComment[]> {
+  return (await readJson<ReviewComment[]>(db, reviewKey(postId))) ?? [];
+}
+
+export async function addReviewComment(
+  db: MayoDB,
+  postId: string,
+  author: { id: string; displayName: string },
+  body: string
+): Promise<ReviewComment | null> {
+  const items = await listReviewComments(db, postId);
+  if (items.length >= REVIEW_COMMENTS_MAX) return null;
+  const comment: ReviewComment = {
+    id: randomUUID(),
+    authorId: author.id,
+    authorName: author.displayName,
+    body,
+    resolved: false,
+    createdAt: new Date().toISOString(),
+    resolvedAt: null,
+  };
+  await writeJson(db, reviewKey(postId), [...items, comment]);
+  return comment;
+}
+
+export async function setReviewCommentResolved(
+  db: MayoDB,
+  postId: string,
+  commentId: string,
+  resolved: boolean
+): Promise<ReviewComment | null> {
+  const items = await listReviewComments(db, postId);
+  const comment = items.find((c) => c.id === commentId);
+  if (!comment) return null;
+  comment.resolved = resolved;
+  comment.resolvedAt = resolved ? new Date().toISOString() : null;
+  await writeJson(db, reviewKey(postId), items);
+  return comment;
+}
+
+/** Removes every lifecycle row for a post (used when the post is deleted for good). */
+export async function clearPostLifecycle(db: MayoDB, postId: string): Promise<void> {
+  const { siteSettings } = schemaFor(db);
+  await execRun(db.delete(siteSettings).where(like(siteSettings.key, `post_autosave:${postId}:%`)));
+  for (const key of [lockKey(postId), scheduledChangeKey(postId), assignmentKey(postId), reviewKey(postId)]) {
+    await deleteKey(db, key);
+  }
+}

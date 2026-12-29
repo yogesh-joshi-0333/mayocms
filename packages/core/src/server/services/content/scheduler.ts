@@ -6,7 +6,7 @@
 
 import { join } from 'node:path';
 import { and, asc, eq, like, lte } from 'drizzle-orm';
-import { getDatabase, type MayoDB } from '../../db/client.js';
+import { getDatabase, schemaFor, type MayoDB } from '../../db/client.js';
 import { backgroundJobs, posts, siteSettings } from '../../db/schema.js';
 import { execAll, execGet, execRun, execUpdateReturning } from '../../db/async-adapter.js';
 import { publicRouteCache } from '../cache/route-cache.js';
@@ -15,6 +15,10 @@ import { scheduleNextLinkCheck } from './link-checker.js';
 import { scheduleNextRevocationJob } from '../marketplace/revocations.js';
 import { enqueueJob, notifyDeadJob } from '../jobs/job-queue.js';
 import { deletePostFromFts, syncPostToFts } from './search-service.js';
+import { clearScheduledChange, dueScheduledChanges, type ScheduledChange } from './content-lifecycle.js';
+import { canMutatePost, canSavePostStatus } from './content-rules.js';
+import { can } from '../auth/policy.js';
+import { archivePostRevision } from './revision-service.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
 import { holdsSingletonLease } from '../shared/shared-state.js';
@@ -139,11 +143,95 @@ export async function expireDuePosts(db: MayoDB, nowIso: string = new Date().toI
   return expired;
 }
 
+/**
+ * Swaps in planned versions of live pages whose time has come (task 71).
+ * The old version stays live until then; a revision of it is archived first.
+ * A post that is no longer published/private just loses the stale plan.
+ * Runs every tick, so downtime is caught up in due order.
+ */
+/**
+ * Re-checks, at apply time, that whoever planned a scheduled change may
+ * still change the live post: the account must exist and be active, hold
+ * posts:update, be allowed to edit this post, and hold publish rights for
+ * its current status (the same checks as planning it). Rights can be lost
+ * between planning and the due time; then the plan is dropped, not applied.
+ */
+async function requesterMayApplyChange(
+  db: MayoDB,
+  change: ScheduledChange,
+  row: { authorId: string; status: string }
+): Promise<boolean> {
+  const { users, rolePermissions } = schemaFor(db);
+  const user = await execGet(
+    db.select({ id: users.id, roleId: users.roleId, status: users.status }).from(users).where(eq(users.id, change.requestedBy))
+  );
+  if (!user || user.status !== 'active') return false;
+  const grants = await execAll(
+    db.select({ permissionId: rolePermissions.permissionId }).from(rolePermissions).where(eq(rolePermissions.roleId, user.roleId))
+  );
+  const actor = { id: user.id, roleId: user.roleId, permissions: grants.map((g) => g.permissionId) };
+  return can(actor, 'posts:update') && canMutatePost(actor, row.authorId) && canSavePostStatus(actor, row.status);
+}
+
+export async function applyDueScheduledChanges(db: MayoDB, nowIso: string = new Date().toISOString()): Promise<number> {
+  const due = await dueScheduledChanges(db, nowIso);
+  let applied = 0;
+  for (const { postId, change } of due) {
+    const row = await execGet(db.select().from(posts).where(eq(posts.id, postId)));
+    await clearScheduledChange(db, postId);
+    if (!row || (row.status !== 'published' && row.status !== 'private')) continue;
+    if (!(await requesterMayApplyChange(db, change, row))) {
+      schedulerLogger.error({ postId, requestedBy: change.requestedBy }, 'Scheduled change dropped: requester may no longer change the live post');
+      continue;
+    }
+    await archivePostRevision(db, {
+      postId,
+      authorId: change.requestedBy,
+      title: row.title,
+      contentBlocksJson: row.contentBlocks,
+    }).catch((err: unknown) => schedulerLogger.error({ err, postId }, 'Could not archive revision before scheduled change'));
+    const values: Partial<typeof posts.$inferInsert> = { updatedAt: nowIso };
+    if (change.title !== undefined) values.title = change.title;
+    if (change.excerpt !== undefined) values.excerpt = change.excerpt;
+    if (change.seoTitle !== undefined) values.seoTitle = change.seoTitle;
+    if (change.seoDescription !== undefined) values.seoDescription = change.seoDescription;
+    if (change.ogImage !== undefined) values.ogImage = change.ogImage;
+    if (change.contentBlocks !== undefined) values.contentBlocks = JSON.stringify(change.contentBlocks);
+    await execRun(db.update(posts).set(values).where(eq(posts.id, postId)));
+    const connection = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+    if (connection.dialect === 'sqlite') {
+      syncPostToFts(connection.sqlite!, {
+        id: postId,
+        postTypeSlug: row.postTypeSlug,
+        slug: row.slug,
+        title: values.title ?? row.title,
+        excerpt: values.excerpt !== undefined ? values.excerpt : row.excerpt,
+        contentBlocks: values.contentBlocks ?? row.contentBlocks,
+        status: row.status,
+        visibility: row.visibility,
+      });
+    }
+    await pluginEngine.hooks.emit('save_post', {
+      postId,
+      postTypeSlug: row.postTypeSlug,
+      title: values.title ?? row.title,
+      status: row.status,
+      isNew: false,
+      actorId: change.requestedBy,
+      source: 'scheduler',
+    }).catch((err: unknown) => schedulerLogger.error({ err, postId }, 'save_post hook failed after scheduled change'));
+    applied += 1;
+  }
+  if (applied > 0) publicRouteCache.invalidateAll();
+  return applied;
+}
+
 export async function publishDueScheduledPosts(
   db: MayoDB,
   nowIso: string = new Date().toISOString()
 ): Promise<number> {
   await expireDuePosts(db, nowIso).catch((err: unknown) => schedulerLogger.error({ err }, 'Post expiry sweep failed'));
+  await applyDueScheduledChanges(db, nowIso).catch((err: unknown) => schedulerLogger.error({ err }, 'Scheduled change sweep failed'));
   const due = await execAll(db
     .select({ id: posts.id })
     .from(posts)
