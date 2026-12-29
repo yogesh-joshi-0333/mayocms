@@ -394,7 +394,7 @@ export async function processNextJob(
   await recoverStaleJobs(db, nowIso);
   const typeFilter = options.types && options.types.length > 0 ? inArray(backgroundJobs.type, options.types) : undefined;
   // Claim one due job atomically inside a transaction
-  const claimed = await execTransaction(db, async (tx) => {
+  const claimOnce = () => execTransaction(db, async (tx) => {
     const candidate = await execGet(tx
       .select()
       .from(backgroundJobs)
@@ -404,7 +404,7 @@ export async function processNextJob(
 
     if (!candidate) return null;
 
-    const updated = await execUpdateReturning(tx
+    const taken = await execUpdateReturning(tx
       .update(backgroundJobs)
       .set({
         status: 'running',
@@ -419,8 +419,11 @@ export async function processNextJob(
       ),
       () => tx.select().from(backgroundJobs).where(eq(backgroundJobs.id, candidate.id)));
 
-    return updated ?? null;
+    // Another worker took this job between the read and the update: look for the next one.
+    return taken ?? ('lost' as const);
   });
+  let claimed = await claimOnce();
+  while (claimed === 'lost') claimed = await claimOnce();
 
   if (!claimed) return null;
 
