@@ -5,7 +5,7 @@
  * password/token hashes or TOTP secrets), comments, form submissions holding that exact address,
  * authored posts and uploads (names only), sign-in sessions and credential names — and lets
  * plugins add their own data through the `privacy_export_data` filter. Erasure anonymises the
- * account and its comments (the words stay, the person goes), deletes matching form submissions,
+ * account, its comments and its editorial notes (the words stay, the person goes), deletes matching form submissions,
  * revokes sessions and credentials, then fires `privacy_erase` so plugins erase what they hold.
  * Both actions are written to the audit log without the email address itself.
  */
@@ -20,6 +20,7 @@ import {
 } from '../../db/schema.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { recordAudit } from '../audit/audit-log-service.js';
+import { anonymiseLifecycleUser, lifecycleDataOfUser } from '../content/content-lifecycle.js';
 
 export class PrivacyError extends Error {
   constructor(public code: string, message: string, public httpStatus = 422) {
@@ -92,6 +93,8 @@ export interface PersonalDataExport {
   applicationPasswords: Array<Record<string, unknown>>;
   passkeys: Array<Record<string, unknown>>;
   twoFactorEnabled: boolean;
+  assignments: Array<Record<string, unknown>>;
+  reviewComments: Array<Record<string, unknown>>;
   plugins: Record<string, unknown>;
 }
 
@@ -119,6 +122,8 @@ export async function exportPersonalData(db: MayoDB, email: string, actorId: str
     : [];
   const totp = userId ? await execGet(db.select({ enabled: userTotp.enabled }).from(userTotp).where(eq(userTotp.userId, userId))) : undefined;
 
+  const editorial = userId ? await lifecycleDataOfUser(db, userId) : { assignments: [], reviewComments: [] };
+
   const pluginData = await pluginEngine.filters.apply<Record<string, unknown>>(
     'privacy_export_data', {}, { email: norm(email), userId },
   ).catch(() => ({}));
@@ -137,6 +142,7 @@ export async function exportPersonalData(db: MayoDB, email: string, actorId: str
     applicationPasswords: appPwRows as Array<Record<string, unknown>>,
     passkeys: passkeyRows as Array<Record<string, unknown>>,
     twoFactorEnabled: Boolean(totp?.enabled),
+    ...editorial,
     plugins: pluginData && typeof pluginData === 'object' ? (pluginData as Record<string, unknown>) : {},
   };
   await recordAudit(db, { actorId, action: 'privacy.exported', targetType: 'user', targetId: userId, details: { comments: result.comments.length, formSubmissions: submissions.length } });
@@ -194,6 +200,7 @@ export async function erasePersonalData(
       await execRun(tx.delete(applicationPasswords).where(eq(applicationPasswords.userId, userId)));
       await execRun(tx.delete(passkeys).where(eq(passkeys.userId, userId)));
       await execRun(tx.delete(userTotp).where(eq(userTotp.userId, userId)));
+      await anonymiseLifecycleUser(tx, userId, DELETED_NAME);
       await execRun(tx.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, userId)));
       await execRun(tx.update(users).set({
         username: `deleted-${userId.slice(0, 8)}`,

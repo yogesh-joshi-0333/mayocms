@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
+import { execRun } from '../../src/server/db/async-adapter.js';
 import { sqlFor } from '../../src/server/services/schema/model-service.js';
 import { pluginEngine } from '../../src/server/services/plugins/plugin-engine.js';
 import { purgeOldFormSubmissions } from '../../src/server/services/privacy/personal-data.js';
@@ -130,6 +131,34 @@ describe('privacy: personal data, retention, AI crawlers', () => {
     expect(data.sessions[0]).not.toHaveProperty('id');
     expect(data.applicationPasswords).toEqual([expect.objectContaining({ name: 'phone' })]);
     expect(data.plugins).toEqual({ demo: { note: 'plugin-held data' } });
+  });
+
+  it('editorial notes: exported for the person, and erasing takes the name out but keeps the words', async () => {
+    const made = await send('POST', '/api/v1/users', { username: 'eddie', email: 'ed@example.com', displayName: 'Eddie Editor', password: 'Password123!', roleId: 'author' });
+    const edId = ((await made.json()) as { data: { user: { id: string } } }).data.user.id;
+    const s = sql();
+    const { db } = getDatabase(process.env.DATABASE_PATH!);
+    const put = (key: string, value: unknown) =>
+      execRun(db.insert(schemaFor(db).siteSettings).values({ key, value: JSON.stringify(value), isPublic: false }));
+    await put('post_assignment:p1', { assigneeId: edId, assigneeName: 'Eddie Editor', note: 'Check the facts', assignedBy: 'x', assignedAt: 'x' });
+    await put('post_review:p1', [
+      { id: 'r1', authorId: edId, authorName: 'Eddie Editor', body: 'Too long', resolved: false, createdAt: 'x' },
+      { id: 'r2', authorId: 'other', authorName: 'Olive Other', body: 'Fine', resolved: false, createdAt: 'x' },
+    ]);
+    await put('post_lock:p1', { userId: edId, displayName: 'Eddie Editor', lockedAt: 'x', expiresAt: '2999-01-01T00:00:00.000Z' });
+    await put(`post_autosave:p1:${edId}`, { title: 'Draft', savedAt: 'x' });
+    await put('post_autosave:p1:other', { title: 'Keep', savedAt: 'x' });
+
+    const exported = ((await (await send('POST', '/api/v1/users/privacy/export', { email: 'ed@example.com' })).json()) as { data: Record<string, unknown> }).data;
+    expect(exported.assignments).toEqual([expect.objectContaining({ postId: 'p1', note: 'Check the facts' })]);
+    expect(exported.reviewComments).toEqual([expect.objectContaining({ postId: 'p1', body: 'Too long' })]);
+
+    expect((await send('POST', '/api/v1/users/privacy/erase', { email: 'ed@example.com', confirm: true })).status).toBe(200);
+    const left = JSON.stringify((await s.all('SELECT * FROM site_settings')).filter((r) => String(r.key).startsWith('post_')));
+    expect(left).not.toContain('Eddie Editor');
+    for (const kept of ['Check the facts', 'Too long', 'Olive Other', 'Keep', 'Deleted user']) expect(left).toContain(kept);
+    expect(left).not.toContain('post_lock:');
+    expect(left).not.toContain(`post_autosave:p1:${edId}`);
   });
 
   it('exports a comment-only guest and rejects bad input and anonymous callers', async () => {

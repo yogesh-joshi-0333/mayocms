@@ -250,6 +250,45 @@ export async function setReviewCommentResolved(
   return comment;
 }
 
+async function rowsUnder<T>(db: MayoDB, prefix: string): Promise<Array<{ key: string; postId: string; value: T }>> {
+  const { siteSettings } = schemaFor(db);
+  const rows = await execAll(db.select().from(siteSettings).where(like(siteSettings.key, `${prefix}%`)));
+  return rows.flatMap((row) => {
+    if (!row.key.startsWith(prefix)) return [];
+    try {
+      return [{ key: row.key, postId: row.key.slice(prefix.length), value: JSON.parse(row.value) as T }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** What the editorial workflow holds about one person (personal-data export). */
+export async function lifecycleDataOfUser(db: MayoDB, userId: string) {
+  const assignments = await rowsUnder<PostAssignment>(db, 'post_assignment:');
+  const reviews = await rowsUnder<ReviewComment[]>(db, 'post_review:');
+  return {
+    assignments: assignments.filter((r) => r.value.assigneeId === userId).map((r) => ({ postId: r.postId, ...r.value })),
+    reviewComments: reviews.flatMap((r) => r.value.filter((c) => c.authorId === userId).map((c) => ({ postId: r.postId, ...c }))),
+  };
+}
+
+/** Erasure: the person's name goes from assignments and review comments (the words stay); their autosaves and edit locks are deleted. */
+export async function anonymiseLifecycleUser(db: MayoDB, userId: string, deletedName: string): Promise<void> {
+  const { siteSettings } = schemaFor(db);
+  await execRun(db.delete(siteSettings).where(like(siteSettings.key, `post_autosave:%:${userId}`)));
+  for (const row of await rowsUnder<PostLock>(db, 'post_lock:')) {
+    if (row.value.userId === userId) await deleteKey(db, row.key);
+  }
+  for (const row of await rowsUnder<PostAssignment>(db, 'post_assignment:')) {
+    if (row.value.assigneeId === userId) await writeJson(db, row.key, { ...row.value, assigneeName: deletedName });
+  }
+  for (const row of await rowsUnder<ReviewComment[]>(db, 'post_review:')) {
+    if (!row.value.some((c) => c.authorId === userId)) continue;
+    await writeJson(db, row.key, row.value.map((c) => (c.authorId === userId ? { ...c, authorName: deletedName } : c)));
+  }
+}
+
 /** Removes every lifecycle row for a post (used when the post is deleted for good). */
 export async function clearPostLifecycle(db: MayoDB, postId: string): Promise<void> {
   const { siteSettings } = schemaFor(db);
