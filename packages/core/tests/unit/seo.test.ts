@@ -9,6 +9,17 @@ describe('robots.txt', () => {
     }
     expect(text).toContain('Allow: /');
   });
+
+  it('turns AI crawlers away only when the owner switched them off (task 128)', () => {
+    expect(robotsTxt('https://example.com')).not.toContain('GPTBot');
+    const off = robotsTxt('https://example.com', true, false);
+    for (const bot of ['GPTBot', 'ClaudeBot', 'CCBot', 'Google-Extended', 'PerplexityBot']) {
+      expect(off).toContain(`User-agent: ${bot}\nDisallow: /`);
+    }
+    expect(off).toContain('Sitemap: https://example.com/sitemap.xml');
+    // Indexing off still disallows everything, AI switch or not.
+    expect(robotsTxt('https://example.com', false, true)).toBe('User-agent: *\nDisallow: /\n');
+  });
 });
 
 describe('structured data', () => {

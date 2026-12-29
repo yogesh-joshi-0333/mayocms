@@ -20,6 +20,8 @@ Run commands with `npm run cli -- <command>` from the repository, or `npx mayo <
 | `user:reset-password <username> [newPassword \| --stdin]` | Set a new password and sign the user out everywhere. `--stdin` reads it from standard input (kept out of shell history); left out, one is generated and printed |
 | `user:reset-2fa <username>` | Turn off two-factor login (lost phone) and sign the user out everywhere |
 | `user:unlock <username>` | Clear the account's sign-in throttling and two-factor pause (locked out after too many wrong passwords) |
+| `privacy:export <email>` | Print everything the site holds about a person, as JSON (account, comments, form entries, plugin data; never password or token hashes) |
+| `privacy:erase <email> --yes` | Anonymise a person: account and comments lose their name and email, form entries holding their exact email address are deleted, sessions and credentials revoked, plugins told to erase theirs. Cannot be undone |
 
 ## Database and backups
 

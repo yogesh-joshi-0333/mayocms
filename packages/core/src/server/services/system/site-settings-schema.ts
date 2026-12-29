@@ -34,6 +34,10 @@ export const UpdateSettingsSchema = z.object({
   commentsEnabled: z.boolean().optional(),
   commentModeration: z.boolean().optional(),
   revisionsPerPost: z.coerce.number().int().min(0).max(500).optional(),
+  /** Task 128: may AI crawlers read the public site (robots.txt rules)? */
+  aiCrawlersAllowed: z.boolean().optional(),
+  /** Task 127: delete form submissions after this many days (0 = keep forever). */
+  formSubmissionRetentionDays: z.coerce.number().int().min(0).max(3650).optional(),
   timezone: z
     .string()
     .trim()

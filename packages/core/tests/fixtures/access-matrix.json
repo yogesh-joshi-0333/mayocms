@@ -224,6 +224,8 @@
     "DELETE /users/:id": "deny,deny,deny",
     "PATCH /users/:id": "deny,deny,deny",
     "POST /users/invite": "deny,deny,deny",
+    "POST /users/privacy/export": "deny,deny,deny",
+    "POST /users/privacy/erase": "deny,deny,deny",
     "GET /users/roles": "deny,deny,deny",
     "POST /users/roles": "deny,deny,deny",
     "DELETE /users/roles/:id": "deny,deny,deny",

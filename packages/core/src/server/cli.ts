@@ -183,6 +183,8 @@ const HELP_LINES: string[] = [
       '  user:reset-password <username> [newPassword | --stdin]\n                                                Reset a user password (--stdin reads it from standard input; generated and printed when left out)',
       '  user:reset-2fa <username>                     Turn off two-factor login (lost phone)',
       '  user:unlock <username>                        Clear sign-in throttling and two-factor pause for an account',
+  '  privacy:export <email>                        Print everything the site holds about a person, as JSON',
+  '  privacy:erase <email> --yes                   Anonymise a person (account, comments, form entries); cannot be undone',
       '  make:model <slug> [--fields "price:number!,size:select(s|m|l)"] [--plural Products]\n                                                Create a content type (model) with fields',
       '  make:model <slug> --table [--fields "name:text!,price:decimal,category:belongsTo(category)"] [--public]\n                                                Create a Model Builder model with its own table',
       '  make:model <Name> --file [--fields "..."] [--public] [--force]\n                                                Write models/<name>.ts (a code-owned model, synced at startup)',
@@ -628,6 +630,18 @@ export async function runCli(
     }
     await clearTotpFailures(user.id);
     return `Sign-in attempts cleared for user '${username}'. (Shared state is process-local unless the site runs in database mode.)`;
+  }
+
+  if (command === 'privacy:export' || command === 'privacy:erase') {
+    const email = args.find((a) => !a.startsWith('--')) ?? '';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error(`Usage: ${command} <email>${command === 'privacy:erase' ? ' --yes' : ''}`);
+    const { getDatabase } = await database();
+    const { db } = getDatabase(dbPath);
+    const privacy = await import('./services/privacy/personal-data.js');
+    if (command === 'privacy:export') return JSON.stringify(await privacy.exportPersonalData(db, email), null, 2);
+    if (!args.includes('--yes')) throw new Error('Erasing cannot be undone. Run again with --yes to anonymise this person.');
+    const r = await privacy.erasePersonalData(db, email);
+    return `Erased ${r.email}: account anonymised: ${r.userAnonymised ? 'yes' : 'no account'}, comments anonymised: ${r.commentsAnonymised}, form submissions deleted: ${r.formSubmissionsDeleted}, sessions revoked: ${r.sessionsRevoked}.`;
   }
 
   if (command === 'make:theme' || command === 'make:plugin') {

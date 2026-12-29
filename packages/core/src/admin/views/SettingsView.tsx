@@ -4,6 +4,7 @@ import { LanguagesPanel } from '../components/LanguagesPanel';
 import { ServerSettingsPanel } from '../components/ServerSettingsPanel';
 import { SettingsTransferPanel } from '../components/SettingsTransferPanel';
 import { TelemetryPanel } from '../components/TelemetryPanel';
+import { PrivacyPanel } from '../components/PrivacyPanel';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { FONT_FAMILY_KEYS, FONT_FAMILY_LABELS, type FontFamilyKey } from '../../shared/fonts';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -172,7 +173,10 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
       ) : tab === 'transfer' ? (
         <SettingsTransferPanel adminColor={form.adminColor} />
       ) : tab === 'privacy' ? (
-        <TelemetryPanel adminColor={form.adminColor} />
+        <div className="space-y-6">
+          <PrivacyPanel adminColor={form.adminColor} isSuperAdmin={isSuperAdmin} />
+          <TelemetryPanel adminColor={form.adminColor} />
+        </div>
       ) : (
       <form
         onSubmit={(e) => void handleSubmit(e)}
