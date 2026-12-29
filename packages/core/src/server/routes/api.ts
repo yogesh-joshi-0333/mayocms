@@ -31,6 +31,7 @@ import { taxonomiesRouter } from './taxonomies.js';
 import { themesRouter } from './themes.js';
 import { designRouter } from './design.js';
 import { toolsRouter } from './tools.js';
+import { importGenericRouter } from './import-generic.js';
 import { usersRouter } from './users.js';
 import { auditRouter } from './audit.js';
 import { webhooksRouter } from './webhooks.js';
@@ -88,6 +89,7 @@ export function apiRouter(): Router {
   router.use('/customizer', customizerRouter());
   router.use('/redirects', redirectsRouter());
   router.use('/routes', noCodeRoutesRouter());
+  router.use('/tools', importGenericRouter());
   router.use('/tools', toolsRouter());
   router.use('/webhooks', webhooksRouter());
   router.use('/payments', paymentsRouter());
