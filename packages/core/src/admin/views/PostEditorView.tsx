@@ -1,5 +1,5 @@
 import { brandStyle } from '../ui';
-import { formatSiteDateTime, isoToSiteInput, siteInputToIso } from '../../shared/site-date';
+import { formatSiteDateTime, isoToSiteInput, siteInputToIso, tomorrowSiteInput } from '../../shared/site-date';
 import { alertDialog, confirmDialog } from '../components/Dialog';
 import { DESIGN_CHANNEL } from './VisualDesignPage';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -550,7 +550,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
             value={status}
             onChange={(e) =>
               {
-              if (e.target.value === 'scheduled' && !publishedAt) setPublishedAt(isoToSiteInput(new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), settings.timezone));
+              if (e.target.value === 'scheduled' && !publishedAt) setPublishedAt(tomorrowSiteInput(settings.timezone));
               setStatus(
                 e.target.value as
                   | 'draft'

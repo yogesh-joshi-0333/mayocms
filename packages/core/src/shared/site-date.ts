@@ -125,6 +125,13 @@ export function isoToSiteInput(iso: unknown, timezone?: string | null): string {
   return formatSiteDate(iso, { timezone, dateFormat: 'YYYY-MM-DD[T]HH:mm' });
 }
 
+/** Tomorrow 09:00 in the site's time zone, as a `datetime-local` value (the start for "Scheduled", never "now"). */
+export function tomorrowSiteInput(timezone?: string | null, now: Date = new Date()): string {
+  const [year, month, day] = formatSiteDate(now, { timezone, dateFormat: 'YYYY-MM-DD' }).split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + 1));
+  return `${next.toISOString().slice(0, 10)}T09:00`;
+}
+
 /** A `datetime-local` value typed in the editor, read in the site's time zone, as UTC ISO. Null when empty/invalid. */
 export function siteInputToIso(local: unknown, timezone?: string | null): string | null {
   if (typeof local !== 'string' || !local.trim()) return null;

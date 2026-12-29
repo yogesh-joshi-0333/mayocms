@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { tomorrowLocalInput } from '../../src/shared/local-datetime';
+import { tomorrowSiteInput } from '../../src/shared/site-date';
 
 describe('post editor: Publish button and saving a new post (QA U10, U11)', () => {
   const src = readFileSync(new URL('../../src/admin/views/PostEditorView.tsx', import.meta.url), 'utf8');
@@ -12,10 +12,15 @@ describe('post editor: Publish button and saving a new post (QA U10, U11)', () =
     expect(src).toContain('onCreated(newId)');
     expect(readFileSync(new URL('../../src/admin/AdminApp.tsx', import.meta.url), 'utf8')).toContain('onCreated=');
   });
-  it('"Scheduled" starts tomorrow at 09:00, not now', () => {
-    expect(src).toContain('tomorrowLocalInput()');
-    expect(tomorrowLocalInput(new Date(2026, 11, 31, 22, 15))).toBe('2027-01-01T09:00');
-    expect(tomorrowLocalInput(new Date(2026, 0, 5, 3, 0))).toBe('2026-01-06T09:00');
+  it('"Scheduled" starts tomorrow at 09:00 in the site time zone, not now', () => {
+    expect(src).toContain('tomorrowSiteInput(settings.timezone)');
+    // 2026-12-31 22:15 in Asia/Kolkata.
+    expect(tomorrowSiteInput('Asia/Kolkata', new Date('2026-12-31T16:45:00.000Z'))).toBe('2027-01-01T09:00');
+    expect(tomorrowSiteInput('UTC', new Date('2026-01-05T03:00:00.000Z'))).toBe('2026-01-06T09:00');
+    // The site zone decides which day "tomorrow" follows: 2026-01-06 01:30 in
+    // Asia/Kolkata is still 2026-01-05 in UTC.
+    expect(tomorrowSiteInput('Asia/Kolkata', new Date('2026-01-05T20:00:00.000Z'))).toBe('2026-01-07T09:00');
+    expect(tomorrowSiteInput('UTC', new Date('2026-01-05T20:00:00.000Z'))).toBe('2026-01-06T09:00');
   });
 });
 
