@@ -151,6 +151,32 @@ describe('SVG sanitized-only upload', () => {
     expect(svg).toContain('<circle');
   });
 
+  it('keeps xlink:href with its namespace declaration (canonicalised), adding it when missing', () => {
+    const declared = sanitizeSvg(Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">' +
+      '<defs><path id="icon" d="M0 0h10v10z"/></defs><use xlink:href="#icon"/></svg>'
+    ));
+    expect(declared!.svg).toContain('xmlns:xlink="http://www.w3.org/1999/xlink"');
+    expect(declared!.svg).toContain('xlink:href="#icon"');
+
+    // An undeclared prefix is invalid XML and browsers refuse the image, so the
+    // sanitizer must declare the namespace whenever it keeps an xlink:href.
+    const undeclared = sanitizeSvg(Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
+      '<defs><path id="icon" d="M0 0h10v10z"/></defs><use xlink:href="#icon"/></svg>'
+    ));
+    expect(undeclared!.svg).toContain('xmlns:xlink="http://www.w3.org/1999/xlink"');
+    expect(undeclared!.svg).toContain('xlink:href="#icon"');
+
+    // A foreign namespace URI is never copied through; the canonical one is used.
+    const foreign = sanitizeSvg(Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="https://evil.example/xlink" viewBox="0 0 10 10">' +
+      '<use xlink:href="#icon"/></svg>'
+    ));
+    expect(foreign!.svg).toContain('xmlns:xlink="http://www.w3.org/1999/xlink"');
+    expect(foreign!.svg).not.toContain('evil.example');
+  });
+
   it('refuses non-SVG, DOCTYPE entities and oversized documents', () => {
     expect(sanitizeSvg(Buffer.from('<html><body>x</body></html>'))).toBeNull();
     expect(sanitizeSvg(Buffer.from('<!DOCTYPE svg [<!ENTITY x "y">]><svg xmlns="http://www.w3.org/2000/svg">&x;</svg>'))).toBeNull();

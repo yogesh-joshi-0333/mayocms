@@ -103,8 +103,14 @@ describe('owner settings defaults', () => {
     expect(page.status).toBe(200);
     expect(page.text).toContain('data-mayo-embed="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"');
     expect(page.text).not.toContain('<iframe');
-    expect(page.headers.get('content-security-policy')).toContain('frame-src');
-    expect(page.headers.get('content-security-policy')).toContain('https://www.youtube-nocookie.com');
+    // frame-src keeps 'self' (the Customise preview frames this same site) plus
+    // only the allow-listed embed providers — nothing else may be framed.
+    const frameSrc = (page.headers.get('content-security-policy') ?? '')
+      .split(';').map((d) => d.trim()).find((d) => d.startsWith('frame-src '));
+    expect(frameSrc).toBe(
+      "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com " +
+      'https://www.google.com https://www.openstreetmap.org'
+    );
 
     // Per-post override: load straight away on this post only.
     const updated = await send('PATCH', `/api/v1/content/post/${id}`, { embedsClickToLoad: false });

@@ -4402,7 +4402,13 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   still refused (415).
 - Deleted post = 404 verified (trash and permanent delete both 404, never
   410; 410 remains only for an explicit redirect rule).
-- Tests: `tests/unit/owner-settings.test.ts` (12) and
+- Review fixes: CSP `frame-src` keeps `'self'` ahead of the embed hosts (the
+  Customise preview frames this same site; it previously came from
+  `default-src`), and the SVG sanitizer keeps `xmlns:xlink` in canonical form
+  whenever it keeps an `xlink:href`, declaring it on the root when the upload
+  omitted it (an undeclared prefix is invalid XML). Both covered by
+  fail-first tests.
+- Tests: `tests/unit/owner-settings.test.ts` (13) and
   `tests/integration/owner-settings.test.ts` (7) new; media-safety and
   webhooks suites updated to the new defaults. Build, lint (0 errors) and
   typecheck green; settings catalogue regenerated; OpenAPI regenerated with

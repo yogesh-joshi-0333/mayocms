@@ -10,6 +10,8 @@
  */
 
 const MAX_SVG_BYTES = 512 * 1024;
+/** The only namespace URI an xlink prefix may declare; never copied from input. */
+const XLINK_NS = 'http://www.w3.org/1999/xlink';
 const MAX_ELEMENTS = 5000;
 
 const ALLOWED_ELEMENTS = new Set([
@@ -36,7 +38,7 @@ const ALLOWED_ATTRS = new Set([
   'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-miterlimit',
   'clip-path', 'clip-rule', 'mask', 'filter', 'marker-start', 'marker-mid', 'marker-end',
   'd', 'points', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry',
-  'width', 'height', 'viewbox', 'preserveaspectratio', 'xmlns',
+  'width', 'height', 'viewbox', 'preserveaspectratio', 'xmlns', 'xmlns:xlink',
   'font-family', 'font-size', 'font-weight', 'font-style', 'letter-spacing',
   'text-anchor', 'dominant-baseline', 'alignment-baseline', 'dx', 'dy', 'rotate', 'textlength',
   'gradientunits', 'gradienttransform', 'spreadmethod', 'offset', 'stop-color', 'stop-opacity',
@@ -101,6 +103,11 @@ function cleanAttrs(raw: string): string {
       // In-document references only (<use href="#icon">); never a URL.
       if (!/^#[A-Za-z_][\w:.-]*$/.test(value.trim())) continue;
       value = value.trim();
+    } else if (name === 'xmlns:xlink') {
+      // Kept only in canonical form, so a kept xlink:href always has its
+      // namespace declared (an undeclared prefix is invalid XML) and a foreign
+      // namespace URI is never copied through.
+      value = XLINK_NS;
     } else if (name === 'style') {
       const style = safeStyle(value);
       if (!style) continue;
@@ -156,6 +163,7 @@ export function sanitizeSvg(buffer: Buffer): SanitizedSvg | null {
   let i = 0;
   // Depth inside a dropped element (script/foreignObject/...): children go too.
   let dropDepth = 0;
+  let usesXlinkHref = false;
 
   while (i < text.length) {
     const lt = text.indexOf('<', i);
@@ -225,6 +233,7 @@ export function sanitizeSvg(buffer: Buffer): SanitizedSvg | null {
     if (stack.length === 0) {
       if (rawName !== 'svg' || rootAttrs !== null) return null; // one <svg> root only
       rootAttrs = cleanAttrs(tag[3] ?? '');
+      if (/(?:^|\s)xlink:href="/.test(rootAttrs)) usesXlinkHref = true;
       if (!/xmlns=/.test(rootAttrs)) rootAttrs += ' xmlns="http://www.w3.org/2000/svg"';
       out.push(`<svg${rootAttrs}${selfClosing ? '/>' : '>'}`);
       if (selfClosing) break;
@@ -232,11 +241,17 @@ export function sanitizeSvg(buffer: Buffer): SanitizedSvg | null {
       continue;
     }
     const attrs = cleanAttrs(tag[3] ?? '');
+    if (/(?:^|\s)xlink:href="/.test(attrs)) usesXlinkHref = true;
     out.push(`<${name}${attrs}${selfClosing ? '/>' : '>'}`);
     if (!selfClosing) stack.push(name);
   }
 
   if (rootAttrs === null) return null;
+  // A kept xlink:href needs its prefix declared on the root even when the
+  // upload omitted the declaration (or declared it only on a child).
+  if (usesXlinkHref && !/(?:^|\s)xmlns:xlink="/.test(rootAttrs)) {
+    out[0] = out[0]!.replace(/^<svg/, `<svg xmlns:xlink="${XLINK_NS}"`);
+  }
   while (stack.length > 0) out.push(`</${stack.pop()}>`);
   const { width, height } = sizeOf(rootAttrs);
   return { svg: out.join(''), width, height };

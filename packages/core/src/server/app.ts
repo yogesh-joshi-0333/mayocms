@@ -151,8 +151,10 @@ export async function createApp(config: AppConfig): Promise<Express> {
           connectSrc: ["'self'"],
           fontSrc: ["'self'"],
           objectSrc: ["'none'"],
-          // Embed blocks may frame only the allow-listed providers (embeds.ts); click-to-load is the default.
-          frameSrc: [...EMBED_FRAME_SOURCES],
+          // 'self' stays: the Customise preview frames this same site (before embeds
+          // it came from default-src). Embed blocks add only the allow-listed
+          // providers (embeds.ts); click-to-load is the default.
+          frameSrc: ["'self'", ...EMBED_FRAME_SOURCES],
           frameAncestors: ["'none'"],
           // Browsers send violation reports here (see the /csp-report route below).
           reportUri: ['/csp-report'],
