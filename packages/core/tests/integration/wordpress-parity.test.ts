@@ -64,12 +64,12 @@ describe('Phase 8: Full WordPress Parity Suite', () => {
   });
 
   afterAll(async () => {
-    closeDatabase();
     resetLoginRateLimits();
     publicRouteCache.invalidateAll();
     await new Promise<void>((resolve, reject) => {
       server.close((err) => (err ? reject(err) : resolve()));
     });
+    closeDatabase(); // after the server: a late request would open the file again and Windows then refuses to delete it
 
     if (prevBaseDir === undefined) delete process.env.MAYO_SITE_DIR;
     else process.env.MAYO_SITE_DIR = prevBaseDir;

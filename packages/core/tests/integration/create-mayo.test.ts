@@ -117,7 +117,8 @@ describe('create-mayo CLI', () => {
   it('accepts a full path whose parent folder holds a colon (a Windows drive), and refuses an address that is not http(s) or holds a line break', () => {
     const parent = mkdtempSync(join(tmpdir(), 'create-mayo-path-'));
     tempDirs.push(parent);
-    const full = join(parent, 'drive:', 'site');
+    // On Windows the temp folder's own path starts with a drive; elsewhere a folder name may hold the colon.
+    const full = process.platform === 'win32' ? join(parent, 'site') : join(parent, 'drive:', 'site');
     expect(runInstaller(parent, [full, '--yes', '--no-install', '--no-git']).status).toBe(0);
     expect(existsSync(join(full, '.env'))).toBe(true);
     for (const bad of ['javascript:alert(1)', 'https://example.com\nMAYO_SETUP_TOKEN=x', 'example.com']) {
