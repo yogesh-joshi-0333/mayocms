@@ -751,6 +751,9 @@ export async function runCli(
         process.platform === 'win32' ? 'junction' : 'dir'
       );
       const { buildAstroTheme } = await import('./services/themes/astro-theme-builder.js');
+      const { sampleContentZipEntry } = await import('./services/themes/sample-content.js');
+      // Checked before the build, so a broken sample file fails here, not on the owner's site.
+      const sampleEntry = sampleContentZipEntry(themeDir, slug);
       const { default: AdmZip } = await import('adm-zip');
       const build = await buildAstroTheme(themeDir, slug, { siteDir: tempSiteDir });
       const distDir = join(build.dir, 'dist');
@@ -776,6 +779,7 @@ export async function runCli(
         entry: 'server/entry.mjs',
       };
       zip.addFile(`${slug}/theme.json`, Buffer.from(`${JSON.stringify(ssrManifest, null, 2)}\n`, 'utf8'));
+      if (sampleEntry) zip.addFile(sampleEntry.name, sampleEntry.data);
       mkdirSync(dirname(outZipPath), { recursive: true });
       zip.writeZip(outZipPath);
       return `Built Astro SSR theme '${slug}' -> ${outZipPath}`;

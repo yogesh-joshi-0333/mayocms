@@ -60,6 +60,8 @@ The owner: "our framework must be compatible with all hosting, it must be versat
 2. **Licences, backups, one-click updates, theme-edit backups** write to the site folder: move licences to the database (encrypted, not readable through settings); hide what cannot work.
 3. **Two-step deploy.** No secrets to type: cron without `CRON_SECRET` (rate limited), setup code made at build time and shown in the build log.
 
+**Status 2026-12-28:** item 1 in code: a catalogue theme may carry a signed `compiled` ZIP for hosts that cannot build, a signed source with an unsigned compiled ZIP is refused, and `mayo theme:build` now carries a validated `sample-content.json` into the compiled ZIP. Still open: signed compiled artifacts for each compiled theme (signing on the owner's PC), a live Amplify/AWS/Docker run, and publishing the Docker image and landing the Docker workflow key check (owner).
+
 *Done when:* the guide for Vercel has no "does not work" left except one-click updates.
 
 ### R10. A busy server must not switch plugins off for good (core bug, found 2026-12-25, seen again 2026-12-26)

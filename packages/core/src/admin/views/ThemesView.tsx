@@ -234,7 +234,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
       }
       const ok = await confirmDialog({
         title: `Add sample content of "${theme.name}"?`,
-        message: `This adds ${plan.addPosts} posts, ${plan.addPages} pages and ${plan.addTerms} categories and tags as drafts of an example site. Nothing you have is changed${plan.skipped.length ? `; ${plan.skipped.length} items you already have are left as they are` : ''}.`,
+        message: `This adds ${plan.addPosts} posts, ${plan.addPages} pages and ${plan.addTerms} categories and tags as a published example site, so visitors can see it. Nothing you have is changed${plan.skipped.length ? `; ${plan.skipped.length} items you already have are left as they are` : ''}. You can remove it again here.`,
         confirmText: 'Add sample content',
       });
       if (!ok) return;

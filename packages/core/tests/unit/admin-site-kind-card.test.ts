@@ -20,6 +20,10 @@ describe('dashboard: site kind card (#51)', () => {
     expect(card).toContain("'/admin/plugins'");
     expect(card).toContain("'/admin/content/page'");
   });
+  it('says the sample content is published, as the service adds it (not drafts)', () => {
+    expect(card).not.toContain('as drafts');
+    expect(card).toContain('published');
+  });
   it('is shown on the dashboard', () => {
     expect(dash).toContain('<SiteKindCard onNavigate={onNavigate} />');
   });

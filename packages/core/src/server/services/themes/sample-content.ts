@@ -20,6 +20,9 @@ export const SAMPLE_CONTENT_FILE = 'sample-content.json';
 export const SAMPLE_CONTENT_MAX_BYTES = 2_000_000;
 const MAX_POSTS = 200;
 const MAX_TERMS = 100;
+/** Rendering walks the block tree recursively, so a sample file may not nest (or hold) without bound. */
+const MAX_CONTENT_DEPTH = 50;
+const MAX_CONTENT_NODES = 20_000;
 
 const slug = z.string().min(1).max(200).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'use lower-case letters, numbers and dashes');
 
@@ -62,13 +65,36 @@ export function parseSampleContent(text: string): SampleContent {
     throw new Error(`The sample content file is not valid (${issue?.path.join('.') || 'file'}: ${issue?.message ?? 'wrong type'}).`);
   }
   const known = new Set<string>();
-  for (const t of parsed.data.terms ?? []) for (const ref of termRefs(t.taxonomy, t.slug)) known.add(ref);
+  for (const t of parsed.data.terms ?? []) {
+    const key = `${dbTaxonomy(t.taxonomy)}:${t.slug}`;
+    if (known.has(key)) throw new Error(`The sample content file is not valid (term "${key}" is listed twice).`);
+    known.add(key);
+    for (const ref of termRefs(t.taxonomy, t.slug)) known.add(ref);
+  }
+  const seenPosts = new Set<string>();
   for (const p of parsed.data.posts ?? []) {
+    const key = `${p.type}:${p.slug}`;
+    if (seenPosts.has(key)) throw new Error(`The sample content file is not valid ("${key}" is listed twice).`);
+    seenPosts.add(key);
+    checkContentShape(p.content, p.slug);
     for (const ref of p.terms ?? []) {
       if (!known.has(ref)) throw new Error(`The sample content file is not valid (post "${p.slug}" uses the unknown term "${ref}").`);
     }
   }
   return parsed.data;
+}
+
+/** Bounds the block tree (depth and node count) with an explicit stack, so checking it cannot overflow either. */
+function checkContentShape(content: unknown, slug: string): void {
+  let nodes = 0;
+  const stack: Array<{ value: unknown; depth: number }> = [{ value: content, depth: 0 }];
+  while (stack.length > 0) {
+    const { value, depth } = stack.pop()!;
+    if (depth > MAX_CONTENT_DEPTH) throw new Error(`The sample content file is not valid (post "${slug}" is nested too deep).`);
+    if (++nodes > MAX_CONTENT_NODES) throw new Error(`The sample content file is not valid (post "${slug}" is too large).`);
+    if (Array.isArray(value)) for (const item of value) stack.push({ value: item, depth: depth + 1 });
+    else if (value && typeof value === 'object') for (const item of Object.values(value)) stack.push({ value: item, depth: depth + 1 });
+  }
 }
 
 /** The taxonomy slug in the database: sample files may spell tags `tag` or `post_tag`. */
@@ -85,9 +111,17 @@ export interface SamplePlan {
   skipped: string[];
 }
 
+interface ManifestTerm {
+  id: string;
+  /** As added; a term the owner renamed (or moved) since is theirs and stays on removal. Old manifests have only the id. */
+  name?: string;
+  slug?: string;
+  taxonomySlug?: string;
+}
+
 interface Manifest {
   posts: Array<{ id: string; updatedAt: string }>;
-  terms: string[];
+  terms: ManifestTerm[];
 }
 
 const manifestKey = (theme: string) => `sample_content:${theme}`;
@@ -97,8 +131,11 @@ async function readManifest(db: MayoDB, theme: string): Promise<Manifest> {
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, manifestKey(theme))));
   if (!row?.value) return { posts: [], terms: [] };
   try {
-    const m = JSON.parse(row.value) as Partial<Manifest>;
-    return { posts: Array.isArray(m.posts) ? m.posts : [], terms: Array.isArray(m.terms) ? m.terms : [] };
+    const m = JSON.parse(row.value) as { posts?: Manifest['posts']; terms?: Array<string | ManifestTerm> };
+    const terms = (Array.isArray(m.terms) ? m.terms : [])
+      .map((t) => (typeof t === 'string' ? { id: t } : t))
+      .filter((t) => t && typeof t.id === 'string');
+    return { posts: Array.isArray(m.posts) ? m.posts : [], terms };
   } catch {
     return { posts: [], terms: [] };
   }
@@ -161,7 +198,7 @@ export async function addSampleContent(
       const id = randomUUID();
       await execRun(tx.insert(terms).values({ id, taxonomySlug: dbTaxonomy(t.taxonomy), name: t.name, slug: t.slug }));
       for (const ref of termRefs(t.taxonomy, t.slug)) termIds.set(ref, id);
-      manifest.terms.push(id);
+      manifest.terms.push({ id, name: t.name, slug: t.slug, taxonomySlug: dbTaxonomy(t.taxonomy) });
     }
     for (const p of sample.posts ?? []) {
       const hit = await execGet(tx.select({ id: posts.id }).from(posts).where(and(eq(posts.postTypeSlug, p.type), eq(posts.slug, p.slug))));
@@ -234,11 +271,15 @@ export async function removeSampleContent(
       result.removed += 1;
     }
     if (manifest.terms.length > 0) {
-      const used = await execAll(tx.select({ termId: postTerms.termId }).from(postTerms).where(inArray(postTerms.termId, manifest.terms)));
+      const ids = manifest.terms.map((t) => t.id);
+      const used = await execAll(tx.select({ termId: postTerms.termId }).from(postTerms).where(inArray(postTerms.termId, ids)));
       const usedIds = new Set(used.map((u) => u.termId));
-      for (const id of manifest.terms) {
-        if (usedIds.has(id)) stillThere.terms.push(id);
-        else await execRun(tx.delete(terms).where(eq(terms.id, id)));
+      for (const item of manifest.terms) {
+        const row = await execGet(tx.select().from(terms).where(eq(terms.id, item.id)));
+        if (!row) continue; // already gone
+        const edited = item.name !== undefined && (row.name !== item.name || row.slug !== item.slug || row.taxonomySlug !== item.taxonomySlug);
+        if (usedIds.has(item.id) || edited) stillThere.terms.push(item);
+        else await execRun(tx.delete(terms).where(eq(terms.id, item.id)));
       }
     }
     await writeManifest(tx, siteSettings, theme, stillThere);
@@ -263,4 +304,19 @@ export function loadThemeSampleContent(themeDir: string): SampleContent | null {
 export async function sampleContentAdded(db: MayoDB, theme: string): Promise<{ posts: number; terms: number }> {
   const m = await readManifest(db, theme);
   return { posts: m.posts.length, terms: m.terms.length };
+}
+
+/**
+ * The `sample-content.json` entry for a compiled theme ZIP (`mayo theme:build`), validated so a broken
+ * file fails the build instead of the owner's first click. Null when the theme carries none.
+ */
+export function sampleContentZipEntry(themeDir: string, slug: string): { name: string; data: Buffer } | null {
+  const file = join(themeDir, SAMPLE_CONTENT_FILE);
+  if (!existsSync(file)) return null;
+  const info = lstatSync(file);
+  if (!info.isFile()) throw new Error('The sample content file is not valid (file: not a regular file).');
+  if (info.size > SAMPLE_CONTENT_MAX_BYTES) throw new Error('The sample content file is too large.');
+  const data = readFileSync(file);
+  parseSampleContent(data.toString('utf8'));
+  return { name: `${slug}/${SAMPLE_CONTENT_FILE}`, data };
 }

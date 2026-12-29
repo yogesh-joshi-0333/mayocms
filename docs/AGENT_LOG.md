@@ -4198,3 +4198,44 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   (`settings-registry.ts`, group `privacy`, not public) and validated by
   the shared site-settings schema, so settings export/import/reset carry
   them like every other site setting; catalogue docs regenerated.
+
+## 2026-12-27 night: any host + first hour
+
+- Amplify (HO15): fixed the "uploads and uploads" comment; the guide and host
+  table now name `CRON_SECRET` and `POST /api/v1/jobs/run` for scheduled
+  work instead of saying it cannot run (still not tested on a live Amplify
+  site). AWS guide (HO9) ends with the `host-check.mjs` live check.
+- Ubuntu setup script (HO8): a second run without a domain keeps the domain
+  already in `.env` (Caddy no longer drops to plain http while `SITE_URL`
+  says https), and `.env` is handed back to the `mayo` user after the
+  root `sed -i` rewrite of `SITE_URL` (mode 600, so root ownership locked
+  Mayo out of its own keys).
+- Compiled themes (HO3): `mayo theme:build` validates `sample-content.json`
+  and carries it into the compiled ZIP (it was dropped, so a host that
+  cannot build could never add sample content); the catalogue schema
+  refuses `compiled` on a plugin and an unsigned compiled ZIP next to a
+  signed source.
+- Docker (HO10): `deploy/docker-entrypoint.mjs` makes `MAYO_SECRET_KEY`
+  once on first start in `/data/.env` (mode 600, never replaces an existing
+  key) and then runs `npm start`. A Docker workflow check that the key
+  exists and survives a restart (hash compared, never printed) is still
+  to land with the workflow file. No Docker on this machine, so the
+  image itself was not run here.
+- Sample content (P2): duplicate posts/pages/terms (`tag` = `post_tag`) and
+  content nested over 50 deep or over 20,000 nodes are refused; a sample
+  term the owner renamed stays on removal (manifest keeps name/slug/
+  taxonomy; old id-only manifests still read); both admin dialogs now say
+  the content is published, as the service adds it, not drafts.
+- Site kinds (B3): a starter page counts as done only when published, not
+  draft or trashed.
+- Verified locally: new tests failed first (12 failed, 41 passed), then
+  targeted and neighbouring tests 85 passed in 14 files (sample content,
+  site kinds, deploy files, Docker entrypoint, compiled themes, admin
+  cards, theme build, sample-content routes, marketplace, hosting checks,
+  host-check, cron, Vercel functions); the real marketplace catalogue
+  (27 items) still parses; `npm run build`, `npm run lint` (0 errors,
+  84 pre-existing warnings) and `npm run typecheck` pass, and OpenAPI
+  regeneration makes no change. Not run: Docker image, any live
+  host, browser. Open: live Amplify/AWS/Ubuntu/Docker runs and signing
+  compiled themes (owner/PC), publishing the Docker image (owner),
+  sample-content export (PC), menu/pictures in sample content.

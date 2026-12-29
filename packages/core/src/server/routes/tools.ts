@@ -493,7 +493,7 @@ export function toolsRouter(): Router {
   // "What are you building?" after sign-in: the saved kind's suggestions, each marked done or not. Lists only; installs nothing.
   router.get('/site-kind-plan', requirePermission('settings:manage'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const { loadSavedSiteKind, planForSiteKind, suggestionsForPlan } = await import('../services/installer/site-kinds.js');
+      const { loadSavedSiteKind, planForSiteKind, publishedPageSlugs, suggestionsForPlan } = await import('../services/installer/site-kinds.js');
       const { execAll } = await import('../db/async-adapter.js');
       const { plugins, posts, siteSettings } = await import('../db/schema.js');
       const db = getDatabase(getDbPath()).db;
@@ -503,14 +503,14 @@ export function toolsRouter(): Router {
         const plan = planForSiteKind(kind);
         const theme = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'active_theme')));
         const active = await execAll(db.select({ slug: plugins.slug }).from(plugins).where(eq(plugins.isActive, true)));
-        const pages = await execAll(db.select({ slug: posts.slug }).from(posts).where(eq(posts.postTypeSlug, 'page')));
+        const pages = await execAll(db.select({ slug: posts.slug, status: posts.status }).from(posts).where(eq(posts.postTypeSlug, 'page')));
         data = {
           kind,
           plan,
           suggestions: suggestionsForPlan(plan, {
             activeTheme: theme?.value ?? null,
             activePlugins: new Set(active.map((r) => r.slug)),
-            pageSlugs: new Set(pages.map((r) => r.slug)),
+            pageSlugs: publishedPageSlugs(pages),
           }),
         };
       }

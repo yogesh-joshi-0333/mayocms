@@ -77,7 +77,9 @@ describe('one-click deploy files', () => {
       expect(docker).toMatch(/^FROM node:26[-.\w]*/m);
       expect(docker).toContain('npm ci');
       expect(docker).toContain('npm run build');
-      expect(docker).toMatch(/CMD \["npm", "start"\]/);
+      // The entrypoint makes the encryption key in /data on first start, then runs `npm start`.
+      expect(docker).toMatch(/CMD \["node", "deploy\/docker-entrypoint\.mjs"\]/);
+      expect(read('deploy/docker-entrypoint.mjs')).toContain("'npm', ['start']");
       expect(rootScripts.build).toBeTruthy();
       expect(rootScripts.start).toBeTruthy();
       // The last USER line decides who runs the app: never root.
@@ -134,6 +136,8 @@ describe('one-click deploy files', () => {
       const wf = read('.github/workflows/docker.yml');
       expect(wf).toContain('/setup');
       expect(wf).toContain('docker restart');
+      expect(wf).toContain('/data/.env');
+      expect(read('Dockerfile')).toContain('deploy/docker-entrypoint.mjs');
       expect(wf).toMatch(/vars\.DOCKER_PUBLISH_ENABLED == 'true'/);
       expect(wf).toMatch(/linux\/amd64,linux\/arm64/);
     });
@@ -206,5 +210,26 @@ describe('server setup script (deploy/server/setup.sh)', () => {
   it('adds swap on small servers and puts Caddy in front for HTTPS', () => {
     expect(script).toContain('swapon');
     expect(script).toContain('reverse_proxy 127.0.0.1');
+  });
+
+  it('a second run without a domain keeps the domain already in .env, and .env stays owned by mayo', () => {
+    // sed -i as root would otherwise leave .env owned by root (mode 600: mayo could not read its own keys).
+    expect(script).toMatch(/sed -i '\/\^SITE_URL=\/d' "\$ENVFILE"[\s\S]*chown mayo:mayo "\$ENVFILE"; chmod 600 "\$ENVFILE"/);
+    expect(script).toContain("grep '^SITE_URL=https://' \"$ENVFILE\"");
+  });
+});
+
+describe('Amplify and AWS guides (HO15, HO9)', () => {
+  it('Amplify server comment and guide name the scheduled-jobs address instead of saying jobs cannot run', () => {
+    expect(read('deploy/amplify/server.mjs')).not.toContain('uploads and uploads');
+    const guide = read('docs/site/src/content/docs/deploy/amplify.mdx');
+    expect(guide).toContain('CRON_SECRET');
+    expect(guide).toContain('POST /api/v1/jobs/run');
+    expect(guide).not.toContain('Scheduled posts and plugin jobs** do not run');
+    expect(read('docs/site/src/content/docs/deploy/index.mdx')).not.toMatch(/Amplify[^\n]*Do not run/);
+  });
+
+  it('the AWS guide ends with the live check script', () => {
+    expect(read('docs/site/src/content/docs/deploy/aws.mdx')).toContain('scripts/host-check.mjs https://example.com');
   });
 });

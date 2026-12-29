@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
@@ -69,6 +69,9 @@ describe('CLI scaffold:theme --astro and theme:build', () => {
 
     const themeDir = join(tempBaseDir, 'themes', 'shop');
     expect(existsSync(join(themeDir, 'templates', 'index.astro'))).toBe(true);
+    // Sample content rides into the compiled ZIP, or a host that cannot build could never add it (HO3 + P2).
+    const sample = JSON.stringify({ version: 1, posts: [{ type: 'page', slug: 'about', title: 'About', content: { type: 'doc', content: [] } }] });
+    writeFileSync(join(themeDir, 'sample-content.json'), sample);
 
     const outZip = join(tempBaseDir, 'shop-prebuilt.zip');
     const buildOut = await runCli(['theme:build', themeDir, '--out', outZip], { baseDir: tempBaseDir });
@@ -82,6 +85,7 @@ describe('CLI scaffold:theme --astro and theme:build', () => {
     expect(manifest.type).toBe('astro-ssr');
     expect(manifest.entry).toBe('server/entry.mjs');
     expect(zip.getEntry('shop/server/entry.mjs')).toBeTruthy();
+    expect(zip.getEntry('shop/sample-content.json')?.getData().toString('utf8')).toBe(sample);
 
     const upload = (confirmSha256?: string) => {
       const form = new FormData();

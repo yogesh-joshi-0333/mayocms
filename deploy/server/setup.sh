@@ -18,6 +18,11 @@ PORT=4444
 [ "${ID:-}" = ubuntu ] || { echo "This script is for Ubuntu LTS." >&2; exit 1; }
 
 DOMAIN="${1:-${MAYO_DOMAIN:-}}"
+# A second run without a domain keeps the one already in .env, instead of dropping Caddy back to plain http
+# while SITE_URL still says https.
+if [ -z "$DOMAIN" ] && [ -f "$ENVFILE" ]; then
+  DOMAIN=$(grep '^SITE_URL=https://' "$ENVFILE" | head -1 | sed 's#^SITE_URL=https://##; s#[:/].*$##' || true)
+fi
 if [ -z "$DOMAIN" ] && [ -t 0 ] && [ ! -f "$ENVFILE" ]; then
   read -r -p "Domain for this site (empty = plain address for a first look): " DOMAIN || true
 fi
@@ -83,6 +88,8 @@ fi
 # The address may change on a later run (a domain added): keep SITE_URL in step with the choice.
 if [ -n "$DOMAIN" ]; then
   sed -i '/^SITE_URL=/d' "$ENVFILE"; echo "SITE_URL=https://$DOMAIN" >> "$ENVFILE"
+  # sed -i as root leaves the file owned by root; at mode 600 the mayo user could not read its own keys.
+  chown mayo:mayo "$ENVFILE"; chmod 600 "$ENVFILE"
 fi
 
 cat > /etc/systemd/system/mayo.service <<UNIT

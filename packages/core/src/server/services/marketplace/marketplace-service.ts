@@ -76,6 +76,15 @@ export const MarketplaceItemSchema = z.object({
   yankedVersions: z.array(z.string().max(30)).max(200).optional().default([]),
   /** Short plain-text reason shown next to the yank warning. */
   yankedReason: z.string().max(200).optional(),
+}).superRefine((item, ctx) => {
+  if (!item.compiled) return;
+  if (item.kind !== 'theme') {
+    ctx.addIssue({ code: 'custom', path: ['compiled'], message: 'only a theme can carry a compiled ZIP' });
+  }
+  // A signed source with an unsigned compiled ZIP would install unsigned code on a host that cannot build.
+  if (item.signature && !item.compiled.signature) {
+    ctx.addIssue({ code: 'custom', path: ['compiled', 'signature'], message: 'a signed theme needs a signed compiled ZIP' });
+  }
 });
 
 export const MarketplaceCatalogSchema = z.object({

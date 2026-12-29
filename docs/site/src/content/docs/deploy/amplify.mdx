@@ -21,6 +21,7 @@ AWS Amplify can run Mayo from this repository, together with a managed Postgres 
    | `MAYO_SETUP_TOKEN` | A setup code you choose. The `/setup` page asks for it |
    | `SITE_URL` | The https address Amplify gives you |
    | `TRUST_PROXY` | `4` |
+   | `CRON_SECRET` | A long random value (16 characters or more) for scheduled jobs, see below |
 
    ```sh
    aws amplifygen3 var set MAYO_SECRET_KEY --secret
@@ -36,7 +37,7 @@ AWS Amplify can run Mayo from this repository, together with a managed Postgres 
 
 - **Uploads:** the disk is not kept. Set up S3-compatible storage under *Settings → File storage* before you add media.
 - **Uploaded themes and plugins** are kept in the database when `MAYO_SECRET_KEY` is 32 characters or longer. Without it, adding them is refused: put them in the repository instead. (Added by the code in this repository, not yet tested on a live Amplify site.)
-- **Scheduled posts and plugin jobs** do not run, because no process stays alive between visits.
+- **Scheduled posts and plugin jobs:** no process stays alive between visits, so point a scheduler (for example an AWS scheduled task or any cron service) at `POST /api/v1/jobs/run` on your site address every few minutes, with the header `Authorization: Bearer <CRON_SECRET>`. Without `CRON_SECRET` that address answers 404 and scheduled work waits. (The endpoint is the same one Vercel uses; it is not yet tested on a live Amplify site.)
 - **Upload size:** one request can carry up to 6 MB.
 - **Locked settings:** a value set in Amplify, such as `SITE_URL`, is shown as locked in the admin. Change it in Amplify.
 - **Cost:** check the limits of your Amplify plan. On the free plan the database pauses when it is not used for a week.

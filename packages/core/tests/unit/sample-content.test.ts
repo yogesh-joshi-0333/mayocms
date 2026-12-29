@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabase, requireSqlite, type DatabaseConnection } from '../../src/server/db/client.js';
 import { runMigrations } from '../../src/server/db/migrate.js';
-import { addSampleContent, parseSampleContent, planSampleContent, removeSampleContent } from '../../src/server/services/themes/sample-content.js';
+import { addSampleContent, parseSampleContent, planSampleContent, removeSampleContent, sampleContentZipEntry } from '../../src/server/services/themes/sample-content.js';
 import { onSqlite } from '../helpers/dialect.js';
 
 const MIGRATIONS = join(import.meta.dirname, '..', '..', 'src', 'server', 'db', 'migrations');
@@ -34,6 +34,41 @@ describe('parseSampleContent', () => {
     expect(() => parseSampleContent(noDoc)).toThrow(/not valid/);
     const oddSlug = JSON.stringify({ version: 1, posts: [{ type: 'post', slug: '../a', title: 'A', content: doc('x') }] });
     expect(() => parseSampleContent(oddSlug)).toThrow(/not valid/);
+  });
+});
+
+describe('parseSampleContent limits', () => {
+  it('refuses the same post, page or term twice (tag and post_tag are the same term)', () => {
+    const dupPost = JSON.stringify({ version: 1, posts: [
+      { type: 'post', slug: 'a', title: 'A', content: doc('x') },
+      { type: 'post', slug: 'a', title: 'A again', content: doc('y') },
+    ] });
+    expect(() => parseSampleContent(dupPost)).toThrow(/twice/);
+    const dupTerm = JSON.stringify({ version: 1, terms: [
+      { taxonomy: 'tag', name: 'Guides', slug: 'guides' },
+      { taxonomy: 'post_tag', name: 'Guides', slug: 'guides' },
+    ] });
+    expect(() => parseSampleContent(dupTerm)).toThrow(/twice/);
+  });
+
+  it('refuses content nested so deep that rendering it could exhaust the stack', () => {
+    let node: Record<string, unknown> = { type: 'text', text: 'x' };
+    for (let i = 0; i < 200; i++) node = { type: 'paragraph', content: [node] };
+    const deep = JSON.stringify({ version: 1, posts: [{ type: 'post', slug: 'a', title: 'A', content: { type: 'doc', content: [node] } }] });
+    expect(() => parseSampleContent(deep)).toThrow(/nested|too large/);
+  });
+
+  it('gives theme:build a validated sample-content.json entry, or none', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-sample-zip-'));
+    try {
+      expect(sampleContentZipEntry(dir, 'loom')).toBeNull();
+      writeFileSync(join(dir, 'sample-content.json'), FILE);
+      expect(sampleContentZipEntry(dir, 'loom')).toEqual({ name: 'loom/sample-content.json', data: Buffer.from(FILE) });
+      writeFileSync(join(dir, 'sample-content.json'), '{"version":2}');
+      expect(() => sampleContentZipEntry(dir, 'loom')).toThrow(/not valid/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -127,6 +162,15 @@ describe.skipIf(!onSqlite)('sample content add and remove', () => {
     const again = await addSampleContent(conn.db, 'verbena', sample, 'u1');
     expect(again.addTerms).toBe(0);
     expect(count('terms')).toBe(2);
+  });
+
+  it('keeps a sample term the owner renamed, even when no post uses it any more', async () => {
+    await addSampleContent(conn.db, 'verbena', parseSampleContent(FILE), 'u1');
+    raw.prepare("UPDATE terms SET name = 'My news' WHERE slug = 'news'").run();
+    raw.prepare("DELETE FROM post_terms").run();
+    await removeSampleContent(conn.db, 'verbena');
+    expect(count('posts')).toBe(0);
+    expect((raw.prepare('SELECT name FROM terms').get() as { name: string }).name).toBe('My news');
   });
 
   it('removing twice or without adding does nothing', async () => {
