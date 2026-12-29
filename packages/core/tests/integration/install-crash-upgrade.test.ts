@@ -64,11 +64,12 @@ describe('upgrade from the previous release (CI gate for a broken migration)', (
   itSqliteOnly('a database made by the previous schema keeps its content and reaches the latest schema', async () => {
     const { sqlite, db } = open('old.db');
     runMigrations(db, migrationsUpTo(total - 1));
-    // The seeder writes with today's schema, so give the old media_assets table the newest column while seeding, then take it away
-    // again so the real last migration still has to add it.
-    sqlite.exec('ALTER TABLE media_assets ADD COLUMN folder_id text');
+    // The seeder writes with today's schema, so if the old media_assets table lacks the folder_id column (added by an
+    // earlier migration), give it that column while seeding, then take it away again so the real migration still has to add it.
+    const hasFolderId = (sqlite.prepare('PRAGMA table_info(media_assets)').all() as Array<{ name: string }>).some((column) => column.name === 'folder_id');
+    if (!hasFolderId) sqlite.exec('ALTER TABLE media_assets ADD COLUMN folder_id text');
     await seedInitialDatabase(db, SEED);
-    sqlite.exec('ALTER TABLE media_assets DROP COLUMN folder_id');
+    if (!hasFolderId) sqlite.exec('ALTER TABLE media_assets DROP COLUMN folder_id');
     const before = sqlite.prepare('SELECT count(*) AS n FROM posts').get() as { n: number };
     const settingsBefore = sqlite.prepare("SELECT value FROM site_settings WHERE key = 'site_title'").get() as { value: string };
 
