@@ -35,6 +35,9 @@ import { extractPackageZip } from '../shared/zip-utils.js';
 import { forgetFolders, forgetThemeBuilds, keepFolders, keepThemeBuild, packagesInDatabase, linkMayo } from '../shared/kept-folders.js';
 import { scanPackageSecurity, type SecurityScanReport } from '../shared/security-scanner.js';
 import { formatSiteDate } from '../../../shared/site-date.js';
+import { buildBreadcrumbJsonLd, buildProductJsonLd, jsonLdScript } from '../../../shared/seo.js';
+import { canonicalUrl } from '../content/canonical-url.js';
+import { getEnvConfig } from '../../config/env.js';
 import { blocksToHtml, type TipTapNode } from '../content/tiptap-html.js';
 import {
   buildAstroTheme,
@@ -1120,6 +1123,8 @@ export async function handleCustomThemeRequest(
   let contentHtml = '';
   let notFound = false;
   let status = 200;
+  /** Head tags from a plugin page's checked SEO (S4), printed inside </head> below. */
+  let seoHead = '';
 
   if (segments.length === 1 && segments[0] === 'search') {
     const query = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
@@ -1200,7 +1205,8 @@ export async function handleCustomThemeRequest(
     res.setHeader('Cache-Control', 'private, no-store');
     status = page.status;
     templateFile = existsSync(join(theme.directory, 'post.html')) ? 'post.html' : 'index.html';
-    pageTitle = page.post.title;
+    pageTitle = page.post.seoTitle || page.post.title;
+    seoHead = pluginPageSeoHead(page.post, req.path);
     contentHtml = await postArticleHtml(page.post);
   }
 
@@ -1223,9 +1229,38 @@ export async function handleCustomThemeRequest(
     postDate: postDate ? `<time datetime="${escapeHtml(postDate)}">${escapeHtml(formatSiteDate(postDate, site))}</time>` : '',
     navigation: navHtml,
     content: contentHtml,
-  }), slotHead, slotBodyStart, slotBodyEnd);
+  }), slotHead + seoHead, slotBodyStart, slotBodyEnd);
 
   res.status(status).type('text/html; charset=utf-8').send(html);
+}
+
+/**
+ * Head tags for a plugin page's checked SEO (S4) on HTML-template themes, which have no
+ * MayoHead: description, canonical, Open Graph picture and Product/Breadcrumb JSON-LD,
+ * all built by core from the plain fields the plugin gave.
+ */
+function pluginPageSeoHead(post: PublicPostDTO, pathname: string): string {
+  if (!post.seo && !post.seoDescription && !post.ogImage) return '';
+  const siteUrl = getEnvConfig().SITE_URL;
+  const canonical = canonicalUrl(siteUrl, post.seo?.canonicalPath ?? pathname);
+  const tags: string[] = [`<link rel="canonical" href="${escapeHtml(canonical)}">`];
+  if (post.seoDescription) {
+    tags.push(`<meta name="description" content="${escapeHtml(post.seoDescription)}">`);
+    tags.push(`<meta property="og:description" content="${escapeHtml(post.seoDescription)}">`);
+  }
+  if (post.ogImage) {
+    const image = post.ogImage.startsWith('/') ? canonicalUrl(siteUrl, post.ogImage) : post.ogImage;
+    tags.push(`<meta property="og:image" content="${escapeHtml(image)}">`);
+  }
+  const crumbs = post.seo?.breadcrumbs.map((c) => ({ name: c.name, url: canonicalUrl(siteUrl, c.path) })) ?? [];
+  const breadcrumbLd = buildBreadcrumbJsonLd(crumbs);
+  if (breadcrumbLd) tags.push(`<script type="application/ld+json">${jsonLdScript(breadcrumbLd)}</script>`);
+  if (post.seo?.product) {
+    const image = post.seo.product.image?.startsWith('/') ? canonicalUrl(siteUrl, post.seo.product.image) : post.seo.product.image;
+    const productLd = buildProductJsonLd({ ...post.seo.product, image, url: canonical });
+    if (productLd) tags.push(`<script type="application/ld+json">${jsonLdScript(productLd)}</script>`);
+  }
+  return tags.join('');
 }
 
 // Function replacers: slot HTML may contain `$&`-style patterns.

@@ -1,30 +1,79 @@
 /**
  * @module services/content/sitemap.ts
- * @description sitemap.xml: the home page, every public published post, and the category, tag and author
+ * @description sitemap.xml: the home page, every public published post, the category, tag and author
  * archives that hold at least one (an archive of members-only or draft posts is not offered to crawlers;
- * a suspended or post-less author is not listed either). Reads only addresses and dates, so large sites
- * stay fast, and splits into several files behind an index past the sitemap protocol's limit per file —
- * home and archives count towards that limit. A post's featured image is listed as an image sitemap
- * entry (`<image:image>`), and a translated post carries `xhtml:link` hreflang alternates for every
- * public translation plus `x-default`, so search engines can pair the languages up.
+ * a suspended or post-less author is not listed either), plus addresses plugins add through the
+ * `sitemap_urls` filter (permission `hooks:sitemap_urls`). Reads only addresses and dates, so large
+ * sites stay fast, and splits into several files behind an index past the sitemap protocol's limit
+ * per file — home, archives and plugin addresses count towards that limit. A post's featured image
+ * is listed as an image sitemap entry (`<image:image>`), and a translated post carries `xhtml:link`
+ * hreflang alternates for every public translation plus `x-default`, so search engines can pair the
+ * languages up.
  */
 
 import { and, asc, count, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll } from '../../db/async-adapter.js';
+import { safeSitePath } from '../../../shared/seo.js';
+import { pluginEngine } from '../plugins/plugin-engine.js';
 import { buildHreflangLinks, getLocaleConfig, translationPath, type TranslationItem } from './i18n-service.js';
+import { isReservedPath } from './redirect-service.js';
 
 const NS = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"';
 const IMAGE_NS = 'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"';
 const XHTML_NS = 'xmlns:xhtml="http://www.w3.org/1999/xhtml"';
 /** The protocol allows 50,000 addresses in one file; one is left spare. */
 export const SITEMAP_SIZE = 49_999;
+/** Most addresses plugins may add together; the rest are left out, never an error. */
+export const SITEMAP_PLUGIN_MAX = 10_000;
 
 const escapeXml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`).replace(/&#38;/g, '&amp;');
 
+/** One address a plugin adds to the sitemap: a same-site path, optional date and picture. */
+export interface SitemapPluginUrl {
+  path: string;
+  lastmod: string | null;
+  image: string | null;
+}
+
+/**
+ * Checks what the `sitemap_urls` filter returned: same-site paths only (never Mayo's own
+ * /admin, /api, …), de-duplicated, capped. Junk entries are dropped, not an error.
+ */
+export function parseSitemapPluginUrls(value: unknown): SitemapPluginUrl[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>(['/']);
+  const out: SitemapPluginUrl[] = [];
+  for (const entry of value) {
+    if (out.length >= SITEMAP_PLUGIN_MAX) break;
+    const e = (entry ?? {}) as { path?: unknown; lastmod?: unknown; image?: unknown };
+    const path = safeSitePath(e.path);
+    if (!path || seen.has(path) || isReservedPath(path)) continue;
+    seen.add(path);
+    const time = typeof e.lastmod === 'string' ? Date.parse(e.lastmod) : NaN;
+    const image =
+      typeof e.image === 'string' && /^\/uploads\/[A-Za-z0-9_\-./]{1,300}$/.test(e.image) && !e.image.includes('..')
+        ? e.image
+        : typeof e.image === 'string' && /^https:\/\/[^\s<>"']{1,500}$/.test(e.image)
+          ? e.image
+          : null;
+    out.push({ path, lastmod: Number.isFinite(time) ? new Date(time).toISOString() : null, image });
+  }
+  return out;
+}
+
+async function pluginUrls(): Promise<SitemapPluginUrl[]> {
+  try {
+    return parseSitemapPluginUrls(await pluginEngine.filters.apply('sitemap_urls', [] as unknown[]));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * `page` undefined is /sitemap.xml: all addresses, or an index of /sitemap-N.xml when they do not fit in one
- * file. Returns null for a page that does not exist.
+ * file. Returns null for a page that does not exist. Plugin addresses stand after the archives and posts and
+ * count towards the pages, so every address is in exactly one file.
  */
 export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_SIZE): Promise<string | null> {
   const { db } = getDatabase();
@@ -34,8 +83,9 @@ export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_
   const [row] = await execAll(db.select({ total: count(), newest: sql<string | null>`max(${posts.updatedAt})` }).from(posts).where(listed));
   const postTotal = Number(row?.total ?? 0);
 
-  // Archives first (home, categories, tags, authors), then posts: one ordered list, sliced per file,
-  // so no file ever passes the size limit and no address moves between files while a crawler reads.
+  let extra = await pluginUrls();
+  // Archives first (home, categories, tags, authors), then posts, then plugin addresses: one
+  // ordered list, sliced per file, so no file ever passes the size limit and no address moves between files while a crawler reads.
   const termRows = await execAll(
     db
       .select({ taxonomy: terms.taxonomySlug, slug: terms.slug, newest: sql<string>`max(${posts.updatedAt})` })
@@ -61,7 +111,11 @@ export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_
     ...authorRows.map((a) => ({ path: `/author/${encodeURIComponent(a.username)}`, lastmod: a.newest })),
   ];
 
-  const pages = Math.max(1, Math.ceil((archives.length + postTotal) / size));
+  // A plugin address that repeats home or an archive is listed once, as the archive.
+  const archivePaths = new Set(archives.map((a) => a.path));
+  extra = extra.filter((e) => !archivePaths.has(e.path));
+
+  const pages = Math.max(1, Math.ceil((archives.length + postTotal + extra.length) / size));
   const head = '<?xml version="1.0" encoding="UTF-8"?>';
 
   if (page === undefined && pages > 1) {
@@ -70,11 +124,12 @@ export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_
   }
   const number = page ?? 1;
   if (number < 1 || number > pages) return null;
-
   const start = (number - 1) * size;
-  const archiveSlice = archives.slice(start, start + size);
+  const end = start + size;
+
+  const archiveSlice = archives.slice(start, end);
   const postOffset = Math.max(0, start - archives.length);
-  const postLimit = size - archiveSlice.length;
+  const postLimit = Math.max(0, Math.min(size - archiveSlice.length, postTotal - postOffset));
   const items =
     postLimit > 0
       ? await execAll(
@@ -97,7 +152,6 @@ export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_
             .offset(postOffset)
         )
       : [];
-
   const { defaultLocale, supportedLocales } = await getLocaleConfig(db);
   const many = supportedLocales.length > 1;
   // Every public translation of a listed post: a translation's address can depend on its original's
@@ -140,5 +194,13 @@ export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_
         : '';
     return `<url><loc>${escapeXml(siteUrl + path)}</loc><lastmod>${escapeXml(p.updatedAt)}</lastmod>${hreflang}${image}</url>`;
   });
+  const extraOffset = archives.length + postTotal;
+  const extraHere = extra.slice(Math.max(0, start - extraOffset), Math.max(0, end - extraOffset));
+  for (const e of extraHere) {
+    const image = e.image
+      ? `<image:image><image:loc>${escapeXml(e.image.startsWith('/') ? siteUrl + e.image : e.image)}</image:loc></image:image>`
+      : '';
+    urls.push(`<url><loc>${escapeXml(siteUrl + e.path)}</loc>${e.lastmod ? `<lastmod>${escapeXml(e.lastmod)}</lastmod>` : ''}${image}</url>`);
+  }
   return `${head}<urlset ${NS} ${IMAGE_NS} ${XHTML_NS}>${archiveUrls.join('')}${urls.join('')}</urlset>`;
 }

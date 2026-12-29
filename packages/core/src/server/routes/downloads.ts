@@ -9,7 +9,7 @@ import { createReadStream, statSync } from 'node:fs';
 import { Router, type Request, type Response } from 'express';
 import { getDatabase, type MayoDB } from '../db/client.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
-import { resolvePluginFile, verifyDownloadToken } from '../services/plugins/plugin-files.js';
+import { claimDownloadUse, hasDownloadUse, resolvePluginFile, verifyDownloadToken } from '../services/plugins/plugin-files.js';
 import { getRunningPluginPermissions } from '../services/plugins/plugin-loader.js';
 import { API_VERSION } from '../http/api-version.js';
 
@@ -41,13 +41,43 @@ export function downloadsRouter(deps: DownloadsRouterDeps = {}): Router {
       if (!grant || !pluginAllowed(grant.plugin)) return notFound();
       const path = resolvePluginFile(grant.plugin, grant.name, deps.siteDir);
       if (!path) return notFound();
+      let size: number;
+      try {
+        size = statSync(path).size;
+      } catch {
+        return notFound();
+      }
+      const setFileHeaders = () => {
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Content-Length', String(size));
+        res.setHeader('Content-Disposition', `attachment; filename="${grant.filename}"`);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+      };
+      // A limited link spends one use only on a full GET that serves the file (#100).
+      // HEAD (a size probe) and Range (a resume attempt) spend nothing: HEAD gets the
+      // headers only, and Range is refused without any of the file, so neither can be
+      // used to fetch the file past the limit. A spent link 404s for all three.
+      if (req.method === 'HEAD') {
+        if (!(await hasDownloadUse(getDb(), grant))) return notFound();
+        res.status(200);
+        setFileHeaders();
+        return void res.end();
+      }
+      if (req.headers.range) {
+        if (!(await hasDownloadUse(getDb(), grant))) return notFound();
+        res.setHeader('Content-Range', `bytes */${size}`);
+        res.setHeader('Accept-Ranges', 'none');
+        return void res.status(416).json({
+          success: false,
+          error: { code: 'DOWNLOAD_RANGE_NOT_SUPPORTED', message: 'Download the whole file with a plain GET request.', httpStatus: 416 },
+          meta: meta(),
+        });
+      }
+      if (!(await claimDownloadUse(getDb(), grant))) return notFound();
       res.status(200);
-      res.setHeader('Content-Type', 'application/octet-stream');
-      res.setHeader('Content-Length', String(statSync(path).size));
-      res.setHeader('Content-Disposition', `attachment; filename="${grant.filename}"`);
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'private, no-store');
-      res.setHeader('Referrer-Policy', 'no-referrer');
+      setFileHeaders();
       createReadStream(path).on('error', () => res.destroy()).pipe(res);
     }
   );

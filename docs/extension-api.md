@@ -128,7 +128,7 @@ module.exports = {
 | `payments.refund(id, amount?)`, `payments.cancelSubscription(id)` | Promise | `payments:refund` (§1.18) |
 | `payments.gateway(info, handlers)` | — | `payments:gateway` (§1.18) |
 | `mail.send({ to, subject, text?, html? })` | Promise | `mail:send` (§1.15) |
-| `files.put(name, base64)`, `files.delete(name)`, `files.list()`, `files.signedUrl(name, { ttlSeconds, filename })` | Promise | `files:private` (§1.19) |
+| `files.put(name, base64)`, `files.delete(name)`, `files.list()`, `files.signedUrl(name, { ttlSeconds, filename, maxUses })` | Promise | `files:private` (§1.19) |
 | `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | Promise | `admin:notices` (§1.15) |
 | `cli.command(name, fn)` | — | `cli:commands` (§1.15) |
 | `i18n.t(key, vars)`, `i18n.locale` | string | — (§1.15) |
@@ -250,6 +250,8 @@ ctx.filters.on('the_content', (value) => {
 
 Return the same kind of value you received. A string returned for blocks replaces the whole post body, without its images and layout. HTML template themes do not run `the_title`, `the_content` or `the_excerpt`. To add HTML after a post, use the `post:after-content` slot with `ctx.site.render` (permission `site:render`).
 
+
+**Sitemap:** `sitemap_urls` (needs `hooks:sitemap_urls`; value: the addresses plugins have added so far, starting empty) adds a plugin's own pages — a shop's products, a course list — to `/sitemap.xml`. Return `[{ path: '/shop/mug', lastmod?, image? }]` (append to the value you received). Paths must be on this site (Mayo's own `/admin`, `/api`, … are refused), `image` is `/uploads/…` or an https address; entries are checked, de-duplicated and capped at 10,000, and they count towards the sitemap files like posts do.
 
 **More filters (wave 1):** `wp_nav_menu_items` (value: the menu links `[{ label, href, children? }]`, context `{ location }`; the result is checked: safe hrefs, labels max 100, one submenu level, max 50 links; every theme type) and `comment_text` (value: an approved comment's text, context `{ commentId, postId }`; plain text out, tags are removed).
 
@@ -455,6 +457,7 @@ ctx.site.page('/checkout', () => ({ redirect: '/cart' }));
 - **`sections`**: `[{ image: { src: '/uploads/…', alt }, html }]` shown after `html`. Images must be the site's own uploads (in `html` too: local `<img>` like shortcodes, §1.13). HTML is sanitised with the plugin allowlist; responses are `Cache-Control: private, no-store`.
 - **`after`**: the same format as `sections`, shown below the forms: reviews and related items, so the main button stays near the top.
 - **`view`**: a finished page from plain data (below). It replaces `html`, `sections` and `forms`; keep those too if your plugin must also run on a Mayo without views.
+- **`seo`**: plain search-engine fields Mayo checks and prints in the head itself (Default and HTML-template themes, and Astro themes through `<MayoHead />`): `{ title, description, image, canonical, product, breadcrumbs }`. `image` is `/uploads/…` or an https address; `canonical` is a same-site path (off-site canonicals are dropped); `breadcrumbs` is `[{ name, path }]`. `product: { name?, description?, image?, sku?, brand?, price, currency, availability: 'in_stock' | 'out_of_stock' | 'preorder', ratingValue?, reviewCount? }` becomes schema.org Product + Offer JSON-LD built by Mayo — give the price and stock a visitor sees, as a plain number or decimal string and an ISO 4217 currency; a bad price or currency prints no structured data at all. Raw JSON-LD text is never accepted. SEO is ignored on a `status: 404` page. To list such pages in the sitemap, use the `sitemap_urls` filter.
 - **Real content wins:** a published page, post or archive at the same address is shown instead. Paths are lowercase segments with up to 4 `:param`s; Mayo's own paths (`/admin`, `/api`, `/wp-json`, `/uploads`, `/search`, `/category`, `/tag`, `/login`, `/feed`, …) are refused, and each path belongs to one plugin.
 - Astro themes need `route.redirect` / `route.pluginPage` handled in their router: the generated router and the premium themes' shared router do this; rebuild older theme builds.
 
@@ -596,7 +599,7 @@ await ctx.files.put('ebook.pdf', base64);                    // max 10 MB, flat 
 const { url, expiresAt } = await ctx.files.signedUrl('ebook.pdf', { ttlSeconds: 600, filename: 'My-Book.pdf' });
 ```
 
-- `url` is `/api/v1/downloads/<token>`: HMAC-signed (key `download_secret`, generated per site), valid for `ttlSeconds` (1–86 400, default 900). Anyone holding the link can download until it expires, so sign links per request and keep them short.
+- `url` is `/api/v1/downloads/<token>`: HMAC-signed (key `download_secret`, generated per site), valid for `ttlSeconds` (1–86 400, default 900). Anyone holding the link can download until it expires, so sign links per request and keep them short. `maxUses` (1–1000) also stops the link after that many downloads; a use is spent only by a full GET that serves the file — a refused download (plugin off, file missing), a HEAD probe and a Range request spend nothing (Range is answered 416 with none of the file, so it cannot bypass the limit).
 - The download is always `application/octet-stream` with `Content-Disposition: attachment`, `nosniff` and `no-store`. Wrong, altered or expired tokens, missing files and plugins that are no longer active (or lost `files:private`) all get the same 404.
 - `files.list()` returns `[{ name, size }]`; `files.delete(name)` returns whether a file was removed.
 

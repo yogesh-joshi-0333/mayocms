@@ -59,6 +59,99 @@ export function buildJsonLd(page: PageSeo): Record<string, unknown> {
   };
 }
 
+/** Plain product fields a plugin page may give (S4). Core builds the JSON-LD; raw script text is never accepted. */
+export interface ProductSeo {
+  name: string;
+  description?: string;
+  /** Absolute address of the product page. */
+  url: string;
+  /** Absolute image address. */
+  image?: string | null;
+  sku?: string;
+  brand?: string;
+  /** The price a visitor sees, as a number or a plain decimal string ("499.00"). Never negative. */
+  price: number | string;
+  /** ISO 4217 code, e.g. "INR". */
+  currency: string;
+  availability: 'in_stock' | 'out_of_stock' | 'preorder';
+  ratingValue?: number;
+  reviewCount?: number;
+}
+
+const AVAILABILITY = {
+  in_stock: 'https://schema.org/InStock',
+  out_of_stock: 'https://schema.org/OutOfStock',
+  preorder: 'https://schema.org/PreOrder',
+} as const;
+
+/** A price as "499.00", or null when it is not a plain non-negative amount. */
+export function formatSeoPrice(price: number | string): string | null {
+  const text = typeof price === 'number' ? (Number.isFinite(price) ? String(price) : '') : typeof price === 'string' ? price.trim() : '';
+  if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(text)) return null;
+  const [whole, fraction = ''] = text.split('.');
+  return `${whole!.replace(/^0+(?=\d)/, '')}.${fraction.padEnd(2, '0')}`;
+}
+
+/**
+ * schema.org Product + Offer JSON-LD from plain fields, or null when a required field is
+ * wrong (bad price, currency, name or address): no structured data is better than wrong
+ * structured data. An aggregate rating is added only for a sane value with real reviews.
+ */
+export function buildProductJsonLd(product: ProductSeo): Record<string, unknown> | null {
+  const name = typeof product?.name === 'string' ? product.name.trim() : '';
+  const price = formatSeoPrice(product?.price);
+  const currency = typeof product?.currency === 'string' ? product.currency.trim().toUpperCase() : '';
+  let url: string | null = null;
+  try {
+    const parsed = new URL(product.url);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') url = parsed.href;
+  } catch {
+    url = null;
+  }
+  if (!name || !price || !/^[A-Z]{3}$/.test(currency) || !url || !(product.availability in AVAILABILITY)) return null;
+  const rating =
+    typeof product.ratingValue === 'number' &&
+    product.ratingValue >= 1 &&
+    product.ratingValue <= 5 &&
+    typeof product.reviewCount === 'number' &&
+    Number.isInteger(product.reviewCount) &&
+    product.reviewCount > 0
+      ? { '@type': 'AggregateRating', ratingValue: product.ratingValue, reviewCount: product.reviewCount }
+      : undefined;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name,
+    ...(product.description?.trim() ? { description: product.description.trim() } : {}),
+    ...(product.image ? { image: [product.image] } : {}),
+    ...(product.sku?.trim() ? { sku: product.sku.trim() } : {}),
+    ...(product.brand?.trim() ? { brand: { '@type': 'Brand', name: product.brand.trim() } } : {}),
+    ...(rating ? { aggregateRating: rating } : {}),
+    offers: {
+      '@type': 'Offer',
+      url,
+      price,
+      priceCurrency: currency,
+      availability: AVAILABILITY[product.availability],
+    },
+  };
+}
+
+/** A same-site path ("/shop/mug"), never protocol-relative, backslashed or with spaces/markup. */
+export function safeSitePath(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const path = value.trim();
+  if (path.length > 500 || !/^\/(?!\/)[^\s\\<>"']*$/.test(path) || path.includes('..')) return null;
+  return path;
+}
+
+/** Checked SEO a plugin page gave, carried on the page DTO; addresses stay same-site paths until the head is built. */
+export interface PluginPageSeoData {
+  canonicalPath: string | null;
+  product: Omit<ProductSeo, 'url'> | null;
+  breadcrumbs: Array<{ name: string; path: string }>;
+}
+
 /** JSON-LD as safe text for a `<script>` tag: `<` is escaped so the data can never end the tag. */
 export function jsonLdScript(data: Record<string, unknown>): string {
   return JSON.stringify(data).replace(/</g, '\\u003c');

@@ -13,5 +13,9 @@ declare namespace App {
     /** Previous / next page of a paged list, for <link rel="prev"> / <link rel="next">. */
     mayoPrev?: string;
     mayoNext?: string;
+    /** Canonical address a plugin page asked for (checked, same-site), from getRouteSeo(). */
+    mayoCanonical?: string;
+    /** Product JSON-LD core built from a plugin page's plain fields, from getRouteSeo(). */
+    mayoProductJsonLd?: Record<string, unknown>;
   }
 }
