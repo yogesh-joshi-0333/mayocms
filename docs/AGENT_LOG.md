@@ -4309,8 +4309,10 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   at signing time and spent with a compare-and-swap update, so parallel
   downloads cannot both take the last use; a use is spent only by a full GET that
   serves the file — a refused download, a HEAD probe and a Range request spend
-  nothing (Range gets 416 with none of the file, so it cannot bypass the limit;
-  a spent link 404s for HEAD and Range too);
+  nothing (on a limited link Range gets 416 with none of the file, so it cannot
+  bypass the limit, and a spent link 404s for HEAD and Range too; an unlimited
+  link ignores Range and serves the whole file with a 200, as before, so resume
+  / download managers still work);
   expired counters are pruned when a new limited link is signed. Code:
   `plugin-files.ts` (`claimDownloadUse`), `routes/downloads.ts`. Test:
   `tests/unit/plugin-files.test.ts`.

@@ -149,6 +149,20 @@ describe('R2.3 protected downloads (files:private)', () => {
       expect((await fetch(`${base}/downloads/${token}`, { headers: { range: 'bytes=0-1' } })).status).toBe(404);
     });
 
+    it('serves an unlimited link in full when a Range header is sent (#100)', async () => {
+      putPluginFile('shop', 'ebook.pdf', b64('PDF!'), siteDir);
+      const { token } = await createDownloadToken(db, 'shop', 'ebook.pdf');
+      // Resume / download-manager probes must not break links without a use
+      // limit: as before maxUses, the whole file is served with a 200.
+      const range = await fetch(`${base}/downloads/${token}`, { headers: { range: 'bytes=2-' } });
+      expect(range.status).toBe(200);
+      expect(range.headers.get('content-length')).toBe('4');
+      expect(await range.text()).toBe('PDF!');
+      const again = await fetch(`${base}/downloads/${token}`, { headers: { range: 'bytes=0-1' } });
+      expect(again.status).toBe(200);
+      expect(await again.text()).toBe('PDF!');
+    });
+
     it('refuses a maxUses outside 1..1000', async () => {
       for (const maxUses of [0, -1, 1.5, 1001, '2']) {
         await expect(createDownloadToken(db, 'shop', 'ebook.pdf', { maxUses })).rejects.toThrow(/maxUses/);

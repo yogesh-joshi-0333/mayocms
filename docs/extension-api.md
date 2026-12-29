@@ -599,7 +599,7 @@ await ctx.files.put('ebook.pdf', base64);                    // max 10 MB, flat 
 const { url, expiresAt } = await ctx.files.signedUrl('ebook.pdf', { ttlSeconds: 600, filename: 'My-Book.pdf' });
 ```
 
-- `url` is `/api/v1/downloads/<token>`: HMAC-signed (key `download_secret`, generated per site), valid for `ttlSeconds` (1–86 400, default 900). Anyone holding the link can download until it expires, so sign links per request and keep them short. `maxUses` (1–1000) also stops the link after that many downloads; a use is spent only by a full GET that serves the file — a refused download (plugin off, file missing), a HEAD probe and a Range request spend nothing (Range is answered 416 with none of the file, so it cannot bypass the limit).
+- `url` is `/api/v1/downloads/<token>`: HMAC-signed (key `download_secret`, generated per site), valid for `ttlSeconds` (1–86 400, default 900). Anyone holding the link can download until it expires, so sign links per request and keep them short. `maxUses` (1–1000) also stops the link after that many downloads; a use is spent only by a full GET that serves the file — a refused download (plugin off, file missing), a HEAD probe and a Range request spend nothing (on a limited link Range is answered 416 with none of the file, so it cannot bypass the limit; a link without `maxUses` ignores Range and serves the whole file with a 200, as before).
 - The download is always `application/octet-stream` with `Content-Disposition: attachment`, `nosniff` and `no-store`. Wrong, altered or expired tokens, missing files and plugins that are no longer active (or lost `files:private`) all get the same 404.
 - `files.list()` returns `[{ name, size }]`; `files.delete(name)` returns whether a file was removed.
 

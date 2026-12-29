@@ -59,13 +59,15 @@ export function downloadsRouter(deps: DownloadsRouterDeps = {}): Router {
       // HEAD (a size probe) and Range (a resume attempt) spend nothing: HEAD gets the
       // headers only, and Range is refused without any of the file, so neither can be
       // used to fetch the file past the limit. A spent link 404s for all three.
+      // An unlimited link keeps the old behaviour: a Range header is ignored and the
+      // whole file is served with a 200, so resume / download managers still work.
       if (req.method === 'HEAD') {
         if (!(await hasDownloadUse(getDb(), grant))) return notFound();
         res.status(200);
         setFileHeaders();
         return void res.end();
       }
-      if (req.headers.range) {
+      if (grant.maxUses !== null && req.headers.range) {
         if (!(await hasDownloadUse(getDb(), grant))) return notFound();
         res.setHeader('Content-Range', `bytes */${size}`);
         res.setHeader('Accept-Ranges', 'none');
