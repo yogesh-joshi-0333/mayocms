@@ -9,6 +9,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Settings validation now answers 422 (was 400) with `error.details` naming the field: `PUT`/`PATCH /api/v1/settings`, `PUT /api/v1/settings/locales`, `PUT /api/v1/settings/telemetry` and server-settings saves. API clients that check for 400 on these routes must check for 422 instead
 
 ### Added
+- Plugin pages: the picture for shared links is no longer printed as a cover by the theme, and cart and checkout fit a narrow theme column
 - **Extension API:** `res.file(name, text)` answers a plugin route with a text file (export or feed), the `download` component links to it, a form shows the `message` of its route, and `mayo plugin:check` warns about Node globals that plugin code does not have
 - **Extension API:** `ctx.payments.listCurrencies()` returns the currency codes checkouts may use on this site (needs `payments:checkout`)
 - Admin content list: sorting, status/author/term/date filters, saved views in the address, bulk author and term changes with per-item results, and a trash purge: trashed content is deleted for good after 30 days by default (Admin → Settings → Writing: 7, 30, 90 days or never; trash already older than the setting is deleted on the first daily run after upgrading, so set it to never before upgrading to keep old trash)

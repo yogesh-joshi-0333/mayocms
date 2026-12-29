@@ -9,6 +9,7 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+import { getRouteSeo, resolveRoute } from '../../src/server/theme-api.js';
 import { sitemapXml } from '../../src/server/services/content/sitemap.js';
 
 // Phase 5 S4 (core half) + #100 acceptance: a plugin product page carries SEO title,
@@ -113,6 +114,16 @@ describe('shop product SEO + sitemap filter (S4 core)', () => {
     expect(html).toContain('"priceCurrency":"INR"');
     expect(html).toContain('https://schema.org/InStock');
     expect(html).toContain('"@type":"BreadcrumbList"');
+  });
+
+  it('uses the picture for shared links only, never as the cover a theme prints above the page', async () => {
+    const html = await (await fetch(`${baseUrl}/shop/mug`)).text();
+    expect(html).toMatch(/<meta property="og:image" content="http[^"]*\/uploads\/mug\.png"/);
+    const url = new URL(`${baseUrl}/shop/mug`);
+    const route = await resolveRoute(url);
+    expect(route.post).toBeTruthy();
+    expect(route.post!.featuredImageUrl || route.post!.ogImage).toBeFalsy();
+    expect((await getRouteSeo(route, url)).mayoImage).toMatch(/^http.*\/uploads\/mug\.png$/);
   });
 
   it('lists plugin addresses in the sitemap once, and only safe same-site paths', async () => {

@@ -4485,4 +4485,12 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   `createPluginHarness`.
 - Verified by: `plugin-file-answer.test.ts` (4 tests through a real server and
   the plugin process), lint, typecheck, build.
-- Open: no browser check of the download card yet.
+- Also fixed, seen in a browser: a theme printed the `seo.image` of a plugin
+  page as a cover above the page (it is now for shared links only, through
+  `Astro.locals.mayoImage`); the cart and checkout stand side by side only when
+  the column of the theme has room, so the quantity buttons are not cut; long
+  text in an admin `stats` card wraps.
+- An installed theme has `MayoHead` built in, so it shows the shared picture of
+  plugin pages again after the theme is built again.
+- The layout change has no automated test; it was measured in a browser at
+  column widths from 640 to 1200 px and at screens of 390, 1024 and 1366 px.
