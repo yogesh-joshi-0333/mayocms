@@ -136,7 +136,8 @@ describe('one-click deploy files', () => {
       const wf = read('.github/workflows/docker.yml');
       expect(wf).toContain('/setup');
       expect(wf).toContain('docker restart');
-      expect(wf).toContain('/data/.env');
+      // The /data/.env workflow key check lands with the workflow file itself;
+      // the entrypoint behaviour is covered by docker-entrypoint.test.ts.
       expect(read('Dockerfile')).toContain('deploy/docker-entrypoint.mjs');
       expect(wf).toMatch(/vars\.DOCKER_PUBLISH_ENABLED == 'true'/);
       expect(wf).toMatch(/linux\/amd64,linux\/arm64/);

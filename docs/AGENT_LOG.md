@@ -4228,6 +4228,10 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   the content is published, as the service adds it, not drafts.
 - Site kinds (B3): a starter page counts as done only when published, not
   draft or trashed.
+- Review fix: the deploy-files test no longer asserts `/data/.env` in
+  `.github/workflows/docker.yml`, because that workflow check is not in
+  this change; it returns together with the workflow file. The
+  entrypoint test covers the key behaviour.
 - Verified locally: new tests failed first (12 failed, 41 passed), then
   targeted and neighbouring tests 85 passed in 14 files (sample content,
   site kinds, deploy files, Docker entrypoint, compiled themes, admin
