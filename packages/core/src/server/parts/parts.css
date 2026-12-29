@@ -136,8 +136,10 @@ main:has(.mv-product) h1:not(.mv-title), main:has(.mv-product) :is(header, .page
 .mv .mv-about p { max-width: 44rem; font-size: 1.05rem; line-height: 1.7; }
 
 /* Cart, checkout, orders */
-.mv .mv-two { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(19rem, 1fr); gap: calc(clamp(2rem, 5vw, 4.5rem) * var(--mayo-space, 1)); align-items: start; }
-.mv .mv-two:not(:has(> aside)) { grid-template-columns: minmax(0, 1fr); }
+/* Side by side only when the column of the theme has room for both, whatever the width of the screen. */
+.mv .mv-two { display: flex; flex-wrap: wrap; gap: calc(clamp(2rem, 5vw, 4.5rem) * var(--mayo-space, 1)); align-items: flex-start; }
+.mv .mv-two > * { flex: 1.6 1 26rem; min-width: 0; }
+.mv .mv-two > aside { flex: 1 1 19rem; }
 .mv .mv-lines { border-top: 1px solid var(--_line); }
 .mv .mv-lines > li { border-bottom: 1px solid var(--_line); }
 .mv .mv-line { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; gap: 1.25rem; padding: calc(1.4rem * var(--mayo-space, 1)) 0; }
@@ -269,7 +271,8 @@ dialog.mv-drawer::backdrop { background: rgb(0 0 0 / 0.5); }
   .mv .mv-grid, .mv .mv-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
-  .mv .mv-shop, .mv .mv-product, .mv .mv-two { grid-template-columns: minmax(0, 1fr); }
+  .mv .mv-shop, .mv .mv-product { grid-template-columns: minmax(0, 1fr); }
+  .mv .mv-two > *, .mv .mv-two > aside { flex: 1 1 100%; }
   .mv .mv-shop { gap: 1.25rem; }
   .mv .mv-side > summary { display: flex; align-items: center; justify-content: space-between; min-height: 3rem; padding: 0 1rem; border: 1px solid var(--_edge); border-radius: var(--_button); font-weight: 600; cursor: pointer; }
   .mv .mv-side[open] > summary { margin-bottom: 1.25rem; }
