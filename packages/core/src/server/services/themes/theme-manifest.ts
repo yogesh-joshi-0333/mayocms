@@ -2,7 +2,10 @@
  * @module services/themes/theme-manifest.ts
  * @description The `theme.json` contract (manifest v2, tasks 107/108). Light on purpose:
  * the CLI validates a theme folder without loading the server or database.
- * Every v2 field is optional, so themes made before v2 keep loading unchanged.
+ * Two readers: `validateThemeManifest` is strict and gates install/upload, packing and
+ * editing `theme.json`; `parseInstalledThemeManifest` is lenient and reads themes already
+ * on disk, so a theme installed before v2 (version "1.0", more than 10 tags, a screenshot
+ * that is not a theme-relative image path) stays listed, active and served.
  */
 
 import { z } from 'zod';
@@ -93,6 +96,60 @@ export const ThemeManifestSchema = z
   });
 
 export type ThemeManifest = z.infer<typeof ThemeManifestSchema>;
+
+/**
+ * Reading a theme that is already installed. The bounds v2 tightened keep their pre-v2
+ * values (any short version string, 20 tags of 40, screenshots as declared, an empty
+ * license, a slug with no length cap), and an optional field that does not fit v2 is
+ * dropped instead of taking the whole theme out of the listing — with it, its active
+ * status. Only a manifest without a usable slug, name or version is unreadable.
+ * Never use this to accept a package: install/upload stays on the strict schema above.
+ */
+export const InstalledThemeManifestSchema = z.object({
+  slug: z.string().regex(/^[a-z0-9-]+$/),
+  name: z.string().min(1).max(80),
+  version: z.string().min(1).max(30),
+  mayo: ThemeManifestSchema.shape.mayo.catch(undefined),
+  recommends: ThemeManifestSchema.shape.recommends.catch(undefined),
+  description: z.string().catch('').default(''),
+  author: z.string().catch('Community').default('Community'),
+  type: z.enum(['builtin', 'astro', 'astro-ssr', 'template']).catch('template').default('template'),
+  entry: z.string().catch('server/entry.mjs').default('server/entry.mjs'),
+  assetsDir: z.string().catch('assets').default('assets'),
+  license: z.string().max(60).optional().catch(undefined),
+  tags: z.array(z.string().min(1).max(40)).max(20).optional().catch(undefined),
+  parent: ThemeManifestSchema.shape.parent.catch(undefined),
+  requires: ThemeManifestSchema.shape.requires.catch(undefined),
+  supports: ThemeManifestSchema.shape.supports.catch(undefined),
+  screenshots: z.array(z.string().min(1).max(200)).max(10).optional().catch(undefined),
+  settings: z
+    .array(ThemeSettingSchema)
+    .max(100)
+    .refine((s) => uniqueBy(s, (x) => x.key))
+    .optional()
+    .catch(undefined),
+  regions: z
+    .array(z.object({ id: slug, label: z.string().min(1).max(80) }))
+    .max(30)
+    .refine((r) => uniqueBy(r, (x) => x.id))
+    .optional()
+    .catch(undefined),
+  templates: z
+    .array(z.object({ slug, name: z.string().min(1).max(80), for: z.enum(['post', 'page', 'any']).optional() }))
+    .max(50)
+    .refine((t) => uniqueBy(t, (x) => x.slug))
+    .optional()
+    .catch(undefined),
+});
+
+/** The manifest of an installed theme, or null when it has no usable slug, name or version. */
+export function parseInstalledThemeManifest(raw: unknown): ThemeManifest | null {
+  const parsed = InstalledThemeManifestSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const manifest: ThemeManifest = parsed.data;
+  if (manifest.parent === manifest.slug) delete manifest.parent;
+  return manifest;
+}
 
 export interface ThemeManifestReport {
   manifest: ThemeManifest | null;

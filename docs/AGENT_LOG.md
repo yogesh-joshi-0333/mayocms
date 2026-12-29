@@ -4380,8 +4380,14 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   (`mayo` range + plugin ranges), `supports`, `screenshots` (theme-relative
   image paths only), `settings` (typed, select needs options, default must fit,
   keys unique), `regions` and `templates` (ids/slugs unique). `version` must be
-  semver. Upload warnings now include unknown fields and a `requires.mayo`
-  mismatch; installed-theme listings carry the new fields.
+  semver for new uploads. Upload warnings now include unknown fields and a
+  `requires.mayo` mismatch; installed-theme listings carry the new fields.
+  Installed themes are read leniently (`parseInstalledThemeManifest`): pre-v2
+  bounds for the tightened fields, and an optional field that does not fit v2
+  is dropped rather than the theme, so a legacy theme (version "1.0", more
+  than 10 tags, an odd screenshot path) stays listed, active and served.
+  Strict validation still gates install/upload, `themes:validate`/`themes:pack`,
+  package check and saving `theme.json` in the editor.
 - `docs/themes/theme.schema.json` is the published schema; a unit test fails on
   drift from the code. Docs: `docs/extension-api.md` §2.1, CLI reference,
   CHANGELOG (Extension API).
@@ -4393,6 +4399,9 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Declared only, not applied yet: parent inheritance, settings in the
   customiser, regions/widgets and per-entry template choice (tasks 109/110/111).
 - Verified locally: fail-first
-  `tests/unit/theme-manifest-v2.test.ts` (12 tests), then build, targeted tests
-  (theme-manifest-v2, theme-recommends, cli-docs, cli-v2, free-themes,
-  scaffold-pack-install: 267 passed), lint 0 errors, typecheck clean.
+  `tests/unit/theme-manifest-v2.test.ts` (17 tests, including a legacy
+  version-"1.0" theme staying listed/active/served while the same manifest is
+  refused on ZIP install), targeted neighbours (theme-manifest-v2,
+  theme-recommends, free-themes, mayo-range, plugin-ctx-drift,
+  packages-readonly, theme-editor-scan-wording: 292 passed), lint 0 errors,
+  typecheck clean, build ok, OpenAPI regenerated with no diff.

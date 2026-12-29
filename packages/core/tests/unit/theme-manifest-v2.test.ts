@@ -2,12 +2,23 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import AdmZip from 'adm-zip';
 import { runCli } from '../../src/server/cli.js';
+import { createDatabase } from '../../src/server/db/client.js';
+import { runMigrations } from '../../src/server/db/migrate.js';
+import { siteSettings } from '../../src/server/db/schema.js';
 import {
+  parseInstalledThemeManifest,
   THEME_MANIFEST_JSON_SCHEMA,
   ThemeManifestSchema,
   validateThemeManifest,
 } from '../../src/server/services/themes/theme-manifest.js';
+import {
+  findServedTheme,
+  getPreviousThemeManifest,
+  installThemeFromZip,
+  listInstalledThemes,
+} from '../../src/server/services/themes/theme-service.js';
 
 const base = { slug: 'shop-theme', name: 'Shop', version: '1.0.0' };
 
@@ -133,5 +144,95 @@ describe('themes:validate / themes:pack CLI (108)', () => {
         await expect(runCli(['themes:pack', bad, '--out', join(bad, 'o.zip')])).rejects.toThrow(/version/);
       } finally { rmSync(bad, { recursive: true, force: true }); }
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+// A theme installed before manifest v2: every value below was accepted by the
+// pre-v2 schema (version was any short string, up to 20 tags of 40 chars,
+// screenshots were any short strings, license could be empty).
+const legacy = {
+  slug: 'legacy-theme',
+  name: 'Legacy',
+  version: '1.0',
+  type: 'template',
+  license: '',
+  tags: [...Array.from({ length: 14 }, (_, i) => `tag-${i}`), 'x'.repeat(35)],
+  screenshots: ['https://cdn.example/shot.png', 'my shot.svg'],
+};
+
+describe('installed themes are read leniently, installs stay strict', () => {
+  it('legacy manifest parses for reading but still fails strict validation', () => {
+    const parsed = parseInstalledThemeManifest(legacy);
+    expect(parsed).toMatchObject({ slug: 'legacy-theme', version: '1.0', license: '' });
+    expect(parsed?.tags).toHaveLength(15);
+    expect(parsed?.screenshots).toEqual(legacy.screenshots);
+    expect(validateThemeManifest(legacy).manifest).toBeNull();
+    expect(ThemeManifestSchema.safeParse(legacy).success).toBe(false);
+  });
+
+  it('an invalid v2 declaration is dropped, not the whole theme', () => {
+    const parsed = parseInstalledThemeManifest({
+      ...base,
+      parent: 'shop-theme',
+      settings: [
+        { key: 'accent', label: 'Accent', type: 'color', default: 'red' },
+      ],
+      supports: ['Bad Token'],
+      requires: { mayo: 'newest' },
+    });
+    expect(parsed?.slug).toBe('shop-theme');
+    expect(parsed?.parent).toBeUndefined();
+    expect(parsed?.settings).toBeUndefined();
+    expect(parsed?.supports).toBeUndefined();
+    expect(parsed?.requires).toBeUndefined();
+  });
+
+  it('a manifest without a usable slug, name or version is still unreadable', () => {
+    expect(parseInstalledThemeManifest({ ...legacy, slug: 'Bad Slug' })).toBeNull();
+    expect(parseInstalledThemeManifest({ ...legacy, name: '' })).toBeNull();
+    expect(parseInstalledThemeManifest({ ...legacy, version: '' })).toBeNull();
+    expect(parseInstalledThemeManifest('nope')).toBeNull();
+  });
+
+  it('legacy installed theme is listed, stays active, is served, and its previous copy reads', async () => {
+    const siteDir = mkdtempSync(join(tmpdir(), 'mayo-legacy-theme-'));
+    const conn = createDatabase(':memory:');
+    try {
+      runMigrations(conn.db);
+      conn.db.insert(siteSettings).values({ key: 'active_theme', value: 'legacy-theme' }).run();
+      const dir = join(siteDir, 'themes', 'legacy-theme');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'theme.json'), JSON.stringify(legacy));
+      writeFileSync(join(dir, 'index.html'), '<main>{{content}}</main>{{navigation}}');
+      const prevDir = join(siteDir, 'themes', '.previous', 'legacy-theme');
+      mkdirSync(prevDir, { recursive: true });
+      writeFileSync(join(prevDir, 'theme.json'), JSON.stringify({ ...legacy, version: '0.9' }));
+
+      const listed = (await listInstalledThemes(conn.db, siteDir)).find((t) => t.slug === 'legacy-theme');
+      expect(listed).toMatchObject({ version: '1.0', isActive: true });
+      expect(listed?.tags).toHaveLength(15);
+      expect(findServedTheme('legacy-theme', siteDir)).toMatchObject({ version: '1.0', isActive: true });
+      expect(getPreviousThemeManifest('legacy-theme', siteDir)?.version).toBe('0.9');
+    } finally {
+      conn.close();
+      rmSync(siteDir, { recursive: true, force: true });
+    }
+  });
+
+  it('installing that same legacy manifest from a ZIP is still refused', async () => {
+    const siteDir = mkdtempSync(join(tmpdir(), 'mayo-legacy-install-'));
+    const conn = createDatabase(':memory:');
+    try {
+      runMigrations(conn.db);
+      const zip = new AdmZip();
+      zip.addFile('legacy-theme/theme.json', Buffer.from(JSON.stringify(legacy)));
+      zip.addFile('legacy-theme/index.html', Buffer.from('<main>{{content}}</main>{{navigation}}'));
+      await expect(installThemeFromZip(conn.db, zip.toBuffer(), siteDir)).rejects.toMatchObject({
+        code: 'INVALID_THEME_MANIFEST',
+      });
+    } finally {
+      conn.close();
+      rmSync(siteDir, { recursive: true, force: true });
+    }
   });
 });

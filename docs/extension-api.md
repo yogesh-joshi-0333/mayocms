@@ -676,7 +676,7 @@ Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML tem
 | `regions` | `[{ id, label }]` | optional widget/menu regions, ids unique; declared only |
 | `templates` | `[{ slug, name, for? }]` | optional named templates an editor can pick; `for` is `post`, `page` or `any`; slugs unique; declared only |
 
-Unknown top-level fields are ignored and reported as a warning on upload (so a newer theme still loads on an older Mayo). The JSON Schema is `docs/themes/theme.schema.json`, kept in step with the code by a test. `mayo themes:validate <dir>` checks a folder before upload (exit 1 on an invalid manifest; warnings for a missing 404 template, a missing screenshot file and external resources); `mayo themes:pack <dir>` validates, packs and prints the ZIP's sha256; `mayo themes:new <slug>` is `scaffold:theme`.
+These rules gate upload, `themes:validate`/`themes:pack` and editing `theme.json`. A theme already installed before manifest v2 (for example `version: "1.0"`, more than 10 tags, or a screenshot that is not a theme-relative image path) is read leniently instead: it stays listed, active and served, and only a declaration that does not fit v2 is dropped. Unknown top-level fields are ignored and reported as a warning on upload (so a newer theme still loads on an older Mayo). The JSON Schema is `docs/themes/theme.schema.json`, kept in step with the code by a test. `mayo themes:validate <dir>` checks a folder before upload (exit 1 on an invalid manifest; warnings for a missing 404 template, a missing screenshot file and external resources); `mayo themes:pack <dir>` validates, packs and prints the ZIP's sha256; `mayo themes:new <slug>` is `scaffold:theme`.
 
 ### 2.2 Template hierarchy
 

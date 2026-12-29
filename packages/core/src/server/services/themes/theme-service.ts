@@ -47,8 +47,8 @@ import {
   ThemeBuildError,
 } from './astro-theme-builder.js';
 
-export { ThemeManifestSchema, validateThemeManifest, type ThemeManifest } from './theme-manifest.js';
-import { ThemeManifestSchema, validateThemeManifest, type ThemeManifest } from './theme-manifest.js';
+export { parseInstalledThemeManifest, ThemeManifestSchema, validateThemeManifest, type ThemeManifest } from './theme-manifest.js';
+import { parseInstalledThemeManifest, validateThemeManifest, type ThemeManifest } from './theme-manifest.js';
 
 export interface UnmetRecommendation {
   slug: string;
@@ -139,11 +139,11 @@ function listBundledThemes(activeSlug: string, skip: Set<string>): InstalledThem
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name === 'default' || skip.has(entry.name)) continue;
     try {
-      const parsed = ThemeManifestSchema.safeParse(JSON.parse(readFileSync(join(root, entry.name, 'theme.json'), 'utf8')));
-      if (!parsed.success || parsed.data.slug !== entry.name) continue;
+      const manifest = parseInstalledThemeManifest(JSON.parse(readFileSync(join(root, entry.name, 'theme.json'), 'utf8')));
+      if (!manifest || manifest.slug !== entry.name) continue;
       out.push({
-        ...parsed.data,
-        isActive: activeSlug === parsed.data.slug,
+        ...manifest,
+        isActive: activeSlug === manifest.slug,
         directory: join(root, entry.name),
         bundled: true,
         security: { status: 'safe', scannedFiles: 0, findings: [] },
@@ -212,11 +212,11 @@ export async function listInstalledThemes(
 
     try {
       const raw = JSON.parse(readFileSync(manifestPath, 'utf8')) as unknown;
-      const parsed = ThemeManifestSchema.safeParse(raw);
-      if (parsed.success) {
-        if (parsed.data.slug === 'default') {
+      const manifest = parseInstalledThemeManifest(raw);
+      if (manifest) {
+        if (manifest.slug === 'default') {
           themes[0] = {
-            ...parsed.data,
+            ...manifest,
             type: 'builtin',
             isActive: activeSlug === 'default',
             directory: join(root, entry.name),
@@ -226,11 +226,11 @@ export async function listInstalledThemes(
         }
         const themeDir = join(root, entry.name);
         themes.push({
-          ...parsed.data,
-          isActive: activeSlug === parsed.data.slug,
+          ...manifest,
+          isActive: activeSlug === manifest.slug,
           directory: themeDir,
           security: scanPackageSecurity(themeDir, 'theme'),
-          ...(parsed.data.type === 'astro' && (await themeNeedsBuild(db, parsed.data.slug)) ? { needsBuild: true } : {}),
+          ...(manifest.type === 'astro' && (await themeNeedsBuild(db, manifest.slug)) ? { needsBuild: true } : {}),
         });
       }
     } catch {
@@ -252,9 +252,9 @@ export function findServedTheme(slug: string, baseDir: string = getSiteDir()): I
     const manifestPath = join(dir, 'theme.json');
     if (!existsSync(manifestPath)) return null;
     try {
-      const parsed = ThemeManifestSchema.safeParse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-      if (!parsed.success || parsed.data.slug !== slug) return null;
-      return { ...parsed.data, isActive: true, directory: dir, ...(bundled ? { bundled: true } : {}) };
+      const manifest = parseInstalledThemeManifest(JSON.parse(readFileSync(manifestPath, 'utf8')));
+      if (!manifest || manifest.slug !== slug) return null;
+      return { ...manifest, isActive: true, directory: dir, ...(bundled ? { bundled: true } : {}) };
     } catch {
       return null;
     }
@@ -298,8 +298,7 @@ const THEME_SLUG = /^[a-z0-9-]+$/;
 
 function readThemeManifestAt(dir: string): ThemeManifest | null {
   try {
-    const parsed = ThemeManifestSchema.safeParse(JSON.parse(readFileSync(join(dir, 'theme.json'), 'utf8')));
-    return parsed.success ? parsed.data : null;
+    return parseInstalledThemeManifest(JSON.parse(readFileSync(join(dir, 'theme.json'), 'utf8')));
   } catch {
     return null;
   }

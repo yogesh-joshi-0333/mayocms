@@ -18,7 +18,7 @@ import { starterAstroThemeFiles } from '../starters/starter-files.js';
 import { keepFolders } from '../shared/kept-folders.js';
 import { assertPackagesAreKept } from '../shared/zip-utils.js';
 import { ThemeError } from './theme-error.js';
-import { getActiveThemeSlug, getThemesRootDir, ThemeManifestSchema, type InstalledTheme } from './theme-service.js';
+import { getActiveThemeSlug, getThemesRootDir, parseInstalledThemeManifest, ThemeManifestSchema, type InstalledTheme } from './theme-service.js';
 
 const SLUG = /^[a-z0-9-]{1,60}$/;
 const SKIPPED = new Set(['node_modules', 'dist', '.mayo']);
@@ -59,9 +59,10 @@ export async function duplicateTheme(
   }
   const source = join(root, sourceSlug);
   if (!existsSync(join(source, 'theme.json'))) throw new ThemeError('THEME_NOT_FOUND', `Theme '${sourceSlug}' is not an uploaded theme.`, 404);
-  const parsed = ThemeManifestSchema.safeParse(JSON.parse(readFileSync(join(source, 'theme.json'), 'utf8')));
-  if (!parsed.success) throw new ThemeError('INVALID_THEME_MANIFEST', `Theme '${sourceSlug}' has an invalid theme.json.`, 400);
-  const type = parsed.data.type ?? 'template';
+  // The source is already installed, so it is read leniently: a pre-v2 theme can be duplicated.
+  const sourceManifest = parseInstalledThemeManifest(JSON.parse(readFileSync(join(source, 'theme.json'), 'utf8')));
+  if (!sourceManifest) throw new ThemeError('INVALID_THEME_MANIFEST', `Theme '${sourceSlug}' has an invalid theme.json.`, 400);
+  const type = sourceManifest.type ?? 'template';
   if (type === 'astro-ssr') {
     throw new ThemeError('THEME_NOT_DUPLICABLE', 'Prebuilt (astro-ssr) themes have no source to copy. Install the source version of this theme to duplicate it.', 400);
   }
@@ -86,5 +87,5 @@ export async function duplicateTheme(
   await keepFolders(db, [`themes/${newSlug}`], baseDir);
 
   const activeSlug = await getActiveThemeSlug(db);
-  return { ...parsed.data, slug: newSlug, name, isActive: activeSlug === newSlug, directory: target, security };
+  return { ...sourceManifest, slug: newSlug, name, isActive: activeSlug === newSlug, directory: target, security };
 }

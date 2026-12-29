@@ -16,7 +16,7 @@ import { listPostTypes } from '../schema/schema-service.js';
 import { listModels } from '../schema/model-service.js';
 import { getBuiltinPluginsDir, getCustomPluginsDir, scanDirectoryForManifests } from '../plugins/plugin-loader.js';
 import { getTemplateCandidates, type TemplateRouteKind } from '../themes/template-hierarchy.js';
-import { ThemeManifestSchema } from '../themes/theme-service.js';
+import { parseInstalledThemeManifest } from '../themes/theme-service.js';
 import { listSiteRoutes } from '../../site-app.js';
 import { listNoCodeRoutes } from '../routes/no-code-routes.js';
 import { MCP_PROMPTS, MCP_RESOURCES, MCP_TOOLS } from './mcp-catalog.js';
@@ -51,8 +51,8 @@ function activeThemeInfo(slug: string, baseDir: string) {
   let name = slug === 'default' ? 'Mayo Default' : slug;
   let type = slug === 'default' ? 'builtin' : 'template';
   if (existsSync(join(siteDir, 'theme.json'))) {
-    const parsed = ThemeManifestSchema.safeParse(readJson(readFileSync(join(siteDir, 'theme.json'), 'utf8'), {}));
-    if (parsed.success) ({ name, type } = parsed.data);
+    const manifest = parseInstalledThemeManifest(readJson(readFileSync(join(siteDir, 'theme.json'), 'utf8'), {}));
+    if (manifest) ({ name, type } = manifest);
   }
   const dir = existsSync(siteDir) || slug !== 'default' ? siteDir : join(PACKAGE_DIR, 'themes', 'default');
   const files = (sub: string) =>
