@@ -4470,3 +4470,19 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   not run on MySQL or MariaDB here: the database jobs in CI cover it.
 - Open: plugin admin forms always answer "Saved." and plugin pages cannot
   offer a file download.
+
+## 2026-12-30: plugin pages: file answers, download link, form messages
+
+- `res.file(name, text)` in plugin routes (csv, txt, json, xml, ics, up to
+  10 MB). The type comes from a fixed list; it is always a download with a
+  `sandbox` CSP, so plugin XML cannot run scripts on the site's address.
+- Admin component `download`, and a form shows the `message` of its route.
+- `mayo plugin:check` warns when the entry file calls a Node global that
+  plugin code does not have (`Buffer`, `URL`, timers, `fetch`). It is a text
+  search of the entry file only.
+- Learned: a plugin test that uses `require()` on the entry file has all Node
+  globals, so it passes for code that fails on a site. Test with
+  `createPluginHarness`.
+- Verified by: `plugin-file-answer.test.ts` (4 tests through a real server and
+  the plugin process), lint, typecheck, build.
+- Open: no browser check of the download card yet.
