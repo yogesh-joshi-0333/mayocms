@@ -69,7 +69,9 @@ describe('backup bundle file list (#102)', () => {
     writeFileSync(join(dir, 'themes', 'a', 'node_modules', 'x', 'i.js'), '1');
     writeFileSync(join(dir, 'plugins', 'p.json'), '{}');
     writeFileSync(join(dir, 'mayo.config.json'), '{}');
-    symlinkSync('/etc/hostname', join(dir, 'media', 'link.txt'));
+    // Windows lets everyone make a junction, but a file link only with extra rights.
+    if (process.platform === 'win32') symlinkSync(join(dir, 'plugins'), join(dir, 'media', 'link.txt'), 'junction');
+    else symlinkSync('/etc/hostname', join(dir, 'media', 'link.txt'));
     const files = await listBundleFiles(dir, ['media', 'themes', 'plugins', 'missing'], ['mayo.config.json']);
     expect(files.map((f) => f.file)).toEqual([
       'media/a.webp',
