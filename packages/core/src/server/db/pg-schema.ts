@@ -182,6 +182,8 @@ export const pgPosts = pgTable(
     visibility: text('visibility').notNull().default('public'),
     postPasswordHash: text('post_password_hash'),
     isSticky: boolean('is_sticky').notNull().default(false),
+    /** Per-post/page embed override: null = follow the global embeds_click_to_load setting. */
+    embedsClickToLoad: boolean('embeds_click_to_load'),
     publishedAt: text('published_at'),
     seoTitle: text('seo_title'),
     seoDescription: text('seo_description'),

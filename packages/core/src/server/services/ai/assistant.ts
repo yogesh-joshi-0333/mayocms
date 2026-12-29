@@ -12,6 +12,7 @@ import type { AuthenticatedUser } from '../auth/auth-service.js';
 import { getSharedState } from '../shared/shared-state.js';
 import { effectiveMode, getAiPolicy, invokeTool, type ProposalResult } from './ai-gateway.js';
 import { loadAssistantRuntime, type AssistantSettings } from './assistant-config.js';
+import { assertAiBudget, recordAiUsage, usageTokens, type AiBudgetState } from './ai-budget.js';
 import { buildSiteContext, systemPromptText } from './site-context.js';
 import { guardedAiFetch, providerErrorDetail } from './ai-http.js';
 import { canViewWholeSiteUser, getTool, listTools, toolInputSchema, ToolError, type AiTool, type ToolContext, type ToolVia } from './tool-registry.js';
@@ -37,6 +38,8 @@ export interface AssistantResult {
   proposals: Array<{ id: string; tool: string; target: string }>;
   /** True when the turn stopped at the tool-step limit. */
   stoppedAtLimit: boolean;
+  /** Monthly budget state after this turn (cap 0 = no cap; warning at 80%, exhausted at 100%). */
+  aiBudget: AiBudgetState;
 }
 
 interface ToolCall {
@@ -55,7 +58,7 @@ interface ToolOutcome {
 
 /** One provider conversation: send, read tool calls, append tool results. */
 interface Conversation {
-  send(withTools: boolean): Promise<{ text: string; calls: ToolCall[] }>;
+  send(withTools: boolean): Promise<{ text: string; calls: ToolCall[]; tokens: number }>;
   addResults(results: ToolOutcome[]): void;
 }
 
@@ -134,7 +137,7 @@ function openAiConversation(fetchImpl: FetchLike, s: AssistantSettings, apiKey: 
         const { input, bad } = parseArgs(c.function?.arguments);
         return { id: c.id, name: String(c.function?.name ?? ''), input, ...(bad !== undefined ? { badInput: bad } : {}) };
       });
-      return { text: message.content ?? '', calls };
+      return { text: message.content ?? '', calls, tokens: usageTokens(data, JSON.stringify(messages)) };
     },
     addResults(results) {
       for (const r of results) messages.push({ role: 'tool', tool_call_id: r.call.id, content: r.text });
@@ -160,6 +163,7 @@ function anthropicConversation(fetchImpl: FetchLike, s: AssistantSettings, apiKe
       return {
         text: content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('\n'),
         calls: content.filter((b) => b.type === 'tool_use').map((b) => ({ id: String(b.id), name: String(b.name ?? ''), input: b.input ?? {} })),
+        tokens: usageTokens(data, JSON.stringify(messages)),
       };
     },
     addResults(results) {
@@ -199,6 +203,8 @@ export async function runAssistant(
   const mode = effectiveMode(await getAiPolicy(conn), user.roleId);
   if (mode === 'off') throw new ToolError('AI_DISABLED', 'AI tools are turned off for this site or your role (Admin → AI Policy & Log).', 403);
   const s = await loadAssistantRuntime(conn);
+  // Monthly budget cap (off by default): a used-up month stops before any provider call.
+  await assertAiBudget(conn);
 
   const { count } = await getSharedState().hit('rl:ai-assistant', user.id, 60_000);
   if (count > s.rateLimitPerMinute) throw new ToolError('RATE_LIMITED', `At most ${s.rateLimitPerMinute} assistant requests per minute. Try again shortly.`, 429);
@@ -212,9 +218,10 @@ export async function runAssistant(
   const steps: AssistantStep[] = [];
   const proposals: AssistantResult['proposals'] = [];
   let reply = await convo.send(true);
+  let aiBudget = await recordAiUsage(conn, reply.tokens);
   while (reply.calls.length > 0) {
     if (steps.length + reply.calls.length > s.maxSteps) {
-      return { answer: `${reply.text ? `${reply.text}\n\n` : ''}(Stopped: this turn reached the limit of ${s.maxSteps} tool steps.)`, steps, proposals, stoppedAtLimit: true };
+      return { answer: `${reply.text ? `${reply.text}\n\n` : ''}(Stopped: this turn reached the limit of ${s.maxSteps} tool steps.)`, steps, proposals, stoppedAtLimit: true, aiBudget };
     }
     const results: ToolOutcome[] = [];
     for (const call of reply.calls) {
@@ -237,7 +244,9 @@ export async function runAssistant(
       }
     }
     convo.addResults(results);
+    await assertAiBudget(conn);
     reply = await convo.send(true);
+    aiBudget = await recordAiUsage(conn, reply.tokens);
   }
-  return { answer: reply.text.trim() || '(No answer.)', steps, proposals, stoppedAtLimit: false };
+  return { answer: reply.text.trim() || '(No answer.)', steps, proposals, stoppedAtLimit: false, aiBudget };
 }

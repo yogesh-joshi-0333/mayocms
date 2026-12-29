@@ -33,6 +33,9 @@ export interface SiteBrandingSettings {
   trashRetentionDays?: number;
   aiCrawlersAllowed?: boolean;
   formSubmissionRetentionDays?: number;
+  embedsClickToLoad?: boolean;
+  webhookAutoDisableAfter?: number;
+  aiMonthlyBudgetTokens?: number;
   timezone?: string;
   dateFormat?: string;
 }

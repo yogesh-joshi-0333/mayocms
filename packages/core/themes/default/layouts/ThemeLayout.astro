@@ -95,5 +95,7 @@ const fontStack = FONT_STACKS[settings.fontFamily] ?? FONT_STACKS.system;
     {designFooter ? <Fragment set:html={designFooter} /> : <Footer settings={settings} />}
     {wpFooterHtml && <Fragment set:html={wpFooterHtml} />}
     {slotBodyEnd && <Fragment set:html={slotBodyEnd} />}
+    {/* Click-to-load embeds (and cart parts): nothing third-party loads before a click. */}
+    <script src="/__mayo/parts.js" defer is:inline></script>
   </body>
 </html>

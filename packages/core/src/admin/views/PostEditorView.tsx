@@ -68,6 +68,8 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
   /** Only sent when the author types one; the stored hash never comes back. */
   const [postPassword, setPostPassword] = useState('');
   const [isSticky, setIsSticky] = useState(false);
+  /** Embed override: '' follows the global setting, 'on' click-to-load, 'off' load straight away. */
+  const [embedsClickToLoad, setEmbedsClickToLoad] = useState<'' | 'on' | 'off'>('');
   const [publishedAt, setPublishedAt] = useState('');
   const [parentId, setParentId] = useState<string>('');
   const [parentPages, setParentPages] = useState<Array<{ id: string; title: string }>>([]);
@@ -88,7 +90,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
 
   // Closing or reloading the tab with unsaved changes asks first.
   const guard = useUnsavedGuard(
-    JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]),
+    JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, embedsClickToLoad, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]),
     !loading,
   );
 
@@ -243,6 +245,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
         seoDescription?: string | null;
         parentId?: string | null;
         isSticky?: boolean;
+        embedsClickToLoad?: boolean | null;
         publishedAt?: string | null;
         terms?: TermOption[];
         locale?: string;
@@ -263,6 +266,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       setVisibility(p.visibility === 'members' || p.visibility === 'password' ? p.visibility : 'public');
       setParentId(p.parentId ?? '');
       setIsSticky(Boolean(p.isSticky));
+      setEmbedsClickToLoad(p.embedsClickToLoad === null || p.embedsClickToLoad === undefined ? '' : p.embedsClickToLoad ? 'on' : 'off');
       setPublishedAt(isoToSiteInput(p.publishedAt, settings.timezone));
       setStatus(
         p.status === 'trash'
@@ -300,7 +304,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
   const autosaveState = useRef({ title, slug, excerpt, seoTitle, seoDescription, featuredImage, parentId, contentBlocks, customFields, selectedTermIds, locale, snapshot: '' });
   autosaveState.current = {
     title, slug, excerpt, seoTitle, seoDescription, featuredImage, parentId, contentBlocks, customFields, selectedTermIds, locale,
-    snapshot: JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]),
+    snapshot: JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, embedsClickToLoad, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]),
   };
   const canAutosave = isEditing && status === 'draft' && Boolean(title.trim());
   useEffect(() => {
@@ -380,6 +384,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
           featuredImageId: featuredImage?.id ?? null,
           parentId: parentId || null,
           isSticky,
+          embedsClickToLoad: embedsClickToLoad === '' ? null : embedsClickToLoad === 'on',
           // Typed in the site's time zone (Settings), stored in UTC.
           publishedAt:
             saveStatus === 'scheduled' && publishedAt
@@ -709,6 +714,21 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                 <span>Stick to the top of the blog</span>
               </label>
             )}
+            <div>
+              <label htmlFor="post-editor-embeds" className="block text-xs font-medium text-slate-300 mb-1">
+                Embeds (videos, maps)
+              </label>
+              <select
+                id="post-editor-embeds"
+                value={embedsClickToLoad}
+                onChange={(e) => setEmbedsClickToLoad(e.target.value === 'on' || e.target.value === 'off' ? e.target.value : '')}
+                className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+              >
+                <option value="">Site setting (click to load by default)</option>
+                <option value="on">Load only after a click</option>
+                <option value="off">Load straight away</option>
+              </select>
+            </div>
             <div>
               <label htmlFor="post-editor-visibility" className="block text-xs font-medium text-slate-300 mb-1">
                 Visibility

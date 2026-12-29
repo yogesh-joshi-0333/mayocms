@@ -7,7 +7,7 @@
  * owner decision), images get a sandbox CSP, audio stays playable.
  */
 
-const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'webp', 'gif', 'avif']);
+const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'webp', 'gif', 'avif', 'svg']);
 
 /** Headers to set when serving the upload at `filePath` (name or path; only the extension is read). */
 export function uploadResponseHeaders(filePath: string): Record<string, string> {

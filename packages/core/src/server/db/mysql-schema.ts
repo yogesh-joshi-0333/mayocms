@@ -180,6 +180,8 @@ export const myPosts = mysqlTable(
     visibility: str('visibility').notNull().default('public'),
     postPasswordHash: longtext('post_password_hash'),
     isSticky: boolean('is_sticky').notNull().default(false),
+    /** Per-post/page embed override: null = follow the global embeds_click_to_load setting. */
+    embedsClickToLoad: boolean('embeds_click_to_load'),
     publishedAt: str('published_at'),
     seoTitle: longtext('seo_title'),
     seoDescription: longtext('seo_description'),
