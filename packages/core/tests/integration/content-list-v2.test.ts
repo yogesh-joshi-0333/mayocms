@@ -1,0 +1,200 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { eq } from 'drizzle-orm';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { execRun } from '../../src/server/db/async-adapter.js';
+import { posts } from '../../src/server/db/schema.js';
+import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+import { parseTrashRetentionDays, purgeExpiredTrash } from '../../src/server/services/content/scheduler.js';
+
+// Phase 4 (#54/#56): content list sort/filters, bulk author/terms, trash purge.
+describe('content list v2', () => {
+  let siteDir: string;
+  let server: Server;
+  let baseUrl: string;
+  const cookies: Record<string, string> = {};
+  const ids: Record<string, string> = {};
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH, key: process.env.MAYO_SECRET_KEY };
+  const send = (who: string, method: string, path: string, body?: unknown) =>
+    fetch(`${baseUrl}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl, ...(cookies[who] ? { Cookie: cookies[who] } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const login = async (who: string) => {
+    const res = await send('', 'POST', '/api/v1/auth/login', { email: who, password: 'SuperSecret123!' });
+    cookies[who] = (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const me = (await (await send(who, 'GET', '/api/v1/auth/me')).json()) as { data: { user: { id: string } } };
+    ids[who] = me.data.user.id;
+  };
+  const blocks = [{ type: 'paragraph', content: [{ type: 'text', text: 'Body' }] }];
+  const create = async (who: string, title: string, extra: Record<string, unknown> = {}) => {
+    const res = await send(who, 'POST', '/api/v1/content/post', { title, status: 'draft', contentBlocks: blocks, ...extra });
+    expect(res.status).toBe(201);
+    return ((await res.json()) as { data: { post: { id: string } } }).data.post.id;
+  };
+  type List = { data: { items: Array<{ id: string; title: string; author: { id: string } }>; pagination: { total: number }; sort?: { field: string; order: string } } };
+  const list = async (query: string) => {
+    const res = await send('owner', 'GET', `/api/v1/content/post?status=all&summary=1&limit=100&${query}`);
+    expect(res.status).toBe(200);
+    return (await res.json()) as List;
+  };
+  const titles = (l: List) => l.data.items.map((i) => i.title);
+
+  beforeAll(async () => {
+    siteDir = mkdtempSync(join(tmpdir(), 'mayo-list-v2-'));
+    process.env.MAYO_SITE_DIR = siteDir;
+    process.env.DATABASE_PATH = join(siteDir, 'data', 'mayo.db');
+    process.env.MAYO_SECRET_KEY = 'a-test-secret-key-that-is-long-enough-123456';
+    resetRateLimiters();
+    server = (await createApp({ logger: pino({ level: 'silent' }) })).listen(0);
+    await new Promise<void>((r) => server.once('listening', () => r()));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    await send('', 'POST', '/api/v1/setup/install', { siteTitle: 'List', adminUsername: 'owner', adminEmail: 'owner@h.test', adminPassword: 'SuperSecret123!' });
+    await login('owner');
+    await send('owner', 'POST', '/api/v1/users', { username: 'writer', email: 'writer@h.test', displayName: 'W', password: 'SuperSecret123!', roleId: 'contributor' });
+    await login('writer');
+  });
+  afterAll(async () => {
+    await new Promise<void>((r) => server.close(() => r()));
+    closeDatabase();
+    for (const [k, v] of [['MAYO_SITE_DIR', prev.site], ['DATABASE_PATH', prev.db], ['MAYO_SECRET_KEY', prev.key]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    rmSync(siteDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('sorts by title case-insensitively and echoes the sort', async () => {
+    await create('owner', 'Banana sort');
+    await create('owner', 'apple sort');
+    await create('owner', 'Cherry sort');
+    const asc = await list('search=sort&sort=title&order=asc');
+    expect(titles(asc)).toEqual(['apple sort', 'Banana sort', 'Cherry sort']);
+    expect(asc.data.sort).toEqual({ field: 'title', order: 'asc' });
+    const desc = await list('search=sort&sort=title&order=desc');
+    expect(titles(desc)).toEqual(['Cherry sort', 'Banana sort', 'apple sort']);
+  });
+
+  it('filters by author, term, parent, sticky and date range', async () => {
+    const termRes = await send('owner', 'POST', '/api/v1/taxonomies/category/terms', { name: 'News', slug: 'news' });
+    const termId = ((await termRes.json()) as { data: { term: { id: string } } }).data.term.id;
+    const parent = await create('owner', 'Parent item');
+    const child = await create('writer', 'Child item', { parentId: parent, isSticky: true, termIds: [termId] });
+    await create('owner', 'Plain item');
+
+    expect(titles(await list(`authorId=${ids.writer}`))).toEqual(['Child item']);
+    expect(titles(await list(`termId=${termId}`))).toEqual(['Child item']);
+    expect(titles(await list(`parentId=${parent}`))).toEqual(['Child item']);
+    expect(titles(await list('parentId=root&search=item'))).toEqual(expect.arrayContaining(['Parent item', 'Plain item']));
+    expect(titles(await list('parentId=root&search=item'))).not.toContain('Child item');
+    expect(titles(await list('sticky=1'))).toEqual(['Child item']);
+    expect(titles(await list('sticky=0&search=item'))).not.toContain('Child item');
+
+    const { db } = getDatabase(process.env.DATABASE_PATH!);
+    await execRun(db.update(posts).set({ createdAt: '2026-01-15T10:00:00.000Z' }).where(eq(posts.id, child)));
+    expect(titles(await list('from=2026-01-01&to=2026-01-31'))).toEqual(['Child item']);
+    expect(titles(await list('from=2026-02-01&search=Child'))).toEqual([]);
+  });
+
+  it('search treats % and _ as literal characters', async () => {
+    await create('owner', '100% sure');
+    await create('owner', '1000 sure');
+    expect(titles(await list(`search=${encodeURIComponent('100%')}`))).toEqual(['100% sure']);
+  });
+
+  it('refuses unknown filter values instead of silently returning everything or nothing', async () => {
+    for (const q of ['status=bogus', 'sort=password', 'order=sideways', 'sticky=maybe', 'locale=not a locale!', 'from=not-a-date', 'from=2026-02-01&to=2026-01-01']) {
+      const res = await send('owner', 'GET', `/api/v1/content/post?${q}`);
+      expect(res.status, q).toBe(400);
+    }
+  });
+
+  it('bulk author: editor reassigns, contributor may not, unknown author refused', async () => {
+    const mine = await create('writer', 'Reassign me');
+    const denied = await send('writer', 'POST', '/api/v1/content/post/bulk', { action: 'author', ids: [mine], authorId: ids.owner });
+    expect(denied.status).toBe(403);
+    const unknown = await send('owner', 'POST', '/api/v1/content/post/bulk', { action: 'author', ids: [mine], authorId: 'no-such-user' });
+    expect(unknown.status).toBe(400);
+    const missing = await send('owner', 'POST', '/api/v1/content/post/bulk', { action: 'author', ids: [mine] });
+    expect(missing.status).toBe(400);
+    const ok = (await (await send('owner', 'POST', '/api/v1/content/post/bulk', { action: 'author', ids: [mine], authorId: ids.owner })).json()) as { data: { ok: number } };
+    expect(ok.data.ok).toBe(1);
+    expect(titles(await list(`authorId=${ids.owner}&search=Reassign`))).toEqual(['Reassign me']);
+  });
+
+  it('bulk add/remove terms is idempotent and refuses unknown terms', async () => {
+    const termRes = await send('owner', 'POST', '/api/v1/taxonomies/post_tag/terms', { name: 'Bulked', slug: 'bulked' });
+    const termId = ((await termRes.json()) as { data: { term: { id: string } } }).data.term.id;
+    const a = await create('owner', 'Tag A');
+    const b = await create('owner', 'Tag B');
+    const bad = await send('owner', 'POST', '/api/v1/content/post/bulk', { action: 'add-terms', ids: [a], termIds: ['no-such-term'] });
+    expect(bad.status).toBe(400);
+    for (let i = 0; i < 2; i++) {
+      const res = (await (await send('owner', 'POST', '/api/v1/content/post/bulk', { action: 'add-terms', ids: [a, b], termIds: [termId] })).json()) as { data: { ok: number; failed: number } };
+      expect(res.data).toMatchObject({ ok: 2, failed: 0 });
+    }
+    const tagged = await list(`termId=${termId}`);
+    expect(tagged.data.pagination.total).toBe(2);
+    const removed = (await (await send('owner', 'POST', '/api/v1/content/post/bulk', { action: 'remove-terms', ids: [a], termIds: [termId] })).json()) as { data: { ok: number } };
+    expect(removed.data.ok).toBe(1);
+    expect(titles(await list(`termId=${termId}`))).toEqual(['Tag B']);
+  });
+
+  it('bulk terms obey the post-status save rule: contributor cannot change own published post', async () => {
+    const termRes = await send('owner', 'POST', '/api/v1/taxonomies/post_tag/terms', { name: 'Guarded', slug: 'guarded' });
+    const termId = ((await termRes.json()) as { data: { term: { id: string } } }).data.term.id;
+    const published = await create('writer', 'Writer published');
+    await send('owner', 'POST', '/api/v1/content/post/bulk', { action: 'publish', ids: [published] });
+    const denied = (await (await send('writer', 'POST', '/api/v1/content/post/bulk', { action: 'add-terms', ids: [published], termIds: [termId] })).json()) as { data: { ok: number; results: Array<{ ok: boolean }> } };
+    expect(denied.data.ok).toBe(0);
+    expect(denied.data.results[0]?.ok).toBe(false);
+    expect(titles(await list(`termId=${termId}`))).toEqual([]);
+    const draft = await create('writer', 'Writer draft terms');
+    const allowed = (await (await send('writer', 'POST', '/api/v1/content/post/bulk', { action: 'add-terms', ids: [draft], termIds: [termId] })).json()) as { data: { ok: number } };
+    expect(allowed.data.ok).toBe(1);
+    expect(titles(await list(`termId=${termId}`))).toEqual(['Writer draft terms']);
+  });
+
+  it('trash purge: 30 days by default, options 7/30/90/never, only old trash is deleted', async () => {
+    expect(parseTrashRetentionDays(undefined)).toBe(30);
+    expect(parseTrashRetentionDays('0')).toBe(0);
+    expect(parseTrashRetentionDays('7')).toBe(7);
+    expect(parseTrashRetentionDays('30')).toBe(30);
+    expect(parseTrashRetentionDays('90')).toBe(90);
+    expect(parseTrashRetentionDays('14')).toBe(30);
+    expect(parseTrashRetentionDays('-5')).toBe(30);
+    expect(parseTrashRetentionDays('99999')).toBe(30);
+
+    const oldTrash = await create('owner', 'Old trash');
+    const newTrash = await create('owner', 'New trash');
+    const oldDraft = await create('owner', 'Old draft');
+    await send('owner', 'POST', '/api/v1/content/post/bulk', { action: 'trash', ids: [oldTrash, newTrash] });
+    const { db } = getDatabase(process.env.DATABASE_PATH!);
+    const longAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString();
+    await execRun(db.update(posts).set({ updatedAt: longAgo }).where(eq(posts.id, oldTrash)));
+    await execRun(db.update(posts).set({ updatedAt: longAgo }).where(eq(posts.id, oldDraft)));
+
+    // Default settings answer 30; an unsupported value is refused; never (0) purges nothing.
+    const defaults = (await (await send('owner', 'GET', '/api/v1/settings')).json()) as { data: { trashRetentionDays: number } };
+    expect(defaults.data.trashRetentionDays).toBe(30);
+    expect((await send('owner', 'PATCH', '/api/v1/settings', { trashRetentionDays: 14 })).status).toBe(422);
+    expect((await send('owner', 'PATCH', '/api/v1/settings', { trashRetentionDays: 0 })).status).toBe(200);
+    expect(await purgeExpiredTrash(db)).toBe(0);
+    const set = await send('owner', 'PATCH', '/api/v1/settings', { trashRetentionDays: 30 });
+    expect(set.status).toBe(200);
+    const settings = (await (await send('owner', 'GET', '/api/v1/settings')).json()) as { data: { trashRetentionDays: number } };
+    expect(settings.data.trashRetentionDays).toBe(30);
+
+    expect(await purgeExpiredTrash(db)).toBe(1);
+    expect((await send('owner', 'GET', `/api/v1/content/post/${oldTrash}`)).status).toBe(404);
+    expect((await send('owner', 'GET', `/api/v1/content/post/${newTrash}`)).status).toBe(200);
+    expect((await send('owner', 'GET', `/api/v1/content/post/${oldDraft}`)).status).toBe(200);
+  });
+});

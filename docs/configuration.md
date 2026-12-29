@@ -30,6 +30,7 @@ Plugin settings are declared in each plugin manifest (`settings[]`) and stored a
 | `revisions_per_post` | Revisions kept per post | writing | number | 50 | no | no | 0.1.0 | How many old versions of each post are kept (0 keeps none, at most 500). |
 | `ai_crawlers_allowed` | Allow AI crawlers to read the public site | privacy | boolean | true | no | no | 0.1.0 | Off adds stay-out rules for AI crawlers (GPTBot, ClaudeBot and similar) to robots.txt; a request well-behaved crawlers obey, not a lock. |
 | `form_submission_retention_days` | Delete form submissions after (days) | privacy | number | 0 | no | no | 0.1.0 | Form submissions older than this many days are deleted by a daily sweep; 0 keeps them forever (at most 3650). |
+| `trash_retention_days` | Trash kept for (days) | writing | number | 30 | no | no | 0.1.0 | How many days trashed content is kept before the daily purge deletes it for good: 7, 30 (default), 90, or 0 to keep trash forever. |
 | `timezone` | Timezone | datetime | text | UTC | no | no | 0.1.0 | IANA time zone name (for example Europe/Berlin or Asia/Kolkata) used for scheduling and dates. |
 | `date_format` | Date Format | datetime | text | YYYY-MM-DD | no | no | 0.1.0 | How dates are written on the site: YYYY MM DD, MMMM, D, HH:mm, h:mm A; [text] is kept. |
 

@@ -30,6 +30,7 @@ export interface SiteBrandingSettings {
   commentsEnabled?: boolean;
   commentModeration?: boolean;
   revisionsPerPost?: number;
+  trashRetentionDays?: number;
   aiCrawlersAllowed?: boolean;
   formSubmissionRetentionDays?: number;
   timezone?: string;

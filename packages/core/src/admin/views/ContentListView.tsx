@@ -21,11 +21,75 @@ interface ContentListViewProps {
 
 const PAGE_SIZE = 50;
 
+export type ContentListSort = 'createdAt-desc' | 'createdAt-asc' | 'updatedAt-desc' | 'publishedAt-desc' | 'title-asc' | 'title-desc';
+export const CONTENT_LIST_SORTS: Array<{ value: ContentListSort; label: string }> = [
+  { value: 'createdAt-desc', label: 'Newest first' },
+  { value: 'createdAt-asc', label: 'Oldest first' },
+  { value: 'updatedAt-desc', label: 'Recently updated' },
+  { value: 'publishedAt-desc', label: 'Recently published' },
+  { value: 'title-asc', label: 'Title A-Z' },
+  { value: 'title-desc', label: 'Title Z-A' },
+];
+export const CONTENT_LIST_STATUSES = ['all', 'published', 'draft', 'pending', 'private', 'scheduled', 'archived', 'trash'];
+
+export interface ContentListState { status: string; search: string; page: number; sort: ContentListSort }
+const DEFAULT_LIST_STATE: ContentListState = { status: 'all', search: '', page: 1, sort: 'createdAt-desc' };
+
+/** List state from the address (?status=&search=&page=&sort=), so a reload or a shared link keeps the view. */
+export function parseContentListSearch(search: string): ContentListState {
+  const params = new URLSearchParams(search);
+  const status = params.get('status') ?? '';
+  const sort = params.get('sort') ?? '';
+  const page = Number.parseInt(params.get('page') ?? '', 10);
+  return {
+    status: CONTENT_LIST_STATUSES.includes(status) ? status : DEFAULT_LIST_STATE.status,
+    search: params.get('search') ?? '',
+    page: Number.isInteger(page) && page >= 1 ? page : 1,
+    sort: CONTENT_LIST_SORTS.some((o) => o.value === sort) ? (sort as ContentListSort) : DEFAULT_LIST_STATE.sort,
+  };
+}
+
+/** The address query for a list state; defaults are left out so the plain address stays plain. */
+export function contentListSearch(state: ContentListState): string {
+  const params = new URLSearchParams();
+  if (state.status !== DEFAULT_LIST_STATE.status) params.set('status', state.status);
+  if (state.search.trim()) params.set('search', state.search.trim());
+  if (state.page > 1) params.set('page', String(state.page));
+  if (state.sort !== DEFAULT_LIST_STATE.sort) params.set('sort', state.sort);
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+
 /** Query string for one page of the list (the API caps `limit` at 100). */
-export function contentListQuery(status: string, search: string, page: number): string {
+export function contentListQuery(status: string, search: string, page: number, sort?: ContentListSort): string {
   const params = new URLSearchParams({ status, limit: String(PAGE_SIZE), summary: '1', page: String(Math.max(1, page)) });
   if (search.trim()) params.set('search', search.trim());
+  if (sort) {
+    const [field, order] = sort.split('-');
+    params.set('sort', field!);
+    params.set('order', order!);
+  }
   return params.toString();
+}
+
+/** Bulk actions a role may use; the API checks each item again. */
+export function bulkActionsFor(perms: { canEdit: boolean; canDelete: boolean }): Array<{ value: string; label: string }> {
+  return [
+    ...(perms.canEdit ? [
+      { value: 'publish', label: 'Publish' },
+      { value: 'unpublish', label: 'Move to draft' },
+      { value: 'restore', label: 'Restore from trash' },
+    ] : []),
+    ...(perms.canDelete ? [
+      { value: 'trash', label: 'Move to trash' },
+      { value: 'delete', label: 'Delete for good' },
+    ] : []),
+  ];
+}
+
+/** One row checkbox toggled; never a duplicate id. */
+export function toggleSelection(selected: string[], id: string, checked: boolean): string[] {
+  return checked ? (selected.includes(id) ? selected : [...selected, id]) : selected.filter((x) => x !== id);
 }
 
 /** Which row buttons a role is offered; the API refuses the rest, so they are not drawn. */
@@ -103,10 +167,27 @@ export function ContentListView({
   const [error, setError] = useState<string | null>(null);
   // True when the list itself could not be loaded: then "No posts yet" would be a lie.
   const [loadFailed, setLoadFailed] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [search, setSearch] = useState<string>('');
-  const [page, setPage] = useState(1);
+  // The list view lives in the address, so reload / back / a shared link keep it.
+  const [initial] = useState<ContentListState>(() =>
+    typeof window === 'undefined' ? DEFAULT_LIST_STATE : parseContentListSearch(window.location.search));
+  const [statusFilter, setStatusFilter] = useState<string>(initial.status);
+  const [search, setSearch] = useState<string>(initial.search);
+  const [page, setPage] = useState(initial.page);
+  const [sort, setSort] = useState<ContentListSort>(initial.sort);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkAction, setBulkAction] = useState<string>('');
+  const [bulkResult, setBulkResult] = useState<string | null>(null);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const query = contentListSearch({ status: statusFilter, search, page, sort });
+    if (window.location.search !== query) {
+      window.history.replaceState({}, '', `${window.location.pathname}${query}`);
+    }
+  }, [statusFilter, search, page, sort]);
+
+  const resetList = () => { setPage(1); setSelected([]); setBulkResult(null); };
 
   const loadPosts = useCallback(async () => {
     const ticket = gate.current.start();
@@ -114,7 +195,7 @@ export function ContentListView({
     setError(null);
     setLoadFailed(false);
     try {
-      const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, page)}`);
+      const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, page, sort)}`);
       const json = (await res.json()) as {
         success: boolean;
         data?: { items: ContentPostItem[]; pagination?: { total: number; totalPages: number } };
@@ -139,7 +220,7 @@ export function ContentListView({
     } finally {
       if (gate.current.isLatest(ticket)) setLoading(false);
     }
-  }, [postType.slug, statusFilter, search, page]);
+  }, [postType.slug, statusFilter, search, page, sort]);
 
   useEffect(() => {
     void loadPosts();
@@ -203,6 +284,34 @@ export function ContentListView({
     } else setError(await failureMessage(res, 'Failed to restore the item.'));
   };
 
+  const bulkActions = bulkActionsFor({ canEdit, canDelete });
+  const runBulk = async () => {
+    const action = bulkAction || bulkActions[0]?.value;
+    if (!action || selected.length === 0) return;
+    const label = bulkActions.find((a) => a.value === action)?.label ?? action;
+    const sure = await confirmDialog({
+      title: `${label}: ${selected.length} item${selected.length === 1 ? '' : 's'}?`,
+      message: action === 'delete' ? 'They cannot be restored after this.' : undefined,
+      confirmText: label,
+      danger: action === 'delete' || action === 'trash',
+    });
+    if (!sure) return;
+    const res = await fetch(`/api/v1/content/${postType.slug}/bulk`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ids: selected }),
+    });
+    if (!res.ok) {
+      setError(await failureMessage(res, 'Bulk action failed.'));
+      return;
+    }
+    const json = (await res.json()) as { data: { ok: number; failed: number; results: Array<{ ok: boolean; error?: string }> } };
+    const firstError = json.data.results.find((r) => !r.ok)?.error;
+    setBulkResult(`${json.data.ok} done${json.data.failed ? `, ${json.data.failed} failed${firstError ? ` (${firstError})` : ''}` : ''}.`);
+    setSelected([]);
+    await loadPosts();
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -237,7 +346,7 @@ export function ContentListView({
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
-              setPage(1);
+              resetList();
             }}
             placeholder={`Search ${postType.pluralName.toLowerCase()}...`}
             className="w-full pl-10 pr-4 py-2 rounded bg-slate-900 border border-slate-800 text-slate-100 text-sm"
@@ -248,17 +357,60 @@ export function ContentListView({
           value={statusFilter}
           onChange={(e) => {
             setStatusFilter(e.target.value);
-            setPage(1);
+            resetList();
           }}
           className="px-3.5 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 text-sm"
         >
           <option value="all">All Statuses</option>
           <option value="published">Published</option>
           <option value="draft">Draft</option>
+          <option value="pending">Pending review</option>
+          <option value="private">Private</option>
+          <option value="scheduled">Scheduled</option>
           <option value="archived">Archived</option>
           <option value="trash">Trash</option>
         </select>
+        <select
+          aria-label="Sort content"
+          value={sort}
+          onChange={(e) => {
+            setSort(e.target.value as ContentListSort);
+            resetList();
+          }}
+          className="px-3.5 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 text-sm"
+        >
+          {CONTENT_LIST_SORTS.map((o) => (
+            <option key={o.value} value={o.value}>{o.label}</option>
+          ))}
+        </select>
       </div>
+
+      {selected.length > 0 && bulkActions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 p-3.5 rounded border border-slate-800 bg-slate-900 text-sm text-slate-200">
+          <span>{selected.length} selected</span>
+          <select
+            aria-label="Bulk action"
+            value={bulkAction || bulkActions[0]!.value}
+            onChange={(e) => setBulkAction(e.target.value)}
+            className="px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-200 text-sm"
+          >
+            {bulkActions.map((a) => (
+              <option key={a.value} value={a.value}>{a.label}</option>
+            ))}
+          </select>
+          <button type="button" onClick={() => void runBulk()} className="px-3 py-1.5 rounded bg-slate-100 text-slate-900 font-semibold">
+            Apply
+          </button>
+          <button type="button" onClick={() => setSelected([])} className="underline text-slate-400">
+            Clear selection
+          </button>
+        </div>
+      )}
+      {bulkResult && (
+        <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
+          {bulkResult}
+        </div>
+      )}
 
       {undoItem && !error && (
         <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm flex items-center justify-between gap-3">
@@ -283,17 +435,34 @@ export function ContentListView({
       ) : state === 'unreachable' ? (
         <ContentListUnreachable onRetry={() => void loadPosts()} />
       ) : state === 'empty' ? (
-        <EmptyState
-          title={`No ${postType.pluralName.toLowerCase()} yet.`}
-          purpose={`Your ${postType.pluralName.toLowerCase()} will be listed here.`}
-          actionLabel={canCreate ? `New ${postType.singularName}` : undefined}
-          onAction={canCreate ? onCreateNew : undefined}
-        />
+        search.trim() || statusFilter !== 'all' ? (
+          <EmptyState
+            title="Nothing matches"
+            purpose="No items match this search and filter. Try a different search, or clear the filter."
+          />
+        ) : (
+          <EmptyState
+            title={`No ${postType.pluralName.toLowerCase()} yet.`}
+            purpose={`Your ${postType.pluralName.toLowerCase()} will be listed here.`}
+            actionLabel={canCreate ? `New ${postType.singularName}` : undefined}
+            onAction={canCreate ? onCreateNew : undefined}
+          />
+        )
       ) : (
         <div className="rounded-3xl glass overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-800 text-xs text-slate-400 bg-slate-900">
               <tr>
+                {bulkActions.length > 0 && (
+                  <th className="px-5 py-3.5">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all on this page"
+                      checked={items.length > 0 && items.every((i) => selected.includes(i.id))}
+                      onChange={(e) => setSelected(e.target.checked ? items.map((i) => i.id) : [])}
+                    />
+                  </th>
+                )}
                 <th className="px-5 py-3.5">Title</th>
                 <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5">Author</th>
@@ -304,6 +473,16 @@ export function ContentListView({
             <tbody className="divide-y divide-slate-800/70">
               {items.map((item) => (
                 <tr key={item.id} className="hover:bg-slate-800/30">
+                  {bulkActions.length > 0 && (
+                    <td className="px-5 py-3.5">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${item.title}`}
+                        checked={selected.includes(item.id)}
+                        onChange={(e) => setSelected((prev) => toggleSelection(prev, item.id, e.target.checked))}
+                      />
+                    </td>
+                  )}
                   <td className="px-5 py-3.5">
                     {item.status === 'trash' || !canEdit ? (
                       <p className="font-medium text-slate-100">{item.title}</p>
@@ -393,7 +572,7 @@ export function ContentListView({
         </div>
       )}
 
-      <ContentListPager page={page} totalPages={pagination.totalPages} total={pagination.total} onPage={setPage} />
+      <ContentListPager page={page} totalPages={pagination.totalPages} total={pagination.total} onPage={(next) => { setPage(next); setSelected([]); }} />
     </div>
   );
 }

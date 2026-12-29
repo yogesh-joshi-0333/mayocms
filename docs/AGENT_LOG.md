@@ -4252,3 +4252,35 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Migration neighbours updated for the new last migrations: the PostgreSQL search-index test looks its journal entry up by tag instead of assuming it is last, and the install-crash upgrade test only adds the folder_id column while seeding when the old schema lacks it.
 - A pre-existing marketplace-licence test flake (the fake store rebuilt its zip per request, so the catalog hash could stop matching the download across a timestamp boundary) is fixed by caching the zip per version in that test.
 - Still open in phase 7: regex redirects were not added (no acceptance criterion needs them; length caps are the limit work done), and the rest of phase 7 (116, 119-132; 117 partly done earlier) is untouched; 119 still waits on the owner's 410-for-deleted-posts answer.
+## 2026-12-28: content list v2 slice (phase 4: #53, #54, #56)
+
+- `GET /api/v1/content/:postType` sorts (`sort=createdAt|updatedAt|publishedAt|title`,
+  `order=asc|desc`, unpublished last, id tiebreak, echoed as `data.sort`) and
+  filters by `authorId`, `termId`, `parentId` (or `root`), `sticky=1|0` and a
+  created `from`/`to` range (date or date-time). Unknown status/sort/order/
+  locale/sticky/date values answer 400 instead of a silent empty or full list;
+  search treats `%`/`_` as literal characters. The non-published auth check
+  still runs before filter validation, so an anonymous caller asking for a
+  non-published (or unknown) status gets 403, not 400.
+- Bulk gains `author` (needs `posts:edit-others`, author must exist) and
+  idempotent `add-terms`/`remove-terms` (terms must exist), per-item results
+  and audit details as before.
+- Trash purge: `trashRetentionDays` setting (owner decision 2026-12-29:
+  default 30 days, options 7/30/90/never where never is 0; unsupported values
+  answer 422 and a stored unsupported value reads as 30), registered in the
+  settings catalogue with an Admin → Settings → Writing select and
+  validated by the shared settings schema; the daily `content:trash-purge` job deletes
+  trash older than that (batch 100, delete hooks, FTS cleanup).
+- Admin content list: sort select, pending/private/scheduled status options,
+  list state in the address (`?status&search&page&sort`, survives reload),
+  row/page checkboxes with a bulk bar (confirm, "N done, M failed" summary),
+  and a "Nothing matches" empty state when filters hide everything.
+- Tests first (11 failing): `tests/integration/content-list-v2.test.ts`,
+  `tests/unit/content-list-pages.test.tsx`. Verified: build, lint (0 errors),
+  typecheck, targeted suites (content-list-v2, content-bulk, listing-queries,
+  background-jobs, schedule-reliability, scheduler-job-chain, post-expiry,
+  site-date-settings, admin labels) all green. Not verified: browser/axe walk
+  of the new bulk bar, MySQL/PostgreSQL runs of the new list SQL.
+- Still open in #54/#56: saved views, select-all-matching, bulk job for >50,
+  page-size choice, shared list component for users/comments/media, admin
+  controls for author/term/date filters.

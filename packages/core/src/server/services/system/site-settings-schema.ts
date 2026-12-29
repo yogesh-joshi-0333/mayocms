@@ -38,6 +38,8 @@ export const UpdateSettingsSchema = z.object({
   aiCrawlersAllowed: z.boolean().optional(),
   /** Task 127: delete form submissions after this many days (0 = keep forever). */
   formSubmissionRetentionDays: z.coerce.number().int().min(0).max(3650).optional(),
+  /** Days trashed content is kept before the daily purge deletes it for good: 7, 30 (default), 90, or 0 = keep forever. */
+  trashRetentionDays: z.coerce.number().int().refine((v) => [0, 7, 30, 90].includes(v), 'Trash retention must be 0 (never), 7, 30 or 90 days.').optional(),
   timezone: z
     .string()
     .trim()
