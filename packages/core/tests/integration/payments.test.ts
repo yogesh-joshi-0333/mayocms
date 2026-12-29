@@ -30,6 +30,7 @@ const SHOP = `module.exports = { register(ctx) {
   r.get('/log', (q, s) => s.json(log), A);
   r.get('/providers', async (q, s) => s.json({ providers: await ctx.payments.listProviders() }), A);
   r.get('/gateways', async (q, s) => s.json({ gateways: await ctx.payments.listGateways() }), A);
+  r.get('/currencies', async (q, s) => s.json({ currencies: await ctx.payments.listCurrencies() }), A);
   ctx.mountApiRouter('/', r);
 } };`;
 const OTHER = `module.exports = { register(ctx) {
@@ -356,6 +357,17 @@ describe('payments (Stripe)', () => {
     const res = await send('admin', 'GET', '/api/v1/shop/gateways');
     expect(res.status).toBe(200);
     expect(Array.isArray(((await res.json()) as { gateways: unknown }).gateways)).toBe(true);
+  });
+
+  it('listCurrencies returns exactly the currencies a checkout accepts', async () => {
+    const res = await send('admin', 'GET', '/api/v1/shop/currencies');
+    const { currencies } = (await res.json()) as { currencies: string[] };
+    expect(currencies).toContain('usd');
+    expect(currencies.every((c) => /^[a-z]{3}$/.test(c))).toBe(true);
+    expect(currencies).not.toContain('chf');
+    const refused = await buy({ items, currency: 'chf', ...paths });
+    expect(refused.status).toBe(400);
+    expect(refused.json.error).toMatch(/not enabled/);
   });
 
   it('plugins see only their own orders, without email or Stripe ids', async () => {

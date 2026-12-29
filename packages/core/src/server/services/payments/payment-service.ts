@@ -283,6 +283,12 @@ export function configuredBuiltinProviders(): Array<{ name: string; mode: 'test'
   return out;
 }
 
+/** Currencies checkouts may use on this site (PAYMENTS_CURRENCIES), lower case. */
+export function enabledCurrencies(): string[] {
+  const codes = getEnvConfig().PAYMENTS_CURRENCIES.split(',').map((c) => c.trim().toLowerCase());
+  return [...new Set(codes.filter(Boolean))];
+}
+
 export function paymentsStatus(): { configured: boolean; provider: string; mode: 'test' | 'live' | null; webhookConfigured: boolean } {
   const override = g[GLOBAL_KEY];
   if (override) return { configured: true, provider: override.name, mode: override.mode, webhookConfigured: true };
@@ -633,13 +639,7 @@ export async function createCheckout(
     throw new PaymentError('INVALID_CHECKOUT', `Invalid checkout: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}`, 400);
   }
   const input = parsed.data;
-  const allowed = new Set(
-    getEnvConfig()
-      .PAYMENTS_CURRENCIES.split(',')
-      .map((c) => c.trim().toLowerCase())
-      .filter(Boolean)
-  );
-  if (!allowed.has(input.currency)) throw new PaymentError('CURRENCY_NOT_ALLOWED', `Currency "${input.currency}" is not enabled on this site.`, 400);
+  if (!enabledCurrencies().includes(input.currency)) throw new PaymentError('CURRENCY_NOT_ALLOWED', `Currency "${input.currency}" is not enabled on this site.`, 400);
   const total = input.items.reduce((sum, i) => sum + i.amount * i.quantity, 0);
   if (!Number.isSafeInteger(total) || total < 1 || total > MAX_AMOUNT) throw new PaymentError('INVALID_AMOUNT', 'The order total is outside the allowed range.', 400);
   // One visitor cannot use up the shop's allowance: limit each caller first, then the plugin as a whole.
