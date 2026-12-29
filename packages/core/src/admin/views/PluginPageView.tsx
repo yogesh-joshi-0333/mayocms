@@ -223,9 +223,9 @@ function Stats({ slug, c, reloadKey }: { slug: string; c: Extract<PluginComponen
       {loading ? <Loading /> : error ? <Notice tone="error" text={error} /> : (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {tiles.map((t, i) => (
-            <div key={i} className="rounded-2xl bg-white/5 p-4">
+            <div key={i} className="min-w-0 rounded-2xl bg-white/5 p-4">
               <p className="text-sm text-slate-400">{cellText(t.label)}</p>
-              <p className="text-2xl font-bold text-slate-100 mt-1">{cellText(t.value)}</p>
+              <p className="text-2xl font-bold text-slate-100 mt-1 break-words">{cellText(t.value)}</p>
             </div>
           ))}
         </div>
