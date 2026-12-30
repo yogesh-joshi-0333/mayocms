@@ -36,6 +36,8 @@ export interface SiteBrandingSettings {
   embedsClickToLoad?: boolean;
   webhookAutoDisableAfter?: number;
   aiMonthlyBudgetTokens?: number;
+  /** Block publishing while an image has no description and is not decorative. Default off (warning only). */
+  requireAltText?: boolean;
   timezone?: string;
   dateFormat?: string;
 }

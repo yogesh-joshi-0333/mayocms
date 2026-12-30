@@ -187,7 +187,7 @@ export function AiProposalsView({ settings }: { settings: SiteBrandingSettings }
 
       {open && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="proposal-title">
-          <div className="max-w-3xl w-full max-h-[90vh] overflow-y-auto rounded-3xl glass-strong p-6 space-y-4">
+          <div className="max-w-3xl w-full max-h-[90dvh] overflow-y-auto rounded-3xl glass-strong p-6 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <h2 id="proposal-title" className="text-lg font-bold text-slate-100">
                 <span className="font-mono">{open.tool}</span> → <span className="font-mono break-all">{open.target}</span>

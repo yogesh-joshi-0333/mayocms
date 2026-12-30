@@ -227,7 +227,7 @@ export function CommandPaletteView({ query, groups, activeId, loading, error, in
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/60 backdrop-blur-sm p-4 pt-[10vh]"
+      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/60 backdrop-blur-sm p-4 pt-[10dvh]"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
     >
       <div
@@ -280,7 +280,7 @@ export function CommandPaletteView({ query, groups, activeId, loading, error, in
         )}
 
         {groups.length > 0 ? (
-          <ul role="listbox" id={LISTBOX_ID} aria-label="Search results" className="max-h-[50vh] overflow-y-auto p-2">
+          <ul role="listbox" id={LISTBOX_ID} aria-label="Search results" className="max-h-[50dvh] overflow-y-auto p-2">
             {groups.map((group) => {
               const labelId = `mayo-palette-group-${group.id}`;
               return (

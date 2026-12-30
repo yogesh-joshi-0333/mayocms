@@ -46,6 +46,8 @@ export const UpdateSettingsSchema = z.object({
   webhookAutoDisableAfter: z.coerce.number().int().refine((v) => [0, 5, 10, 20].includes(v), 'Webhook auto-disable must be 0 (never), 5, 10 or 20.').optional(),
   /** Monthly AI assistant token cap; 0 (default) = no cap. Warn at 80%, stop at 100%. */
   aiMonthlyBudgetTokens: z.coerce.number().int().min(0).max(1_000_000_000).optional(),
+  /** When on, the editor blocks publishing while an image has no description and is not decorative. Off by default: a warning only. */
+  requireAltText: z.boolean().optional(),
   timezone: z
     .string()
     .trim()

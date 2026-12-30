@@ -312,7 +312,7 @@ export function DialogView({ req, onDone }: { req: Request; onDone: () => void }
             )}
           </div>
         </div>
-        <div className="mt-6 flex justify-end gap-2">
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
           {cancelText && (
             <button ref={cancelRef} type="button" onClick={cancel} className="px-4 py-2 rounded-xl text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700">
               {cancelText}

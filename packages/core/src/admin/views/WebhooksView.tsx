@@ -231,6 +231,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
           ) : deliveries.length === 0 ? (
             <p className="text-sm text-slate-400">Nothing sent yet.</p>
           ) : (
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-xs text-slate-400 text-left">
                 <tr>
@@ -278,6 +279,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </section>
       )}

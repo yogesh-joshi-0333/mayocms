@@ -76,7 +76,7 @@ export function PluginDiagnosticsDialog({ slug, name, onClose }: { slug: string;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-      <div role="dialog" aria-label={`Diagnostics for ${name}`} className="glass rounded-3xl p-6 w-full max-w-xl max-h-[85vh] overflow-y-auto space-y-4">
+      <div role="dialog" aria-label={`Diagnostics for ${name}`} className="glass rounded-3xl p-6 w-full max-w-xl max-h-[85dvh] overflow-y-auto space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold text-slate-100">Diagnostics: {name}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="p-1 text-slate-400 hover:text-slate-100">

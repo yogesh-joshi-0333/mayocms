@@ -336,6 +336,7 @@
     margin: 0.25rem 0.25rem 0.25rem 0;
     border-radius: 1rem;
     min-height: calc(100vh - 0.5rem);
+    min-height: calc(100dvh - 0.5rem);
     overflow: clip;
   }
   html[data-admin-view='commerce'] .nav-active {
@@ -381,5 +382,53 @@
   html[data-admin-view='commerce'] select,
   html[data-admin-view='commerce'] textarea {
     box-shadow: none;
+  }
+}
+
+/*
+ * Admin on a phone (task 78). Not in @layer, like the editor rules above: these
+ * must win over the Tailwind text-size and padding utilities the views set.
+ * Desktop and fine-pointer layouts are untouched.
+ */
+@media (max-width: 767px) {
+  /* iOS Safari zooms the page when a focused field is under 16px; most admin
+     fields are text-xs/text-sm, so every tap used to jump the layout. */
+  input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  /* Wide tables scroll sideways inside their card; tighter cells show more
+     of the row before the scroll starts. */
+  th,
+  td {
+    padding-inline: 0.75rem;
+  }
+
+  /* Keep the last controls clear of the home indicator / notch. */
+  main {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+  aside {
+    padding-left: env(safe-area-inset-left);
+  }
+}
+
+@media (max-width: 767px) and (pointer: coarse) {
+  /* Finger-sized targets: many icon and row buttons are 28-36px tall. */
+  button,
+  summary,
+  select,
+  input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']) {
+    min-height: 2.75rem;
+  }
+  button {
+    min-width: 2.75rem;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 1.25rem;
+    height: 1.25rem;
   }
 }
