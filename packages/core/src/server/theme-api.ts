@@ -348,8 +348,8 @@ export async function getAlternates(postId: string, origin: string): Promise<Arr
 export async function getRouteSeo(
   route: Pick<ThemeRoute, 'kind' | 'status' | 'locale' | 'post' | 'page' | 'hasNextPage'> & { preview?: boolean },
   url: URL
-): Promise<{ mayoBreadcrumbs?: Crumb[]; mayoPrev?: string; mayoNext?: string; mayoCanonical?: string; mayoProductJsonLd?: Record<string, unknown> }> {
-  const out: { mayoBreadcrumbs?: Crumb[]; mayoPrev?: string; mayoNext?: string; mayoCanonical?: string; mayoProductJsonLd?: Record<string, unknown> } = {};
+): Promise<{ mayoBreadcrumbs?: Crumb[]; mayoPrev?: string; mayoNext?: string; mayoCanonical?: string; mayoImage?: string; mayoProductJsonLd?: Record<string, unknown> }> {
+  const out: { mayoBreadcrumbs?: Crumb[]; mayoPrev?: string; mayoNext?: string; mayoCanonical?: string; mayoImage?: string; mayoProductJsonLd?: Record<string, unknown> } = {};
   if (route.status !== 200 || route.preview) return out;
   const siteUrl = getEnvConfig().SITE_URL;
   // A plugin page's checked SEO (S4): canonical, breadcrumbs and Product JSON-LD built here
@@ -358,6 +358,7 @@ export async function getRouteSeo(
   if (pluginSeo) {
     const canonicalPath = pluginSeo.canonicalPath ?? url.pathname;
     out.mayoCanonical = canonicalUrl(siteUrl, canonicalPath);
+    if (pluginSeo.image) out.mayoImage = pluginSeo.image.startsWith('/') ? canonicalUrl(siteUrl, pluginSeo.image) : pluginSeo.image;
     if (pluginSeo.breadcrumbs.length >= 2) {
       out.mayoBreadcrumbs = pluginSeo.breadcrumbs.map((c) => ({ name: c.name, url: canonicalUrl(siteUrl, c.path) }));
     }

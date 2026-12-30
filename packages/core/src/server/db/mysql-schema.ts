@@ -393,6 +393,8 @@ export const myBackgroundJobs = mysqlTable(
     attempts: int('attempts').notNull().default(0),
     maxAttempts: int('max_attempts').notNull().default(3),
     runAt: str('run_at').notNull(),
+    uniqueKey: str('unique_key'),
+    leaseToken: str('lease_token'),
     lockedAt: str('locked_at'),
     completedAt: str('completed_at'),
     lastError: longtext('last_error'),
@@ -402,6 +404,7 @@ export const myBackgroundJobs = mysqlTable(
   (table) => [
     index('idx_background_jobs_status_run_at').on(table.status, table.runAt),
     index('idx_background_jobs_type').on(table.type),
+    uniqueIndex('uq_background_jobs_unique_key').on(table.uniqueKey),
   ]
 );
 
@@ -516,6 +519,24 @@ export const myNotFoundLog = mysqlTable(
     lastSeenAt: varchar('last_seen_at', { length: 64 }).notNull(),
   },
   (table) => [index('idx_not_found_log_hits').on(table.hits)]
+);
+
+export const myIdempotencyKeys = mysqlTable(
+  'idempotency_keys',
+  {
+    id: id('id').primaryKey(),
+    scope: str('scope').notNull(),
+    method: varchar('method', { length: 16 }).notNull(),
+    path: varchar('path', { length: 768 }).notNull(),
+    requestHash: varchar('request_hash', { length: 64 }).notNull(),
+    status: varchar('status', { length: 32 }).notNull().default('in_progress'),
+    responseStatus: int('response_status'),
+    responseBody: longtext('response_body'),
+    responseContentType: str('response_content_type'),
+    createdAt: varchar('created_at', { length: 64 }).notNull(),
+    expiresAt: varchar('expires_at', { length: 64 }).notNull(),
+  },
+  (table) => [index('idx_idempotency_keys_expires_at').on(table.expiresAt), index('idx_idempotency_keys_scope').on(table.scope)]
 );
 
 export const mySharedState = mysqlTable(

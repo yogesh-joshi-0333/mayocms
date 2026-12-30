@@ -1,3 +1,4 @@
+import { closeDatabase } from '../../src/server/db/client.js';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -91,6 +92,7 @@ describe('CLI v2 (#37)', () => {
       const err2 = await runCli(['backup:restore', 'x.db', '--yes'], { ...opts, confirm: async () => { throw new Error('must not ask'); } }).catch((e: unknown) => e);
       expect((err2 as Error).message).not.toContain('must not ask');
     } finally {
+      closeDatabase(); // Windows cannot delete an open database file
       rmSync(dir, { recursive: true, force: true });
     }
   });

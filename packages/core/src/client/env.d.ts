@@ -15,6 +15,8 @@ declare namespace App {
     mayoNext?: string;
     /** Canonical address a plugin page asked for (checked, same-site), from getRouteSeo(). */
     mayoCanonical?: string;
+    /** Picture for shared links of a plugin page, from getRouteSeo(). */
+    mayoImage?: string;
     /** Product JSON-LD core built from a plugin page's plain fields, from getRouteSeo(). */
     mayoProductJsonLd?: Record<string, unknown>;
   }

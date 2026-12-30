@@ -5,7 +5,7 @@
  * Everything is rendered as text (no HTML from the plugin).
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Info, Loader2, XCircle } from 'lucide-react';
 import { alertDialog, confirmDialog } from '../components/Dialog';
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
@@ -21,6 +21,7 @@ export type PluginLeafComponent =
   | { type: 'stats'; title?: string; source: RestPath }
   | { type: 'table'; title?: string; source: RestPath; columns: Array<string | Column>; rowKey: string; rowActions: RowAction[]; emptyText?: string; search?: boolean; pageSize?: number }
   | { type: 'form'; title?: string; source?: RestPath; fields: FieldDef[]; submit: { label: string; method: string; path: RestPath } }
+  | { type: 'download'; title?: string; label: string; path: RestPath; help?: string }
   | { type: 'chart'; title?: string; source: RestPath; kind: 'bar' | 'line'; labelKey?: string; valueKey?: string }
   | { type: 'detail'; title?: string; source: RestPath; fields?: Column[]; actions?: RowAction[] };
 
@@ -91,6 +92,12 @@ async function callPlugin(url: string, method = 'GET', body?: unknown, signal?: 
   }
   return json;
 }
+
+/** What a plugin route says after a form: its own `message`, or "Saved.". */
+export const savedText = (answer: unknown): string => {
+  const message = (answer as { message?: unknown } | null)?.message;
+  return typeof message === 'string' && message.trim() ? message.trim().slice(0, 300) : 'Saved.';
+};
 
 const asList = (data: unknown): Array<Record<string, unknown>> => {
   const list = Array.isArray(data) ? data : (data as { items?: unknown } | null)?.items;
@@ -216,9 +223,9 @@ function Stats({ slug, c, reloadKey }: { slug: string; c: Extract<PluginComponen
       {loading ? <Loading /> : error ? <Notice tone="error" text={error} /> : (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {tiles.map((t, i) => (
-            <div key={i} className="rounded-2xl bg-white/5 p-4">
+            <div key={i} className="min-w-0 rounded-2xl bg-white/5 p-4">
               <p className="text-sm text-slate-400">{cellText(t.label)}</p>
-              <p className="text-2xl font-bold text-slate-100 mt-1">{cellText(t.value)}</p>
+              <p className="text-2xl font-bold text-slate-100 mt-1 break-words">{cellText(t.value)}</p>
             </div>
           ))}
         </div>
@@ -377,8 +384,8 @@ function Form({ slug, c, reloadKey, onChanged, settings, formId }: {
       })
     );
     try {
-      await callPlugin(pluginApiUrl(slug, c.submit.path), c.submit.method.toUpperCase(), body);
-      setResult({ tone: 'success', text: 'Saved.' });
+      const answer = await callPlugin(pluginApiUrl(slug, c.submit.path), c.submit.method.toUpperCase(), body);
+      setResult({ tone: 'success', text: savedText(answer) });
       // A "create" form (no source) starts empty again; an edit form reloads from its source.
       if (!c.source) setValues(Object.fromEntries(c.fields.map((f) => [f.key, f.type === 'boolean' ? false : ''])));
       onChanged();
@@ -650,6 +657,16 @@ function renderComponent(
       return <Table key={key} slug={slug} c={c} reloadKey={reloadKey} onChanged={onChanged} settings={settings} />;
     case 'form':
       return <Form key={key} slug={slug} c={c} reloadKey={reloadKey} onChanged={onChanged} settings={settings} formId={key} />;
+    case 'download':
+      return (
+        <Card key={key} title={c.title}>
+          {c.help && <p className="mb-3 text-sm text-slate-300">{c.help}</p>}
+          <a href={pluginApiUrl(slug, c.path)} download className="inline-flex items-center gap-1.5 px-4 py-2 rounded border border-slate-700 text-sm font-semibold text-slate-100">
+            <Download className="w-4 h-4" aria-hidden="true" />
+            {c.label}
+          </a>
+        </Card>
+      );
     case 'chart':
       return <Chart key={key} slug={slug} c={c} reloadKey={reloadKey} settings={settings} />;
     case 'detail':

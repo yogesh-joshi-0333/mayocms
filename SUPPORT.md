@@ -31,7 +31,7 @@ If a maintainer asks for more detail, `npx mayo diagnostics` prints a support bu
 
 ## End of life
 
-A Mayo version is **end of life (EOL)** when it no longer gets any fixes, including security fixes. The rule for when that happens is on the [Versions and support](https://mayo.devyogesh.com/docs/reference/versions-and-support/) page; the planned support windows there are proposed and not yet confirmed.
+A Mayo version is **end of life (EOL)** when it no longer gets any fixes, including security fixes. The rule for when that happens is on the [Versions and support](https://mayo.devyogesh.com/docs/reference/versions-and-support/) page, together with the support windows.
 
 - An EOL version keeps running. Mayo never switches a site off because its version is old.
 - Bugs reported against an EOL version are answered with a request to update first. If the bug still happens on a supported version, it is handled normally.
@@ -42,6 +42,6 @@ A Mayo version is **end of life (EOL)** when it no longer gets any fixes, includ
 
 Mayo is community-supported and in beta. Maintainers read new issues on a best-effort basis; there is no guaranteed response time for questions or bug reports.
 
-**Proposed triage targets** (not final until the maintainer confirms them): a first reply to a new bug report within 3 working days, and within 1 day for a bug that breaks sites or loses data.
+**Triage targets** (best effort, confirmed by the maintainer): a first reply to a new bug report within 3 working days, and within 1 day for a bug that breaks sites or loses data.
 
-Security reports have their own proposed response targets in [SECURITY.md](SECURITY.md).
+Security reports have their own response targets in [SECURITY.md](SECURITY.md).

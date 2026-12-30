@@ -371,12 +371,14 @@ export const pgBackgroundJobs = pgTable('background_jobs', {
   attempts: integer('attempts').notNull().default(0),
   maxAttempts: integer('max_attempts').notNull().default(3),
   runAt: text('run_at').notNull(),
+  uniqueKey: text('unique_key'),
+  leaseToken: text('lease_token'),
   lockedAt: text('locked_at'),
   completedAt: text('completed_at'),
   lastError: text('last_error'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
-}, (table) => [index('idx_background_jobs_status_run_at').on(table.status, table.runAt), index('idx_background_jobs_type').on(table.type)]);
+}, (table) => [index('idx_background_jobs_status_run_at').on(table.status, table.runAt), index('idx_background_jobs_type').on(table.type), uniqueIndex('uq_background_jobs_unique_key').on(table.uniqueKey)]);
 
 export const pgWebhooks = pgTable('webhooks', {
   id: text('id').primaryKey(),
@@ -482,6 +484,24 @@ export const pgNotFoundLog = pgTable(
     lastSeenAt: text('last_seen_at').notNull(),
   },
   (table) => [index('idx_not_found_log_hits').on(table.hits)]
+);
+
+export const pgIdempotencyKeys = pgTable(
+  'idempotency_keys',
+  {
+    id: text('id').primaryKey(),
+    scope: text('scope').notNull(),
+    method: text('method').notNull(),
+    path: text('path').notNull(),
+    requestHash: text('request_hash').notNull(),
+    status: text('status').notNull().default('in_progress'),
+    responseStatus: integer('response_status'),
+    responseBody: text('response_body'),
+    responseContentType: text('response_content_type'),
+    createdAt: text('created_at').notNull(),
+    expiresAt: text('expires_at').notNull(),
+  },
+  (table) => [index('idx_idempotency_keys_expires_at').on(table.expiresAt), index('idx_idempotency_keys_scope').on(table.scope)]
 );
 
 export const pgSharedState = pgTable(

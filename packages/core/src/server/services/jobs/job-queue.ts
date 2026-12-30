@@ -16,6 +16,7 @@ import { sendMail, isEmailConfigured } from '../email/mailer.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
 import { scheduleNextPublishJob } from '../content/scheduler.js';
+import { purgeExpiredIdempotencyKeys } from '../http/idempotency.js';
 import { getSharedState, holdsSingletonLease } from '../shared/shared-state.js';
 
 const jobLogger = createLogger();
@@ -30,6 +31,8 @@ export interface JobDTO {
   attempts: number;
   maxAttempts: number;
   runAt: string;
+  /** De-duplication key while the job waits; freed when a worker claims it. Never the lease token. */
+  uniqueKey: string | null;
   lockedAt: string | null;
   completedAt: string | null;
   lastError: string | null;
@@ -47,10 +50,25 @@ export class JobValidationError extends Error {
 }
 
 export const MAX_JOB_TYPE_LENGTH = 200;
+export const MAX_JOB_UNIQUE_KEY_LENGTH = 200;
 export const MAX_JOB_ATTEMPTS = 25;
 /** Payloads are instructions (ids, small data), never documents; media/webhook payloads are far below this. */
 export const MAX_JOB_PAYLOAD_BYTES = 256 * 1024;
 const JOB_TYPE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:._-]*$/;
+
+const JOB_UNIQUE_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:._/-]*$/;
+
+function assertValidUniqueKey(uniqueKey: string): void {
+  if (
+    typeof uniqueKey !== 'string' ||
+    uniqueKey.length > MAX_JOB_UNIQUE_KEY_LENGTH ||
+    !JOB_UNIQUE_KEY_PATTERN.test(uniqueKey)
+  ) {
+    throw new JobValidationError(
+      `Job uniqueKey must be 1-${MAX_JOB_UNIQUE_KEY_LENGTH} characters of letters, digits, ':', '.', '_', '/' or '-', starting with a letter or digit.`
+    );
+  }
+}
 
 function assertValidJobType(type: string): void {
   if (typeof type !== 'string' || type.length > MAX_JOB_TYPE_LENGTH || !JOB_TYPE_PATTERN.test(type)) {
@@ -162,6 +180,7 @@ function toJobDTO(row: typeof backgroundJobs.$inferSelect): JobDTO {
     attempts: row.attempts,
     maxAttempts: row.maxAttempts,
     runAt: row.runAt,
+    uniqueKey: row.uniqueKey ?? null,
     lockedAt: row.lockedAt,
     completedAt: row.completedAt,
     lastError: row.lastError,
@@ -170,6 +189,15 @@ function toJobDTO(row: typeof backgroundJobs.$inferSelect): JobDTO {
   };
 }
 
+/**
+ * Queues a job. With `uniqueKey`, at most one job with that key waits in the
+ * queue: enqueueing the same key again while it is pending returns the
+ * waiting job unchanged (its payload and runAt win), even when two servers
+ * enqueue at the same moment — the unique index decides, the loser reads the
+ * winner back. Claiming frees the key, so a recurring handler can queue its
+ * next run while it runs; a failed job keeps no key (the next run may
+ * already be queued), but still retries by status as before.
+ */
 export async function enqueueJob(
   db: MayoDB,
   options: {
@@ -177,9 +205,11 @@ export async function enqueueJob(
     payload?: unknown;
     runAt?: string;
     maxAttempts?: number;
+    uniqueKey?: string;
   }
 ): Promise<JobDTO> {
   assertValidJobType(options.type);
+  if (options.uniqueKey !== undefined) assertValidUniqueKey(options.uniqueKey);
   if (options.runAt !== undefined && !Number.isFinite(Date.parse(options.runAt))) {
     throw new JobValidationError('Job runAt must be a valid date/time.');
   }
@@ -203,18 +233,31 @@ export async function enqueueJob(
   const runAt = options.runAt ?? nowIso;
   const maxAttempts = options.maxAttempts ?? 3;
 
-  await execRun(db.insert(backgroundJobs)
-    .values({
-      id,
-      type: options.type,
-      payloadJson,
-      status: 'pending',
-      attempts: 0,
-      maxAttempts,
-      runAt,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    }));
+  try {
+    await execRun(db.insert(backgroundJobs)
+      .values({
+        id,
+        type: options.type,
+        payloadJson,
+        status: 'pending',
+        attempts: 0,
+        maxAttempts,
+        runAt,
+        uniqueKey: options.uniqueKey ?? null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }));
+  } catch (err) {
+    // A concurrent enqueue with the same uniqueKey won the unique index:
+    // return that waiting job instead of queueing a second copy.
+    if (options.uniqueKey !== undefined) {
+      const existing = await execGet(
+        db.select().from(backgroundJobs).where(eq(backgroundJobs.uniqueKey, options.uniqueKey))
+      );
+      if (existing) return toJobDTO(existing);
+    }
+    throw err;
+  }
 
   const row = (await execGet(db.select().from(backgroundJobs).where(eq(backgroundJobs.id, id))))!;
   return toJobDTO(row);
@@ -249,6 +292,7 @@ export async function retryJob(db: MayoDB, id: string): Promise<JobDTO | null | 
       status: 'pending',
       attempts: 0,
       runAt: nowIso,
+      leaseToken: null,
       lockedAt: null,
       lastError: null,
       updatedAt: nowIso,
@@ -379,10 +423,10 @@ export async function recoverStaleJobs(db: MayoDB, nowIso: string = new Date().t
   const cutoffIso = new Date(Date.parse(nowIso) - STALE_RUNNING_JOB_MS).toISOString();
   const stale = and(eq(backgroundJobs.status, 'running'), lt(backgroundJobs.lockedAt, cutoffIso));
   await execRun(db.update(backgroundJobs)
-    .set({ status: 'dead', attempts: sql`${backgroundJobs.attempts} + 1`, lockedAt: null, lastError: INTERRUPTED_ERROR, updatedAt: nowIso })
+    .set({ status: 'dead', attempts: sql`${backgroundJobs.attempts} + 1`, leaseToken: null, lockedAt: null, lastError: INTERRUPTED_ERROR, updatedAt: nowIso })
     .where(and(stale, gte(sql`${backgroundJobs.attempts} + 1`, backgroundJobs.maxAttempts))));
   await execRun(db.update(backgroundJobs)
-    .set({ status: 'failed', attempts: sql`${backgroundJobs.attempts} + 1`, runAt: nowIso, lockedAt: null, lastError: INTERRUPTED_ERROR, updatedAt: nowIso })
+    .set({ status: 'failed', attempts: sql`${backgroundJobs.attempts} + 1`, runAt: nowIso, leaseToken: null, lockedAt: null, lastError: INTERRUPTED_ERROR, updatedAt: nowIso })
     .where(stale));
 }
 
@@ -408,6 +452,12 @@ export async function processNextJob(
       .update(backgroundJobs)
       .set({
         status: 'running',
+        // A fresh lease token per claim: the outcome fence below matches on
+        // this token, not on lockedAt, so a re-claim in the same millisecond
+        // (or with a skewed clock) still fences the previous worker out.
+        // Claiming also frees the uniqueKey for the next occurrence.
+        leaseToken: randomUUID(),
+        uniqueKey: null,
         lockedAt: nowIso,
         updatedAt: nowIso,
       })
@@ -428,12 +478,19 @@ export async function processNextJob(
   if (!claimed) return null;
 
   // Lease fence: only the worker still holding this exact claim may record the outcome. If the job went
-  // stale and another worker re-claimed it, this (late) worker's result is dropped.
-  const holdsLease = and(
-    eq(backgroundJobs.id, claimed.id),
-    eq(backgroundJobs.status, 'running'),
-    eq(backgroundJobs.lockedAt, claimed.lockedAt ?? nowIso)
-  );
+  // stale and another worker re-claimed it (new lease token), this (late) worker's result is dropped.
+  // Rows claimed before lease tokens existed have none; those keep the old lockedAt fence.
+  const holdsLease = claimed.leaseToken
+    ? and(
+        eq(backgroundJobs.id, claimed.id),
+        eq(backgroundJobs.status, 'running'),
+        eq(backgroundJobs.leaseToken, claimed.leaseToken)
+      )
+    : and(
+        eq(backgroundJobs.id, claimed.id),
+        eq(backgroundJobs.status, 'running'),
+        eq(backgroundJobs.lockedAt, claimed.lockedAt ?? nowIso)
+      );
   const handler = handlers.get(claimed.type);
   const nextAttempts = claimed.attempts + 1;
 
@@ -485,6 +542,7 @@ export async function processNextJob(
         status: 'completed',
         attempts: nextAttempts,
         completedAt: finishedIso,
+        leaseToken: null,
         lockedAt: null,
         lastError: null,
         updatedAt: finishedIso,
@@ -502,6 +560,7 @@ export async function processNextJob(
         status: isDead ? 'dead' : 'failed',
         attempts: nextAttempts,
         runAt: isDead ? claimed.runAt : nextRunAt,
+        leaseToken: null,
         lockedAt: null,
         lastError: errMsg,
         updatedAt: failedIso,
@@ -620,6 +679,7 @@ export async function runWorkerCycle(db: MayoDB, prune: boolean): Promise<void> 
     await scheduleNextPublishJob(db);
     if (prune) {
       await pruneCompletedJobs(db, new Date(Date.now() - KEEP_COMPLETED_MS).toISOString());
+      await purgeExpiredIdempotencyKeys(db);
       await getSharedState().cleanup();
       // Hourly check; sends at most once a week and only when an admin opted in.
       const { maybeSendTelemetry } = await import('../system/telemetry.js');

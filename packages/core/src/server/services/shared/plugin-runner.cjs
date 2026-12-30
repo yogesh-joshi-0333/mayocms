@@ -554,6 +554,13 @@ async function handleMessage(msg) {
             });
           }
         },
+        // A text file (csv, txt, json, xml, ics); Mayo sets the headers and always sends it as a download.
+        file(name, text) {
+          if (!sent) {
+            sent = true;
+            send({ type: 'rpc_res', id: msg.id, result: { status: statusCode, file: { name: String(name), text: String(text) } } });
+          }
+        },
         send(data) {
           if (!sent) {
             sent = true;

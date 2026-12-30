@@ -1220,7 +1220,7 @@ export async function handleCustomThemeRequest(
  * all built by core from the plain fields the plugin gave.
  */
 function pluginPageSeoHead(post: PublicPostDTO, pathname: string): string {
-  if (!post.seo && !post.seoDescription && !post.ogImage) return '';
+  if (!post.seo && !post.seoDescription) return '';
   const siteUrl = getEnvConfig().SITE_URL;
   const canonical = canonicalUrl(siteUrl, post.seo?.canonicalPath ?? pathname);
   const tags: string[] = [`<link rel="canonical" href="${escapeHtml(canonical)}">`];
@@ -1228,8 +1228,8 @@ function pluginPageSeoHead(post: PublicPostDTO, pathname: string): string {
     tags.push(`<meta name="description" content="${escapeHtml(post.seoDescription)}">`);
     tags.push(`<meta property="og:description" content="${escapeHtml(post.seoDescription)}">`);
   }
-  if (post.ogImage) {
-    const image = post.ogImage.startsWith('/') ? canonicalUrl(siteUrl, post.ogImage) : post.ogImage;
+  if (post.seo?.image) {
+    const image = post.seo.image.startsWith('/') ? canonicalUrl(siteUrl, post.seo.image) : post.seo.image;
     tags.push(`<meta property="og:image" content="${escapeHtml(image)}">`);
   }
   const crumbs = post.seo?.breadcrumbs.map((c) => ({ name: c.name, url: canonicalUrl(siteUrl, c.path) })) ?? [];

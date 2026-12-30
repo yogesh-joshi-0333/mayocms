@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 // Source-level checks for admin-on-a-phone (task 78): the rules that keep the
 // admin usable at phone width. Real-device behaviour is not covered here.
-const adminDir = new URL('../../src/admin/', import.meta.url).pathname;
+const adminDir = fileURLToPath(new URL('../../src/admin/', import.meta.url));
 const read = (p: string) => readFileSync(join(adminDir, p), 'utf8');
 
 function adminSources(dir = adminDir): string[] {

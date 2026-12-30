@@ -120,7 +120,7 @@ export async function scheduleProposalExpiry(db: MayoDB, runAtMs: number = Date.
     db.select({ id: backgroundJobs.id }).from(backgroundJobs).where(and(eq(backgroundJobs.type, 'ai:expire-proposals'), eq(backgroundJobs.status, 'pending')))
   );
   if (pending) return;
-  await enqueueJob(db, { type: 'ai:expire-proposals', runAt: new Date(runAtMs).toISOString() });
+  await enqueueJob(db, { type: 'ai:expire-proposals', uniqueKey: 'ai:expire-proposals', runAt: new Date(runAtMs).toISOString() });
 }
 
 /**

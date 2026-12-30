@@ -626,7 +626,7 @@ export async function scheduleNextWebhookPurge(db: MayoDB, runAtMs: number = Dat
       .where(and(eq(backgroundJobs.type, 'webhook:purge-deliveries'), eq(backgroundJobs.status, 'pending')))
   );
   if (existing) return;
-  await enqueueJob(db, { type: 'webhook:purge-deliveries', runAt: new Date(runAtMs).toISOString() });
+  await enqueueJob(db, { type: 'webhook:purge-deliveries', uniqueKey: 'webhook:purge-deliveries', runAt: new Date(runAtMs).toISOString() });
 }
 
 let bridgeRegistered = false;
