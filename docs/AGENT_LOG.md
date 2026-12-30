@@ -4967,6 +4967,8 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   purge never breaks a page on its own. Re-trashing keeps the original
   `deleted_at`; the purge delete is guarded on still-trashed, so a
   racing restore wins.
+- Listing the trash needs `media:delete` (403 otherwise): the library list
+  is open to every role that reads posts, taken-down files are not.
 - Fail-first: new `media-trash` integration suite 5/5 failed before,
   5/5 after. Task 63 stays partly (direct S3 upload flow is 74/75).
 

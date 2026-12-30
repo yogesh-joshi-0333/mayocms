@@ -205,7 +205,12 @@ export function mediaRouter(): Router {
   /**
    * GET /api/v1/media
    */
-  router.get('/', requireAnyPermission(['media:read', 'posts:read']), async (req: Request, res: Response) => {
+  // The trash is only for people who can restore or purge: it holds files someone took down.
+  const trashNeedsDelete = requirePermission('media:delete');
+  router.get('/', requireAnyPermission(['media:read', 'posts:read']), (req: Request, res: Response, next: NextFunction) => {
+    if (['1', 'true'].includes(String(req.query.trashed))) trashNeedsDelete(req, res, next);
+    else next();
+  }, async (req: Request, res: Response) => {
     const page = Number.parseInt(String(req.query.page ?? '1'), 10) || 1;
     const limit = Number.parseInt(String(req.query.limit ?? '24'), 10) || 24;
     const search = typeof req.query.search === 'string' ? req.query.search : '';

@@ -14,6 +14,7 @@ A short summary for people who run or build on Mayo. The full list is in [CHANGE
 | If you... | What changed | What to do |
 |---|---|---|
 | keep things in the trash | Trashed content is deleted for good after 30 days | Restore what you need **before** you update; after that, choose 7, 30, 90 days or "never" in **Settings → Writing** |
+| delete media with a script | Deleting a file now moves it to the trash; it is deleted for good after the same number of days | To remove it at once, delete it again with `?permanent=1` |
 | delete posts that others link to | The address of a deleted post answers 404 | Add a redirect to another page, or one with code 410 ("gone") |
 | run `mayo` commands in scripts | Destructive commands need `--yes` without a terminal (exit code 4), and unknown flags stop the command (exit code 2) | Add `--yes`; remove flags that do not exist |
 | require two-factor for a role | Application passwords of people in that role stop working until they set up two-factor | Ask them to set it up first |

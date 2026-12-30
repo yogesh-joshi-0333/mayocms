@@ -4391,6 +4391,7 @@
           }
         ],
         "x-permissions": [
+          "media:delete",
           "media:read",
           "posts:read"
         ]

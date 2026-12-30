@@ -122,6 +122,22 @@ describe('media trash (63)', () => {
     expect((await send('POST', '/api/v1/media/nope/restore')).status).toBe(404);
   });
 
+  it('only people who can delete media can list the trash', async () => {
+    const admin = cookie;
+    const made = await send('POST', '/api/v1/users', { username: 'reader', email: 'reader@example.com', displayName: 'Reader', password: 'SuperSecret123!', roleId: 'subscriber' });
+    expect(made.status).toBe(201);
+    try {
+      cookie = '';
+      const login = await send('POST', '/api/v1/auth/login', { email: 'reader@example.com', password: 'SuperSecret123!' });
+      cookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+      expect((await send('GET', '/api/v1/media')).status).toBe(200);
+      expect((await send('GET', '/api/v1/media?trashed=1')).status).toBe(403);
+      expect((await send('GET', '/api/v1/media?trashed=true')).status).toBe(403);
+    } finally {
+      cookie = admin;
+    }
+  });
+
   it('permanent delete only from the trash, then row and bytes are gone', async () => {
     const asset = await upload(120, 'purge-me.png');
     const early = await send('DELETE', `/api/v1/media/${asset.id}?permanent=1`);
