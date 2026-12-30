@@ -58,6 +58,18 @@ describe('generic import (tasks 76/77): CSV, Markdown, Ghost, model CSV', () => 
 
   const csv = 'title,content,status,tags\nFirst Post,Hello world,published,news\nSecond Post,More words,draft,\n';
 
+  it('imports every post of a file whose addresses end up alike, and none twice', async () => {
+    const content = 'title,content,status\nHello!,One,draft\nHello?,Two,draft\nUndated,Three,scheduled';
+    const first = await send('/api/v1/tools/import-generic', { format: 'csv', content });
+    expect(first.json.data).toMatchObject({ imported: 3, skippedDuplicates: 0, errors: [] });
+    const again = await send('/api/v1/tools/import-generic', { format: 'csv', content });
+    expect(again.json.data).toMatchObject({ imported: 0, skippedDuplicates: 3 });
+    const slugs = (await rawQuery("SELECT slug FROM posts WHERE title IN ('Hello!','Hello?') ORDER BY slug")).map((r) => r.slug);
+    expect(slugs).toEqual(['hello', 'hello-2']);
+    // A scheduled post without a date waits as a draft; it must not go live at once.
+    expect(await rawQuery("SELECT status, published_at FROM posts WHERE slug = 'undated'")).toEqual([{ status: 'draft', published_at: null }]);
+  });
+
   it('dry run writes nothing, real run imports, a repeat run skips duplicates (resume)', async () => {
     const preview = await send('/api/v1/tools/import-generic', { format: 'csv', content: csv, preview: true });
     expect(preview.status).toBe(200);

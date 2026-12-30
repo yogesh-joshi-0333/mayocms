@@ -520,6 +520,14 @@ export function contentDynamicRouter(): Router {
     }
 
     const input = parsed.data;
+    if (input.status === 'scheduled' && !input.publishedAt) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Choose the date and time to publish.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     const blockCheck = validateContentBlocks(input.contentBlocks);
     if (!blockCheck.valid) {
       const big = blockCheck.tooLarge === true;
@@ -608,7 +616,7 @@ export function contentDynamicRouter(): Router {
       input.status === 'published'
         ? input.publishedAt ?? nowIso
         : input.status === 'scheduled'
-          ? input.publishedAt ?? nowIso
+          ? input.publishedAt!
           : null;
 
     await execTransaction(db, async (tx) => {

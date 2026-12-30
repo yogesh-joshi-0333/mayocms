@@ -139,4 +139,12 @@ describe('WordPress import: tags, pictures, galleries, links, and a site that st
     expect(second).toBe(409);
     expect(slowest).toBeLessThan(5_000);
   }, 120_000);
+
+  it('keeps a scheduled post without a date as a draft', async () => {
+    const xml = file(item(911, 'post', 'no-date-yet', '<p>Later</p>', '<wp:post_date>0000-00-00 00:00:00</wp:post_date>').replace('<wp:status>publish', '<wp:status>future'));
+    const { db } = handle();
+    await importWxrXml(db, xml, userId, {});
+    const { posts } = schemaFor(db);
+    expect(await execGet(db.select({ status: posts.status, publishedAt: posts.publishedAt }).from(posts).where(eq(posts.slug, 'no-date-yet')))).toEqual({ status: 'draft', publishedAt: null });
+  });
 });

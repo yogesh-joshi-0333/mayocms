@@ -4778,3 +4778,11 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   they apply (new test in `auth-expiry.test.ts`, 6/6); and
   `SESSION_IDLE_TIMEOUT_HOURS` was missing from `.env.example`
   (`env-example.test.ts` caught it).
+
+### 2026-12-30: scheduled posts need a date, imports keep every post
+
+- Create refuses `scheduled` without a date (400); the WXR and generic
+  importers turn such a post into a draft. Before, it was published at once.
+- The generic importer numbers a second post whose address ends up the same
+  (repeat runs still skip both); before, it was dropped as a duplicate.
+- Checked: the new cases fail on the old code and pass now, SQLite only.
