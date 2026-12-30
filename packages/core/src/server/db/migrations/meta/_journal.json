@@ -204,6 +204,20 @@
       "when": 1799020800000,
       "tag": "0028_auth_expiry",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1799107200000,
+      "tag": "0029_job_unique_key_lease",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1799193600000,
+      "tag": "0030_idempotency_keys",
+      "breakpoints": true
     }
   ]
 }
