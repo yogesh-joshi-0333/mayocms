@@ -85,6 +85,7 @@ export const sessions = sqliteTable(
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
     expiresAt: text('expires_at').notNull(), // ISO 8601 UTC
+    lastSeenAt: text('last_seen_at'), // ISO 8601 UTC; idle timeout (SESSION_IDLE_TIMEOUT_HOURS)
     createdAt: text('created_at')
       .notNull()
       .default(sql`CURRENT_TIMESTAMP`),
@@ -445,6 +446,7 @@ export const applicationPasswords = sqliteTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     tokenHash: text('token_hash').notNull(), // SHA-256 hex
+    expiresAt: text('expires_at'), // ISO 8601 UTC; null = never expires
     lastUsedAt: text('last_used_at'),
     createdAt: text('created_at')
       .notNull()

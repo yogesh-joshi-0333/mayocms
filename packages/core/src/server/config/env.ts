@@ -55,6 +55,8 @@ export const EnvSchema = z.object({
   MAX_AUDIO_UPLOAD_SIZE_MB: z.coerce.number().int().min(1).max(100).default(10),
   SESSION_COOKIE_NAME: z.string().trim().min(1).default('mayo_session'),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(7),
+  // Sign a session out after this many hours without use, even inside SESSION_TTL_DAYS. 0 (default) turns it off.
+  SESSION_IDLE_TIMEOUT_HOURS: z.coerce.number().int().min(0).max(8760).default(0),
   NEW_DEVICE_ALERT: z.enum(['true', 'false']).default('false'),
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().min(0).max(1000).default(5),
   // Requests per minute per client IP for public write endpoints (comments, forms, passkeys,

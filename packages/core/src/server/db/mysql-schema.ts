@@ -82,6 +82,7 @@ export const mySessions = mysqlTable(
     ipAddress: longtext('ip_address'),
     userAgent: longtext('user_agent'),
     expiresAt: str('expires_at').notNull(),
+    lastSeenAt: str('last_seen_at'),
     createdAt: createdAt(),
   },
   (table) => [
@@ -352,6 +353,7 @@ export const myApplicationPasswords = mysqlTable(
       .references(() => myUsers.id, { onDelete: 'cascade' }),
     name: longtext('name').notNull(),
     tokenHash: str('token_hash').notNull(),
+    expiresAt: str('expires_at'),
     lastUsedAt: str('last_used_at'),
     createdAt: createdAt(),
   },
