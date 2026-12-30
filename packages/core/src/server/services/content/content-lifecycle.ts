@@ -32,6 +32,18 @@ async function writeJson(db: MayoDB, key: string, value: unknown): Promise<void>
   );
 }
 
+// Mayo is one Node process, so a per-post in-process queue serialises the
+// read-then-write rows below (lock, review comments): two simultaneous
+// acquires in this process can no longer both win. Across several servers
+// the lock stays advisory, as documented.
+const postQueues = new Map<string, Promise<unknown>>();
+function serialisePost<T>(postId: string, work: () => Promise<T>): Promise<T> {
+  const prev = postQueues.get(postId) ?? Promise.resolve();
+  const run = prev.then(work, work);
+  postQueues.set(postId, run.then(() => undefined, () => undefined));
+  return run;
+}
+
 async function deleteKey(db: MayoDB, key: string): Promise<void> {
   const { siteSettings } = schemaFor(db);
   await execRun(db.delete(siteSettings).where(eq(siteSettings.key, key)));
@@ -99,7 +111,7 @@ export async function getPostLock(db: MayoDB, postId: string, nowMs: number = Da
  * Takes or renews the lock. Returns the lock when held by `userId` afterwards,
  * or the other person's live lock with `held: false`.
  */
-export async function acquirePostLock(
+async function acquirePostLockInner(
   db: MayoDB,
   postId: string,
   user: { id: string; displayName: string },
@@ -118,7 +130,20 @@ export async function acquirePostLock(
 }
 
 /** Releases the lock when `userId` holds it. False when someone else does. */
+export function acquirePostLock(
+  db: MayoDB,
+  postId: string,
+  user: { id: string; displayName: string },
+  nowMs: number = Date.now()
+): Promise<{ held: boolean; lock: PostLock }> {
+  return serialisePost(postId, () => acquirePostLockInner(db, postId, user, nowMs));
+}
+
 export async function releasePostLock(db: MayoDB, postId: string, userId: string): Promise<boolean> {
+  return serialisePost(postId, () => releasePostLockInner(db, postId, userId));
+}
+
+async function releasePostLockInner(db: MayoDB, postId: string, userId: string): Promise<boolean> {
   const existing = await getPostLock(db, postId);
   if (existing && existing.userId !== userId) return false;
   await deleteKey(db, lockKey(postId));
@@ -214,7 +239,7 @@ export async function listReviewComments(db: MayoDB, postId: string): Promise<Re
   return (await readJson<ReviewComment[]>(db, reviewKey(postId))) ?? [];
 }
 
-export async function addReviewComment(
+async function addReviewCommentInner(
   db: MayoDB,
   postId: string,
   author: { id: string; displayName: string },
@@ -235,7 +260,25 @@ export async function addReviewComment(
   return comment;
 }
 
-export async function setReviewCommentResolved(
+export function addReviewComment(
+  db: MayoDB,
+  postId: string,
+  author: { id: string; displayName: string },
+  body: string
+): Promise<ReviewComment | null> {
+  return serialisePost(postId, () => addReviewCommentInner(db, postId, author, body));
+}
+
+export function setReviewCommentResolved(
+  db: MayoDB,
+  postId: string,
+  commentId: string,
+  resolved: boolean
+): Promise<ReviewComment | null> {
+  return serialisePost(postId, () => setReviewCommentResolvedInner(db, postId, commentId, resolved));
+}
+
+async function setReviewCommentResolvedInner(
   db: MayoDB,
   postId: string,
   commentId: string,

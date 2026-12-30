@@ -7,7 +7,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import Database from 'better-sqlite3';
 import { closeDatabase, getDatabase, requireSqlite } from '../../db/client.js';
@@ -158,12 +158,181 @@ function backupsNeededByUpdateSnapshots(backupsDir: string): Set<string> {
   return needed;
 }
 
+
+export interface GfsRetentionPolicy {
+  daily: number;
+  weekly: number;
+  monthly: number;
+}
+
+export const DEFAULT_GFS_POLICY: GfsRetentionPolicy = { daily: 7, weekly: 4, monthly: 6 };
+
+/** The backup's own clock: the ISO stamp in its file name, else its mtime (which copies change). */
+function backupTimeMs(item: BackupInfo): number {
+  const m = /(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})/.exec(item.fileName);
+  if (m) {
+    const ms = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!);
+    if (Number.isFinite(ms)) return ms;
+  }
+  const ms = Date.parse(item.createdAt);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function isoWeekKey(ms: number): string {
+  const d = new Date(ms);
+  const day = (d.getUTCDay() + 6) % 7; // Monday = 0
+  const thursday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day + 3));
+  const yearStart = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+  const week = Math.floor((thursday.getTime() - yearStart) / (7 * 24 * 60 * 60 * 1000)) + 1;
+  return `${thursday.getUTCFullYear()}-W${week}`;
+}
+
+/**
+ * Grandfather-father-son keep set: the newest backup of each of the last
+ * `daily` days and the oldest of each of the last `weekly` ISO weeks and
+ * `monthly` months (the start-of-period snapshot gives the depth; union, so the
+ * default keeps at most 7+4+6=17), always the newest overall, and any
+ * `pre-*` safety backup younger than 7 days (never prune the way back
+ * mid-incident). Pure, so the 40-daily-backups acceptance case is unit-tested.
+ */
+export function selectGfsKeep(
+  items: BackupInfo[],
+  policy: GfsRetentionPolicy = DEFAULT_GFS_POLICY,
+  nowMs: number = Date.now()
+): Set<string> {
+  const sorted = [...items].sort((a, b) => backupTimeMs(b) - backupTimeMs(a) || b.fileName.localeCompare(a.fileName));
+  const keep = new Set<string>();
+  if (sorted[0]) keep.add(sorted[0].fileName);
+  const buckets: Array<{ limit: number; oldest: boolean; key: (ms: number) => string }> = [
+    { limit: policy.daily, oldest: false, key: (ms) => new Date(ms).toISOString().slice(0, 10) },
+    { limit: policy.weekly, oldest: true, key: isoWeekKey },
+    { limit: policy.monthly, oldest: true, key: (ms) => new Date(ms).toISOString().slice(0, 7) },
+  ];
+  for (const bucket of buckets) {
+    const seen = new Set<string>();
+    // Periods are counted newest-first either way; within a period the
+    // representative is its newest (daily) or oldest (weekly/monthly) backup.
+    const periods: string[] = [];
+    for (const item of sorted) {
+      const key = bucket.key(backupTimeMs(item));
+      if (!periods.includes(key)) periods.push(key);
+    }
+    const wanted = new Set(periods.slice(0, bucket.limit));
+    for (const item of bucket.oldest ? [...sorted].reverse() : sorted) {
+      const key = bucket.key(backupTimeMs(item));
+      if (!wanted.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      keep.add(item.fileName);
+    }
+  }
+  for (const item of sorted) {
+    if (item.fileName.startsWith('pre-') && nowMs - backupTimeMs(item) < 7 * 24 * 60 * 60 * 1000) keep.add(item.fileName);
+  }
+  return keep;
+}
+
+/** Prunes to the GFS keep set; update-snapshot and pending-offsite backups are always kept. */
+export function pruneBackupsGfs(
+  backupsDir: string,
+  policy: GfsRetentionPolicy = DEFAULT_GFS_POLICY,
+  nowMs: number = Date.now()
+): number {
+  const items = listDatabaseBackups(backupsDir);
+  const keep = selectGfsKeep(items, policy, nowMs);
+  for (const name of backupsNeededByUpdateSnapshots(backupsDir)) keep.add(name);
+  for (const entry of readOffsiteState(backupsDir).pending) keep.add(entry.fileName);
+  let deleted = 0;
+  for (const item of items) {
+    if (keep.has(item.fileName)) continue;
+    try {
+      rmSync(resolveBackupFilePath(item.fileName, backupsDir), { force: true });
+      deleted += 1;
+    } catch {
+      // Best-effort pruning
+    }
+  }
+  return deleted;
+}
+
+// --- Offsite destination state: pending copies + health, in a sidecar next to the backups ---
+
+export interface OffsitePendingEntry {
+  fileName: string;
+  attempts: number;
+  lastError: string;
+  nextTryAt: string;
+}
+
+export interface BackupDestinationHealth {
+  configured: boolean;
+  bucket: string | null;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  pending: OffsitePendingEntry[];
+}
+
+interface OffsiteState {
+  bucket: string | null;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  pending: OffsitePendingEntry[];
+}
+
+const OFFSITE_STATE_FILE = '.offsite-pending.json';
+/** A failed offsite copy is retried on the hourly scheduler check, with growing pauses. */
+const OFFSITE_RETRY_DELAYS_MS = [60 * 60 * 1000, 4 * 60 * 60 * 1000, 12 * 60 * 60 * 1000];
+
+function readOffsiteState(backupsDir: string): OffsiteState {
+  try {
+    const raw = JSON.parse(readFileSync(join(backupsDir, OFFSITE_STATE_FILE), 'utf8')) as Partial<OffsiteState>;
+    return {
+      bucket: typeof raw.bucket === 'string' ? raw.bucket : null,
+      lastSuccessAt: typeof raw.lastSuccessAt === 'string' ? raw.lastSuccessAt : null,
+      lastError: typeof raw.lastError === 'string' ? raw.lastError : null,
+      pending: Array.isArray(raw.pending)
+        ? raw.pending.filter(
+            (e): e is OffsitePendingEntry =>
+              !!e && typeof e.fileName === 'string' && SAFE_BACKUP_FILENAME_RE.test(e.fileName)
+          )
+        : [],
+    };
+  } catch {
+    return { bucket: null, lastSuccessAt: null, lastError: null, pending: [] };
+  }
+}
+
+function writeOffsiteState(backupsDir: string, state: OffsiteState): void {
+  try {
+    mkdirSync(backupsDir, { recursive: true });
+    const tmp = join(backupsDir, `${OFFSITE_STATE_FILE}.tmp`);
+    writeFileSync(tmp, JSON.stringify(state, null, 2));
+    renameSync(tmp, join(backupsDir, OFFSITE_STATE_FILE));
+  } catch {
+    // Health bookkeeping must never fail a backup.
+  }
+}
+
+export function getBackupDestinationHealth(
+  backupsDir: string = getBackupsDir(),
+  env: EnvConfig = getEnvConfig()
+): BackupDestinationHealth {
+  const state = readOffsiteState(backupsDir);
+  return {
+    configured: Boolean(env.BACKUP_S3_BUCKET),
+    bucket: env.BACKUP_S3_BUCKET || state.bucket,
+    lastSuccessAt: state.lastSuccessAt,
+    lastError: state.lastError,
+    pending: state.pending,
+  };
+}
+
 export function pruneOldBackups(backupsDir: string, maxRetained: number): number {
   if (maxRetained <= 0) return 0;
   const items = listDatabaseBackups(backupsDir);
   if (items.length <= maxRetained) return 0;
 
   const keep = backupsNeededByUpdateSnapshots(backupsDir);
+  for (const entry of readOffsiteState(backupsDir).pending) keep.add(entry.fileName);
   let deleted = 0;
   for (const old of items.slice(maxRetained)) {
     if (keep.has(old.fileName)) continue;
@@ -303,8 +472,66 @@ export async function copyBackupOffsite(
   );
   const prefix = env.BACKUP_S3_PREFIX.replace(/^\/+/, '').replace(/\/*$/, '/').replace(/^\/$/, '');
   const key = `${prefix}${fileName}`;
-  await store.putObject(key, readFileSync(fullPath), fileName.endsWith('.db') ? 'application/vnd.sqlite3' : 'application/gzip');
+  const backupsDir = options.backupsDir ?? getBackupsDir();
+  try {
+    // The S3 provider already retries a 5xx/429/network blip twice; a longer
+    // outage is recorded as pending and retried by the scheduler, so the
+    // offsite copy is not silently lost until the next day's backup.
+    await store.putObject(key, readFileSync(fullPath), fileName.endsWith('.db') ? 'application/vnd.sqlite3' : 'application/gzip');
+  } catch (err) {
+    const state = readOffsiteState(backupsDir);
+    const prev = state.pending.find((e) => e.fileName === fileName);
+    const attempts = (prev?.attempts ?? 0) + 1;
+    const delay = OFFSITE_RETRY_DELAYS_MS[Math.min(attempts - 1, OFFSITE_RETRY_DELAYS_MS.length - 1)]!;
+    const message = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+    writeOffsiteState(backupsDir, {
+      bucket,
+      lastSuccessAt: state.lastSuccessAt,
+      lastError: message,
+      pending: [
+        ...state.pending.filter((e) => e.fileName !== fileName),
+        { fileName, attempts, lastError: message, nextTryAt: new Date(Date.now() + delay).toISOString() },
+      ],
+    });
+    throw err;
+  }
+  const state = readOffsiteState(backupsDir);
+  writeOffsiteState(backupsDir, {
+    bucket,
+    lastSuccessAt: new Date().toISOString(),
+    lastError: null,
+    pending: state.pending.filter((e) => e.fileName !== fileName),
+  });
   return key;
+}
+
+/** Retries due pending offsite copies (hourly scheduler check). Local files are never touched. */
+export async function retryPendingOffsiteBackups(
+  options: { backupsDir?: string; env?: EnvConfig; fetchFn?: typeof fetch; nowMs?: number } = {}
+): Promise<{ tried: number; cleared: number; pending: number }> {
+  const backupsDir = options.backupsDir ?? getBackupsDir();
+  const nowMs = options.nowMs ?? Date.now();
+  const state = readOffsiteState(backupsDir);
+  let tried = 0;
+  let cleared = 0;
+  for (const entry of state.pending) {
+    if (Date.parse(entry.nextTryAt) > nowMs) continue;
+    if (!existsSync(join(backupsDir, entry.fileName))) {
+      // The local copy is gone (pruned by hand); nothing left to send.
+      const current = readOffsiteState(backupsDir);
+      writeOffsiteState(backupsDir, { ...current, pending: current.pending.filter((e) => e.fileName !== entry.fileName) });
+      cleared += 1;
+      continue;
+    }
+    tried += 1;
+    try {
+      await copyBackupOffsite(entry.fileName, { backupsDir, env: options.env, fetchFn: options.fetchFn });
+      cleared += 1;
+    } catch {
+      // copyBackupOffsite already recorded the new attempt and next try time.
+    }
+  }
+  return { tried, cleared, pending: readOffsiteState(backupsDir).pending.length };
 }
 
 /** True when the newest backup in the folder (scheduled, manual or pre-update) is younger than `intervalMs`. */
@@ -347,6 +574,10 @@ export function startBackupScheduler(
       const backupsDir = getBackupsDir(baseDir);
       if (hasRecentBackup(backupsDir, intervalMs, Date.now())) {
         void verifyNewestOncePerDay(backupsDir);
+        // A failed offsite copy is retried on this hourly check, not with tomorrow's backup.
+        void retryPendingOffsiteBackups({ backupsDir }).catch((err: unknown) => {
+          backupLogger.error({ err }, 'Retrying pending offsite backup copies failed');
+        });
         return;
       }
       const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
@@ -358,10 +589,13 @@ export function startBackupScheduler(
           if (!leader) return;
           const { createSiteBackup } = await import('./logical-backup.js');
           const { verifyLatestBackup } = await import('./logical-backup.js');
-          const info = await createSiteBackup(conn, { backupsDir, maxRetained });
+          const info = await createSiteBackup(conn, { backupsDir });
+          // GFS retention (daily/weekly/monthly depth), not just the newest few.
+          void maxRetained;
+          pruneBackupsGfs(backupsDir);
           // a backup that cannot be restored is worse than none: check the new one and tell the admins
           await verifyLatestBackup(conn, { backupsDir });
-          // The local copy is made; a failed upload is logged and tried again with the next backup.
+          // The local copy is made; a failed upload is recorded pending and retried hourly.
           await copyBackupOffsite(info.fileName, { backupsDir }).catch((err: unknown) => {
             backupLogger.error({ err }, 'Copying the backup to BACKUP_S3_BUCKET failed');
           });

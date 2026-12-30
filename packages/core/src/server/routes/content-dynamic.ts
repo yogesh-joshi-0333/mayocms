@@ -200,7 +200,7 @@ async function checkPostReferences(
     }
   }
   if (input.featuredImageId) {
-    const image = await execGet(db.select({ id: mediaAssets.id }).from(mediaAssets).where(eq(mediaAssets.id, input.featuredImageId)));
+    const image = await execGet(db.select({ id: mediaAssets.id }).from(mediaAssets).where(and(eq(mediaAssets.id, input.featuredImageId), isNull(mediaAssets.deletedAt))));
     if (!image) return { code: 'FEATURED_IMAGE_INVALID', message: 'Featured image not found.' };
   }
   if (input.termIds && input.termIds.length > 0) {
@@ -230,7 +230,7 @@ async function ftsSyncById(conn: ReturnType<typeof getDatabase>, posts: any, id:
 
 function slugifyTitle(title: string): string {
   const base = slugifyText(title);
-  return base || `item-${Date.now()}`;
+  return base || `item-${randomUUID().slice(0, 8)}`;
 }
 
 async function hydrateCustomFieldsForPosts(
@@ -574,7 +574,7 @@ export function contentDynamicRouter(): Router {
         });
         return;
       }
-      slug = `${slug}-${Date.now().toString(36)}`;
+      slug = `${slug.slice(0, 190)}-${randomUUID().slice(0, 8)}`;
     }
 
     if (!canPublish(req.userSession!.user) && PUBLISH_STATUSES.includes(input.status)) {
@@ -612,10 +612,13 @@ export function contentDynamicRouter(): Router {
 
     const postId = randomUUID();
     const nowIso = new Date().toISOString();
+    // A future publish date means scheduled, whatever status was asked for:
+    // public queries filter on status, so 'published' + future date would be live now.
+    const effectiveStatus = input.status === 'published' && input.publishedAt && input.publishedAt > nowIso ? 'scheduled' : input.status;
     const publishedAt =
-      input.status === 'published'
+      effectiveStatus === 'published'
         ? input.publishedAt ?? nowIso
-        : input.status === 'scheduled'
+        : effectiveStatus === 'scheduled'
           ? input.publishedAt!
           : null;
 
@@ -633,7 +636,7 @@ export function contentDynamicRouter(): Router {
           isSticky: input.isSticky ?? false,
           embedsClickToLoad: input.embedsClickToLoad ?? null,
           authorId: req.userSession!.user.id,
-          status: input.status,
+          status: effectiveStatus,
           visibility: input.visibility ?? 'public',
           postPasswordHash,
           publishedAt,
@@ -673,12 +676,12 @@ export function contentDynamicRouter(): Router {
       title: input.title,
       excerpt: input.excerpt ?? null,
       contentBlocks: JSON.stringify(input.contentBlocks),
-      status: input.status,
+      status: effectiveStatus,
       visibility: input.visibility ?? 'public',
     });
     publicRouteCache.invalidateAll();
-    void pluginEngine.hooks.emit('save_post', { postId, postTypeSlug, title: input.title, status: input.status, isNew: true, actorId: req.userSession?.user.id ?? null, source: 'rest' });
-    void pluginEngine.hooks.emit('transition_post_status', { postId, postTypeSlug, oldStatus: null, newStatus: input.status, actorId: req.userSession?.user.id ?? null, source: 'rest' });
+    void pluginEngine.hooks.emit('save_post', { postId, postTypeSlug, title: input.title, status: effectiveStatus, isNew: true, actorId: req.userSession?.user.id ?? null, source: 'rest' });
+    void pluginEngine.hooks.emit('transition_post_status', { postId, postTypeSlug, oldStatus: null, newStatus: effectiveStatus, actorId: req.userSession?.user.id ?? null, source: 'rest' });
 
     res.status(201).json({
       success: true,
@@ -693,7 +696,7 @@ export function contentDynamicRouter(): Router {
           parentId: input.parentId ?? null,
           isSticky: input.isSticky ?? false,
           embedsClickToLoad: input.embedsClickToLoad ?? null,
-          status: input.status,
+          status: effectiveStatus,
           publishedAt,
           createdAt: nowIso,
           updatedAt: nowIso,
@@ -1069,6 +1072,13 @@ export function contentDynamicRouter(): Router {
         updateValues.publishedAt = nowIso;
       }
     }
+    // Moving the date into the future takes a published post back to scheduled
+    // (and asking for 'published' with a future date schedules it): it must not stay live.
+    {
+      const nextStatus = updateValues.status ?? existing.status;
+      const nextDate = updateValues.publishedAt !== undefined ? updateValues.publishedAt : existing.publishedAt;
+      if (nextStatus === 'published' && nextDate && nextDate > nowIso) updateValues.status = 'scheduled';
+    }
 
     const saveConflict = new Error('POST_CONFLICT');
     try {
@@ -1154,15 +1164,16 @@ export function contentDynamicRouter(): Router {
       actorId: req.userSession?.user.id ?? null,
       source: 'rest',
     });
-    if (input.status !== undefined && (input.status === 'published') !== (existing.status === 'published')) {
-      await recordAudit(db, { actorId: req.userSession!.user.id, action: input.status === 'published' ? 'content.published' : 'content.unpublished', targetType: postTypeSlug, targetId: id, details: { from: existing.status, to: input.status } });
+    const finalStatus = updateValues.status ?? existing.status;
+    if ((finalStatus === 'published') !== (existing.status === 'published')) {
+      await recordAudit(db, { actorId: req.userSession!.user.id, action: finalStatus === 'published' ? 'content.published' : 'content.unpublished', targetType: postTypeSlug, targetId: id, details: { from: existing.status, to: finalStatus } });
     }
-    if (input.status !== undefined && input.status !== existing.status) {
+    if (finalStatus !== existing.status) {
       void pluginEngine.hooks.emit('transition_post_status', {
         postId: id,
         postTypeSlug,
         oldStatus: existing.status,
-        newStatus: input.status,
+        newStatus: finalStatus,
         actorId: req.userSession?.user.id ?? null,
         source: 'rest',
       });
@@ -1871,8 +1882,24 @@ export function contentDynamicRouter(): Router {
         );
         if (!taken || taken.id === id) restoreSlug = snap.slug;
       }
-      const { postTerms, postCustomFields, terms } = schemaFor(db);
+      const { postTerms, postCustomFields, terms, mediaAssets } = schemaFor(db);
       const cpt = await getPostTypeBySlug(db, postTypeSlug);
+      // A snapshot may point at a featured image since deleted/trashed (FK 500)
+      // or a parent since deleted, moved to another type, or now forming a cycle.
+      // Like terms/custom fields, a reference that no longer holds is dropped, not an error.
+      let restoreFeatured: string | null = null;
+      let restoreParent: string | null = null;
+      if (snap?.featuredImageId) {
+        const image = await execGet(
+          db.select({ id: mediaAssets.id }).from(mediaAssets)
+            .where(and(eq(mediaAssets.id, snap.featuredImageId), isNull(mediaAssets.deletedAt)))
+        );
+        restoreFeatured = image ? snap.featuredImageId : null;
+      }
+      if (snap?.parentId && snap.parentId !== id) {
+        const refusal = await checkPostReferences(db, postTypeSlug, { parentId: snap.parentId }, id);
+        restoreParent = refusal ? null : snap.parentId;
+      }
       await execTransaction(db, async (tx) => {
         await archivePostRevision(tx as unknown as typeof db, {
           postId: id,
@@ -1888,12 +1915,12 @@ export function contentDynamicRouter(): Router {
         if (snap) {
           values.excerpt = snap.excerpt;
           values.slug = restoreSlug;
-          values.featuredImageId = snap.featuredImageId;
+          values.featuredImageId = restoreFeatured;
           values.isSticky = snap.isSticky;
           values.seoTitle = snap.seoTitle;
           values.seoDescription = snap.seoDescription;
           values.ogImage = snap.ogImage;
-          values.parentId = snap.parentId === id ? null : snap.parentId;
+          values.parentId = restoreParent;
           values.locale = snap.locale;
           // Never restore password visibility without a stored password.
           if (snap.visibility !== 'password' || existing.postPasswordHash) {
@@ -2025,6 +2052,9 @@ export function contentDynamicRouter(): Router {
           await pluginEngine.hooks.emit('before_delete_post', { postId: id, postTypeSlug });
           await execRun(db.update(posts).set({ parentId: row.parentId }).where(eq(posts.parentId, id)));
           await execRun(db.delete(posts).where(eq(posts.id, id)));
+          await clearPostLifecycle(db, id).catch(() => undefined);
+          await clearPostExpiry(db, id).catch(() => undefined);
+          await clearScheduleFailure(db, id).catch(() => undefined);
           const conn = getDatabase(getDbPath());
           if (conn.dialect === 'sqlite') deletePostFromFts(conn.sqlite!, id);
           void pluginEngine.hooks.emit('deleted_post', { postId: id, postTypeSlug });
@@ -2061,15 +2091,25 @@ export function contentDynamicRouter(): Router {
         const denial = row.status === next ? null : checkStatusChange(user, row.status, next);
         if (denial) { results.push({ id, ok: false, error: denial.code === 'FORBIDDEN' ? 'Your role cannot do this.' : `Cannot move from ${row.status} to ${next}.` }); continue; }
         const nowIso = new Date().toISOString();
-        const values: Record<string, unknown> = { status: next, updatedAt: nowIso };
-        if (next === 'published' && !row.publishedAt) values.publishedAt = nowIso;
+        // Bulk-publishing a future scheduled post must not put it live early.
+        const effectiveNext = next === 'published' && row.publishedAt && row.publishedAt > nowIso ? 'scheduled' : next;
+        const values: Record<string, unknown> = { status: effectiveNext, updatedAt: nowIso };
+        if (effectiveNext === 'published' && !row.publishedAt) values.publishedAt = nowIso;
         await execRun(db.update(posts).set(values).where(eq(posts.id, id)));
+        if (effectiveNext === 'trash' || effectiveNext === 'draft') {
+          await clearScheduledChange(db, id).catch(() => undefined);
+          await clearPostExpiry(db, id).catch(() => undefined);
+          await clearScheduleFailure(db, id).catch(() => undefined);
+        }
         const conn = getDatabase(getDbPath());
         if (conn.dialect === 'sqlite') {
-          if (next === 'trash') deletePostFromFts(conn.sqlite!, id);
+          if (effectiveNext === 'trash') deletePostFromFts(conn.sqlite!, id);
           else await ftsSyncById(conn, posts, id);
         }
-        void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, status: next, isNew: false, actorId: user.id, source: 'rest' });
+        void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, status: effectiveNext, isNew: false, actorId: user.id, source: 'rest' });
+        if (effectiveNext !== row.status) {
+          void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug, oldStatus: row.status, newStatus: effectiveNext, actorId: user.id, source: 'rest' });
+        }
         results.push({ id, ok: true });
       } catch (err) {
         results.push({ id, ok: false, error: err instanceof Error ? err.message : 'Failed.' });
@@ -2113,7 +2153,11 @@ export function contentDynamicRouter(): Router {
     }
     const newId = randomUUID();
     const nowIso = new Date().toISOString();
-    const slug = `${src.slug}-copy-${newId.slice(0, 6)}`;
+    const slug = `${src.slug.slice(0, 188)}-copy-${newId.slice(0, 6)}`;
+    const { mediaAssets } = schemaFor(db);
+    const featured = src.featuredImageId
+      ? await execGet(db.select({ id: mediaAssets.id }).from(mediaAssets).where(and(eq(mediaAssets.id, src.featuredImageId), isNull(mediaAssets.deletedAt))))
+      : null;
     const termRows = await execAll(db.select().from(postTerms).where(eq(postTerms.postId, id)));
     const fieldRows = await execAll(db.select().from(postCustomFields).where(eq(postCustomFields.postId, id)));
     await execTransaction(db, async (tx) => {
@@ -2122,10 +2166,16 @@ export function contentDynamicRouter(): Router {
           ...src,
           id: newId,
           wpId: null,
-          title: `${src.title} (Copy)`,
+          title: `${src.title.slice(0, 243)} (Copy)`,
           slug,
           status: 'draft',
           publishedAt: null,
+          // A copy never inherits the password (or its hash), the sticky flag, or a trashed image.
+          // Password visibility without a password would be invalid, so it stays restricted as members-only.
+          postPasswordHash: null,
+          visibility: src.visibility === 'password' ? 'members' : src.visibility,
+          isSticky: false,
+          featuredImageId: featured ? src.featuredImageId : null,
           authorId: req.userSession!.user.id,
           translationGroupId: null,
           createdAt: nowIso,
@@ -2137,6 +2187,9 @@ export function contentDynamicRouter(): Router {
     });
     const conn = getDatabase(getDbPath());
     if (conn.dialect === 'sqlite') await ftsSyncById(conn, posts, newId);
+    publicRouteCache.invalidateAll();
+    void pluginEngine.hooks.emit('save_post', { postId: newId, postTypeSlug, title: `${src.title.slice(0, 243)} (Copy)`, status: 'draft', isNew: true, actorId: req.userSession!.user.id, source: 'rest' });
+    void pluginEngine.hooks.emit('transition_post_status', { postId: newId, postTypeSlug, oldStatus: null, newStatus: 'draft', actorId: req.userSession!.user.id, source: 'rest' });
     res.status(201).json({
       success: true,
       data: { id: newId, slug, status: 'draft' },
@@ -2196,6 +2249,8 @@ export function contentDynamicRouter(): Router {
     await execRun(db.update(posts).set({ parentId: existing.parentId }).where(eq(posts.parentId, id)));
     await execRun(db.delete(posts).where(eq(posts.id, id)));
     await clearPostLifecycle(db, id).catch(() => undefined);
+    await clearPostExpiry(db, id).catch(() => undefined);
+    await clearScheduleFailure(db, id).catch(() => undefined);
     const searchConnection = getDatabase(getDbPath());
     if (searchConnection.dialect === 'sqlite') deletePostFromFts(searchConnection.sqlite!, id);
     publicRouteCache.invalidateAll();

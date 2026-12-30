@@ -17,7 +17,7 @@ import { hashPostPassword, POST_PASSWORD_MAX } from '../content/post-password.js
 import { syncPostToFts } from '../content/search-service.js';
 import { parseGutenbergToTipTap } from './gutenberg-parser.js';
 import { convertShortcodes, oldSiteLinks, PictureCopier, rewriteAddresses, type WpAttachment } from './wxr-content.js';
-import { slugifyText } from '../slugify.js';
+import { slugifyImportedSlug, slugifyText } from '../slugify.js';
 
 export interface ImportReport {
   importedTerms: number;
@@ -183,7 +183,7 @@ export async function importWxrXml(
     ['wp:tag', 'post_tag', 'wp:tag_slug', 'wp:tag_name'],
   ] as const) {
     for (const xml of xmlContent.match(new RegExp(`<${block}>[\\s\\S]*?</${block}>`, 'gi')) ?? []) {
-      const slug = extractTag(xml, slugTag) || slugify(extractTag(xml, nameTag));
+      const slug = slugifyImportedSlug(extractTag(xml, slugTag), extractTag(xml, nameTag)) || slugify(extractTag(xml, nameTag));
       if (slug) await ensureTerm(taxonomy, slug, extractTag(xml, nameTag) || slug);
     }
   }
@@ -215,7 +215,8 @@ export async function importWxrXml(
     const status: MayoStatus = fileStatus === 'scheduled' && undated ? 'draft' : fileStatus;
 
     const addressOf = (s: string) => (wpType === 'page' ? `/${s}` : `/${wpType}/${s}`);
-    let slug = extractTag(itemXml, 'wp:post_name') || slugify(title);
+    // wp:post_name may be percent-encoded Gujarati; stored verbatim it is an address no route serves.
+    let slug = slugifyImportedSlug(extractTag(itemXml, 'wp:post_name'), title) || slugify(title);
     const dup = usedSlugs.has(addressOf(slug)) || (await execGet(db
       .select({ id: posts.id })
       .from(posts)
@@ -271,7 +272,8 @@ export async function importWxrXml(
       const contentBlocks = convertShortcodes(parseGutenbergToTipTap(rawHtml), wpId, attachments, report.shortcodes!);
       const itemTerms: string[] = [];
       for (const [, taxonomy, termSlug, label] of itemXml.matchAll(/<category\s+[^>]*domain="(category|post_tag)"[^>]*nicename="([^"]+)"[^>]*>([\s\S]*?)<\/category>/gi)) {
-        itemTerms.push(await ensureTerm(taxonomy!, termSlug!, decodeXmlText(label!.trim()) || termSlug!));
+        const termName = decodeXmlText(label!.trim());
+        itemTerms.push(await ensureTerm(taxonomy!, slugifyImportedSlug(termSlug!, termName) || slugify(termName), termName || termSlug!));
       }
       if (options.preview) {
         if (from) report.redirects! += 1;

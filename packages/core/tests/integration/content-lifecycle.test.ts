@@ -339,6 +339,48 @@ describe('content lifecycle: full revisions, autosave, lock, scheduled change, e
     }
   });
 
+  it('future-dated published is scheduled, not live (create, PATCH and bulk)', async () => {
+    const future = new Date(Date.now() + 7 * 24 * 3_600_000).toISOString();
+    const created = await send('POST', '/api/v1/content/post', { title: 'future one', slug: 'future-one', status: 'published', publishedAt: future, contentBlocks: [] });
+    expect(created.status).toBe(201);
+    expect(created.json.data.post.status).toBe('scheduled');
+    const bulk = await send('POST', '/api/v1/content/post/bulk', { action: 'publish', ids: [created.json.data.post.id] });
+    expect(bulk.json.data.ok).toBe(1);
+    expect((await getPost(created.json.data.post.id)).status).toBe('scheduled');
+    const live = await makePost('live-then-future');
+    const patched = await send('PATCH', `/api/v1/content/post/${live.id}`, { publishedAt: future });
+    expect(patched.status).toBe(200);
+    expect((await getPost(live.id)).status).toBe('scheduled');
+  });
+
+  it('revision restore drops a deleted featured image and parent; duplicate drops the password', async () => {
+    const { mediaAssets, posts } = schemaFor(db());
+    const { eq } = await import('drizzle-orm');
+    const mediaId = randomUUID();
+    await execRun(db().insert(mediaAssets).values({ id: mediaId, fileName: 'x.webp', originalName: 'x.png', mimeType: 'image/webp', fileSize: 1, uploadedBy: adminId }));
+    const parent = await makePost('restore-parent');
+    const post = await makePost('restore-child', { featuredImageId: mediaId, parentId: parent.id });
+    // Editing archives a revision whose snapshot carries the image + parent.
+    expect((await send('PATCH', `/api/v1/content/post/${post.id}`, { title: 'restore-child v2', featuredImageId: null, parentId: null })).status).toBe(200);
+    const revs = (await send('GET', `/api/v1/content/post/${post.id}/revisions`)).json.data.items;
+    await execRun(db().delete(mediaAssets).where(eq(mediaAssets.id, mediaId)));
+    await execRun(db().delete(posts).where(eq(posts.id, parent.id)));
+    const restored = await send('POST', `/api/v1/content/post/${post.id}/revisions/${revs[0].id}/restore`, {});
+    expect(restored.status).toBe(200);
+    const after = await getPost(post.id);
+    expect(after.featuredImageId ?? null).toBeNull();
+    expect(after.parentId ?? null).toBeNull();
+
+    const secret = await makePost('secret-copy-src', { visibility: 'password', password: 'open-sesame-1', isSticky: true });
+    const dup = await send('POST', `/api/v1/content/post/${secret.id}/duplicate`, {});
+    expect(dup.status).toBe(201);
+    const copy = await getPost(dup.json.data.id);
+    expect(copy.visibility).toBe('members');
+    expect(copy.isSticky).toBe(false);
+    const copyRow = await execGet(db().select().from(posts).where(eq(posts.id, dup.json.data.id)));
+    expect(copyRow.postPasswordHash).toBeNull();
+  });
+
   // SQLite only: the driver shows the SQL. Autosaves share the settings table, and this runs on every public page.
   it.skipIf(Boolean(process.env.DATABASE_URL))('reading the languages does not load the whole settings table', async () => {
     const client = getDatabase(process.env.DATABASE_PATH).sqlite as unknown as { prepare: (sql: string) => unknown };

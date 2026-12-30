@@ -11,6 +11,7 @@ import { getSiteDir } from '../config/paths.js';
 import { getDatabase } from '../db/client.js';
 import { getSessionCookieName, resolveSession } from '../services/auth/auth-service.js';
 import { can } from '../services/auth/policy.js';
+import { mustEnrolMfa } from '../services/auth/mfa-policy.js';
 import { getMaintenanceState, type MaintenanceState } from '../services/system/maintenance.js';
 import { API_VERSION } from '../http/api-version.js';
 
@@ -23,8 +24,9 @@ async function isAdmin(req: Request): Promise<boolean> {
   const token = (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()];
   if (!token) return false;
   try {
-    const session = await resolveSession(getDatabase().db, token);
-    return !!session && can(session.user, 'settings:manage');
+    const db = getDatabase().db;
+    const session = await resolveSession(db, token);
+    return !!session && can(session.user, 'settings:manage') && !(await mustEnrolMfa(db, session.user));
   } catch {
     return false;
   }

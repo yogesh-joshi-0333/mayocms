@@ -5006,3 +5006,29 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   MySQL and a real-browser check not run here.
 - Still open: autosave offer UI (57), review-comments UI (70), calendar
   beyond scheduled items (assignment due dates have no list endpoint).
+
+## 2026-12-30 — QA P1 leftovers: revisions, Gujarati import, MFA surfaces, backup GFS/pending
+
+- Revision restore drops a featured image/parent that no longer holds
+  (deleted, trashed, wrong type, cycle) instead of a 500; featured-image
+  writes refuse trashed media. Future-dated `published` becomes
+  `scheduled` on create/PATCH/bulk. Duplicate drops password hash/sticky,
+  bounds title/slug, fires save/transition hooks. Bulk delete + trash
+  purge clear lifecycle/expiry/schedule state; bulk status fires
+  `transition_post_status` and clears stale plans on trash/unpublish.
+- Scheduler: scheduled changes clear only after the guarded write lands
+  (failure keeps the plan, per-item isolation); expiry validates its
+  action and fires save_post + FTS removal; scheduled publish holds when
+  the author account is inactive, with a visible schedule failure.
+  Edit-lock/review-comment read-then-write is serialised per post in
+  process (multi-server lock remains advisory).
+- Imports: `slugifyImportedSlug` decodes percent-encoded Gujarati
+  `wp:post_name`/term nicenames/permalinks to Latin slugs (WXR + generic);
+  slugify gains Om and joiner handling. Auto-slug collisions use random
+  suffixes, not the clock.
+- MFA enrolment pending now also counts as visitor on the public site
+  (route resolver), maintenance bypass and customiser preview.
+- Backup: GFS retention (`selectGfsKeep`/`pruneBackupsGfs`, scheduler
+  wired), offsite pending sidecar + hourly retry + destination health on
+  `GET /tools/backups`, `docs/disaster-recovery.md` runbook. Clone/URL
+  rewrite and the DR smoke test remain open.

@@ -55,6 +55,14 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - **Razorpay** as a second payment gateway (hosted Payment Links, signed webhooks, refunds); plugins use the same `ctx.payments` API
 
 ### Fixed
+- A post asked to be `published` with a future date is now `scheduled` until that date (create, update and bulk publish); before, it was live at once with a future date on it
+- Restoring a revision whose featured image or parent has since been deleted (or the image trashed) no longer fails; that reference is dropped, like missing terms already were. A trashed media file also can no longer be set as a featured image
+- A scheduled change to a live page is no longer deleted before it is applied: a failure keeps the plan for the next tick, one bad plan does not block the rest, and a post trashed in the meantime is not edited. A scheduled post whose author account is no longer active is held with a visible error instead of going live
+- WordPress (WXR) and generic imports decode percent-encoded Gujarati addresses (`wp:post_name`, term nicenames, permalinks) into readable Latin slugs instead of storing an address no route serves
+- Duplicating a password-protected post no longer copies its password or sticky flag; the copy is members-only until its visibility is changed
+- Bulk delete and the trash purge now clear a post's autosaves, lock, assignment, review comments, scheduled change, expiry and schedule-failure state, and bulk status changes fire `transition_post_status`
+- Two-factor rule: until enrolment, a listed role also counts as a visitor on the public site (members-only content, plugin pages), cannot bypass maintenance mode, and cannot see the customiser preview
+- Backups: scheduled retention is now grandfather-father-son (last 7 days, 4 weeks, 6 months; at most 17), a failed offsite copy is recorded and retried hourly instead of being lost, and `GET /api/v1/tools/backups` reports destination health and pending copies. New disaster-recovery runbook in `docs/disaster-recovery.md`
 - Password reset, invitation, email verification and email-change links are consumed with one conditional update, so two requests sent at the same moment with the same link can no longer both succeed on PostgreSQL or MySQL
 - AI tools `list_routes` and `get_audit_events` are now listed (REST, CLI `ai:tools`, Admin → AI) as needing `settings:manage`, the permission they already required; they were shown as open to any signed-in user. Access is unchanged
 - Erasing a person also takes their name out of editorial assignments, review comments and edit locks; the personal-data export lists their assignments and review comments

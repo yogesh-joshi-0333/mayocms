@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadEnvConfig, type EnvConfig } from '../../src/server/config/env.js';
-import { copyBackupOffsite } from '../../src/server/services/db/backup-service.js';
+import { copyBackupOffsite, getBackupDestinationHealth, retryPendingOffsiteBackups, selectGfsKeep, type BackupInfo } from '../../src/server/services/db/backup-service.js';
 
 // R4 "backup to S3": plugins cannot read backup files, so core copies each scheduled backup to a private bucket.
 function envWith(overrides: Partial<EnvConfig>): EnvConfig {
@@ -61,6 +61,29 @@ describe('copyBackupOffsite', () => {
     const env = envWith({ BACKUP_S3_BUCKET: 'media', S3_BUCKET: 'media' });
     await expect(copyBackupOffsite('mayo-backup-1.db', { backupsDir: dir, env, fetchFn: fakeFetch })).rejects.toMatchObject({ code: 'BACKUP_BUCKET_PUBLIC' });
     expect(calls).toHaveLength(0);
+  });
+
+  it('records a failed copy as pending and retries it later, local file intact', async () => {
+    const env = envWith({ BACKUP_S3_BUCKET: 'private-backups' });
+    const failing = (async () => new Response('denied', { status: 403 })) as unknown as typeof fetch;
+    await expect(copyBackupOffsite('mayo-backup-1.db', { backupsDir: dir, env, fetchFn: failing })).rejects.toThrow(/403/);
+    const health = getBackupDestinationHealth(dir, env);
+    expect(health.pending).toHaveLength(1);
+    expect(health.pending[0]!.fileName).toBe('mayo-backup-1.db');
+    const retried = await retryPendingOffsiteBackups({ backupsDir: dir, env, fetchFn: fakeFetch, nowMs: Date.now() + 2 * 60 * 60 * 1000 });
+    expect(retried).toEqual({ tried: 1, cleared: 1, pending: 0 });
+    expect(getBackupDestinationHealth(dir, env).lastSuccessAt).not.toBeNull();
+  });
+
+  it('GFS keeps at most 17 of 40 daily backups, spanning the whole period', () => {
+    const items: BackupInfo[] = Array.from({ length: 40 }, (_, i) => {
+      const day = new Date(Date.UTC(2026, 0, 40 - i)).toISOString();
+      return { fileName: `mayo-backup-${day.replace(/[:.]/g, '-')}-abc.db`, sizeBytes: 1, createdAt: day };
+    });
+    const keep = selectGfsKeep(items, undefined, Date.UTC(2026, 1, 10));
+    expect(keep.size).toBeLessThanOrEqual(17);
+    expect(keep.has(items[0]!.fileName)).toBe(true);
+    expect(keep.has(items[39]!.fileName)).toBe(true); // monthly depth reaches day 40
   });
 
   it('refuses unsafe names and reports a failed upload', async () => {

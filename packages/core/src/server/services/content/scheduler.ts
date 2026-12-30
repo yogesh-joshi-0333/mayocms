@@ -15,7 +15,7 @@ import { scheduleNextLinkCheck } from './link-checker.js';
 import { scheduleNextRevocationJob } from '../marketplace/revocations.js';
 import { enqueueJob, notifyDeadJob } from '../jobs/job-queue.js';
 import { deletePostFromFts, syncPostToFts } from './search-service.js';
-import { clearScheduledChange, dueScheduledChanges, type ScheduledChange } from './content-lifecycle.js';
+import { clearPostLifecycle, clearScheduledChange, dueScheduledChanges, type ScheduledChange } from './content-lifecycle.js';
 import { canMutatePost, canSavePostStatus } from './content-rules.js';
 import { can } from '../auth/policy.js';
 import { archivePostRevision } from './revision-service.js';
@@ -119,6 +119,11 @@ export async function expireDuePosts(db: MayoDB, nowIso: string = new Date().toI
       expiry = null;
     }
     if (!expiry || expiry.at > nowIso) continue;
+    // A corrupt/foreign action value must never be written as a status verbatim.
+    if (expiry.action !== 'draft' && expiry.action !== 'archived') {
+      await clearPostExpiry(db, row.key.slice('post_expiry:'.length));
+      continue;
+    }
     const id = row.key.slice('post_expiry:'.length);
     const changed = await execUpdateReturning(
       db.update(posts)
@@ -129,6 +134,17 @@ export async function expireDuePosts(db: MayoDB, nowIso: string = new Date().toI
     // A post that is not published now (already draft/trashed) just loses the stale rule.
     await clearPostExpiry(db, id);
     if (!changed) continue;
+    const connection = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+    if (connection.dialect === 'sqlite') deletePostFromFts(connection.sqlite!, changed.id);
+    await pluginEngine.hooks.emit('save_post', {
+      postId: changed.id,
+      postTypeSlug: changed.postTypeSlug,
+      title: changed.title,
+      status: expiry.action,
+      isNew: false,
+      actorId: null,
+      source: 'scheduler',
+    }).catch((err: unknown) => schedulerLogger.error({ err, postId: changed.id }, 'save_post hook failed after post expiry'));
     await pluginEngine.hooks.emit('transition_post_status', {
       postId: changed.id,
       postTypeSlug: changed.postTypeSlug,
@@ -177,50 +193,70 @@ export async function applyDueScheduledChanges(db: MayoDB, nowIso: string = new 
   const due = await dueScheduledChanges(db, nowIso);
   let applied = 0;
   for (const { postId, change } of due) {
-    const row = await execGet(db.select().from(posts).where(eq(posts.id, postId)));
-    await clearScheduledChange(db, postId);
-    if (!row || (row.status !== 'published' && row.status !== 'private')) continue;
-    if (!(await requesterMayApplyChange(db, change, row))) {
-      schedulerLogger.error({ postId, requestedBy: change.requestedBy }, 'Scheduled change dropped: requester may no longer change the live post');
-      continue;
-    }
-    await archivePostRevision(db, {
-      postId,
-      authorId: change.requestedBy,
-      title: row.title,
-      contentBlocksJson: row.contentBlocks,
-    }).catch((err: unknown) => schedulerLogger.error({ err, postId }, 'Could not archive revision before scheduled change'));
-    const values: Partial<typeof posts.$inferInsert> = { updatedAt: nowIso };
-    if (change.title !== undefined) values.title = change.title;
-    if (change.excerpt !== undefined) values.excerpt = change.excerpt;
-    if (change.seoTitle !== undefined) values.seoTitle = change.seoTitle;
-    if (change.seoDescription !== undefined) values.seoDescription = change.seoDescription;
-    if (change.ogImage !== undefined) values.ogImage = change.ogImage;
-    if (change.contentBlocks !== undefined) values.contentBlocks = JSON.stringify(change.contentBlocks);
-    await execRun(db.update(posts).set(values).where(eq(posts.id, postId)));
-    const connection = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
-    if (connection.dialect === 'sqlite') {
-      syncPostToFts(connection.sqlite!, {
-        id: postId,
+    try {
+      const row = await execGet(db.select().from(posts).where(eq(posts.id, postId)));
+      if (!row || (row.status !== 'published' && row.status !== 'private')) {
+        await clearScheduledChange(db, postId);
+        continue;
+      }
+      if (!(await requesterMayApplyChange(db, change, row))) {
+        schedulerLogger.error({ postId, requestedBy: change.requestedBy }, 'Scheduled change dropped: requester may no longer change the live post');
+        await clearScheduledChange(db, postId);
+        continue;
+      }
+      await archivePostRevision(db, {
+        postId,
+        authorId: change.requestedBy,
+        title: row.title,
+        contentBlocksJson: row.contentBlocks,
+      }).catch((err: unknown) => schedulerLogger.error({ err, postId }, 'Could not archive revision before scheduled change'));
+      const values: Partial<typeof posts.$inferInsert> = { updatedAt: nowIso };
+      if (change.title !== undefined) values.title = change.title;
+      if (change.excerpt !== undefined) values.excerpt = change.excerpt;
+      if (change.seoTitle !== undefined) values.seoTitle = change.seoTitle;
+      if (change.seoDescription !== undefined) values.seoDescription = change.seoDescription;
+      if (change.ogImage !== undefined) values.ogImage = change.ogImage;
+      if (change.contentBlocks !== undefined) values.contentBlocks = JSON.stringify(change.contentBlocks);
+      // Status-guarded: a post trashed/unpublished since the read is not edited,
+      // and the plan is only cleared once the write has actually landed, so a
+      // failure here is retried next tick instead of silently losing the plan.
+      const updated = await execUpdateReturning(
+        db.update(posts).set(values).where(and(eq(posts.id, postId), eq(posts.status, row.status))),
+        () => db.select().from(posts).where(eq(posts.id, postId))
+      );
+      if (!updated || updated.updatedAt !== nowIso) {
+        const now = await execGet(db.select({ status: posts.status }).from(posts).where(eq(posts.id, postId)));
+        if (!now || (now.status !== 'published' && now.status !== 'private')) await clearScheduledChange(db, postId);
+        continue;
+      }
+      await clearScheduledChange(db, postId);
+      const connection = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+      if (connection.dialect === 'sqlite') {
+        syncPostToFts(connection.sqlite!, {
+          id: postId,
+          postTypeSlug: row.postTypeSlug,
+          slug: row.slug,
+          title: values.title ?? row.title,
+          excerpt: values.excerpt !== undefined ? values.excerpt : row.excerpt,
+          contentBlocks: values.contentBlocks ?? row.contentBlocks,
+          status: row.status,
+          visibility: row.visibility,
+        });
+      }
+      await pluginEngine.hooks.emit('save_post', {
+        postId,
         postTypeSlug: row.postTypeSlug,
-        slug: row.slug,
         title: values.title ?? row.title,
-        excerpt: values.excerpt !== undefined ? values.excerpt : row.excerpt,
-        contentBlocks: values.contentBlocks ?? row.contentBlocks,
         status: row.status,
-        visibility: row.visibility,
-      });
+        isNew: false,
+        actorId: change.requestedBy,
+        source: 'scheduler',
+      }).catch((err: unknown) => schedulerLogger.error({ err, postId }, 'save_post hook failed after scheduled change'));
+      applied += 1;
+    } catch (err) {
+      // One bad plan never blocks the rest, and it stays stored for the next tick.
+      schedulerLogger.error({ err, postId }, 'Scheduled change failed; kept for the next tick');
     }
-    await pluginEngine.hooks.emit('save_post', {
-      postId,
-      postTypeSlug: row.postTypeSlug,
-      title: values.title ?? row.title,
-      status: row.status,
-      isNew: false,
-      actorId: change.requestedBy,
-      source: 'scheduler',
-    }).catch((err: unknown) => schedulerLogger.error({ err, postId }, 'save_post hook failed after scheduled change'));
-    applied += 1;
   }
   if (applied > 0) publicRouteCache.invalidateAll();
   return applied;
@@ -244,6 +280,7 @@ export async function publishDueScheduledPosts(
   const connection = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
   let published = 0;
   const nowMs = Date.parse(nowIso);
+  const { users } = schemaFor(db);
   for (const item of due) {
     const failure = await getScheduleFailure(db, item.id);
     if (failure && (failure.needsAttention || (failure.nextAttemptAt !== null && failure.nextAttemptAt > nowIso))) continue;
@@ -255,6 +292,15 @@ export async function publishDueScheduledPosts(
       () => db.select().from(posts).where(eq(posts.id, item.id))
     );
     if (!row) continue;
+    const author = await execGet(db.select({ status: users.status }).from(users).where(eq(users.id, row.authorId)));
+    if (!author || author.status !== 'active') {
+      await execRun(
+        db.update(posts).set({ status: 'scheduled', updatedAt: nowIso })
+          .where(and(eq(posts.id, item.id), eq(posts.status, 'published')))
+      );
+      await recordScheduleFailure(db, item.id, row.title, new Error('The author account is no longer active, so this was not published.'), nowMs);
+      continue;
+    }
     try {
 
       // PostgreSQL and MySQL search read the posts table directly; SQLite keeps a separate FTS index.
@@ -343,6 +389,9 @@ export async function purgeExpiredTrash(db: MayoDB, nowMs: number = Date.now()):
     await execRun(db.delete(posts).where(and(eq(posts.id, item.id), eq(posts.status, 'trash'))));
     const stillThere = await execGet(db.select({ id: posts.id }).from(posts).where(eq(posts.id, item.id)));
     if (stillThere) continue;
+    await clearPostLifecycle(db, item.id).catch(() => undefined);
+    await clearPostExpiry(db, item.id).catch(() => undefined);
+    await clearScheduleFailure(db, item.id).catch(() => undefined);
     if (connection.dialect === 'sqlite') deletePostFromFts(connection.sqlite!, item.id);
     void pluginEngine.hooks.emit('deleted_post', { postId: item.id, postTypeSlug: item.postTypeSlug });
     purged += 1;

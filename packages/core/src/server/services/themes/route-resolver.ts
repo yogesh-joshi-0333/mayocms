@@ -20,6 +20,7 @@ import {
 import { checkPreviewToken } from '../content/preview-service.js';
 import { getLocaleConfig, getPostTranslations, publicSlug, translationPath } from '../content/i18n-service.js';
 import { getSessionCookieName, resolveSession } from '../auth/auth-service.js';
+import { mustEnrolMfa } from '../auth/mfa-policy.js';
 import type { TemplateRouteKind } from './template-hierarchy.js';
 import { resolvePluginPage, type PluginPageViewer } from '../plugins/plugin-pages.js';
 import { levelLockedPostIds } from '../plugins/plugin-members.js';
@@ -71,7 +72,13 @@ async function viewerSession(viewer: ThemeViewer) {
     // keep the raw value
   }
   const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
-  return resolveSession(getDatabase(dbPath).db, token);
+  const db = getDatabase(dbPath).db;
+  const session = await resolveSession(db, token);
+  // Until a required second factor is enrolled, the session counts as a visitor
+  // everywhere except /api/v1/auth/* (same rule as the auth middleware):
+  // no members-only text, no plugin-page identity, no model permissions.
+  if (session && (await mustEnrolMfa(db, session.user))) return null;
+  return session;
 }
 
 export async function isMemberViewer(viewer: ThemeViewer = {}): Promise<boolean> {

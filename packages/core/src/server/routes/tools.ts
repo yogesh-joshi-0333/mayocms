@@ -33,6 +33,7 @@ import { exportWxrChunks } from '../services/importer/wxr-exporter.js';
 import {
   BackupError,
   deleteDatabaseBackup,
+  getBackupDestinationHealth,
   getBackupsDir,
   listDatabaseBackups,
   resolveBackupFilePath,
@@ -553,7 +554,7 @@ export function toolsRouter(): Router {
     const items = listDatabaseBackups(getBackupsDir(getBaseDir())).slice(0, 500); // newest 500
     res.status(200).json({
       success: true,
-      data: { items },
+      data: { items, destination: getBackupDestinationHealth(getBackupsDir(getBaseDir())) },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });

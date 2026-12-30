@@ -43,6 +43,7 @@ import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { getEnvConfig } from './config/env.js';
 import { refreshServerSettings } from './services/system/server-settings.js';
 import { getSessionCookieName, resolveSession } from './services/auth/auth-service.js';
+import { mustEnrolMfa } from './services/auth/mfa-policy.js';
 import { draftKeyFor, readDraft, runWithPreviewDraft } from './services/themes/customizer-preview.js';
 import { getSiteDir, getUploadsDir, PACKAGE_DIR } from './config/paths.js';
 import { cronSecretOk, cronThrottled, noteBadCronTry, runCronCycle, MIN_CRON_SECRET_LENGTH } from './services/jobs/cron-endpoint.js';
@@ -704,7 +705,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
       const token = (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()];
       const session = token ? await resolveSession(getDatabase().db, token) : null;
       const canManage =
-        session && (session.user.roleId === 'super-admin' || session.user.permissions.includes('settings:manage'));
+        session &&
+        (session.user.roleId === 'super-admin' || session.user.permissions.includes('settings:manage')) &&
+        !(await mustEnrolMfa(getDatabase().db, session.user));
       if (!canManage) {
         next();
         return;

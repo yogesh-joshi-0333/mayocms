@@ -18,7 +18,7 @@ import { publicRouteCache } from '../cache/route-cache.js';
 import { validateContentBlocks } from '../content/block-validator.js';
 import { syncPostToFts } from '../content/search-service.js';
 import { sanitizeHref } from '../content/tiptap-html.js';
-import { slugifyText } from '../slugify.js';
+import { slugifyImportedSlug, slugifyText } from '../slugify.js';
 import { createRecord, getModel, recordSchema, type ModelActor } from '../schema/model-service.js';
 import { parseGutenbergToTipTap } from './gutenberg-parser.js';
 
@@ -96,7 +96,7 @@ function makePost(input: Partial<GenericPost> & { title: string }): GenericPost 
   const title = input.title.trim().slice(0, 1000);
   return {
     title,
-    slug: slugifyText(input.slug || title) || `imported-${randomUUID().slice(0, 8)}`,
+    slug: slugifyImportedSlug(input.slug, title) || `imported-${randomUUID().slice(0, 8)}`,
     excerpt: input.excerpt?.trim() ? input.excerpt.trim().slice(0, 5000) : null,
     contentBlocks: input.contentBlocks ?? [],
     // Scheduled without a date would go live at once, so it waits as a draft.
