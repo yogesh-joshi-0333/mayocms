@@ -16,6 +16,7 @@ import { publicRouteCache } from '../services/cache/route-cache.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { getSiteDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
+import { setPaginationLinks } from '../http/respond.js';
 import { ensureTermsPermission, mergeTerms, wouldCreateTermCycle } from '../services/content/term-service.js';
 import { getDatabase as getConn } from '../db/client.js';
 import { slugifyText } from '../services/slugify.js';
@@ -97,6 +98,7 @@ export function taxonomiesRouter(): Router {
       .limit(limit)
       .offset((page - 1) * limit));
 
+    setPaginationLinks(req, res, { page, totalPages: Math.max(1, Math.ceil(total / limit)) });
     res.status(200).json({
       success: true,
       data: { items },

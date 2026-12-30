@@ -4,7 +4,7 @@
  * routes (Admin → Routes) and plugin public pages, in serving order, with conflicts:
  * a route is `shadowedBy` an earlier route of the same method and shape (or a core prefix
  * mount), and `overlaps` lists earlier routes that can match some of the same URLs.
- * Read by `GET /api/v1/routes/table`; a `mayo routes:list` CLI can read the same service.
+ * Read by `GET /api/v1/routes/table` and the `mayo routes:list` CLI (same service).
  */
 
 import type { DatabaseConnection } from '../../db/client.js';

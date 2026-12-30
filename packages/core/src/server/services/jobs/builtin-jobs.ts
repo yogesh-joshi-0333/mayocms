@@ -12,7 +12,7 @@ import { mediaAssets } from '../../db/schema.js';
 import { execGet, execRun } from '../../db/async-adapter.js';
 import { getUploadsDir } from '../../config/paths.js';
 import { publishDueScheduledPosts, purgeExpiredTrash, scheduleNextPublishJob, scheduleNextTrashPurge } from '../content/scheduler.js';
-import { deliverWebhookJob } from '../webhooks/webhook-service.js';
+import { deliverWebhookJob, purgeOldWebhookDeliveries, scheduleNextWebhookPurge } from '../webhooks/webhook-service.js';
 import { runRevocationCheck, scheduleNextRevocationJob } from '../marketplace/revocations.js';
 import { runExternalLinkCheck, scheduleNextLinkCheck } from '../content/link-checker.js';
 import { registerJobHandler, setJobRetryPolicy } from './job-queue.js';
@@ -69,6 +69,14 @@ export function registerBuiltinJobHandlers(): void {
       await purgeExpiredTrash(db);
     } finally {
       await scheduleNextTrashPurge(db);
+    }
+  });
+
+  registerJobHandler('webhook:purge-deliveries', async (_payload, db) => {
+    try {
+      await purgeOldWebhookDeliveries(db);
+    } finally {
+      await scheduleNextWebhookPurge(db);
     }
   });
 

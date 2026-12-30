@@ -120,6 +120,7 @@ export const CLI_COMMANDS: Record<string, { flags?: Record<string, FlagKind>; de
   'db:rollback': { flags: { yes: 'boolean' }, destructive: true },
   'secrets:rotate': {},
   'models:sync': { flags: { confirm: 'boolean' } },
+  'routes:list': { flags: { json: 'boolean' } },
   'make:model': { flags: { fields: 'string', plural: 'string', label: 'string', table: 'boolean', file: 'boolean', public: 'boolean', force: 'boolean' } },
   'make:controller': { flags: { force: 'boolean' } },
   'make:middleware': { flags: { force: 'boolean' } },
@@ -384,6 +385,7 @@ const HELP_LINES: string[] = [
       '  config:import <file> [--dry-run]              Import a settings file from config:export; --dry-run only shows what would change',
       '  config:reset --force                          Settings back to defaults (account passwords are forgotten; history keeps a way back)',
       '  generate:types                                Generate TS types for post types and models',
+  '  routes:list [--json]                          List every route in serving order (core, developer, no-code) and flag shadowed ones',
       '  ai:context                                    Write AGENTS.md (site context for AI tools) into the site folder',
       '  ai "<prompt>" [--user <login>] [--json]       Ask the AI assistant (provider set in Admin → AI Policy & Log); writes become proposals per the AI policy',
       '  ai:tool [<name> --json \'{...}\'] [--user <login>] [--ai]\n                                                List AI tools, or run one as a user (default: first super admin); --ai = as an AI client',
@@ -666,6 +668,30 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     const result = await transfer.importSettings(db, raw, null);
     const skipped = result.skippedLocked.length ? ` Skipped (set in the environment): ${result.skippedLocked.join(', ')}.` : '';
     return `Imported settings (${result.diff.length} changed).${skipped}`;
+  }
+
+  if (command === 'routes:list') {
+    // Same table as GET /api/v1/routes/table. Loading the site routes file
+    // (as server startup does) fills the developer patterns; plugin pages
+    // only exist in the running server, so they are not listed here.
+    const { loadSiteRoutes } = await import('./site-app.js');
+    await loadSiteRoutes(baseDir);
+    const { listAllRoutes } = await import('./services/routes/route-table.js');
+    let conn: DatabaseConnection | undefined;
+    if (process.env.DATABASE_URL || existsSync(dbPath)) {
+      const { getDatabase } = await database();
+      conn = getDatabase(dbPath);
+    }
+    const table = await listAllRoutes(conn ? { conn } : {});
+    if (args.includes('--json')) return JSON.stringify(table, null, 2);
+    const lines = table.items.map((r) => {
+      const name = r.name ? ` ${r.name}` : '';
+      const owner = r.owner ? ` ${r.owner}` : '';
+      const shadow = r.shadowedBy ? `  [shadowed by ${r.shadowedBy}]` : '';
+      return `${r.method} ${r.path} (${r.source})${name}${owner}${shadow}`;
+    });
+    lines.push(`${table.items.length} routes, ${table.conflicts.length} shadowed. Plugin pages: GET /api/v1/routes/table on the running site.`);
+    return lines.join('\n');
   }
 
   if (command === 'db:status') {

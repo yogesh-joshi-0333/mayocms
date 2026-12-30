@@ -26,6 +26,7 @@ import {
   type WebhookDeliveryStatus,
 } from '../services/webhooks/webhook-service.js';
 import { API_VERSION } from '../http/api-version.js';
+import { setPaginationLinks } from '../http/respond.js';
 
 const CreateWebhookSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -69,6 +70,7 @@ export function webhooksRouter(): Router {
     const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
     const limit = Math.min(500, Math.max(1, Number.parseInt(String(req.query.limit ?? '100'), 10) || 100));
     const total = await countWebhooks(db);
+    setPaginationLinks(req, res, { page, totalPages: Math.max(1, Math.ceil(total / limit)) });
     res.status(200).json({
       success: true,
       data: {
@@ -214,6 +216,7 @@ export function webhooksRouter(): Router {
       limit,
       offset: (page - 1) * limit,
     });
+    setPaginationLinks(req, res, { page, totalPages: Math.max(1, Math.ceil(total / limit)) });
     res.status(200).json({
       success: true,
       data: { items },
