@@ -354,7 +354,7 @@ export async function scheduleNextTrashPurge(db: MayoDB, runAtMs: number = Date.
       .where(and(eq(backgroundJobs.type, 'content:trash-purge'), eq(backgroundJobs.status, 'pending')))
   );
   if (existing) return;
-  await enqueueJob(db, { type: 'content:trash-purge', runAt: new Date(runAtMs).toISOString() });
+  await enqueueJob(db, { type: 'content:trash-purge', uniqueKey: 'content:trash-purge', runAt: new Date(runAtMs).toISOString() });
 }
 
 export async function scheduleNextPublishJob(
@@ -372,6 +372,7 @@ export async function scheduleNextPublishJob(
 
   await enqueueJob(db, {
     type: 'post:publish-due',
+    uniqueKey: 'post:publish-due',
     payload: { recurring: true, intervalMs },
     runAt: new Date(runAtMs).toISOString(),
   });

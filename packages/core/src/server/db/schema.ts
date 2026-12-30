@@ -532,6 +532,8 @@ export const backgroundJobs = sqliteTable(
     attempts: integer('attempts').notNull().default(0),
     maxAttempts: integer('max_attempts').notNull().default(3),
     runAt: text('run_at').notNull(),
+    uniqueKey: text('unique_key'),
+    leaseToken: text('lease_token'),
     lockedAt: text('locked_at'),
     completedAt: text('completed_at'),
     lastError: text('last_error'),
@@ -545,6 +547,7 @@ export const backgroundJobs = sqliteTable(
   (table) => [
     index('idx_background_jobs_status_run_at').on(table.status, table.runAt),
     index('idx_background_jobs_type').on(table.type),
+    uniqueIndex('uq_background_jobs_unique_key').on(table.uniqueKey),
   ]
 );
 
@@ -675,6 +678,25 @@ export const notFoundLog = sqliteTable(
     lastSeenAt: text('last_seen_at').notNull(),
   },
   (table) => [index('idx_not_found_log_hits').on(table.hits)]
+);
+
+/** Stored answers for Idempotency-Key API writes (task 141); the key itself is only kept hashed in `id`. */
+export const idempotencyKeys = sqliteTable(
+  'idempotency_keys',
+  {
+    id: text('id').primaryKey(),
+    scope: text('scope').notNull(),
+    method: text('method').notNull(),
+    path: text('path').notNull(),
+    requestHash: text('request_hash').notNull(),
+    status: text('status', { enum: ['in_progress', 'completed'] }).notNull().default('in_progress'),
+    responseStatus: integer('response_status'),
+    responseBody: text('response_body'),
+    responseContentType: text('response_content_type'),
+    createdAt: text('created_at').notNull(),
+    expiresAt: text('expires_at').notNull(),
+  },
+  (table) => [index('idx_idempotency_keys_expires_at').on(table.expiresAt), index('idx_idempotency_keys_scope').on(table.scope)]
 );
 
 // -----------------------------------------------------------------------------

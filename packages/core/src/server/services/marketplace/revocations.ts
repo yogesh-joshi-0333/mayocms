@@ -168,5 +168,5 @@ export async function scheduleNextRevocationJob(db: MayoDB, runAtMs: number = Da
       .where(and(eq(backgroundJobs.type, 'marketplace:revocations'), eq(backgroundJobs.status, 'pending'))),
   );
   if (pending) return;
-  await enqueueJob(db, { type: 'marketplace:revocations', runAt: new Date(runAtMs).toISOString() });
+  await enqueueJob(db, { type: 'marketplace:revocations', uniqueKey: 'marketplace:revocations', runAt: new Date(runAtMs).toISOString() });
 }

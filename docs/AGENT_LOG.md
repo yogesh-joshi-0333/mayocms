@@ -4778,3 +4778,60 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   they apply (new test in `auth-expiry.test.ts`, 6/6); and
   `SESSION_IDLE_TIMEOUT_HOURS` was missing from `.env.example`
   (`env-example.test.ts` caught it).
+
+## 2026-12-30 — Jobs exactly-once: uniqueKey de-duplication and lease token (task 160, partly)
+
+- `enqueueJob` accepts `uniqueKey` (1-200 chars, letters/digits/`:`/`.`/`_`/`/`/`-`):
+  at most one job with a key waits in the queue. Enqueueing the same key
+  while it is pending returns the waiting job unchanged; the unique index
+  (`uq_background_jobs_unique_key`, nulls distinct on all three engines)
+  decides a concurrent race and the loser reads the winner back. Claiming
+  frees the key, so a recurring handler can queue its next run while it
+  runs; a failed job keeps no key but still retries by status.
+- The built-in singleton schedulers now pass their type as the key
+  (`post:publish-due`, `content:trash-purge`, `links:check` weekly,
+  `webhook:purge-deliveries`, `ai:expire-proposals`,
+  `marketplace:revocations`), closing the check-then-enqueue race between
+  servers. The immediate link check stays keyless so it can run ahead of
+  the weekly job, as before.
+- Each claim writes a fresh `lease_token`; the outcome fence matches on
+  the token instead of `locked_at`, so a re-claim in the same millisecond
+  still fences the previous worker out. The token is cleared on outcome,
+  stale recovery and manual retry, and is never in the job DTO/API.
+  Rows claimed before this change (no token) keep the `locked_at` fence.
+- Migrations sqlite 0029 / postgres 0019 / mysql 0015 (next after the
+  auth-expiry 0028/0018/0014; renumber if another migration lands first),
+  journals and hash locks updated. No new environment variable.
+- Task 160 stays partly: named queues and priority ordering are not in
+  this slice.
+
+## 2026-12-30 — Idempotency-Key stored answers for API writes (task 141, partly)
+
+- `idempotency_keys` table (migrations sqlite 0030 / postgres 0020 /
+  mysql 0016, next after the jobs 0029/0019/0015; renumber if another
+  migration lands first), journals and hash locks updated, table added
+  to the dialect maps so database switch/backup copy it like other core
+  tables. No new environment variable; the 24-hour lifetime is a
+  constant, expired rows are purged in the job worker's hourly chores
+  and lazily on reuse.
+- Middleware on the `/api/v1` router, active only with an
+  `Idempotency-Key` header on a mutating method. It resolves the actor
+  first and stores nothing for anonymous requests, so one actor can
+  never replay another's answer; scope is user plus application
+  password when present. The key is stored only as a sha256 in the row
+  id; the request fingerprint hashes method, path (with query) and the
+  body with object keys sorted, so field order alone is not a mismatch.
+- Same key + same request replays the stored status/body/content type
+  with `Idempotency-Replayed: true` (envelope request id refreshed);
+  same key + different request is 422 `IDEMPOTENCY_KEY_REUSED`; a copy
+  while the first runs is 409 `IDEMPOTENCY_IN_PROGRESS` with
+  `Retry-After: 1`; a malformed key is 400 `IDEMPOTENCY_KEY_INVALID`.
+  The answer is recorded before it is sent, so an immediate retry
+  already finds it. Never stored: sign-in/setup, payment
+  webhooks/gateways, multipart uploads, cookie-setting answers, and
+  401/403/408/429/5xx (the key is freed so a fixed retry runs).
+  Answers over 256 KB are not stored. An in-progress record older
+  than 5 minutes is treated as abandoned and frees the key.
+- Task 141 stays partly: ETags remain settings/single-post/models
+  only, and anonymous/public writes (comments, forms) have no
+  idempotency store by design.

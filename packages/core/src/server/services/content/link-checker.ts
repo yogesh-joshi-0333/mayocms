@@ -398,5 +398,5 @@ export async function scheduleNextLinkCheck(db: MayoDB, runAtMs: number = Date.n
     db.select({ id: backgroundJobs.id }).from(backgroundJobs).where(and(eq(backgroundJobs.type, 'links:check'), eq(backgroundJobs.status, 'pending')))
   );
   if (pending) return;
-  await enqueueJob(db, { type: 'links:check', runAt: new Date(runAtMs).toISOString() });
+  await enqueueJob(db, { type: 'links:check', uniqueKey: 'links:check', runAt: new Date(runAtMs).toISOString() });
 }
