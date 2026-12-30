@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,6 +16,17 @@ import {
   completeIdempotentRequest,
   purgeExpiredIdempotencyKeys,
 } from '../../src/server/services/http/idempotency.js';
+
+// example.com is the public webhook host below; answer it locally so the
+// suite does not depend on the DNS of the machine it runs on.
+vi.mock('node:dns/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:dns/promises')>();
+  const lookup = (async (host: string, ...rest: unknown[]) =>
+    host === 'example.com'
+      ? [{ address: '93.184.216.34', family: 4 }]
+      : (actual.lookup as (...a: unknown[]) => Promise<unknown>)(host, ...rest)) as unknown as typeof actual.lookup;
+  return { ...actual, default: { ...actual, lookup }, lookup };
+});
 
 describe('Idempotency-Key (141): stored answers for authenticated API writes', () => {
   let server: Server;
@@ -128,6 +139,67 @@ describe('Idempotency-Key (141): stored answers for authenticated API writes', (
     expect(first.status).toBe(401);
     expect(second.status).toBe(401);
     expect(second.headers.get('idempotency-replayed')).toBeNull();
+  });
+
+  it('a no-store answer (webhook secret, privacy export) is never stored or replayed', async () => {
+    const secrets: string[] = [];
+
+    // Webhook create returns the signing secret once: private, no-store,
+    // and a retry with the same key runs again instead of replaying it.
+    const hookBody = { name: 'Notify', url: 'https://example.com/hook', events: ['save_post'] };
+    const created = await post('/api/v1/webhooks', hookBody, { 'Idempotency-Key': 'webhook-create-1' });
+    expect(created.status).toBe(201);
+    expect(created.headers.get('cache-control')).toContain('no-store');
+    const createdBody = (await created.json()) as { data: { webhook: { id: string }; secret: string } };
+    expect(createdBody.data.secret).toBeTruthy();
+    secrets.push(createdBody.data.secret);
+
+    const createdRetry = await post('/api/v1/webhooks', hookBody, { 'Idempotency-Key': 'webhook-create-1' });
+    expect(createdRetry.status).toBe(201);
+    expect(createdRetry.headers.get('idempotency-replayed')).toBeNull();
+    const createdRetryBody = (await createdRetry.json()) as { data: { webhook: { id: string }; secret: string } };
+    expect(createdRetryBody.data.webhook.id).not.toBe(createdBody.data.webhook.id);
+    expect(createdRetryBody.data.secret).not.toBe(createdBody.data.secret);
+    secrets.push(createdRetryBody.data.secret);
+
+    // Rotating the secret is the same: shown once, never stored.
+    const rotatePath = `/api/v1/webhooks/${createdBody.data.webhook.id}/rotate-secret`;
+    const rotated = await post(rotatePath, {}, { 'Idempotency-Key': 'webhook-rotate-1' });
+    expect(rotated.status).toBe(200);
+    expect(rotated.headers.get('cache-control')).toContain('no-store');
+    const rotatedBody = (await rotated.json()) as { data: { secret: string } };
+    secrets.push(rotatedBody.data.secret);
+
+    const rotatedRetry = await post(rotatePath, {}, { 'Idempotency-Key': 'webhook-rotate-1' });
+    expect(rotatedRetry.status).toBe(200);
+    expect(rotatedRetry.headers.get('idempotency-replayed')).toBeNull();
+    const rotatedRetryBody = (await rotatedRetry.json()) as { data: { secret: string } };
+    expect(rotatedRetryBody.data.secret).not.toBe(rotatedBody.data.secret);
+    secrets.push(rotatedRetryBody.data.secret);
+
+    // Any other no-store answer (the privacy export already sends it) is
+    // likewise freed, not stored for 24 hours.
+    const exportBody = { email: 'admin@idempotency.test' };
+    const exported = await post('/api/v1/users/privacy/export', exportBody, { 'Idempotency-Key': 'privacy-export-1' });
+    expect(exported.status).toBe(200);
+    expect(exported.headers.get('cache-control')).toContain('no-store');
+    await exported.text();
+    const exportedRetry = await post('/api/v1/users/privacy/export', exportBody, {
+      'Idempotency-Key': 'privacy-export-1',
+    });
+    expect(exportedRetry.status).toBe(200);
+    expect(exportedRetry.headers.get('idempotency-replayed')).toBeNull();
+    await exportedRetry.text();
+
+    // Nothing above left a stored body behind: no row for those paths,
+    // and no stored answer anywhere contains a shown-once secret.
+    const { db } = getDatabase(dbPath);
+    const { idempotencyKeys } = schemaFor(db);
+    const rows = await execAll(db.select().from(idempotencyKeys));
+    expect(rows.filter((r) => r.path.includes('/webhooks') || r.path.includes('/privacy/export'))).toHaveLength(0);
+    for (const row of rows) {
+      for (const secret of secrets) expect(row.responseBody ?? '').not.toContain(secret);
+    }
   });
 
   it('service: in-progress, mismatch, abandon, expiry and scope isolation', async () => {

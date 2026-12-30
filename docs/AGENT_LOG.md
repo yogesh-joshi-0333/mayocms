@@ -4835,3 +4835,25 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Task 141 stays partly: ETags remain settings/single-post/models
   only, and anonymous/public writes (comments, forms) have no
   idempotency store by design.
+
+## 2026-12-30 — Idempotency-Key: no-store answers are never stored (review fix)
+
+- Review found the stored-answer middleware ignored
+  `Cache-Control: no-store`, so a webhook create/rotate-secret answer
+  (the signing secret, shown once) or a privacy export sent with an
+  `Idempotency-Key` would have been kept in `idempotency_keys` for
+  24 hours and copied into backups. The middleware now checks the
+  answer's `Cache-Control` for the `no-store` directive (any case or
+  position) and abandons/deletes the key instead of storing the body,
+  so a retry runs again rather than replaying.
+- Webhook create and rotate-secret answers now send
+  `Cache-Control: private, no-store`; the preview-link answer, which
+  carries a preview token, does too. The privacy export already sent
+  it and is now honoured by the store.
+- Fail-first integration test in
+  `tests/integration/idempotency-key.test.ts`: webhook create, secret
+  rotation and privacy export with a key each answer `no-store`, a
+  retry is not replayed (fresh secret/id), and no stored row exists
+  for those paths or contains a shown-once secret. It failed before
+  the fix (no `Cache-Control` on webhook create) and passes after.
+  Targeted test file only; no full suite/build run for this fix.

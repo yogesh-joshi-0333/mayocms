@@ -1286,6 +1286,8 @@ export function contentDynamicRouter(): Router {
     const hours = Number((req.body as { ttlHours?: unknown } | undefined)?.ttlHours);
     const ttlMs = Number.isFinite(hours) && hours > 0 ? hours * 3_600_000 : undefined;
     const token = await createPreviewToken(db, row.id, Date.now(), ttlMs);
+    // The answer carries a preview token: never store it.
+    res.setHeader('Cache-Control', 'private, no-store');
     res.status(200).json({
       success: true,
       data: { url: `/__preview?token=${encodeURIComponent(token)}`, expiresInSeconds: Math.round(clampPreviewTtl(ttlMs) / 1000) },

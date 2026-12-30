@@ -89,6 +89,8 @@ export function webhooksRouter(): Router {
     '/',
     requirePermission('settings:manage'),
     async (req: Request, res: Response, next: NextFunction) => {
+      // The answer carries the signing secret, shown once: never store it.
+      res.setHeader('Cache-Control', 'private, no-store');
       const parsed = CreateWebhookSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -232,6 +234,8 @@ export function webhooksRouter(): Router {
     '/:id/rotate-secret',
     requirePermission('settings:manage'),
     async (req: Request, res: Response, next: NextFunction) => {
+      // The answer carries the new signing secret, shown once: never store it.
+      res.setHeader('Cache-Control', 'private, no-store');
       const parsed = RotateSecretSchema.safeParse(req.body ?? {});
       if (!parsed.success) {
         res.status(400).json({

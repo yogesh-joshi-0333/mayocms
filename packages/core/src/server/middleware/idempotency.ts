@@ -10,9 +10,11 @@
  * signed-in user (and application password), so one actor can never replay
  * another's answer. Anonymous requests, sign-in/setup endpoints, payment
  * webhooks (they de-duplicate by event id) and file uploads are never
- * stored. Answers that set a cookie, fail with 5xx, or refuse the caller
- * (401/403/408/429) are not stored either, so a retry after fixing the
- * cause really runs.
+ * stored. Answers that set a cookie, carry `Cache-Control: no-store`
+ * (a shown-once secret, a privacy export), fail with 5xx, or refuse the
+ * caller (401/403/408/429) are not stored either, so a retry after
+ * fixing the cause really runs and a no-store body never reaches the
+ * database (or a backup of it).
  */
 
 import { join } from 'node:path';
@@ -86,6 +88,7 @@ export function idempotencyMiddleware(): RequestHandler {
         captureAnswer(req, res, async (status, body, contentType) => {
           const storable =
             status >= 200 && status < 500 && !NOT_STORED.has(status) && !res.getHeader('set-cookie') &&
+            !hasNoStoreDirective(res) &&
             Buffer.byteLength(body, 'utf8') <= MAX_IDEMPOTENCY_RESPONSE_BYTES;
           if (storable) await completeIdempotentRequest(db, begun.id, { status, body, contentType });
           else await abandonIdempotentRequest(db, begun.id);
@@ -94,6 +97,15 @@ export function idempotencyMiddleware(): RequestHandler {
       })().catch(next);
     });
   };
+}
+
+/** True when the answer forbids storing it (`Cache-Control: no-store`, any case or position). */
+function hasNoStoreDirective(res: Response): boolean {
+  const header = res.getHeader('cache-control');
+  const value = Array.isArray(header) ? header.join(',') : String(header ?? '');
+  return value
+    .split(',')
+    .some((directive) => directive.trim().toLowerCase().split('=')[0]?.trim() === 'no-store');
 }
 
 /** The stored body, with this request's id in the envelope meta when it has one. */
