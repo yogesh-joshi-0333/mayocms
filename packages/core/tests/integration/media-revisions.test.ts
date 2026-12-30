@@ -177,6 +177,13 @@ describe('Phase 4: Media Pipeline & Post Revisions API', () => {
       headers: { Cookie: adminCookie },
     });
     expect(delRes.status).toBe(200);
+    // The first delete moves it to the trash and keeps the bytes; the second one, on the trashed file, removes them.
+    expect(existsSync(storedMain)).toBe(true);
+    const purgeRes = await fetch(`${baseUrl}/api/v1/media/${uploadBody.data.id}?permanent=1`, {
+      method: 'DELETE',
+      headers: { Cookie: adminCookie },
+    });
+    expect(purgeRes.status).toBe(200);
     expect(existsSync(storedMain)).toBe(false);
   });
 
