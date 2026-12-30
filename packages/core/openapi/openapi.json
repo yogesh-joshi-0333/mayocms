@@ -122,7 +122,16 @@
           {
             "appPassword": []
           }
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/ai/assistant/settings": {
@@ -176,7 +185,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/ai/audit": {
@@ -283,7 +301,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/ai/proposals": {
@@ -512,7 +539,16 @@
           {
             "appPassword": []
           }
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/audit": {
@@ -630,8 +666,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -644,7 +680,16 @@
           {
             "appPassword": []
           }
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/auth/app-passwords/{id}": {
@@ -703,7 +748,16 @@
           {
             "appPassword": []
           }
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/auth/login": {
@@ -771,6 +825,15 @@
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
           }
         }
       }
@@ -873,6 +936,15 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
         }
       }
     },
@@ -909,8 +981,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -923,7 +995,16 @@
           {
             "appPassword": []
           }
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/auth/passkeys/{id}": {
@@ -974,6 +1055,15 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
         }
       }
     },
@@ -990,6 +1080,15 @@
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
           }
         }
       }
@@ -1039,6 +1138,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -1185,7 +1287,16 @@
           {
             "appPassword": []
           }
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/auth/totp/enable": {
@@ -1210,7 +1321,16 @@
           {
             "appPassword": []
           }
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/auth/totp/recovery-codes": {
@@ -1235,7 +1355,16 @@
           {
             "appPassword": []
           }
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/auth/totp/setup": {
@@ -1277,6 +1406,15 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
         }
       }
     },
@@ -1315,13 +1453,22 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
         },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1439,7 +1586,16 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
       },
       "post": {
         "operationId": "post_api_v1_content_postType",
@@ -1457,8 +1613,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -1562,7 +1718,16 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
       },
       "patch": {
         "operationId": "patch_api_v1_content_postType_id",
@@ -1703,7 +1868,16 @@
         ],
         "x-permissions": [
           "posts:update"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       },
       "get": {
         "operationId": "get_api_v1_content_postType_id_assignment",
@@ -1958,8 +2132,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -2057,7 +2231,16 @@
           {
             "appPassword": []
           }
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       },
       "delete": {
         "operationId": "delete_api_v1_content_postType_id_expiry",
@@ -2270,7 +2453,16 @@
           {
             "appPassword": []
           }
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       },
       "delete": {
         "operationId": "delete_api_v1_content_postType_id_preview_link",
@@ -2338,8 +2530,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -2355,7 +2547,16 @@
         ],
         "x-permissions": [
           "posts:update"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       },
       "get": {
         "operationId": "get_api_v1_content_postType_id_review_comments",
@@ -2451,7 +2652,16 @@
         ],
         "x-permissions": [
           "posts:update"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/content/{postType}/{id}/revisions": {
@@ -2652,7 +2862,16 @@
           {
             "appPassword": []
           }
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/content/{postType}/{id}/schedule-status": {
@@ -2869,7 +3088,16 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
       }
     },
     "/api/v1/content/{postType}/{id}/translations/link": {
@@ -2914,7 +3142,16 @@
         ],
         "x-permissions": [
           "posts:update"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/content/{postType}/{id}/unlock": {
@@ -2948,6 +3185,15 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
         }
       }
     },
@@ -2965,7 +3211,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       },
       "put": {
         "operationId": "put_api_v1_customizer_draft",
@@ -2981,6 +3238,17 @@
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
         },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3005,7 +3273,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       }
     },
     "/api/v1/customizer/publish": {
@@ -3022,7 +3301,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       }
     },
     "/api/v1/design/preview/{postType}": {
@@ -3159,7 +3449,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/downloads/{token}": {
@@ -3223,8 +3522,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -3275,6 +3574,15 @@
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
           }
         }
       }
@@ -3477,7 +3785,16 @@
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
         },
-        "summary": "Health check for load balancers and the updater: 200 or 503. Versions, uptime and job counts help an attacker pick a target, so only people who manage the site get the full report."
+        "summary": "Health check for load balancers and the updater: 200 or 503. Versions, uptime and job counts help an attacker pick a target, so only people who manage the site get the full report.",
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
       }
     },
     "/api/v1/marketplace/catalog": {
@@ -3516,8 +3833,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -3664,7 +3981,16 @@
           {
             "appPassword": []
           }
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/media": {
@@ -3807,8 +4133,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -3994,8 +4320,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -4011,7 +4337,22 @@
         ],
         "x-permissions": [
           "media:upload"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/media/{id}": {
@@ -4113,8 +4454,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -4177,7 +4518,22 @@
         ],
         "x-permissions": [
           "media:upload"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/media/{id}/usage": {
@@ -4252,8 +4608,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -4378,7 +4734,16 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
       }
     },
     "/api/v1/models/{model}": {
@@ -4404,7 +4769,16 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
       },
       "post": {
         "operationId": "post_api_v1_models_model",
@@ -4422,11 +4796,29 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
           }
         }
       }
@@ -4453,6 +4845,24 @@
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
           }
         }
       }
@@ -4488,7 +4898,16 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
       },
       "patch": {
         "operationId": "patch_api_v1_models_model_id",
@@ -4519,6 +4938,24 @@
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
           }
         }
       },
@@ -4552,6 +4989,24 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
         }
       },
       "delete": {
@@ -4584,7 +5039,16 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
       }
     },
     "/api/v1/payments/gateways/{plugin}/{id}/webhook": {
@@ -4619,7 +5083,16 @@
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
         },
-        "summary": "Plugin gateway → Mayo (TASKS R2.1). No cookies, no CSRF; the gateway's own webhook handler checks the provider's signature on the raw body. Only orders made through that gateway can change."
+        "summary": "Plugin gateway → Mayo (TASKS R2.1). No cookies, no CSRF; the gateway's own webhook handler checks the provider's signature on the raw body. Only orders made through that gateway can change.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/payments/orders": {
@@ -4636,7 +5109,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "payments:manage"
+        ]
       }
     },
     "/api/v1/payments/orders/{id}": {
@@ -4662,7 +5146,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "payments:manage"
+        ]
       }
     },
     "/api/v1/payments/orders/{id}/cancel-subscription": {
@@ -4688,7 +5183,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "payments:manage"
+        ]
       }
     },
     "/api/v1/payments/orders/{id}/refund": {
@@ -4714,6 +5220,26 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "payments:manage"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
         }
       }
     },
@@ -4731,7 +5257,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "payments:manage"
+        ]
       }
     },
     "/api/v1/payments/unmatched": {
@@ -4748,7 +5285,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "payments:manage"
+        ]
       }
     },
     "/api/v1/payments/unmatched/{paymentIntent}/dismiss": {
@@ -4774,7 +5322,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "payments:manage"
+        ]
       }
     },
     "/api/v1/payments/webhooks/razorpay": {
@@ -4792,7 +5351,16 @@
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
         },
-        "summary": "Razorpay → Mayo. No cookies, no CSRF; trust comes from the signature only."
+        "summary": "Razorpay → Mayo. No cookies, no CSRF; trust comes from the signature only.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/payments/webhooks/stripe": {
@@ -4811,17 +5379,15 @@
           }
         },
         "summary": "Stripe → Mayo. No cookies, no CSRF; trust comes from the signature only.",
-        "security": [
-          {
-            "sessionCookie": []
-          },
-          {
-            "appPassword": []
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
           }
-        ],
-        "x-permissions": [
-          "payments:manage"
-        ]
+        }
       }
     },
     "/api/v1/plugins": {
@@ -4963,8 +5529,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -4980,7 +5546,22 @@
         ],
         "x-permissions": [
           "plugins:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/plugins/{slug}": {
@@ -5163,7 +5744,16 @@
         ],
         "x-permissions": [
           "plugins:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/plugins/{slug}/toggle": {
@@ -5200,7 +5790,16 @@
         ],
         "x-permissions": [
           "plugins:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/redirects": {
@@ -5237,8 +5836,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -5321,7 +5920,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/redirects/not-found": {
@@ -5476,7 +6084,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       },
       "post": {
         "operationId": "post_api_v1_routes",
@@ -5485,11 +6104,31 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
           }
         }
       }
@@ -5508,7 +6147,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       }
     },
     "/api/v1/routes/table": {
@@ -5525,7 +6175,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       }
     },
     "/api/v1/routes/{id}": {
@@ -5551,6 +6212,26 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
         }
       },
       "delete": {
@@ -5575,7 +6256,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       }
     },
     "/api/v1/routes/{id}/plugin.zip": {
@@ -5601,7 +6293,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       }
     },
     "/api/v1/schema/fields/{fieldId}": {
@@ -5737,7 +6440,16 @@
         ],
         "x-permissions": [
           "schema:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/schema/models/{slug}": {
@@ -5809,7 +6521,16 @@
         ],
         "x-permissions": [
           "schema:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       },
       "delete": {
         "operationId": "delete_api_v1_schema_models_slug",
@@ -5918,8 +6639,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -6094,8 +6815,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -6219,7 +6940,16 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
       },
       "put": {
         "operationId": "put_api_v1_settings",
@@ -6245,7 +6975,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       },
       "patch": {
         "operationId": "patch_api_v1_settings",
@@ -6271,7 +7010,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/settings/export": {
@@ -6288,7 +7036,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       }
     },
     "/api/v1/settings/history": {
@@ -6305,7 +7064,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       }
     },
     "/api/v1/settings/history/{id}/revert": {
@@ -6331,7 +7101,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       }
     },
     "/api/v1/settings/import": {
@@ -6347,6 +7128,26 @@
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
           }
         }
       }
@@ -6391,7 +7192,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/settings/reset": {
@@ -6408,7 +7218,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       }
     },
     "/api/v1/settings/restart-required": {
@@ -6425,7 +7246,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       }
     },
     "/api/v1/settings/server": {
@@ -6442,7 +7274,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       }
     },
     "/api/v1/settings/server/{group}": {
@@ -6467,6 +7310,26 @@
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
           }
         }
       }
@@ -6494,7 +7357,18 @@
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
       }
     },
     "/api/v1/settings/telemetry": {
@@ -6548,7 +7422,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/setup/check-code": {
@@ -6620,11 +7503,26 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -6862,8 +7760,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -6956,8 +7854,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -6973,7 +7871,22 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/themes/{slug}": {
@@ -7047,7 +7960,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/themes/{slug}/build": {
@@ -7141,8 +8063,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -7158,7 +8080,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/themes/{slug}/files": {
@@ -7304,7 +8235,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/themes/{slug}/files/restore": {
@@ -7341,7 +8281,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/themes/{slug}/rebuild": {
@@ -7415,7 +8364,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/themes/{slug}/sample-content": {
@@ -7587,8 +8545,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -7604,7 +8562,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/tools/backups/{fileName}": {
@@ -7715,7 +8682,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/tools/broken-links": {
@@ -7771,7 +8747,16 @@
         ],
         "x-permissions": [
           "posts:edit-others"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/tools/broken-links/run": {
@@ -7998,7 +8983,22 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/tools/import-generic": {
@@ -8026,7 +9026,22 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/tools/import/status": {
@@ -8359,7 +9374,16 @@
         ],
         "x-permissions": [
           "settings:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/tools/site-health": {
@@ -8576,8 +9600,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -8614,8 +9638,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -8669,7 +9693,16 @@
         ],
         "x-permissions": [
           "users:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/users/privacy/export": {
@@ -8697,7 +9730,16 @@
         ],
         "x-permissions": [
           "users:manage"
-        ]
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/users/roles": {
@@ -8734,8 +9776,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -8962,8 +10004,8 @@
         ],
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."

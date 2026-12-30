@@ -207,9 +207,12 @@ export async function importWxrXml(
     }
     const title = extractTag(itemXml, 'title') || 'Untitled';
     const mayoStatus = postMeta(itemXml, '_mayo_status');
-    const status: MayoStatus = MAYO_STATUSES.has(mayoStatus)
+    const fileStatus: MayoStatus = MAYO_STATUSES.has(mayoStatus)
       ? (mayoStatus as MayoStatus)
       : WP_TO_MAYO_STATUS[extractTag(itemXml, 'wp:status')] ?? 'draft';
+    // Scheduled without a readable date would go live at once, so it waits as a draft.
+    const undated = !Number.isFinite(Date.parse(extractTag(itemXml, 'wp:post_date')));
+    const status: MayoStatus = fileStatus === 'scheduled' && undated ? 'draft' : fileStatus;
 
     const addressOf = (s: string) => (wpType === 'page' ? `/${s}` : `/${wpType}/${s}`);
     let slug = extractTag(itemXml, 'wp:post_name') || slugify(title);

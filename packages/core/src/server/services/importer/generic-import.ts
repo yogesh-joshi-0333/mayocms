@@ -99,7 +99,8 @@ function makePost(input: Partial<GenericPost> & { title: string }): GenericPost 
     slug: slugifyText(input.slug || title) || `imported-${randomUUID().slice(0, 8)}`,
     excerpt: input.excerpt?.trim() ? input.excerpt.trim().slice(0, 5000) : null,
     contentBlocks: input.contentBlocks ?? [],
-    status: input.status ?? 'draft',
+    // Scheduled without a date would go live at once, so it waits as a draft.
+    status: input.status === 'scheduled' && !input.publishedAt ? 'draft' : input.status ?? 'draft',
     visibility: input.visibility ?? 'public',
     publishedAt: input.publishedAt ?? null,
     tags: input.tags ?? [],
@@ -511,7 +512,7 @@ export async function importGenericPosts(
     return id;
   };
 
-  const seen = new Set<string>();
+  const seen = new Map<string, string>();
   let done = 0;
   for (const post of posts) {
     try {
@@ -524,11 +525,15 @@ export async function importGenericPosts(
         report.errors.push({ item: post.title, error: `There is no post type "${post.postTypeSlug}" on this site.` });
         continue;
       }
-      const key = `${post.postTypeSlug}/${post.slug}`;
-      const existing = seen.has(key) || await execGet(db.select({ id: postsTable.id }).from(postsTable)
+      // Another post of this file took the address: number this one the same way on every run, so a repeat run still finds it.
+      const keyOf = () => `${post.postTypeSlug}/${post.slug}`;
+      const wanted = post.slug;
+      for (let n = 2; seen.has(keyOf()) && seen.get(keyOf()) !== post.title; n++) post.slug = `${wanted}-${n}`;
+      const repeated = seen.has(keyOf());
+      seen.set(keyOf(), post.title);
+      const existing = repeated || await execGet(db.select({ id: postsTable.id }).from(postsTable)
         .where(and(eq(postsTable.postTypeSlug, post.postTypeSlug), eq(postsTable.slug, post.slug))));
       if (existing) { report.skippedDuplicates += 1; continue; }
-      seen.add(key);
       const check = validateContentBlocks(post.contentBlocks);
       if (!check.valid) {
         report.errors.push({ item: post.title, error: check.message });

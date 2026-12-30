@@ -114,6 +114,7 @@ describe('editing and managing never loses work', () => {
     expect((await patch(post.id, { status: 'scheduled', publishedAt: 'soon' })).status).toBe(400);
     expect((await patch(post.id, { status: 'scheduled', publishedAt: '2099-01-01T10:00:00+05:30' })).status).toBe(200);
     expect((await read(post.id)).post!.publishedAt).toBe('2099-01-01T04:30:00.000Z');
+    expect((await send('owner', 'POST', '/api/v1/content/post', { title: 'No date', status: 'scheduled' })).status).toBe(400);
     expect((await send('owner', 'POST', '/wp-json/wp/v2/posts', { title: 'No date', status: 'future' })).status).toBe(400);
     expect((await send('owner', 'POST', '/api/v1/ai/tools/create_post', { title: 'No date', status: 'scheduled' })).status).toBe(400);
   });

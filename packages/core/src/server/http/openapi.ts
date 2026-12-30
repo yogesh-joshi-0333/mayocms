@@ -88,6 +88,16 @@ function summaryAbove(src: string, index: number): string | undefined {
   return text || undefined;
 }
 
+/** The permission names a piece of source asks for. */
+function permissionsIn(src: string): string[] {
+  return [
+    ...[...src.matchAll(/requirePermission\(\s*['"]([^'"]+)['"]/g)].map((x) => x[1] as string),
+    ...[...src.matchAll(/requireAnyPermission\(\s*\[([^\]]+)\]/g)].flatMap((x) =>
+      [...(x[1] as string).matchAll(/['"]([^'"]+)['"]/g)].map((y) => y[1] as string)
+    ),
+  ];
+}
+
 export function buildOpenApi(serverDir: string = join(HERE, '..')): OpenApiDoc {
   const paths: OpenApiDoc['paths'] = {};
   const tags = new Set<string>();
@@ -98,38 +108,48 @@ export function buildOpenApi(serverDir: string = join(HERE, '..')): OpenApiDoc {
     const prefix = ROUTE_MOUNTS[file];
     const tag = prefix === '' ? 'system' : prefix.slice(1);
     const hits = [...src.matchAll(ROUTE_RE)];
+    // Guards for every route below them, and lists of guards kept under a name (`const superAdminOnly = [...]`).
+    const shared = [...src.matchAll(/\brouter\.use\((.*)/g)];
+    const named = [...src.matchAll(/\bconst (\w+) = (\[requirePermission\(.*)/g)];
     hits.forEach((m, i) => {
       const method = m[1];
       const rawPath = m[3];
       const end = hits[i + 1]?.index ?? src.length;
-      const block = src.slice(m.index as number, end);
+      const own = src.slice(m.index as number, end).split(/\brouter\.use\(/)[0] as string;
+      const block = [
+        own,
+        ...shared.filter((u) => u.index < (m.index as number)).map((u) => u[1]),
+        ...named.filter((n) => new RegExp(`\\b${n[1]}\\b`).test(own)).map((n) => n[2]),
+      ].join('\n');
       const path = toOpenApiPath(prefix, rawPath);
-      const perm = [
-        ...[...block.matchAll(/requirePermission\(\s*['"]([^'"]+)['"]/g)].map((x) => x[1]),
-        ...[...block.matchAll(/requireAnyPermission\(\s*\[([^\]]+)\]/g)].flatMap((x) =>
-          [...(x[1] as string).matchAll(/['"]([^'"]+)['"]/g)].map((y) => y[1])
-        ),
-      ];
+      const perm = permissionsIn(block);
       const needsAuth = perm.length > 0 || /\brequireAuth\b|\brequireRole\b/.test(block);
       const body = block.match(/(\w+Schema)\.(?:safeParse|parse)\(\s*req\.body/);
+      const upload = /\breq\.file\b/.test(own);
+      const creates = /\bstatus\(201\)|\bsendOk\([^;]*, 201\)/.test(own);
+      const answersOk = !creates || /\bstatus\(200\)/.test(own);
       const query = block.match(/(\w+Schema)\.(?:safeParse|parse)\(\s*req\.query/);
       const op: Record<string, unknown> = {
         operationId: `${method}_${path.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '')}`,
         tags: [tag],
         parameters: [...paramsOf(path)],
         responses: {
-          '200': { description: 'Success. Body is `{ success: true, data, meta }`.' },
+          ...(answersOk ? { '200': { description: 'Success. Body is `{ success: true, data, meta }`.' } } : {}),
+          ...(creates ? { '201': { description: 'Created. Body is `{ success: true, data, meta }`.' } } : {}),
           default: { description: 'Error. Body is `{ success: false, error: { code, message } }`.' },
         },
       };
       const summary = summaryAbove(src, m.index as number);
       if (summary) op.summary = summary;
       if (needsAuth) op.security = [{ sessionCookie: [] }, { appPassword: [] }];
+      else if (/\boptionalAuth\(/.test(block)) op.security = [{}, { sessionCookie: [] }, { appPassword: [] }];
       if (perm.length) op['x-permissions'] = [...new Set(perm)];
-      if (body) {
+      if (upload) {
+        op.requestBody = { content: { 'multipart/form-data': { schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } } } } };
+      } else if (body || method === 'put' || method === 'patch' || (method !== 'get' && /\breq\.body\b/.test(own))) {
         op.requestBody = { content: { 'application/json': { schema: { type: 'object' } } } };
-        op['x-request-schema'] = body[1];
       }
+      if (body) op['x-request-schema'] = body[1];
       if (query) op['x-query-schema'] = query[1];
       tags.add(tag);
       (paths[path] ??= {})[method] = op;
@@ -181,7 +201,7 @@ export function renderApiExplorer(doc: OpenApiDoc): string {
       const tag = ((op.tags as string[] | undefined)?.[0]) ?? 'other';
       const perms = (op['x-permissions'] as string[] | undefined)?.join(', ');
       const bits = [
-        op.security ? '<span class="b">auth</span>' : '<span class="b o">public</span>',
+        (op.security as object[] | undefined)?.every((s) => Object.keys(s).length > 0) ? '<span class="b">auth</span>' : '<span class="b o">public</span>',
         perms ? `<span class="b">${esc(perms)}</span>` : '',
         op['x-request-schema'] ? `<span class="b">body: ${esc(op['x-request-schema'])}</span>` : '',
       ].join(' ');

@@ -11,6 +11,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Model single reads with an unknown or deeper-than-one-level `?include=` (only `include=related` exists) now answer 422 with `error.details` instead of ignoring it
 - Model list requests with more than 10 filters (or more than 100 values in one `in`/`nin` list) now answer 400 instead of running
 - Settings validation now answers 422 (was 400) with `error.details` naming the field: `PUT`/`PATCH /api/v1/settings`, `PUT /api/v1/settings/locales`, `PUT /api/v1/settings/telemetry` and server-settings saves. API clients that check for 400 on these routes must check for 422 instead
+- `POST /api/v1/content/:postType` with status `scheduled` and no `publishedAt` answers 400, as updates already did; before, the post went live at once. Imported scheduled posts without a date come in as drafts
 
 ### Added
 - API writes can be retried safely: a signed-in `POST`/`PUT`/`PATCH`/`DELETE` with an `Idempotency-Key` header stores its first answer for 24 hours (scoped to that user and application password; the key itself is only kept hashed), and a retry with the same key and request replays it with `Idempotency-Replayed: true` instead of writing twice. The same key with a different request answers 422 `IDEMPOTENCY_KEY_REUSED`, a copy still running answers 409 `IDEMPOTENCY_IN_PROGRESS`, and a malformed key answers 400. Anonymous requests, sign-in/setup, payment webhooks and uploads are never stored, and neither is an answer marked `Cache-Control: no-store` (such as a shown-once webhook secret, an invite link, or a privacy export), so those bodies never reach the database
@@ -57,6 +58,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Background jobs: with several workers on MySQL or MariaDB, a worker that loses a job to another one takes the next job instead of stopping early
 - Admin: the Sign Out button is no longer cut off on a phone
 - Forms of signed-in visitors and the cookie notice were refused with 403 (`Referrer-Policy` is now `same-origin`)
+- CSV, JSON, Markdown, feed and Ghost import: two different posts of a file whose addresses end up alike (`Hello!` and `Hello?`) are both imported; before, the second one was skipped
+- OpenAPI description: 27 operations that need a sign-in were listed as public and one public webhook as signed in; optional sign-in, `201` answers, file uploads and request bodies are now described too. A test calls every operation and compares
 
 ## [0.1.0] - 2026-12-13
 
