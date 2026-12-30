@@ -9,6 +9,7 @@ import { eq } from 'drizzle-orm';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
 import { execAll, execGet } from '../../src/server/db/async-adapter.js';
+import { setMailTransport, type MailMessage } from '../../src/server/services/email/mailer.js';
 
 describe('TASK-104: Visual Setup Wizard REST API', () => {
   let server: Server;
@@ -139,6 +140,45 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
     }
   });
 
+  it('sends a setup test email only through the configured mail server, never a supplied one', async () => {
+    const sent: MailMessage[] = [];
+    setMailTransport(async (msg) => { sent.push(msg); return { sent: true }; });
+    try {
+      const res = await fetch(`${baseUrl}/api/v1/setup/test-mail`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        // A supplied host/password must be ignored, not used (open-relay guard).
+        body: JSON.stringify({ adminEmail: 'admin@acme.test', smtpHost: 'evil.example', smtpPass: 'x' }),
+      });
+      expect(res.status).toBe(200);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.to).toBe('admin@acme.test');
+      expect(sent[0]?.subject).toContain('Test email');
+    } finally {
+      setMailTransport(null);
+    }
+    const bad = await fetch(`${baseUrl}/api/v1/setup/test-mail`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminEmail: 'not-an-email' }),
+    });
+    expect(bad.status).toBe(400);
+    // No mail server configured on this test site: plain guidance, no send.
+    const prevHost = process.env.SMTP_HOST;
+    delete process.env.SMTP_HOST;
+    try {
+      const none = await fetch(`${baseUrl}/api/v1/setup/test-mail`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminEmail: 'admin@acme.test' }),
+      });
+      expect(none.status).toBe(400);
+      const body = (await none.json()) as { error: { code: string; message: string } };
+      expect(body.error.code).toBe('EMAIL_NOT_CONFIGURED');
+      expect(body.error.message).toContain('Settings -> Email');
+    } finally {
+      if (prevHost !== undefined) process.env.SMTP_HOST = prevHost;
+    }
+  });
+
   it('completes installation, seeds Argon2id super-admin, writes installed.lock, and locks setup', async () => {
     const res = await fetch(`${baseUrl}/api/v1/setup/install`, {
       method: 'POST',
@@ -216,6 +256,11 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
       body: JSON.stringify({ databaseType: 'sqlite' }),
     });
     expect(lockedTestDb.status).toBe(403);
+    const lockedTestMail = await fetch(`${baseUrl}/api/v1/setup/test-mail`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminEmail: 'admin@acme.test' }),
+    });
+    expect(lockedTestMail.status).toBe(403);
   });
 });
 

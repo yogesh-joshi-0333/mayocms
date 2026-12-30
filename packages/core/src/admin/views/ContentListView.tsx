@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Edit3, Eye, FileText, Loader2, Plus, RotateC
 import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../types';
 import { confirmDialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
+import { ContentCalendar, type CalendarItem } from './ContentCalendar';
 
 interface ContentListViewProps {
   postType: CustomPostType;
@@ -178,6 +179,25 @@ export function ContentListView({
   const [bulkAction, setBulkAction] = useState<string>('');
   const [bulkResult, setBulkResult] = useState<string | null>(null);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
+  // Editorial calendar (task 70): scheduled items on a month grid.
+  const [view, setView] = useState<'list' | 'calendar'>('list');
+  const [calendarItems, setCalendarItems] = useState<CalendarItem[] | null>(null);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (view !== 'calendar') return;
+    let stopped = false;
+    setCalendarError(null);
+    void fetch(`/api/v1/content/${postType.slug}?status=scheduled&limit=100&summary=1&sort=publishedAt&order=asc`)
+      .then(async (res) => {
+        const json = (await res.json().catch(() => null)) as { data?: { items: CalendarItem[] } } | null;
+        if (stopped) return;
+        if (!res.ok || !json?.data) throw new Error('load failed');
+        setCalendarItems(json.data.items);
+      })
+      .catch(() => { if (!stopped) setCalendarError('The calendar could not be loaded. Check your connection and try again.'); });
+    return () => { stopped = true; };
+  }, [view, postType.slug]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -370,6 +390,14 @@ export function ContentListView({
           <option value="archived">Archived</option>
           <option value="trash">Trash</option>
         </select>
+        <div className="flex rounded border border-slate-800 overflow-hidden" role="group" aria-label="List or calendar">
+          {(['list', 'calendar'] as const).map((v) => (
+            <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}
+              className={`px-3.5 py-2 text-sm capitalize ${view === v ? 'bg-slate-100 text-slate-900 font-semibold' : 'bg-slate-900 text-slate-200 hover:bg-slate-800'}`}>
+              {v}
+            </button>
+          ))}
+        </div>
         <select
           aria-label="Sort content"
           value={sort}
@@ -428,7 +456,22 @@ export function ContentListView({
         </div>
       )}
 
-      {state === 'loading' ? (
+      {view === 'calendar' ? (
+        calendarError ? (
+          <div role="alert" className="p-3.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm">{calendarError}</div>
+        ) : calendarItems === null ? (
+          <div className="flex items-center justify-center py-12 text-slate-400">
+            <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading calendar...
+          </div>
+        ) : (
+          <>
+            <ContentCalendar items={calendarItems} timezone={settings.timezone} onEditItem={onEditItem} />
+            {calendarItems.length >= 100 && (
+              <p className="text-xs text-slate-500">Showing the first 100 scheduled items. Use the Scheduled filter in list view for the rest.</p>
+            )}
+          </>
+        )
+      ) : state === 'loading' ? (
         <div className="flex items-center justify-center py-12 text-slate-400">
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading {postType.pluralName.toLowerCase()}...
         </div>

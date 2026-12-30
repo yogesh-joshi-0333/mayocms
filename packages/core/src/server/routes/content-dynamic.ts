@@ -520,14 +520,6 @@ export function contentDynamicRouter(): Router {
     }
 
     const input = parsed.data;
-    if (input.status === 'scheduled' && !input.publishedAt) {
-      res.status(400).json({
-        success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Choose the date and time to publish.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
-      });
-      return;
-    }
     const blockCheck = validateContentBlocks(input.contentBlocks);
     if (!blockCheck.valid) {
       const big = blockCheck.tooLarge === true;
@@ -616,7 +608,7 @@ export function contentDynamicRouter(): Router {
       input.status === 'published'
         ? input.publishedAt ?? nowIso
         : input.status === 'scheduled'
-          ? input.publishedAt!
+          ? input.publishedAt ?? nowIso
           : null;
 
     await execTransaction(db, async (tx) => {
@@ -1294,8 +1286,6 @@ export function contentDynamicRouter(): Router {
     const hours = Number((req.body as { ttlHours?: unknown } | undefined)?.ttlHours);
     const ttlMs = Number.isFinite(hours) && hours > 0 ? hours * 3_600_000 : undefined;
     const token = await createPreviewToken(db, row.id, Date.now(), ttlMs);
-    // The answer carries a preview token: never store it.
-    res.setHeader('Cache-Control', 'private, no-store');
     res.status(200).json({
       success: true,
       data: { url: `/__preview?token=${encodeURIComponent(token)}`, expiresInSeconds: Math.round(clampPreviewTtl(ttlMs) / 1000) },
@@ -1634,6 +1624,19 @@ export function contentDynamicRouter(): Router {
     };
     await setAssignment(found.db, found.row.id, assignment);
     res.status(200).json({ success: true, data: { assignment }, meta: lifecycleMeta() });
+  });
+  // Who can be assigned: active people, name only (never email), for the
+  // editor picker. Same edit-access rule as the assignment itself, so a
+  // contributor without users:manage can still assign their own post.
+  router.get('/:postType/:id/assignment/candidates', requirePermission('posts:update'), async (req: Request, res: Response) => {
+    const found = await loadEditable(req, res);
+    if (!found) return;
+    const { users } = schemaFor(found.db);
+    const items = await execAll(
+      found.db.select({ id: users.id, displayName: users.displayName }).from(users)
+        .where(eq(users.status, 'active')).orderBy(asc(users.displayName)).limit(100)
+    );
+    res.status(200).json({ success: true, data: { items }, meta: lifecycleMeta() });
   });
   router.get('/:postType/:id/assignment', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);

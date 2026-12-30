@@ -1,13 +1,26 @@
-import { UserCog } from 'lucide-react';
+import { useState } from 'react';
+import { Loader2, Mail, UserCog } from 'lucide-react';
 import type { SetupFormData } from './types';
 
 interface StepAdminUserProps {
   formData: SetupFormData;
   onChange: (patch: Partial<SetupFormData>) => void;
   errors: Record<string, string>;
+  /** Sends a test email to the admin address; resolves with what to tell the person. */
+  onTestMail?: () => Promise<string>;
 }
 
-export function StepAdminUser({ formData, onChange, errors }: StepAdminUserProps) {
+export function StepAdminUser({ formData, onChange, errors, onTestMail }: StepAdminUserProps) {
+  const [mailState, setMailState] = useState<{ busy: boolean; message: string | null }>({ busy: false, message: null });
+  const testMail = async () => {
+    if (!onTestMail) return;
+    setMailState({ busy: true, message: null });
+    try {
+      setMailState({ busy: false, message: await onTestMail() });
+    } catch {
+      setMailState({ busy: false, message: 'The test email could not be sent. You can set up email after installing, in Settings -> Email.' });
+    }
+  };
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2 text-slate-200">
@@ -51,6 +64,23 @@ export function StepAdminUser({ formData, onChange, errors }: StepAdminUserProps
             className="w-full px-3.5 py-2.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           {errors.adminEmail && <p className="text-xs text-red-400 mt-1">{errors.adminEmail}</p>}
+          {onTestMail && (
+            <div className="mt-2 space-y-1.5">
+              <button
+                type="button"
+                disabled={mailState.busy || !formData.adminEmail.trim()}
+                onClick={() => void testMail()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+              >
+                {mailState.busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Mail className="w-3.5 h-3.5" aria-hidden="true" />}
+                Send a test email
+              </button>
+              <p className="text-xs text-slate-500">
+                Optional. Uses the mail server already set up on this server; if there is none, set up email after installing in Settings -&gt; Email.
+              </p>
+              {mailState.message && <p role="status" className="text-xs text-slate-300">{mailState.message}</p>}
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
