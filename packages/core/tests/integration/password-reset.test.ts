@@ -221,4 +221,25 @@ describe('C15: password reset by email', () => {
     const left = await execAll(db.select().from(applicationPasswords).where(eq(applicationPasswords.userId, admin.id)));
     expect(left).toHaveLength(0);
   });
+
+  it('two parallel confirms with one link: exactly one wins and only its password works', async () => {
+    const { db } = getDatabase(dbPath);
+    outbox.length = 0;
+    await requestPasswordReset(db, 'admin', { siteUrl: baseUrl });
+    const token = tokenFrom(outbox[0]!);
+    const results = await Promise.allSettled([
+      confirmPasswordReset(db, token, 'RaceAlpha123!'),
+      confirmPasswordReset(db, token, 'RaceBravo123!'),
+    ]);
+    const won = results.filter((r) => r.status === 'fulfilled');
+    const lost = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(won).toHaveLength(1);
+    expect(lost).toHaveLength(1);
+    expect((lost[0]!.reason as { code?: string }).code).toBe('INVALID_RESET_TOKEN');
+    const winner = results[0]!.status === 'fulfilled' ? 'RaceAlpha123!' : 'RaceBravo123!';
+    const loser = winner === 'RaceAlpha123!' ? 'RaceBravo123!' : 'RaceAlpha123!';
+    resetRateLimiters();
+    expect((await login(winner)).status).toBe(200);
+    expect((await login(loser)).status).toBe(401);
+  });
 });
