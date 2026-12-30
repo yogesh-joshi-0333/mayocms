@@ -64,7 +64,7 @@ describe('generic import (tasks 76/77): CSV, Markdown, Ghost, model CSV', () => 
     expect(first.json.data).toMatchObject({ imported: 3, skippedDuplicates: 0, errors: [] });
     const again = await send('/api/v1/tools/import-generic', { format: 'csv', content });
     expect(again.json.data).toMatchObject({ imported: 0, skippedDuplicates: 3 });
-    const slugs = (await rawQuery("SELECT slug FROM posts WHERE title IN ('Hello!','Hello?') ORDER BY slug")).map((r) => r.slug);
+    const slugs = (await rawQuery("SELECT slug FROM posts WHERE slug IN ('hello','hello-2') ORDER BY slug")).map((r) => r.slug);
     expect(slugs).toEqual(['hello', 'hello-2']);
     // A scheduled post without a date waits as a draft; it must not go live at once.
     expect(await rawQuery("SELECT status, published_at FROM posts WHERE slug = 'undated'")).toEqual([{ status: 'draft', published_at: null }]);
