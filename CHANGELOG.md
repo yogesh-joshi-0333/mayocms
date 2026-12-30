@@ -40,6 +40,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - **Razorpay** as a second payment gateway (hosted Payment Links, signed webhooks, refunds); plugins use the same `ctx.payments` API
 
 ### Fixed
+- AI tools `list_routes` and `get_audit_events` are now listed (REST, CLI `ai:tools`, Admin → AI) as needing `settings:manage`, the permission they already required; they were shown as open to any signed-in user. Access is unchanged
 - Erasing a person also takes their name out of editorial assignments, review comments and edit locks; the personal-data export lists their assignments and review comments
 - Public pages no longer read every stored autosave to find the site languages
 - The JSON export leaves out autosaves, edit locks, assignments and review comments, and plugins cannot read them as options
