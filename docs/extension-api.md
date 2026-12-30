@@ -28,7 +28,7 @@ my-plugin/
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `slug` | string `^[a-z0-9-]+$` | ✅ | Unique id; also the API mount prefix (`/api/v1/<slug>`) |
+| `slug` | string `^[a-z0-9-]+$` | ✅ | Unique id; also the API mount prefix (`/api/v1/<slug>`). A core API path (`auth`, `users`, `settings`, `plugins`, `media`, …) cannot be used: install and activation answer `RESERVED_PLUGIN_SLUG` |
 | `name` | string | ✅ | Display name |
 | `version` | string | ✅ | Semver recommended (used by marketplace update checks) |
 | `description` | string | | |

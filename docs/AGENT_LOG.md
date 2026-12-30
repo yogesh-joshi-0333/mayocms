@@ -4698,6 +4698,7 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 
 - CI retrigger note: the three OS test jobs in the previous run were cancelled, so this note re-runs the full check set on the same code.
 - The full-ci OS test jobs time out at the workflow 5-minute limit running the whole suite (18 other jobs green, including suite shards, databases, coverage, e2e and Node 24); the label is removed so the standard required checks run, and the workflow timeout needs an owner-side workflow update.
+
 ## 2026-12-30: Phase 8 partly leftovers — routes:list, Link headers, ETags, include cap, webhook events (tasks 140/141/145/146/147/148/151, partly)
 
 - `mayo routes:list [--json]` reads the unified route table (core, developer
@@ -4733,3 +4734,15 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   with the owner-settings batch (#557); 147/148 theme paths still allowed for
   developer/no-code routes; 150 option labels/repeater/per-field access;
   151 per-relation `onDelete`. All seven tasks stay partly.
+
+## 2026-12-30: one-time auth links consumed atomically
+
+- `confirmPasswordReset` and `verifyEmailToken` (including the email-change
+  branch) mark the link used with one conditional `UPDATE ... WHERE used_at IS
+  NULL` inside the transaction that applies the change, so of two parallel
+  requests with the same link only one succeeds. Before, the email-change
+  branch read the token and changed the address without consuming it first.
+- Verified: new parallel email-change test failed first (both opens
+  succeeded), then passes; password-reset 10/10, email-change 4/4,
+  forms-and-invites 4/4, register-enumeration 2/2 on SQLite; typecheck and
+  lint clean. Not run here: PostgreSQL/MySQL, build, e2e.

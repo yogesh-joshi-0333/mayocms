@@ -13,7 +13,7 @@ import { and, eq, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
 import { applicationPasswords, passwordResetTokens, sessions, users } from '../../db/schema.js';
-import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
+import { execAll, execGet, execRun, execTransaction, execUpdateReturning } from '../../db/async-adapter.js';
 import { AuthError } from './auth-service.js';
 import { hashPassword } from './password.js';
 import { sendMail } from '../email/mailer.js';
@@ -156,14 +156,23 @@ export async function confirmPasswordReset(
   const before = await execGet(db.select({ status: users.status }).from(users).where(eq(users.id, row.userId)));
   let endedAppPasswords = 0;
   await execTransaction(db, async (tx) => {
-    // Re-check inside the (serialised) transaction so a token can't be used twice in parallel.
-    const fresh = await execGet(tx.select().from(passwordResetTokens).where(eq(passwordResetTokens.id, row.id)));
-    if (!fresh || fresh.usedAt) {
+    // Consume the token with one conditional UPDATE: of two parallel requests only one matches
+    // `used_at IS NULL` (a read-then-write check can let both through under READ COMMITTED).
+    const usedAt = now.toISOString();
+    const consumed = await execUpdateReturning(
+      tx
+        .update(passwordResetTokens)
+        .set({ usedAt })
+        .where(and(eq(passwordResetTokens.id, row.id), isNull(passwordResetTokens.usedAt))),
+      () =>
+        tx
+          .select({ id: passwordResetTokens.id })
+          .from(passwordResetTokens)
+          .where(and(eq(passwordResetTokens.id, row.id), eq(passwordResetTokens.usedAt, usedAt)))
+    );
+    if (!consumed) {
       throw new AuthError('INVALID_RESET_TOKEN', 'This password reset link is invalid or has expired.', 400);
     }
-    await execRun(
-      tx.update(passwordResetTokens).set({ usedAt: now.toISOString() }).where(eq(passwordResetTokens.id, row.id))
-    );
     await execRun(
       tx.update(users).set({ passwordHash, updatedAt: now.toISOString() }).where(eq(users.id, row.userId))
     );
@@ -223,17 +232,41 @@ export async function sendEmailVerification(
 
 /** Sets the address and drops links that were mailed to the old one. The caller has checked who is asking. */
 export async function changeEmail(db: MayoDB, userId: string, newEmail: string, now: Date = new Date()): Promise<void> {
+  await applyEmailChange(db, userId, newEmail, now);
+}
+
+/** Consumes the given link first (one conditional UPDATE), so of two parallel opens only one changes the address. */
+async function applyEmailChange(db: MayoDB, userId: string, newEmail: string, now: Date, consumeTokenId?: string): Promise<void> {
   const email = newEmail.toLowerCase();
   const user = await execGet(db.select().from(users).where(eq(users.id, userId)));
-  if (!user || user.email === email) return;
+  if (!user) return;
+  if (!consumeTokenId && user.email === email) return;
   await execTransaction(db, async (tx) => {
+    if (consumeTokenId && !(await consumeToken(tx, consumeTokenId, now))) {
+      throw new AuthError('INVALID_VERIFICATION_TOKEN', 'This verification link is invalid or has expired.', 400);
+    }
+    if (user.email === email) return;
     if (await execGet(tx.select({ id: users.id }).from(users).where(and(eq(users.email, email), ne(users.id, userId))))) {
       throw new AuthError('EMAIL_TAKEN', 'Another account already uses this email address.', 409);
     }
     await execRun(tx.update(users).set({ email, updatedAt: now.toISOString() }).where(eq(users.id, userId)));
     await execRun(tx.delete(passwordResetTokens).where(and(eq(passwordResetTokens.userId, userId), isNull(passwordResetTokens.usedAt))));
   });
-  notifyCredentialChange(user, 'email');
+  if (user.email !== email) notifyCredentialChange(user, 'email');
+}
+
+/** Marks a token used only if it is still unused; true when this call won. */
+async function consumeToken(tx: MayoDB, id: string, now: Date): Promise<boolean> {
+  const usedAt = now.toISOString();
+  const consumed = await execUpdateReturning(
+    tx.update(passwordResetTokens).set({ usedAt }).where(and(eq(passwordResetTokens.id, id), isNull(passwordResetTokens.usedAt))),
+    () =>
+      tx
+        .select({ id: passwordResetTokens.id })
+        .from(passwordResetTokens)
+        .where(and(eq(passwordResetTokens.id, id), eq(passwordResetTokens.usedAt, usedAt)))
+  );
+  return Boolean(consumed);
 }
 
 /** Mails a link to the new address; the account changes only when it is opened. The token carries the address, its hash protects both. */
@@ -292,18 +325,26 @@ export async function verifyEmailToken(
   const encodedEmail = token.split('.')[1];
   if (encodedEmail) {
     const newEmail = Buffer.from(encodedEmail, 'base64url').toString();
-    await changeEmail(db, row.userId, newEmail, now); // also removes this token
+    await applyEmailChange(db, row.userId, newEmail, now, row.id); // consumes this link atomically
     return { userId: row.userId, newEmail };
   }
 
   await execTransaction(db, async (tx) => {
-    const fresh = await execGet(tx.select().from(passwordResetTokens).where(eq(passwordResetTokens.id, row.id)));
-    if (!fresh || fresh.usedAt) {
+    const usedAt = now.toISOString();
+    const consumed = await execUpdateReturning(
+      tx
+        .update(passwordResetTokens)
+        .set({ usedAt })
+        .where(and(eq(passwordResetTokens.id, row.id), isNull(passwordResetTokens.usedAt))),
+      () =>
+        tx
+          .select({ id: passwordResetTokens.id })
+          .from(passwordResetTokens)
+          .where(and(eq(passwordResetTokens.id, row.id), eq(passwordResetTokens.usedAt, usedAt)))
+    );
+    if (!consumed) {
       throw new AuthError('INVALID_VERIFICATION_TOKEN', 'This verification link is invalid or has expired.', 400);
     }
-    await execRun(
-      tx.update(passwordResetTokens).set({ usedAt: now.toISOString() }).where(eq(passwordResetTokens.id, row.id))
-    );
     await execRun(
       tx.update(users).set({ status: 'active', updatedAt: now.toISOString() }).where(and(eq(users.id, row.userId), eq(users.status, 'pending')))
     );

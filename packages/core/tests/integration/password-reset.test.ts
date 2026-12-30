@@ -8,7 +8,7 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { setMailTransport, type MailMessage } from '../../src/server/services/email/mailer.js';
-import { confirmPasswordReset, requestPasswordReset } from '../../src/server/services/auth/password-reset.js';
+import { confirmPasswordReset, requestEmailChange, requestPasswordReset, verifyEmailToken } from '../../src/server/services/auth/password-reset.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { pluginEngine } from '../../src/server/services/plugins/plugin-engine.js';
 import { eq } from 'drizzle-orm';
@@ -220,5 +220,45 @@ describe('C15: password reset by email', () => {
     expect(body.data.message).toMatch(/passkeys/i);
     const left = await execAll(db.select().from(applicationPasswords).where(eq(applicationPasswords.userId, admin.id)));
     expect(left).toHaveLength(0);
+  });
+
+  it('two parallel confirms with one link: exactly one wins and only its password works', async () => {
+    const { db } = getDatabase(dbPath);
+    outbox.length = 0;
+    await requestPasswordReset(db, 'admin', { siteUrl: baseUrl });
+    const token = tokenFrom(outbox[0]!);
+    const results = await Promise.allSettled([
+      confirmPasswordReset(db, token, 'RaceAlpha123!'),
+      confirmPasswordReset(db, token, 'RaceBravo123!'),
+    ]);
+    const won = results.filter((r) => r.status === 'fulfilled');
+    const lost = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(won).toHaveLength(1);
+    expect(lost).toHaveLength(1);
+    expect((lost[0]!.reason as { code?: string }).code).toBe('INVALID_RESET_TOKEN');
+    const winner = results[0]!.status === 'fulfilled' ? 'RaceAlpha123!' : 'RaceBravo123!';
+    const loser = winner === 'RaceAlpha123!' ? 'RaceBravo123!' : 'RaceAlpha123!';
+    resetRateLimiters();
+    expect((await login(winner)).status).toBe(200);
+    expect((await login(loser)).status).toBe(401);
+  });
+  it('two parallel opens of one email-change link: exactly one wins', async () => {
+    const { db } = getDatabase(dbPath);
+    const admin = (await execAll(db.select().from(users).where(eq(users.username, 'admin'))))[0]!;
+    outbox.length = 0;
+    await requestEmailChange(db, { id: admin.id, displayName: admin.displayName }, 'race-new@example.com', {
+      siteUrl: baseUrl,
+      siteName: 'Reset Site',
+    });
+    const token = tokenFrom(outbox[0]!);
+    const results = await Promise.allSettled([verifyEmailToken(db, token), verifyEmailToken(db, token)]);
+    const won = results.filter((r) => r.status === 'fulfilled');
+    const lost = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(won).toHaveLength(1);
+    expect(lost).toHaveLength(1);
+    expect((lost[0]!.reason as { code?: string }).code).toBe('INVALID_VERIFICATION_TOKEN');
+    const after = (await execAll(db.select({ email: users.email }).from(users).where(eq(users.id, admin.id))))[0]!;
+    expect(after.email).toBe('race-new@example.com');
+    await expect(verifyEmailToken(db, token)).rejects.toMatchObject({ code: 'INVALID_VERIFICATION_TOKEN' });
   });
 });
