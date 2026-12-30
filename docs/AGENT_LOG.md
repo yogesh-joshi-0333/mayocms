@@ -5006,3 +5006,26 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   MySQL and a real-browser check not run here.
 - Still open: autosave offer UI (57), review-comments UI (70), calendar
   beyond scheduled items (assignment due dates have no list endpoint).
+
+## 2026-12-30 — Release notes: changelog gaps for the next version filled
+
+- `CHANGELOG.md` `[Unreleased]` now covers the merged core work that had
+  no entry: broken links, jobs endpoints, webhooks v2, media library v2,
+  privacy export/erasure, redirects 307/308/410 + 404 log, structured
+  data/signed downloads, content lifecycle, generic import, owner
+  settings (embeds, webhook auto-disable after 10, AI budget, sanitized
+  SVG), editor/phone/S3-presigned/CLI, sample-import and author-archive
+  fixes, media replace addresses, setup/Docker re-run safety, and the
+  extension-API surface. Final behaviour only where a later change
+  replaced an earlier one (SVG, webhook default, feeds).
+- Breaking/Changed/Security/Upgrade-notes sections added: list paging
+  and 400 filter validation, hierarchy/reference 422s, plugin key
+  charset, theme semver on upload; media safety and deep-nesting
+  rejection; broken-link checker address guards; migrations 0026-0031,
+  trash/embeds/webhook/AI-limit defaults, new env vars.
+- Wording checked against the code: the content list keeps sorting and
+  filters in the address (no saved views), ETags cover more than
+  settings/single-post, and a malformed stored expiry fails closed.
+- `docs/release-notes-next.md` expanded to match (same defaults and
+  known limits). No version bump, tag or publish: the version is still
+  0.1.0 and the first scripted release must be a newer minor.

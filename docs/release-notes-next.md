@@ -21,18 +21,36 @@ A short summary for people who run or build on Mayo. The full list is in [CHANGE
 | create scheduled posts through the API | `scheduled` without `publishedAt` answers 400 | Send the date |
 | save settings through the API | Invalid values answer 422, not 400 | Check for 422 |
 | read models through the API | More than 10 filters answers 400; an unknown `include` answers 422 | Send fewer filters; use `include=related` |
-| build plugins | A plugin cannot use the name of a core API path (`auth`, `users`, `media`, ...) | Rename it |
+| build plugins | A plugin cannot use the name of a core API path (`auth`, `users`, `media`, ...); storage and option keys cannot contain spaces | Rename it; use keys without spaces (an old key with a space can still be read) |
+| upload a new theme | A new theme must declare a semver `version` | Add `version` to `theme.json` (installed themes keep loading) |
+| call list APIs | Unknown status/outcome filters answer 400; some lists now page or stop at the newest 500 | Send a known filter; follow `?page`/`?limit` (CSV exports still carry every row) |
+| embed videos or posts | Embeds are click-to-load by default after updating | Nothing, or turn it off in Settings (a per post/page override exists) |
+| receive webhooks | A webhook switches itself off after 10 failures in a row, with an admin notice | Fix the receiver, or set the limit to "never" in Settings |
+| call Mayo from an AI client | Rate limits are on by default (30/minute, 1000/day, 50 pending proposals) | Expect 429 answers; raise `AI_RATE_LIMIT_MAX` / `AI_RATE_LIMIT_DAILY_MAX` if needed |
 
 ## New in this version
 
-- **Writing and content:** sorting, filters and saved views in the content list, bulk changes, a block inserter and list view in the editor, scheduled changes.
+- **Writing and content:** sorting and filters kept in the address in the content list, bulk changes, a block inserter and list view in the editor, scheduled changes.
 - **Moving in:** import from CSV, JSON, Markdown, RSS and Ghost with a trial run first; the WordPress import shows what it will do before it does it.
 - **Sign-in:** application passwords can expire, and sessions can end after a time without use.
 - **API:** safe retries with `Idempotency-Key`, paging links, `ETag`s, and a description of the API that is checked against the server.
 - **Running a site:** settings can be exported and imported, scheduled work can run on hosts without an always-running process, and `/metrics` is available for monitoring.
 - **Plugins and themes:** package checks before packing, a test site for plugin authors, file downloads from plugin pages.
+- **Media:** a library with usage lookup, duplicates, quota and trash; replacing a file keeps its addresses; sanitized SVG uploads.
+- **Finding and fixing:** a broken-links report in Tools, redirects with 307/308/410, a 404 log, author archives, and Atom/JSON feeds beside RSS.
+- **Privacy and webhooks:** personal-data export and erasure, sealed webhook secrets with rotation and redelivery, and a command palette (Ctrl/Cmd+K).
+- **On a phone:** the admin fits a phone screen, with finger-sized targets and no field zoom.
+
+## Upgrade notes
+
+- Back up first. Database changes 0026-0031 run by themselves at the start, on SQLite, PostgreSQL and MySQL.
+- New settings you may want: `SESSION_IDLE_TIMEOUT_HOURS` (off by default) ends a session after a time without use; the AI monthly budget cap is off until you set one.
+- Existing sites need the `settings:server` permission row added before a custom role can change server settings.
 
 ## Known limits
 
 - Mayo is 0.x: a minor version may contain breaking changes.
 - Third-party themes with server code are trusted like Mayo itself. Install only themes you trust.
+- PostgreSQL and MySQL pass the test suite in CI but are not yet proven on many real sites; upgrades between releases are not yet proven on real sites either.
+- There has been no outside security audit yet.
+- S3 direct upload from the admin is not in this version (presigned links are the foundation only).
