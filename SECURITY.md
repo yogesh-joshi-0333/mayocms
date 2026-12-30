@@ -25,13 +25,13 @@ Mayo is pre-release. Only the newest code on `main` (v0.1.x) gets security fixes
 | `main` / 0.1.x | Yes |
 | Older commits | No |
 
-The planned support windows after the first release (proposed, not yet confirmed) and the end-of-life rule are on [Versions and support](https://mayo.devyogesh.com/docs/reference/versions-and-support/) ([source](docs/site/src/content/docs/reference/versions-and-support.mdx)).
+The support windows after the first release and the end-of-life rule are on [Versions and support](https://mayo.devyogesh.com/docs/reference/versions-and-support/) ([source](docs/site/src/content/docs/reference/versions-and-support.mdx)).
 
 ## Response Targets and Disclosure Process
 
-> **Proposed defaults.** The times below are the project's proposed targets for a small project. They are not contractual guarantees, and they are not final until the maintainer confirms them; this note will be removed then.
+> The times below are the project's targets for a small project, confirmed by the maintainer. They are not contractual guarantees.
 
-| Step | Target (proposed) |
+| Step | Target |
 |---|---|
 | Acknowledge your report | within 3 working days |
 | First assessment (accepted, need more detail, or not a vulnerability) | within 7 days |
