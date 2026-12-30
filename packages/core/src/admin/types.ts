@@ -143,6 +143,8 @@ export interface MediaAsset {
   description?: string | null;
   checksum?: string | null;
   duplicateOf?: string | null;
+  /** When the file was moved to the trash, or null while it is in the library. */
+  deletedAt?: string | null;
   createdAt: string;
 }
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -107,8 +107,11 @@ describe('free plugin: Page Counts', () => {
       { label: 'Last 7 days', value: 5 },
       { label: 'Last 30 days', value: 5 },
     ]);
-    expect(await report('/top-pages')).toEqual([{ id: '/', item: '/', views: 5 }]);
-    expect(await report('/top-referrers')).toEqual([{ id: 'news.example.com', item: 'news.example.com', views: 2 }]);
+    // The plugin writes the total first and the page and the site after it, so wait for those writes too.
+    await vi.waitFor(async () => {
+      expect(await report('/top-pages')).toEqual([{ id: '/', item: '/', views: 5 }]);
+      expect(await report('/top-referrers')).toEqual([{ id: 'news.example.com', item: 'news.example.com', views: 2 }]);
+    }, { timeout: 4000, interval: 100 });
     const days = await report('/days');
     expect(days).toEqual([{ day: new Date().toISOString().slice(0, 10), views: 5 }]);
   });

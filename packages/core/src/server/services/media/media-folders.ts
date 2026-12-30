@@ -58,7 +58,7 @@ export async function listMediaFolders(db: MayoDB): Promise<MediaFolderDTO[]> {
   const counts = await execAll(db
     .select({ folderId: mediaAssets.folderId, count: sql<number>`count(*)` })
     .from(mediaAssets)
-    .where(sql`${mediaAssets.folderId} IS NOT NULL`)
+    .where(and(sql`${mediaAssets.folderId} IS NOT NULL`, sql`${mediaAssets.deletedAt} IS NULL`))
     .groupBy(mediaAssets.folderId));
   const byFolder = new Map(counts.map((c) => [c.folderId, Number(c.count)]));
   return folders.map((f) => ({
@@ -111,7 +111,7 @@ export async function updateMediaFolder(db: MayoDB, id: string, input: { name?: 
   await execRun(db.update(mediaFolders).set({ name, parentId }).where(eq(mediaFolders.id, id)));
 }
 
-/** Deletes the folder; its files and subfolders move up to the parent. No file is deleted. */
+/** Deletes the folder; its files (trashed ones too, so a restore lands in the parent) and subfolders move up. No file is deleted. */
 export async function deleteMediaFolder(db: MayoDB, id: string): Promise<{ movedFiles: number; movedFolders: number }> {
   const folder = await loadFolder(db, id);
   if (!folder) throw new MediaError('FOLDER_NOT_FOUND', 'That media folder does not exist.', 404);
@@ -132,7 +132,7 @@ export async function moveMediaToFolder(db: MayoDB, ids: string[], folderId: str
   const found = await execAll(db
     .select({ id: mediaAssets.id })
     .from(mediaAssets)
-    .where(ownerId ? and(inArray(mediaAssets.id, unique), eq(mediaAssets.uploadedBy, ownerId)) : inArray(mediaAssets.id, unique)));
+    .where(and(inArray(mediaAssets.id, unique), sql`${mediaAssets.deletedAt} IS NULL`, ownerId ? eq(mediaAssets.uploadedBy, ownerId) : undefined)));
   if (!found.length) return 0;
   await execRun(db.update(mediaAssets).set({ folderId }).where(inArray(mediaAssets.id, found.map((f) => f.id))));
   return found.length;

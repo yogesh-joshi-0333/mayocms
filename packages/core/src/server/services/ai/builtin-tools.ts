@@ -6,7 +6,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { mediaAssets, posts, redirects, siteSettings, taxonomies, terms } from '../../db/schema.js';
@@ -144,7 +144,7 @@ const listMedia = defineTool({
   output: z.array(z.object({ id: z.string() }).passthrough()),
   async run(ctx, args) {
     const limit = Math.min(Math.max(args.limit, 1), 100);
-    return execAll(ctx.db.select().from(mediaAssets).limit(limit));
+    return execAll(ctx.db.select().from(mediaAssets).where(sql`${mediaAssets.deletedAt} IS NULL`).limit(limit));
   },
 });
 

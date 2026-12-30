@@ -16,6 +16,7 @@ import { getDatabase } from '../db/client.js';
 import { requireAnyPermission, requirePermission } from '../middleware/auth.js';
 import {
   bulkDeleteMediaAssets,
+  bulkRestoreMediaAssets,
   bulkUpdateMediaAlt,
   cropMediaAsset,
   deleteMediaAsset,
@@ -25,6 +26,8 @@ import {
   MediaError,
   processAndStoreMedia,
   replaceMediaAsset,
+  restoreMediaAsset,
+  trashMediaAsset,
   updateMediaMetadata,
 } from '../services/media/media-service.js';
 import { ensureMediaPermission } from '../services/media/media-permission.js';
@@ -75,6 +78,9 @@ const BulkAltSchema = z.object({
 
 const BulkDeleteSchema = z.object({
   ids: z.array(z.string().min(1)).min(1).max(100),
+  /** True purges trashed files forever; the default moves files to the trash. */
+  permanent: z.boolean().optional(),
+  force: z.boolean().optional(),
 });
 
 function getDbPath(): string {
@@ -199,7 +205,12 @@ export function mediaRouter(): Router {
   /**
    * GET /api/v1/media
    */
-  router.get('/', requireAnyPermission(['media:read', 'posts:read']), async (req: Request, res: Response) => {
+  // The trash is only for people who can restore or purge: it holds files someone took down.
+  const trashNeedsDelete = requirePermission('media:delete');
+  router.get('/', requireAnyPermission(['media:read', 'posts:read']), (req: Request, res: Response, next: NextFunction) => {
+    if (['1', 'true'].includes(String(req.query.trashed))) trashNeedsDelete(req, res, next);
+    else next();
+  }, async (req: Request, res: Response) => {
     const page = Number.parseInt(String(req.query.page ?? '1'), 10) || 1;
     const limit = Number.parseInt(String(req.query.limit ?? '24'), 10) || 24;
     const search = typeof req.query.search === 'string' ? req.query.search : '';
@@ -218,7 +229,8 @@ export function mediaRouter(): Router {
       badDate(from) || badDate(to) ||
       (req.query.unused !== undefined && bool('unused') === undefined) ||
       (req.query.duplicate !== undefined && bool('duplicate') === undefined) ||
-      (req.query.missingAlt !== undefined && bool('missingAlt') === undefined);
+      (req.query.missingAlt !== undefined && bool('missingAlt') === undefined) ||
+      (req.query.trashed !== undefined && bool('trashed') === undefined);
     if (invalid) {
       res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Unknown media list filter value.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
@@ -233,6 +245,7 @@ export function mediaRouter(): Router {
       from,
       to,
       missingAlt: bool('missingAlt') ?? false,
+      trashed: bool('trashed') ?? false,
       folder: str('folder'),
       unused: bool('unused') ?? false,
       duplicate: bool('duplicate') ?? false,
@@ -441,7 +454,8 @@ export function mediaRouter(): Router {
   );
 
   /**
-   * POST /api/v1/media/bulk-delete
+   * POST /api/v1/media/bulk-delete: moves files to the trash, or with
+   * { permanent: true } purges trashed files forever.
    */
   router.post(
     '/bulk-delete',
@@ -458,10 +472,63 @@ export function mediaRouter(): Router {
       }
       try {
         const { db } = getDatabase(getDbPath());
-        const { deleted, results } = await bulkDeleteMediaAssets(db, parsed.data.ids, getUploadsDir());
+        const { deleted, trashed, results } = await bulkDeleteMediaAssets(db, parsed.data.ids, getUploadsDir(), undefined, {
+          permanent: parsed.data.permanent === true,
+          force: parsed.data.force === true,
+        });
+        if (parsed.data.permanent === true) {
+          for (const r of results) if (r.deleted) fireHook('delete_attachment', { mediaId: r.id });
+        }
         res.status(200).json({
           success: true,
-          data: { deleted, results },
+          data: { deleted, trashed, results },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+      } catch (err) {
+        handleMediaError(err, res, next);
+      }
+    }
+  );
+
+  /** POST /api/v1/media/bulk-restore: brings trashed files back into the library. */
+  router.post(
+    '/bulk-restore',
+    requirePermission('media:delete'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      const parsed = BulkDeleteSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk restore payload.', httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+      try {
+        const { db } = getDatabase(getDbPath());
+        const { restored, results } = await bulkRestoreMediaAssets(db, parsed.data.ids);
+        res.status(200).json({
+          success: true,
+          data: { restored, results },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+      } catch (err) {
+        handleMediaError(err, res, next);
+      }
+    }
+  );
+
+  /** POST /api/v1/media/:id/restore: brings a trashed file back into the library. */
+  router.post(
+    '/:id/restore',
+    requirePermission('media:delete'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { db } = getDatabase(getDbPath());
+        const asset = await restoreMediaAsset(db, String(req.params.id));
+        res.status(200).json({
+          success: true,
+          data: { asset },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
@@ -471,7 +538,9 @@ export function mediaRouter(): Router {
   );
 
   /**
-   * DELETE /api/v1/media/:id
+   * DELETE /api/v1/media/:id: moves the file to the trash (bytes kept).
+   * DELETE /api/v1/media/:id?permanent=1: purges a trashed file forever.
+   * ?force=1 skips the still-in-use refusal either way.
    */
   router.delete(
     '/:id',
@@ -480,11 +549,21 @@ export function mediaRouter(): Router {
       try {
         const { db } = getDatabase(getDbPath());
         const id = String(req.params.id);
-        await deleteMediaAsset(db, id, getUploadsDir(), undefined, { force: req.query.force === '1' });
-        fireHook('delete_attachment', { mediaId: id });
+        const force = req.query.force === '1';
+        if (req.query.permanent === '1') {
+          await deleteMediaAsset(db, id, getUploadsDir(), undefined, { force, requireTrashed: true });
+          fireHook('delete_attachment', { mediaId: id });
+          res.status(200).json({
+            success: true,
+            data: { deletedId: id, permanent: true },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+          });
+          return;
+        }
+        const asset = await trashMediaAsset(db, id, { force });
         res.status(200).json({
           success: true,
-          data: { deletedId: id },
+          data: { deletedId: id, trashed: true, deletedAt: asset.deletedAt },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {

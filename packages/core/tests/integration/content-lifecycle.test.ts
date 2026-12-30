@@ -248,6 +248,12 @@ describe('content lifecycle: full revisions, autosave, lock, scheduled change, e
     expect(resolved.status).toBe(200);
     expect(resolved.json.data.comment.resolved).toBe(true);
     expect((await send('PATCH', `/api/v1/content/post/${post.id}/review-comments/nope`, { resolved: true })).status).toBe(404);
+    // Candidates for the editor picker: active people, name only, no email.
+    const candidates = await send('GET', `/api/v1/content/post/${post.id}/assignment/candidates`, undefined, cookie2);
+    expect(candidates.status).toBe(200);
+    expect(candidates.json.data.items).toContainEqual({ id: editor2Id, displayName: 'Editor Two' });
+    expect(JSON.stringify(candidates.json)).not.toContain('@example.com');
+    expect((await send('GET', `/api/v1/content/post/${post.id}/assignment/candidates`, undefined, '')).status).toBe(401);
     // Clearing the assignment.
     expect((await send('DELETE', `/api/v1/content/post/${post.id}/assignment`)).status).toBe(200);
     expect((await send('GET', `/api/v1/content/post/${post.id}/assignment`)).json.data.assignment).toBeNull();

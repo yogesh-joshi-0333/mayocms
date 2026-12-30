@@ -4937,3 +4937,72 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   database was still open; it closes the database first.
 - Verified by: both files pass on Windows. The full suite on Windows with
   SQLite had 2,800 passed and these 6 failed before the repair.
+
+## 2026-12-30 — Media trash: restore and retention purge (task 63, partly)
+
+- `media_assets.deleted_at` (migrations sqlite 0031 / postgres 0021 /
+  mysql 0017, next after the idempotency 0030/0020/0016; renumber if
+  another migration lands first — journals, hash locks, file names and
+  the migration-state fixture move together), index
+  `idx_media_deleted_at`, column in all three dialect schemas. No new
+  environment variable.
+- Deleting now trashes: `DELETE /api/v1/media/:id` and bulk-delete set
+  `deleted_at` and keep the bytes, so restore is exact and an embed
+  that still names the file keeps working until purge. Trashed files
+  are hidden from the library list, stats totals, folder counts,
+  admin search, WP-compat media, AI/MCP media lists and the dashboard
+  count; `GET /api/v1/media?trashed=1` lists the trash, answers carry
+  `deletedAt`, stats report `trashed`, and trashed bytes still count
+  toward the media quota. Editing/replacing/cropping a trashed file
+  answers 409 `MEDIA_TRASHED`; bulk alt and folder moves skip it.
+- Restore: `POST /api/v1/media/:id/restore` and `bulk-restore`
+  (`media:delete`), Admin → Media gains a Trash view with restore and
+  delete-forever (single and bulk). Permanent delete only from the
+  trash (`?permanent=1` / `{ permanent: true }`, else 409
+  `MEDIA_NOT_TRASHED`); `?force=1` still skips the in-use refusal, and
+  `delete_attachment` now fires on purge only, not on trashing.
+- The daily `content:trash-purge` job also purges media trash past the
+  same `trash_retention_days` setting (30 default, 0 = never), one
+  batch of 100, skipping any file content still references so the
+  purge never breaks a page on its own. Re-trashing keeps the original
+  `deleted_at`; the purge delete is guarded on still-trashed, so a
+  racing restore wins.
+- Listing the trash needs `media:delete` (403 otherwise): the library list
+  is open to every role that reads posts, taken-down files are not.
+- Fail-first: new `media-trash` integration suite 5/5 failed before,
+  5/5 after. Task 63 stays partly (direct S3 upload flow is 74/75).
+
+## 2026-12-30: daily-use editor UI + setup test email (tasks 57/70/71, partly)
+
+- Editor UI for the lifecycle APIs that had none: `EditorialPanel` in the
+  post editor sidebar takes the advisory edit lock on open, renews it every
+  45s (server TTL 90s), releases it on close, and warns by name on a 409
+  `POST_LOCKED` without blocking typing (the save conflict check still
+  protects the post). Assignment panel (person picker, note, due date in
+  the site time zone, clear) and scheduled-change panel (plan from the
+  current editor text at a future site-zone time, replace, cancel).
+  Revision compare in the history card: older vs newer or the current
+  version, readable change lines (title, changed/added/removed blocks by
+  their text, field changes), unchanged blocks left out.
+- New `GET /content/:postType/:id/assignment/candidates`: active people,
+  id + display name only (never email), same `posts:update` + edit-access
+  rule as the assignment, so the picker works without `users:manage`.
+  Access matrix and OpenAPI regenerated.
+- Content list calendar view (task 70): List/Calendar toggle; the calendar
+  shows scheduled items (first 100, soonest first) on a Sunday-start month
+  grid grouped by site-time-zone day, click to open in the editor.
+- Setup wizard test email: "Send a test email" on the admin step calls
+  `POST /setup/test-mail` (setup code, rate limited to 5/minute, locked
+  after install). It sends only through the mail server already configured
+  on the server (`SMTP_*`/config); a host or password in the request body
+  is ignored, so it cannot be used as an open relay. No mail server:
+  400 `EMAIL_NOT_CONFIGURED` pointing to Settings -> Email after install.
+- Tests first: `tests/unit/admin-editorial-ui.test.tsx` (10, failed before
+  the components existed); candidates and test-mail cases added to
+  `content-lifecycle` (12) and `setup-api` (6). Verified: those suites
+  plus content-list-pages, setup-site-url, openapi-drift, access-matrix
+  pass; admin + server `tsc` clean, astro check 0, eslint 0 errors on
+  changed files (1 pre-existing warning). Full suite, build, PostgreSQL/
+  MySQL and a real-browser check not run here.
+- Still open: autosave offer UI (57), review-comments UI (70), calendar
+  beyond scheduled items (assignment due dates have no list endpoint).

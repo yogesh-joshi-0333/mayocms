@@ -35,11 +35,22 @@ export async function patchMediaAsset(
   return { error: fallback };
 }
 
-/** Deletes one media asset. Returns null on success, otherwise a message for the screen. */
-export async function deleteMediaAsset(id: string): Promise<string | null> {
-  const fallback = 'Failed to delete the file.';
+/** Moves one media asset to the trash (or, with permanent, deletes a trashed file forever). Returns null on success, otherwise a message for the screen. */
+export async function deleteMediaAsset(id: string, permanent = false): Promise<string | null> {
+  const fallback = permanent ? 'Failed to delete the file forever.' : 'Failed to move the file to the trash.';
   try {
-    const res = await fetch(`/api/v1/media/${id}`, { method: 'DELETE' });
+    const res = await fetch(`/api/v1/media/${id}${permanent ? '?permanent=1' : ''}`, { method: 'DELETE' });
+    return res.ok ? null : await failureMessage(res, fallback);
+  } catch {
+    return fallback;
+  }
+}
+
+/** Restores one trashed media asset. Returns null on success, otherwise a message for the screen. */
+export async function restoreMediaAsset(id: string): Promise<string | null> {
+  const fallback = 'Failed to restore the file.';
+  try {
+    const res = await fetch(`/api/v1/media/${id}/restore`, { method: 'POST' });
     return res.ok ? null : await failureMessage(res, fallback);
   } catch {
     return fallback;
@@ -56,6 +67,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
   const [altDraft, setAltDraft] = useState('');
   const [captionDraft, setCaptionDraft] = useState('');
   const [unusedOnly, setUnusedOnly] = useState(false);
+  const [trashOnly, setTrashOnly] = useState(false);
   const [savingAlt, setSavingAlt] = useState(false);
   const [focalDraft, setFocalDraft] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
   const [cropRatio, setCropRatio] = useState<'free' | '1:1' | '4:3' | '16:9'>('1:1');
@@ -77,7 +89,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
     setError(null);
     pageRef.current = 1;
     try {
-      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: 1, unused: unusedOnly });
+      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: 1, unused: unusedOnly, trashed: trashOnly });
       setItems(result.items);
       setHasMore(result.hasMore);
     } catch (err) {
@@ -85,14 +97,14 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
     } finally {
       setLoading(false);
     }
-  }, [search, folder, unusedOnly]);
+  }, [search, folder, unusedOnly, trashOnly]);
 
   /** The next page is added below the files already shown. */
   const loadMore = async () => {
     setLoadingMore(true);
     setError(null);
     try {
-      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: pageRef.current + 1, unused: unusedOnly });
+      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: pageRef.current + 1, unused: unusedOnly, trashed: trashOnly });
       pageRef.current += 1;
       setItems((prev) => [...prev, ...result.items.filter((n) => !prev.some((p) => p.id === n.id))]);
       setHasMore(result.hasMore);
@@ -258,15 +270,34 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
 
   const handleDelete = async (id: string) => {
     const asset = selected?.id === id ? selected : items.find((m) => m.id === id);
-    const sure = await confirmDialog({
-      title: `Delete "${asset?.originalName ?? 'this file'}"?`,
-      message: 'It is removed from the media library and from any posts that use it. This cannot be undone.',
-      confirmText: 'Delete',
-      danger: true,
-    });
+    const sure = await confirmDialog(trashOnly
+      ? {
+          title: `Delete "${asset?.originalName ?? 'this file'}" forever?`,
+          message: 'The file and its copies are removed for good. This cannot be undone.',
+          confirmText: 'Delete forever',
+          danger: true,
+        }
+      : {
+          title: `Move "${asset?.originalName ?? 'this file'}" to the trash?`,
+          message: 'It leaves the media library, but you can restore it from the trash. Files in the trash are deleted for good after the trash retention period.',
+          confirmText: 'Move to trash',
+          danger: true,
+        });
     if (!sure) return;
     setError(null);
-    const failure = await deleteMediaAsset(id);
+    const failure = await deleteMediaAsset(id, trashOnly);
+    if (failure) {
+      setError(failure);
+      return;
+    }
+    if (selected?.id === id) setSelected(null);
+    setBulkIds((prev) => prev.filter((x) => x !== id));
+    await loadMedia();
+  };
+
+  const handleRestore = async (id: string) => {
+    setError(null);
+    const failure = await restoreMediaAsset(id);
     if (failure) {
       setError(failure);
       return;
@@ -355,11 +386,32 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
 
   const handleBulkDelete = async () => {
     if (bulkIds.length === 0) return;
-    if (!(await confirmDialog({ title: `Delete ${bulkIds.length} media files?`, message: 'They are removed from the media library and from any posts that use them. This cannot be undone.', confirmText: 'Delete', danger: true }))) return;
+    const sure = await confirmDialog(trashOnly
+      ? { title: `Delete ${bulkIds.length} media files forever?`, message: 'The files and their copies are removed for good. This cannot be undone.', confirmText: 'Delete forever', danger: true }
+      : { title: `Move ${bulkIds.length} media files to the trash?`, message: 'They leave the media library, but you can restore them from the trash.', confirmText: 'Move to trash', danger: true });
+    if (!sure) return;
     setBulkBusy(true);
     setError(null);
     try {
-      const failure = await bulkMediaRequest(fetch, '/api/v1/media/bulk-delete', { ids: bulkIds });
+      const failure = await bulkMediaRequest(fetch, '/api/v1/media/bulk-delete', { ids: bulkIds, ...(trashOnly ? { permanent: true } : {}) });
+      if (failure) {
+        setError(failure);
+        return;
+      }
+      if (selected && bulkIds.includes(selected.id)) setSelected(null);
+      setBulkIds([]);
+      await loadMedia();
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkRestore = async () => {
+    if (bulkIds.length === 0) return;
+    setBulkBusy(true);
+    setError(null);
+    try {
+      const failure = await bulkMediaRequest(fetch, '/api/v1/media/bulk-restore', { ids: bulkIds });
       if (failure) {
         setError(failure);
         return;
@@ -418,8 +470,12 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
 
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5 text-xs text-slate-300">
-          <input type="checkbox" checked={unusedOnly} onChange={(e) => { setUnusedOnly(e.target.checked); setBulkIds([]); }} />
+          <input type="checkbox" checked={unusedOnly} disabled={trashOnly} onChange={(e) => { setUnusedOnly(e.target.checked); setBulkIds([]); }} />
           Only unused files
+        </label>
+        <label className="flex items-center gap-1.5 text-xs text-slate-300">
+          <input type="checkbox" checked={trashOnly} onChange={(e) => { setTrashOnly(e.target.checked); setBulkIds([]); setSelected(null); }} />
+          Trash
         </label>
         <label htmlFor="media-folder" className="text-xs font-medium text-slate-300">Folder</label>
         <select
@@ -460,7 +516,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
           ) : items.length === 0 ? (
             <div className="rounded-md border border-slate-800 bg-slate-900/50 p-10 text-center text-slate-400 text-sm">
               <ImageIcon className="w-8 h-8 mx-auto mb-2 opacity-60" />
-              No media assets found. Upload your first image above.
+              {trashOnly ? 'The trash is empty.' : 'No media assets found. Upload your first image above.'}
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -565,13 +621,23 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
                   <option key={f.id} value={f.id}>{folderLabel(f.id)}</option>
                 ))}
               </select>
+              {trashOnly && (
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => void handleBulkRestore()}
+                  className="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-100"
+                >
+                  Restore Selected
+                </button>
+              )}
               <button
                 type="button"
                 disabled={bulkBusy}
                 onClick={() => void handleBulkDelete()}
                 className="px-3 py-1 rounded bg-red-600/20 hover:bg-red-600/30 text-xs text-red-300"
               >
-                Delete Selected
+                {trashOnly ? 'Delete Selected Forever' : 'Move Selected to Trash'}
               </button>
             </div>
           )}
@@ -585,11 +651,20 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
                 <h3 className="text-sm font-semibold text-slate-100 truncate">
                   {selected.originalName}
                 </h3>
+                {trashOnly && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRestore(selected.id)}
+                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-100"
+                  >
+                    Restore
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleDelete(selected.id)}
                   className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
-                  aria-label="Delete asset"
+                  aria-label={trashOnly ? 'Delete asset forever' : 'Move asset to trash'}
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -694,7 +769,10 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
                 </label>
               )}
 
-              {selectable && onSelect && (
+              {trashOnly && selected.deletedAt && (
+                <p className="text-xs text-slate-400">In the trash since {new Date(selected.deletedAt).toLocaleString()}.</p>
+              )}
+              {selectable && onSelect && !trashOnly && (
                 <button
                   type="button"
                   onClick={() => onSelect(selected)}

@@ -118,7 +118,7 @@
           "default": 0
         },
         "trashRetentionDays": {
-          "description": "How many days trashed content is kept before the daily purge deletes it for good: 7, 30 (default), 90, or 0 to keep trash forever.",
+          "description": "How many days trashed content and media files are kept before the daily purge deletes them for good: 7, 30 (default), 90, or 0 to keep trash forever.",
           "type": "number",
           "default": 30
         },

@@ -8,7 +8,7 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
-import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, like, lte, or, sql, type SQL } from 'drizzle-orm';
 import sharp from 'sharp';
 import { withImageSlot } from './image-slots.js';
 import { getEnvConfig } from '../../config/env.js';
@@ -76,6 +76,8 @@ export interface MediaAssetDTO {
   uploadedBy: string;
   /** media_folders.id, or null at the top level. */
   folderId: string | null;
+  /** When the file was moved to the trash, or null while it is in the library. */
+  deletedAt: string | null;
   createdAt: string;
 }
 
@@ -175,6 +177,7 @@ function toMediaDTO(row: typeof mediaAssets.$inferSelect): MediaAssetDTO {
     duplicateOf: null,
     uploadedBy: row.uploadedBy,
     folderId: row.folderId ?? null,
+    deletedAt: row.deletedAt ?? null,
     createdAt: row.createdAt,
   };
 }
@@ -198,7 +201,7 @@ async function attachDuplicateOf(db: MayoDB, dtos: MediaAssetDTO[]): Promise<Med
   const checksums = [...new Set(dtos.map((d) => d.checksum).filter((c): c is string => !!c))];
   if (checksums.length === 0) return dtos;
   const rows = await execAll(
-    db.select().from(mediaAssets).where(or(...checksums.map((c) => like(mediaAssets.variantsJson, `%"checksum":"${c}"%`))))
+    db.select().from(mediaAssets).where(and(sql`${mediaAssets.deletedAt} IS NULL`, or(...checksums.map((c) => like(mediaAssets.variantsJson, `%"checksum":"${c}"%`)))))
   );
   const byChecksum = new Map<string, Array<{ id: string; createdAt: string }>>();
   for (const row of rows) {
@@ -232,7 +235,7 @@ async function totalMediaBytes(db: MayoDB): Promise<number> {
   return Number(row?.bytes ?? 0);
 }
 
-/** Refuses an upload that would take the library over its quota (task 64). */
+/** Refuses an upload that would take the library over its quota (task 64). Trashed bytes still occupy disk, so they count until purged. */
 async function assertWithinQuota(db: MayoDB, incomingBytes: number, replacingBytes = 0): Promise<void> {
   const quota = await getMediaQuotaBytes(db);
   if (quota === null) return;
@@ -576,6 +579,8 @@ export async function listMediaAssets(
     unused?: boolean;
     /** Only files that share their checksum with another file (task 63). */
     duplicate?: boolean;
+    /** True lists only the trash; the library list (default) never shows trashed files. */
+    trashed?: boolean;
     sort?: 'newest' | 'oldest' | 'name' | 'size';
   } = {}
 ): Promise<{ items: MediaAssetDTO[]; pagination: { total: number; page: number; limit: number; totalPages: number } }> {
@@ -583,7 +588,9 @@ export async function listMediaAssets(
   const limit = Math.min(100, Math.max(1, options.limit ?? 24));
   const search = options.search?.trim() ?? '';
 
-  const conditions: SQL[] = [];
+  const conditions: SQL[] = [
+    options.trashed ? sql`${mediaAssets.deletedAt} IS NOT NULL` : sql`${mediaAssets.deletedAt} IS NULL`,
+  ];
   if (search) {
     // % and _ in the search are letters, not wildcards; caption/title live in variants_json.
     const pattern = `%${search.toLowerCase().replace(/[!%_]/g, '!$&')}%`;
@@ -612,7 +619,9 @@ export async function listMediaAssets(
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
   const order =
-    options.sort === 'oldest'
+    options.trashed && !options.sort
+      ? [desc(mediaAssets.deletedAt), asc(mediaAssets.id)]
+      : options.sort === 'oldest'
       ? [asc(mediaAssets.createdAt), asc(mediaAssets.id)]
       : options.sort === 'name'
         ? [asc(sql`lower(${mediaAssets.originalName})`), asc(mediaAssets.id)]
@@ -673,6 +682,8 @@ export async function getMediaStats(db: MayoDB): Promise<{
   totalBytes: number;
   byType: Record<'image' | 'pdf' | 'audio' | 'other', { count: number; bytes: number }>;
   missingAlt: number;
+  /** Files in the trash (not counted in total; their bytes still count toward the quota). */
+  trashed: number;
   /** Files nothing references. */
   unused: number;
   /** Extra copies: files beyond the first with the same checksum. */
@@ -683,6 +694,7 @@ export async function getMediaStats(db: MayoDB): Promise<{
   const rows = await execAll(db
     .select({ mime: mediaAssets.mimeType, count: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${mediaAssets.fileSize}), 0)` })
     .from(mediaAssets)
+    .where(sql`${mediaAssets.deletedAt} IS NULL`)
     .groupBy(mediaAssets.mimeType));
   const byType = {
     image: { count: 0, bytes: 0 },
@@ -702,8 +714,9 @@ export async function getMediaStats(db: MayoDB): Promise<{
   const alt = await execGet(db
     .select({ count: sql<number>`count(*)` })
     .from(mediaAssets)
-    .where(and(like(mediaAssets.mimeType, 'image/%'), or(sql`${mediaAssets.altText} IS NULL`, eq(mediaAssets.altText, '')), NOT_DECORATIVE)));
-  const all = await execAll(db.select({ id: mediaAssets.id, variantsJson: mediaAssets.variantsJson }).from(mediaAssets));
+    .where(and(sql`${mediaAssets.deletedAt} IS NULL`, like(mediaAssets.mimeType, 'image/%'), or(sql`${mediaAssets.altText} IS NULL`, eq(mediaAssets.altText, '')), NOT_DECORATIVE)));
+  const all = await execAll(db.select({ id: mediaAssets.id, variantsJson: mediaAssets.variantsJson }).from(mediaAssets).where(sql`${mediaAssets.deletedAt} IS NULL`));
+  const trashRow = await execGet(db.select({ count: sql<number>`count(*)` }).from(mediaAssets).where(sql`${mediaAssets.deletedAt} IS NOT NULL`));
   const used = await findUsedMediaIds(db);
   const checksumCounts = new Map<string, number>();
   for (const r of all) {
@@ -716,6 +729,7 @@ export async function getMediaStats(db: MayoDB): Promise<{
     totalBytes,
     byType,
     missingAlt: Number(alt?.count ?? 0),
+    trashed: Number(trashRow?.count ?? 0),
     unused: all.filter((r) => !used.has(r.id.toLowerCase())).length,
     duplicateCopies: [...checksumCounts.values()].reduce((sum, n) => sum + Math.max(0, n - 1), 0),
     quotaBytes,
@@ -741,6 +755,9 @@ export async function updateMediaMetadata(
   const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
   if (!existing) {
     throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
+  }
+  if (existing.deletedAt) {
+    throw new MediaError('MEDIA_TRASHED', 'This file is in the trash. Restore it before editing.', 409);
   }
   if (ownerId !== undefined && existing.uploadedBy !== ownerId) {
     throw new MediaError('MEDIA_FORBIDDEN', 'You can only edit media you uploaded.', 403);
@@ -811,6 +828,9 @@ export async function replaceMediaAsset(
 ): Promise<MediaAssetDTO> {
   const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
   if (!existing) throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
+  if (existing.deletedAt) {
+    throw new MediaError('MEDIA_TRASHED', 'This file is in the trash. Restore it before replacing it.', 409);
+  }
   if (params.ownerId !== undefined && existing.uploadedBy !== params.ownerId) {
     throw new MediaError('MEDIA_FORBIDDEN', 'You can only edit media you uploaded.', 403);
   }
@@ -926,6 +946,9 @@ export async function cropMediaAsset(
   if (!existing) {
     throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
   }
+  if (existing.deletedAt) {
+    throw new MediaError('MEDIA_TRASHED', 'This file is in the trash. Restore it before cropping.', 409);
+  }
   if (!existing.mimeType.startsWith('image/')) {
     throw new MediaError('INVALID_MEDIA_TYPE', 'Only image assets can be cropped.', 400);
   }
@@ -982,6 +1005,7 @@ export async function bulkUpdateMediaAlt(
   if (ids.length === 0) return 0;
   const where = and(
     inArray(mediaAssets.id, ids),
+    sql`${mediaAssets.deletedAt} IS NULL`,
     ownerId !== undefined ? eq(mediaAssets.uploadedBy, ownerId) : undefined
   );
   const editable = await execAll(db.select({ id: mediaAssets.id }).from(mediaAssets).where(where));
@@ -993,26 +1017,35 @@ export async function bulkUpdateMediaAlt(
 export interface BulkDeleteResult {
   id: string;
   deleted: boolean;
-  /** Why it was kept (MEDIA_IN_USE / MEDIA_NOT_FOUND), when deleted is false. */
+  /** Why it was kept (MEDIA_IN_USE / MEDIA_NOT_FOUND / MEDIA_NOT_TRASHED), when deleted is false. */
   code?: string;
   referrers?: unknown;
 }
 
-/** Deletes each asset it can; in-use and missing files are reported per item, not silently skipped. */
+/**
+ * Trashes each asset it can (or, with permanent, purges each trashed asset);
+ * in-use, live (for permanent) and missing files are reported per item, not
+ * silently skipped. `deleted` keeps its old meaning for callers; `trashed`
+ * says how many of them only moved to the trash.
+ */
 export async function bulkDeleteMediaAssets(
   db: MayoDB,
   ids: string[],
   uploadsDir: string,
   storage: StorageProvider = getStorageProvider(uploadsDir),
-  options: { force?: boolean } = {}
-): Promise<{ deleted: number; results: BulkDeleteResult[] }> {
+  options: { force?: boolean; permanent?: boolean } = {}
+): Promise<{ deleted: number; trashed: number; results: BulkDeleteResult[] }> {
   const results: BulkDeleteResult[] = [];
   for (const id of ids) {
     try {
-      await deleteMediaAsset(db, id, uploadsDir, storage, options);
+      if (options.permanent) {
+        await deleteMediaAsset(db, id, uploadsDir, storage, { force: options.force, requireTrashed: true });
+      } else {
+        await trashMediaAsset(db, id, { force: options.force });
+      }
       results.push({ id, deleted: true });
     } catch (err) {
-      if (err instanceof MediaError && (err.code === 'MEDIA_NOT_FOUND' || err.code === 'MEDIA_IN_USE')) {
+      if (err instanceof MediaError && (err.code === 'MEDIA_NOT_FOUND' || err.code === 'MEDIA_IN_USE' || err.code === 'MEDIA_NOT_TRASHED')) {
         const referrers = (err.details as { referrers?: unknown } | undefined)?.referrers;
         results.push({ id, deleted: false, code: err.code, ...(referrers !== undefined ? { referrers } : {}) });
       } else {
@@ -1020,7 +1053,36 @@ export async function bulkDeleteMediaAssets(
       }
     }
   }
-  return { deleted: results.filter((r) => r.deleted).length, results };
+  const deleted = results.filter((r) => r.deleted).length;
+  return { deleted, trashed: options.permanent ? 0 : deleted, results };
+}
+
+export interface BulkRestoreResult {
+  id: string;
+  restored: boolean;
+  /** Why it stayed in the trash (MEDIA_NOT_FOUND / MEDIA_NOT_TRASHED), when restored is false. */
+  code?: string;
+}
+
+/** Restores each trashed asset it can; missing and live files are reported per item. */
+export async function bulkRestoreMediaAssets(
+  db: MayoDB,
+  ids: string[]
+): Promise<{ restored: number; results: BulkRestoreResult[] }> {
+  const results: BulkRestoreResult[] = [];
+  for (const id of ids) {
+    try {
+      await restoreMediaAsset(db, id);
+      results.push({ id, restored: true });
+    } catch (err) {
+      if (err instanceof MediaError && (err.code === 'MEDIA_NOT_FOUND' || err.code === 'MEDIA_NOT_TRASHED')) {
+        results.push({ id, restored: false, code: err.code });
+      } else {
+        throw err;
+      }
+    }
+  }
+  return { restored: results.filter((r) => r.restored).length, results };
 }
 
 export async function getFocalPointsForUrls(
@@ -1058,16 +1120,81 @@ export async function getFocalPointsForUrls(
   return result;
 }
 
+/**
+ * Moves a file to the trash (task 63): deleted_at is set and the bytes stay,
+ * so restore is exact and an embed that still names the file keeps working
+ * until purge. In-use files refuse unless forced, as a hard delete did.
+ * Trashing an already-trashed file is a no-op that keeps the original
+ * deleted_at, so the retention clock never restarts.
+ */
+export async function trashMediaAsset(
+  db: MayoDB,
+  id: string,
+  options: { force?: boolean } = {}
+): Promise<MediaAssetDTO> {
+  const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
+  if (!existing) {
+    throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
+  }
+  if (existing.deletedAt) return toMediaDTO(existing);
+  if (!options.force) {
+    const referrers = await findMediaReferrers(db, id);
+    if (referrers.length > 0) {
+      throw new MediaError('MEDIA_IN_USE', 'This file is still used. Remove it from the content first, or delete anyway.', 409, {
+        referrers,
+      });
+    }
+  }
+  // Guarded on still-live: a parallel trash keeps whichever deleted_at landed first.
+  await execRun(
+    db.update(mediaAssets)
+      .set({ deletedAt: new Date().toISOString() })
+      .where(and(eq(mediaAssets.id, id), sql`${mediaAssets.deletedAt} IS NULL`))
+  );
+  const updated = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
+  return toMediaDTO(updated);
+}
+
+/** Brings a trashed file back into the library, folder and words untouched. */
+export async function restoreMediaAsset(db: MayoDB, id: string): Promise<MediaAssetDTO> {
+  const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
+  if (!existing) {
+    throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
+  }
+  if (!existing.deletedAt) {
+    throw new MediaError('MEDIA_NOT_TRASHED', 'This file is not in the trash.', 409);
+  }
+  await execRun(
+    db.update(mediaAssets)
+      .set({ deletedAt: null })
+      .where(and(eq(mediaAssets.id, id), sql`${mediaAssets.deletedAt} IS NOT NULL`))
+  );
+  const updated = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
+  return toMediaDTO(updated);
+}
+
+/**
+ * Permanently deletes a file: row and bytes. The API only allows this from
+ * the trash (requireTrashed), so a stray DELETE can never destroy bytes;
+ * internal cleanup (a failed replace) deletes its own fresh row directly.
+ * Returns false when onlyIfTrashedBefore no longer holds (restored meanwhile).
+ */
 export async function deleteMediaAsset(
   db: MayoDB,
   id: string,
   uploadsDir: string,
   storage: StorageProvider = getStorageProvider(uploadsDir),
-  options: { force?: boolean } = {}
-): Promise<void> {
+  options: { force?: boolean; requireTrashed?: boolean; onlyIfTrashedBefore?: string } = {}
+): Promise<boolean> {
   const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
   if (!existing) {
     throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
+  }
+  if (options.requireTrashed && !existing.deletedAt) {
+    throw new MediaError('MEDIA_NOT_TRASHED', 'Move this file to the trash before deleting it forever.', 409);
+  }
+  if (options.onlyIfTrashedBefore !== undefined && (!existing.deletedAt || existing.deletedAt > options.onlyIfTrashedBefore)) {
+    return false;
   }
 
   if (!options.force) {
@@ -1084,13 +1211,19 @@ export async function deleteMediaAsset(
   const dir = posix.dirname(existing.fileName);
   const keys = [existing.fileName];
   if (existing.variantsJson) {
-    const variants = JSON.parse(existing.variantsJson) as MediaAssetVariants;
+    const variants = parseVariants(existing);
     for (const url of [variants.thumbnail, variants.medium, variants.large, variants.original]) {
       if (url) keys.push(`${dir}/${posix.basename(new URL(url, 'http://local').pathname)}`);
     }
   }
   // Row first: if it can't be removed, the files must still be there for the asset that remains.
-  await execRun(db.delete(mediaAssets).where(eq(mediaAssets.id, id)));
+  // The trash guard is repeated in the delete, so a restore racing the purge wins.
+  const guard = options.onlyIfTrashedBefore !== undefined
+    ? and(eq(mediaAssets.id, id), sql`${mediaAssets.deletedAt} IS NOT NULL`, lte(mediaAssets.deletedAt, options.onlyIfTrashedBefore))
+    : eq(mediaAssets.id, id);
+  await execRun(db.delete(mediaAssets).where(guard));
+  const stillThere = await execGet(db.select({ id: mediaAssets.id }).from(mediaAssets).where(eq(mediaAssets.id, id)));
+  if (stillThere) return false;
   for (const key of keys) {
     try {
       await storage.deleteObject(key);
@@ -1098,4 +1231,43 @@ export async function deleteMediaAsset(
       // Keep going: one missing file must not leave the rest behind.
     }
   }
+  return true;
+}
+
+/**
+ * Retention purge for the trash: permanently deletes files trashed longer
+ * than retentionDays ago (the trash_retention_days setting; 0 keeps trash
+ * forever). At most one batch per run. A file content still references is
+ * kept, however old: the purge must never break a page on its own. The
+ * caller fires delete_attachment for each purged id via onPurged.
+ */
+export async function purgeExpiredMediaTrash(
+  db: MayoDB,
+  uploadsDir: string,
+  options: {
+    retentionDays: number;
+    nowMs?: number;
+    storage?: StorageProvider;
+    onPurged?: (mediaId: string) => void;
+  }
+): Promise<number> {
+  if (options.retentionDays === 0) return 0;
+  const cutoff = new Date((options.nowMs ?? Date.now()) - options.retentionDays * 24 * 60 * 60 * 1000).toISOString();
+  const due = await execAll(
+    db.select({ id: mediaAssets.id }).from(mediaAssets)
+      .where(and(sql`${mediaAssets.deletedAt} IS NOT NULL`, lte(mediaAssets.deletedAt, cutoff)))
+      .orderBy(asc(mediaAssets.deletedAt), asc(mediaAssets.id))
+      .limit(100)
+  );
+  const storage = options.storage ?? getStorageProvider(uploadsDir);
+  let purged = 0;
+  for (const item of due) {
+    const referrers = await findMediaReferrers(db, item.id);
+    if (referrers.length > 0) continue;
+    const gone = await deleteMediaAsset(db, item.id, uploadsDir, storage, { force: true, onlyIfTrashedBefore: cutoff });
+    if (!gone) continue;
+    options.onPurged?.(item.id);
+    purged += 1;
+  }
+  return purged;
 }

@@ -71,7 +71,7 @@ if (!(globalThis.fetch as { mayoSetupShim?: boolean }).mayoSetupShim) {
   const withSetupCode = ((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const token = process.env.MAYO_SETUP_TOKEN;
-    if (token && /\/api\/v1\/setup\/(install|test-db|logo)\b/.test(url)) {
+    if (token && /\/api\/v1\/setup\/(install|test-db|test-mail|logo)\b/.test(url)) {
       const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
       if (!headers.has('x-mayo-setup-token')) headers.set('x-mayo-setup-token', token);
       return realFetch(input, { ...init, headers });

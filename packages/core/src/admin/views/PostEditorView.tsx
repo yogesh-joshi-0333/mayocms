@@ -7,6 +7,7 @@ import { ArrowLeft, Eye, History, Loader2, Palette, RotateCcw, Save } from 'luci
 import { TipTapEditor, type TipTapEditorHandle } from '../editor/TipTapEditor';
 import { publishAltCheck } from '../editor/editor-a11y';
 import { MissingAltPanel } from '../editor/EditorPanels';
+import { EditorialPanel, RevisionCompare } from '../editor/EditorialPanel';
 import { AUTOSAVE_UNSENT_FIELDS, mergeSavedSnapshot, useUnsavedGuard } from '../editor/unsaved-guard';
 import { classifySaveProblem, draftDiffers, draftKey, dropDraft, keepDraft, readDraft, saveProblemMessage, type LocalDraft } from '../editor/local-draft';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
@@ -1062,6 +1063,15 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
             </div>
           )}
 
+          {isEditing && postId && (
+            <EditorialPanel
+              postTypeSlug={postType.slug}
+              postId={postId}
+              timezone={settings.timezone}
+              current={{ title, excerpt, seoTitle, seoDescription, contentBlocks }}
+            />
+          )}
+
           <LanguageCard
             postTypeSlug={postType.slug}
             postId={postId}
@@ -1102,6 +1112,14 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                     </div>
                   ))}
                 </div>
+              )}
+              {postId && (
+                <RevisionCompare
+                  postTypeSlug={postType.slug}
+                  postId={postId}
+                  revisions={revisions}
+                  formatDate={(iso) => formatSiteDateTime(iso, settings)}
+                />
               )}
             </div>
           )}

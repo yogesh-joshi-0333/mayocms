@@ -1966,6 +1966,52 @@
         ]
       }
     },
+    "/api/v1/content/{postType}/{id}/assignment/candidates": {
+      "get": {
+        "operationId": "get_api_v1_content_postType_id_assignment_candidates",
+        "tags": [
+          "content"
+        ],
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "Who can be assigned: active people, name only (never email), for the editor picker. Same edit-access rule as the assignment itself, so a contributor without users:manage can still assign their own post.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "posts:update"
+        ]
+      }
+    },
     "/api/v1/content/{postType}/{id}/autosave": {
       "put": {
         "operationId": "put_api_v1_content_postType_id_autosave",
@@ -4098,6 +4144,44 @@
         "x-request-schema": "BulkDeleteSchema"
       }
     },
+    "/api/v1/media/bulk-restore": {
+      "post": {
+        "operationId": "post_api_v1_media_bulk_restore",
+        "tags": [
+          "media"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "media:delete"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "x-request-schema": "BulkDeleteSchema"
+      }
+    },
     "/api/v1/media/folders": {
       "get": {
         "operationId": "get_api_v1_media_folders",
@@ -4307,6 +4391,7 @@
           }
         ],
         "x-permissions": [
+          "media:delete",
           "media:read",
           "posts:read"
         ]
@@ -4534,6 +4619,43 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/media/{id}/restore": {
+      "post": {
+        "operationId": "post_api_v1_media_id_restore",
+        "tags": [
+          "media"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "media:delete"
+        ]
       }
     },
     "/api/v1/media/{id}/usage": {
@@ -7569,6 +7691,32 @@
           }
         },
         "x-request-schema": "TestDbInputSchema"
+      }
+    },
+    "/api/v1/setup/test-mail": {
+      "post": {
+        "operationId": "post_api_v1_setup_test_mail",
+        "tags": [
+          "setup"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/taxonomies": {
