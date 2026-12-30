@@ -45,7 +45,8 @@ import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getDatabase, schemaFor } from '../db/client.js';
-import { requireAuth } from '../middleware/auth.js';
+import { refuseUntilMfa, requireAuth } from '../middleware/auth.js';
+import { mustEnrolMfa } from '../services/auth/mfa-policy.js';
 import {
   AuthError,
   getSessionCookieName,
@@ -578,6 +579,10 @@ export function authRouter(): Router {
    */
   router.post('/app-passwords', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
     try {
+      if (await mustEnrolMfa(getDatabase(getDbPath()).db, req.userSession!.user)) {
+        refuseUntilMfa(res);
+        return;
+      }
       await confirmCurrentPassword(req);
     } catch (err) {
       fail(res, err, next);

@@ -5,6 +5,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Breaking
+- Two-factor rule (`mfa_required_roles`): application passwords now follow it like a sign-in. Until a person in a listed role has set up two-factor, their application passwords answer 403 `MFA_ENROLMENT_REQUIRED` and no new one can be created; nothing changes for roles that are not listed
 - A third-party plugin whose slug is a core API path (`auth`, `users`, `settings`, `plugins`, `media`, `jobs`, … the full list is in `plugin-reserved.ts`) can no longer be installed or switched on (`RESERVED_PLUGIN_SLUG`, 400); before, its API answered the requests the core did not handle under that path. Rename the plugin's slug
 - CLI: destructive commands need `--yes` when run non-interactively (exit 4, nothing changed), and unknown flags now exit 2; scripts must add `--yes`
 - Model single reads with an unknown or deeper-than-one-level `?include=` (only `include=related` exists) now answer 422 with `error.details` instead of ignoring it
