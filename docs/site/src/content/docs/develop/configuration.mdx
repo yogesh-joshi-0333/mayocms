@@ -114,6 +114,7 @@ See [Security](/docs/basics/security/).
 |---|---|---|
 | `SESSION_COOKIE_NAME` | `mayo_session` | Name of the sign-in cookie |
 | `SESSION_TTL_DAYS` | `7` | How long a sign-in lasts |
+| `SESSION_IDLE_TIMEOUT_HOURS` | `0` | Sign a session out after this many hours without use, even inside `SESSION_TTL_DAYS`. `0` turns it off |
 | `NEW_DEVICE_ALERT` | `false` | `true` emails a user when their account is signed in from a browser not seen before |
 | `LOGIN_RATE_LIMIT_MAX` | `5` | Failed sign-ins per IP address per 15 minutes. `0` turns it off |
 | `PUBLIC_RATE_LIMIT_MAX` | `20` | Requests per minute per IP for public forms, comments, setup and password reset. `0` turns it off |

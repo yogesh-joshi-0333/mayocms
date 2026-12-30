@@ -29,11 +29,18 @@ function sha256(token: string): string {
 export async function createApplicationPassword(
   db: MayoDB,
   userId: string,
-  name: string
-): Promise<{ id: string; name: string; token: string; createdAt: string }> {
+  name: string,
+  options: { expiresInDays?: number } = {}
+): Promise<{ id: string; name: string; token: string; createdAt: string; expiresAt: string | null }> {
   const id = randomUUID();
   const token = generateToken24();
-  const nowIso = new Date().toISOString();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  // No expiry unless asked for: existing passwords (and callers) keep working as before.
+  const expiresAt =
+    options.expiresInDays === undefined
+      ? null
+      : new Date(now.getTime() + options.expiresInDays * 24 * 60 * 60 * 1000).toISOString();
 
   await execRun(
     db.insert(applicationPasswords).values({
@@ -41,11 +48,12 @@ export async function createApplicationPassword(
       userId,
       name: name.trim(),
       tokenHash: sha256(token),
+      expiresAt,
       createdAt: nowIso,
     })
   );
 
-  return { id, name: name.trim(), token, createdAt: nowIso };
+  return { id, name: name.trim(), token, createdAt: nowIso, expiresAt };
 }
 
 export async function listApplicationPasswords(db: MayoDB, userId: string) {
@@ -54,6 +62,7 @@ export async function listApplicationPasswords(db: MayoDB, userId: string) {
       .select({
         id: applicationPasswords.id,
         name: applicationPasswords.name,
+        expiresAt: applicationPasswords.expiresAt,
         lastUsedAt: applicationPasswords.lastUsedAt,
         createdAt: applicationPasswords.createdAt,
       })
@@ -95,7 +104,7 @@ export async function verifyBasicAuthAppPassword(
   const tokenHash = sha256(token);
   const match = await execGet(
     db
-      .select({ id: applicationPasswords.id, name: applicationPasswords.name })
+      .select({ id: applicationPasswords.id, name: applicationPasswords.name, expiresAt: applicationPasswords.expiresAt })
       .from(applicationPasswords)
       .where(
         and(
@@ -106,6 +115,13 @@ export async function verifyBasicAuthAppPassword(
   );
 
   if (!match) return null;
+
+  // An expired password is refused like a wrong one, and does not count as used.
+  // A malformed expiry fails closed too: it must never read as "never expires".
+  if (match.expiresAt) {
+    const expiresMs = Date.parse(match.expiresAt);
+    if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) return null;
+  }
 
   await execRun(
     db

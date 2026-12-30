@@ -95,22 +95,22 @@ describe.skipIf(!onSqlite)('db:rollback only undoes a migration that ships a dow
   it('undoes the newest migration when a down file exists, and it can be applied again', async () => {
     const folder = join(dir, 'm');
     cpSync(MIGRATIONS, folder, { recursive: true });
-    // The down file must undo the newest migration (0027_embeds_click_to_load);
+    // The down file must undo the newest migration (0028_auth_expiry);
     // update this fixture when a newer migration lands.
     writeFileSync(
       join(folder, `${lastTag(folder)}.down.sql`),
-      'ALTER TABLE `posts` DROP COLUMN `embeds_click_to_load`;'
+      'ALTER TABLE `application_passwords` DROP COLUMN `expires_at`;\n--> statement-breakpoint\nALTER TABLE `sessions` DROP COLUMN `last_seen_at`;'
     );
     const conn = createDatabase(join(dir, 'b.db'));
     await runDialectMigrations(conn, { sqlite: folder });
     const undone = await rollbackLastMigration(conn, { sqlite: folder });
     expect(undone).toBe(lastTag(folder));
     const sqlite = requireSqlite(conn);
-    const postColumns = () => (sqlite.prepare('PRAGMA table_info(posts)').all() as Array<{ name: string }>).map((c) => c.name);
-    expect(postColumns()).not.toContain('embeds_click_to_load');
+    const sessionColumns = () => (sqlite.prepare('PRAGMA table_info(sessions)').all() as Array<{ name: string }>).map((c) => c.name);
+    expect(sessionColumns()).not.toContain('last_seen_at');
     expect((sqlite.prepare('SELECT status FROM mayo_migration_state WHERE id = 1').get() as { status: string }).status).toBe('ok');
     await runDialectMigrations(conn, { sqlite: folder });
-    expect(postColumns()).toContain('embeds_click_to_load');
+    expect(sessionColumns()).toContain('last_seen_at');
     conn.close();
   });
 });

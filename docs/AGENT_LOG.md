@@ -4746,6 +4746,39 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   succeeded), then passes; password-reset 10/10, email-change 4/4,
   forms-and-invites 4/4, register-enumeration 2/2 on SQLite; typecheck and
   lint clean. Not run here: PostgreSQL/MySQL, build, e2e.
+## 2026-12-30 — Application password expiry + session idle timeout (SEC-006/SEC-015, partly)
+
+- Application passwords may expire: `POST /api/v1/auth/app-passwords` accepts
+  `expiresInDays` (1-3650); omitted means never expires, exactly as before, so
+  existing passwords and the WordPress compatibility route are unchanged. The
+  creation answer and the list carry `expiresAt`; an expired password is
+  refused like a wrong one and does not update `lastUsedAt`. New nullable
+  `application_passwords.expires_at` (migrations sqlite 0028 / postgres 0018 /
+  mysql 0014, locked; renumber if another migration lands first).
+- Sessions record `last_seen_at` (same migrations; refreshed on use at most
+  every 5 minutes, shown as `lastSeenAt` in the session list).
+  `SESSION_IDLE_TIMEOUT_HOURS` (default 0, off) signs a session out after that
+  many hours without use, even inside `SESSION_TTL_DAYS`: resolving an idle
+  session deletes its row, and the periodic cleanup sweeps idle rows too.
+  Sessions from before the column count idle time from their creation.
+- Not done here: the `__Host-` session cookie name (SEC-015 second half; it
+  moves a cookie name, so it needs an upgrade plan), scoped API tokens
+  (tasks 142/143 beyond expiry), and an admin field for the expiry/idle
+  setting (API and environment only for now).
+- Verified locally (Node 24): new `tests/integration/auth-expiry.test.ts`
+  failed 5/5 before, passes after; neighbours session-cleanup,
+  password-reset, credential-reauth, password-change-sessions,
+  server-settings (28), migrations-lock/migration-state/env-auth-config,
+  openapi-drift + access-matrix pass; build ok, lint 0 errors (84 baseline
+  warnings), typecheck clean, OpenAPI regen no diff. PostgreSQL/MySQL suites
+  not run locally; the new test uses rawQuery so it runs on all three engines.
+- Solo rebase onto the Phase 8 tip found two more things, both fixed
+  fail-first: a malformed `expires_at` read as "never expires" and a malformed
+  last-seen/creation time was refreshed as fresh — both now fail closed when
+  they apply (new test in `auth-expiry.test.ts`, 6/6); and
+  `SESSION_IDLE_TIMEOUT_HOURS` was missing from `.env.example`
+  (`env-example.test.ts` caught it).
+
 
 ## 2026-12-30: plugin pages: file answers, download link, form messages
 

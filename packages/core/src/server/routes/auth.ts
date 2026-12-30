@@ -583,7 +583,12 @@ export function authRouter(): Router {
       fail(res, err, next);
       return;
     }
-    const schema = z.object({ name: z.string().trim().min(1).max(100), password: z.string().optional() });
+    const schema = z.object({
+      name: z.string().trim().min(1).max(100),
+      password: z.string().optional(),
+      // Optional expiry in days (1-3650); omitted = never expires, as before.
+      expiresInDays: z.number().int().min(1).max(3650).optional(),
+    });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -599,7 +604,9 @@ export function authRouter(): Router {
     }
 
     const { db } = getDatabase(getDbPath());
-    const created = await createApplicationPassword(db, req.userSession!.user.id, parsed.data.name);
+    const created = await createApplicationPassword(db, req.userSession!.user.id, parsed.data.name, {
+      expiresInDays: parsed.data.expiresInDays,
+    });
     notifyCredentialChange(req.userSession!.user, 'app-password', parsed.data.name);
     res.status(201).json({
       success: true,
