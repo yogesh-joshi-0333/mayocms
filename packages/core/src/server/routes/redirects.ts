@@ -26,12 +26,15 @@ const CreateRedirectSchema = z.object({
   // Left out (or empty) for 410 Gone, which has no target.
   toUrl: z.string().trim().max(1000).optional(),
   statusCode: StatusCodeSchema.default(301),
+  // True: fromPath is an anchored pattern (^/old/(.*)$) and toUrl may reuse captures ($1).
+  isRegex: z.boolean().default(false),
 });
 
 const UpdateRedirectSchema = z.object({
   fromPath: z.string().trim().min(1).max(300).optional(),
   toUrl: z.string().trim().max(1000).optional(),
   statusCode: StatusCodeSchema.optional(),
+  isRegex: z.boolean().optional(),
 });
 
 function handleError(err: unknown, res: Response, next: NextFunction): void {
@@ -92,7 +95,8 @@ export function redirectsRouter(): Router {
       // A handful of new sources: drop only their cached copies. A bulk import is not worth
       // picking through entry by entry, so past 50 the whole cache goes (task 218 step 1).
       if (!parsed.data.dryRun && report.created > 0) {
-        if (report.created > 50) publicRouteCache.invalidateAll();
+        // A pattern covers many paths, so any regex rule drops the whole cache.
+        if (report.created > 50 || report.createdRegex > 0) publicRouteCache.invalidateAll();
         else publicRouteCache.invalidatePaths(report.createdPaths);
       }
       sendOk(res, report);
@@ -111,7 +115,8 @@ export function redirectsRouter(): Router {
     try {
       const { db } = getDatabase(getDbPath());
       const created = await createRedirect(db, parsed.data);
-      publicRouteCache.invalidatePaths([created.fromPath]);
+      if (created.isRegex) publicRouteCache.invalidateAll();
+      else publicRouteCache.invalidatePaths([created.fromPath]);
       sendOk(res, created, 201);
     } catch (err) {
       handleError(err, res, next);
@@ -130,7 +135,9 @@ export function redirectsRouter(): Router {
       const before = (await listRedirects(db)).find((r) => r.id === String(req.params.id));
       const updated = await updateRedirect(db, String(req.params.id), parsed.data);
       // Both addresses: the old source may serve a page again, the new one must stop serving its cached copy.
-      publicRouteCache.invalidatePaths([before?.fromPath, updated.fromPath].filter((p): p is string => Boolean(p)));
+      // A pattern on either side covers many paths, so the whole cache goes.
+      if (before?.isRegex || updated.isRegex) publicRouteCache.invalidateAll();
+      else publicRouteCache.invalidatePaths([before?.fromPath, updated.fromPath].filter((p): p is string => Boolean(p)));
       sendOk(res, updated);
     } catch (err) {
       handleError(err, res, next);
@@ -142,7 +149,7 @@ export function redirectsRouter(): Router {
       const { db } = getDatabase(getDbPath());
       const before = (await listRedirects(db)).find((r) => r.id === String(req.params.id));
       await deleteRedirect(db, String(req.params.id));
-      if (before) publicRouteCache.invalidatePaths([before.fromPath]);
+      if (before && !before.isRegex) publicRouteCache.invalidatePaths([before.fromPath]);
       else publicRouteCache.invalidateAll();
       sendOk(res, { deleted: true });
     } catch (err) {

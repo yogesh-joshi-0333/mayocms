@@ -12,6 +12,12 @@ describe('admin redirects: 307/308/410 and the 404 log (#118)', () => {
     expect(view).toContain('410 — Gone');
   });
 
+  it('offers regex rules with the capture example (task 118)', () => {
+    expect(view).toContain('Regular expression');
+    expect(view).toContain('^/old/(.*)$');
+    expect(view).toContain('isRegex');
+  });
+
   it('shows the most-hit missing pages with a create-redirect action', () => {
     expect(view).toContain('/api/v1/redirects/not-found');
     expect(view).toContain('Missing pages');

@@ -655,18 +655,18 @@ const createTerm = defineTool({
 
 const listRoutes = defineTool({
   name: 'list_routes',
-  description: 'List URL redirects (from path, target, status code).',
+  description: 'List URL redirects (from path or regex pattern, target, status code, isRegex).',
   kind: 'read',
   permission: 'settings:manage',
   deny: (ctx) => (userHas(ctx.user, 'settings:manage') ? null : 'Forbidden: settings:manage required.'),
   input: z.object({ limit: z.coerce.number().default(100) }),
   inputSchema: { type: 'object', properties: { limit: { type: 'number', default: 100 } } },
-  output: z.array(z.object({ id: z.string(), fromPath: z.string(), toUrl: z.string(), statusCode: z.number() })),
+  output: z.array(z.object({ id: z.string(), fromPath: z.string(), toUrl: z.string(), statusCode: z.number(), isRegex: z.boolean() })),
   async run(ctx, args) {
     const limit = Math.min(Math.max(args.limit, 1), 500);
     return execAll(
       ctx.db
-        .select({ id: redirects.id, fromPath: redirects.fromPath, toUrl: redirects.toUrl, statusCode: redirects.statusCode })
+        .select({ id: redirects.id, fromPath: redirects.fromPath, toUrl: redirects.toUrl, statusCode: redirects.statusCode, isRegex: redirects.isRegex })
         .from(redirects)
         .orderBy(asc(redirects.fromPath))
         .limit(limit)

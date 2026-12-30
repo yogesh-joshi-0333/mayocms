@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import {
+  RedirectError,
+  substituteRegexTarget,
+  validateRegexPattern,
+  validateRegexTarget,
+} from '../../src/server/services/content/redirect-service.js';
+
+const code = (fn: () => unknown): string => {
+  try {
+    fn();
+  } catch (err) {
+    if (err instanceof RedirectError) return err.code;
+    throw err;
+  }
+  return 'NO_ERROR';
+};
+
+describe('regex redirects: pattern limits (task 118)', () => {
+  it('accepts an anchored pattern with capture groups', () => {
+    const { pattern, groupCount, regex } = validateRegexPattern('^/old/(\\d+)-([a-z-]+)$');
+    expect(pattern).toBe('^/old/(\\d+)-([a-z-]+)$');
+    expect(groupCount).toBe(2);
+    expect(regex.test('/old/42-hello-world')).toBe(true);
+    expect(regex.test('/old/hello')).toBe(false);
+  });
+
+  it('requires both anchors and a leading slash', () => {
+    expect(code(() => validateRegexPattern('/old/(.*)'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^old/(.*)$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/old/(.*)'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/old/($'))).toBe('INVALID_REGEX_PATTERN');
+  });
+
+  it('refuses reserved prefixes, backreferences and lookarounds', () => {
+    expect(code(() => validateRegexPattern('^/admin/(.*)$'))).toBe('RESERVED_FROM_PATH');
+    expect(code(() => validateRegexPattern('^/api/(.*)$'))).toBe('RESERVED_FROM_PATH');
+    expect(code(() => validateRegexPattern('^/(a+)\\1$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/old/(?=x)(.*)$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/old/(?<=x)(.*)$'))).toBe('INVALID_REGEX_PATTERN');
+  });
+
+  it('refuses nested or ambiguous quantifiers that can stall the server (ReDoS)', () => {
+    expect(code(() => validateRegexPattern('^/(a+)+$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/(.*)*$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/([a-z]+)*$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/(a|aa)+$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/a**$'))).toBe('INVALID_REGEX_PATTERN');
+    // A quantified group with no quantifier or choice inside is fine.
+    expect(validateRegexPattern('^/(ab)+$').groupCount).toBe(1);
+    expect(validateRegexPattern('^/old/(.*)$').groupCount).toBe(1);
+  });
+
+  it('caps pattern length and group count', () => {
+    expect(code(() => validateRegexPattern(`^/${'a'.repeat(250)}$`))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)$'))).toBe('INVALID_REGEX_PATTERN');
+  });
+});
+
+describe('regex redirects: target template (task 118)', () => {
+  it('accepts $1..$9 placeholders for groups that exist', () => {
+    expect(validateRegexTarget('/new/$2/$1', 2)).toBe('/new/$2/$1');
+    expect(validateRegexTarget('https://example.com/new/$1', 1)).toBe('https://example.com/new/$1');
+    expect(validateRegexTarget('/plain', 1)).toBe('/plain');
+  });
+
+  it('refuses placeholders that could choose the host or do not exist', () => {
+    expect(code(() => validateRegexTarget('$1', 1))).toBe('INVALID_TO_URL');
+    expect(code(() => validateRegexTarget('/$1', 1))).toBe('INVALID_TO_URL');
+    expect(code(() => validateRegexTarget('https://$1.example.com/x', 1))).toBe('INVALID_TO_URL');
+    expect(code(() => validateRegexTarget('/new/$2', 1))).toBe('INVALID_TO_URL');
+    expect(code(() => validateRegexTarget('/new/$0', 1))).toBe('INVALID_TO_URL');
+    expect(code(() => validateRegexTarget('/new/$$1', 1))).toBe('INVALID_TO_URL');
+    expect(code(() => validateRegexTarget('javascript:alert($1)', 1))).toBe('INVALID_TO_URL');
+  });
+
+  it('substitutes captures encoded, so a capture cannot inject a query, fragment or host', () => {
+    expect(substituteRegexTarget('/new/$1', ['hello-world'])).toBe('/new/hello-world');
+    expect(substituteRegexTarget('/new/$1', ['a/b'])).toBe('/new/a/b');
+    expect(substituteRegexTarget('/new/$1', ['x?admin=1#y'])).toBe('/new/x%3Fadmin%3D1%23y');
+    expect(substituteRegexTarget('/new/$1', ['..\\evil'])).toBe('/new/..%5Cevil');
+    expect(substituteRegexTarget('/new/$1', [undefined])).toBe('/new/');
+  });
+});

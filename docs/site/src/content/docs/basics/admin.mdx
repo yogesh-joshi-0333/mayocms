@@ -45,7 +45,7 @@ Add users, set their role, and edit what each role may do in **Users → Roles**
 
 - **Import and export.** Import a WordPress WXR file or a Mayo JSON export. See [Import from WordPress](/docs/guides/wordpress-import/).
 - **Backups.** Create, download and restore full backups. See [Backups](/docs/guides/backups/).
-- **Redirects.** 301/302 redirects for moved pages.
+- **Redirects.** 301/302/307/308 redirects for moved pages, 410 Gone for pages removed for good, regular-expression rules for a whole family of addresses (`^/old/(.*)$` to `/new/$1`), CSV import/export, and a log of the most-hit missing pages (404s) to turn into redirects.
 - **Webhooks.** Call another service when content changes.
 - **Accessibility audit.** Checks your published content for common WCAG problems.
 

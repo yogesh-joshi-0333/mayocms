@@ -63,6 +63,7 @@ import { getPublicSiteSettings } from './services/content/public-content-service
 import { pluginPageOwner } from './services/plugins/plugin-pages.js';
 import { newVisitorValue, usesVisitor, visitorCookie, VISITOR_COOKIE } from './services/plugins/plugin-visitor.js';
 import { invalidateRedirectCache, isReservedPath, matchAndRecordRedirect, recordNotFound } from './services/content/redirect-service.js';
+import { canonicalHostRedirect, canonicalPathRedirect } from './services/content/canonical-url.js';
 import { ensureActiveThemeBuild, handleCustomThemeRequest } from './services/themes/theme-service.js';
 import { startThemeLiveReload } from './services/themes/live-reload.js';
 import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
@@ -427,6 +428,26 @@ export async function createApp(config: AppConfig): Promise<Express> {
   app.use(consentMiddleware());
   app.use(publicPathMiddleware());
 
+  // Canonical host (task 119): the www/bare twin of the configured SITE_URL host, and plain http
+  // on that host, 301 to the canonical address. Only that twin moves (staging/preview hosts are
+  // left alone), and the admin, API, setup and uploads are exempt so a wrong SITE_URL can never
+  // lock the owner out; feeds, sitemap and robots.txt are public addresses and do move.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    const seoAddress = /^\/(?:robots\.txt|sitemap(?:-[^/]+)?\.xml|feed\.(?:xml|atom|json)|(?:category|tag|author)\/[^/]+\/feed\.(?:xml|atom|json))$/i.test(req.path);
+    if (isReservedPath(req.path) && !seoAddress) return next();
+    const queryAt = req.originalUrl.indexOf('?');
+    const target = canonicalHostRedirect(getEnvConfig().SITE_URL, {
+      protocol: req.protocol,
+      host: req.headers.host ?? '',
+      path: req.path,
+      search: queryAt === -1 ? '' : req.originalUrl.slice(queryAt),
+      forwardedProto: req.headers['x-forwarded-proto'] as string | undefined,
+    });
+    if (!target) return next();
+    res.redirect(301, target);
+  });
+
   // ---------------------------------------------------------------------------
   // Static Asset Routes
   // ---------------------------------------------------------------------------
@@ -751,6 +772,18 @@ export async function createApp(config: AppConfig): Promise<Express> {
   }
   // No-code routes from Admin -> Routes (F13): rebuilt on save, so developer routes above always win.
   app.use(noCodeRoutesHandler());
+
+  // Canonical path (task 119): a public address typed with capitals, a trailing slash or doubled
+  // slashes 301s to the one lowercase address, so it is not a second copy (or a 404) next to the
+  // real page. After the owner's redirect rules and developer/no-code routes, whose paths may be
+  // case-sensitive on purpose; before the page cache and the theme.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || isReservedPath(req.path)) return next();
+    const queryAt = req.originalUrl.indexOf('?');
+    const target = canonicalPathRedirect(req.path, queryAt === -1 ? '' : req.originalUrl.slice(queryAt));
+    if (!target) return next();
+    res.redirect(301, target);
+  });
 
   // ---------------------------------------------------------------------------
   // Astro SSR Middleware (Fall-through for public routes)

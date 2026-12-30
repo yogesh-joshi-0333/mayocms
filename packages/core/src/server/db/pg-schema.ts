@@ -473,6 +473,7 @@ export const pgRedirects = pgTable('redirects', {
   fromPath: text('from_path').notNull().unique(),
   toUrl: text('to_url').notNull(),
   statusCode: integer('status_code').notNull().default(301),
+  isRegex: boolean('is_regex').notNull().default(false),
   hits: integer('hits').notNull().default(0),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });

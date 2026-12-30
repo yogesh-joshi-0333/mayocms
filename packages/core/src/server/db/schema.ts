@@ -664,6 +664,7 @@ export const redirects = sqliteTable('redirects', {
   fromPath: text('from_path').notNull().unique(),
   toUrl: text('to_url').notNull(),
   statusCode: integer('status_code').notNull().default(301),
+  isRegex: integer('is_regex', { mode: 'boolean' }).notNull().default(false),
   hits: integer('hits').notNull().default(0),
   createdAt: text('created_at')
     .notNull()

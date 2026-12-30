@@ -95,16 +95,16 @@ describe.skipIf(!onSqlite)('db:rollback only undoes a migration that ships a dow
   it('undoes the newest migration when a down file exists, and it can be applied again', async () => {
     const folder = join(dir, 'm');
     cpSync(MIGRATIONS, folder, { recursive: true });
-    // The down file must undo the newest migration (0031_media_trash);
+    // The down file must undo the newest migration (0035_redirect_is_regex);
     // update this fixture when a newer migration lands.
-    writeFileSync(join(folder, `${lastTag(folder)}.down.sql`), 'DROP INDEX `idx_media_deleted_at`;--> statement-breakpoint\nALTER TABLE `media_assets` DROP COLUMN `deleted_at`;');
+    writeFileSync(join(folder, `${lastTag(folder)}.down.sql`), 'ALTER TABLE `redirects` DROP COLUMN `is_regex`;');
     const conn = createDatabase(join(dir, 'b.db'));
     await runDialectMigrations(conn, { sqlite: folder });
     const undone = await rollbackLastMigration(conn, { sqlite: folder });
     expect(undone).toBe(lastTag(folder));
     const sqlite = requireSqlite(conn);
     const hasTable = () =>
-      (sqlite.prepare("PRAGMA table_info(media_assets)").all() as Array<{ name: string }>).some((c) => c.name === 'deleted_at');
+      (sqlite.prepare("PRAGMA table_info(redirects)").all() as Array<{ name: string }>).some((c) => c.name === 'is_regex');
     expect(hasTable()).toBe(false);
     expect((sqlite.prepare('SELECT status FROM mayo_migration_state WHERE id = 1').get() as { status: string }).status).toBe('ok');
     await runDialectMigrations(conn, { sqlite: folder });

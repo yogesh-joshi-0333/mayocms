@@ -225,6 +225,13 @@
       "when": 1799280000000,
       "tag": "0031_media_trash",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1799625600000,
+      "tag": "0035_redirect_is_regex",
+      "breakpoints": true
     }
   ]
 }

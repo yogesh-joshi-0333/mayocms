@@ -5006,3 +5006,61 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   MySQL and a real-browser check not run here.
 - Still open: autosave offer UI (57), review-comments UI (70), calendar
   beyond scheduled items (assignment due dates have no list endpoint).
+## 2026-12-30 — Canonical host and path (task 119, partly)
+
+- `canonicalHostRedirect`/`canonicalPathRedirect` in
+  `services/content/canonical-url.ts`, wired in `app.ts`: the `www`/bare
+  twin of the configured `SITE_URL` host, and plain http on that host,
+  answer one 301 to the canonical address (path/query kept, target built
+  from `SITE_URL` alone, never the Host header). Only that twin moves —
+  staging/preview/extra domains are untouched — and admin/API/setup/
+  uploads are exempt so a wrong `SITE_URL` cannot lock the owner out;
+  feeds, sitemap and robots.txt do move. A proxy that already terminated
+  the canonical scheme (`X-Forwarded-Proto`) does not loop when
+  `TRUST_PROXY` is off; the header can only skip the scheme hop.
+- Public paths typed with capitals, a trailing slash or doubled slashes
+  301 to the lowercase path, after the owner's redirect rules and
+  developer/no-code routes (case-sensitive paths there keep working) and
+  before the page cache/theme. Percent-encoded bytes are not folded.
+- Deleted-post tombstones: no table and no 410, per the owner's
+  2026-12-29 answer (deleted post = 404). The themed 404 already sent
+  `X-Robots-Tag: noindex`; the owner-settings test now asserts it, and a
+  slug can be reused after a permanent delete. Manual 410 rules in the
+  redirect manager are unchanged.
+- Task 119 stays partly: a themed 500 page is not in this slice (the
+  global error handler still answers JSON), and tracking-parameter
+  stripping stays on the canonical link only, not on redirects.
+
+## 2026-12-30 — Regex redirects (task 118, partly)
+
+- `redirects.is_regex` (migrations sqlite 0032 / postgres 0022 / mysql
+  0018, renumbered on rebase after media trash took 0031/0021/0017),
+  journals and hash locks updated, column in all
+  three schemas. API create/update take `isRegex`; the admin form and
+  edit dialog have a Regular expression checkbox and list badge; CSV
+  export gains a `regex` column after `hits` and import reads it
+  (header-aware, old 3-column files still import, exported files import
+  back); the AI `list_routes` tool carries `isRegex` so a pattern is not
+  mistaken for a path. Creating a regex rule drops the whole page cache.
+- Safety limits, because a pattern runs in-process on visitor-chosen
+  paths with no way to interrupt it: anchored `^/…$`, at most 200
+  characters, 9 capture groups, 24 quantifiers/choices, no
+  backreferences or lookarounds, and no quantified group whose insides
+  contain a quantifier or a choice (`(a+)+`, `(.*)*`, `(a|aa)+` refused).
+  Reserved literal prefixes are refused and reserved request paths never
+  reach the matcher. At most 100 regex rules; exact rules always win,
+  patterns run oldest first, and only paths within the 300-character
+  source cap are tried. A stored pattern that no longer validates never
+  matches.
+- Targets: `$1`..`$9` only for groups that exist, never where a capture
+  could choose the scheme or host (`$1`, `/$1`, `https://$1…` refused);
+  captures are encoded segment by segment (`?`, `#`, backslash cannot
+  inject) and the substituted target is re-validated per request.
+  Loop checks follow exact chains and regex rules with a sample capture,
+  so a target matching its own pattern is refused; a loop that only
+  closes for some other capture value is left to the browser limit.
+- Slug-change auto-redirects consider exact rows only; an exact rule
+  still wins over a pattern that also matches the old address.
+- Task 118 stays partly: the rest of phase 7 (116, 120-132) is
+  untouched, and PostgreSQL/MySQL migration runs and the admin screen
+  click-through are not verified locally (no live DB/browser here).

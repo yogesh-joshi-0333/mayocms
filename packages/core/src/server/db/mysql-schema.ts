@@ -508,6 +508,7 @@ export const myRedirects = mysqlTable('redirects', {
   fromPath: varchar('from_path', { length: 768 }).notNull().unique(),
   toUrl: longtext('to_url').notNull(),
   statusCode: int('status_code').notNull().default(301),
+  isRegex: boolean('is_regex').notNull().default(false),
   hits: int('hits').notNull().default(0),
   createdAt: createdAt(),
 });

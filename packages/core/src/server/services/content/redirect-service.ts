@@ -21,6 +21,9 @@ export type RedirectStatusCode = 301 | 302 | 307 | 308 | 410;
 export const REDIRECT_STATUS_CODES: readonly RedirectStatusCode[] = [301, 302, 307, 308, 410];
 export const MAX_REDIRECT_FROM_LENGTH = 300;
 export const MAX_REDIRECT_TO_LENGTH = 1000;
+/** A regex source is a pattern, not a path: shorter cap, and a cap on how many rules one request may try. */
+export const MAX_REGEX_PATTERN_LENGTH = 200;
+export const MAX_REGEX_REDIRECTS = 100;
 
 // Backslash (browsers read it as '/') and C0/DEL control characters.
 const UNSAFE_URL_CHARS = /[\\\u0000-\u001f\u007f]/;
@@ -139,18 +142,185 @@ export function validateRedirectTarget(raw: string): string {
   return parsed.href;
 }
 
+// ---------------------------------------------------------------------------
+// Regex redirects (#118): the source is an anchored pattern (`^/old/(.*)$`) and the target may
+// reuse captures (`/new/$1`). A pattern runs on every public request that no exact rule matched,
+// in this process, with no way to interrupt it — so the limits below are the safety story, not
+// decoration: anchored, length-capped, no backreferences or lookarounds, and no quantified group
+// whose insides can match the same text more than one way (the classic `(a+)+` stall). Exact
+// rules always win; regex rules run oldest first; at most MAX_REGEX_REDIRECTS may exist.
+// ---------------------------------------------------------------------------
+
+export interface RegexRedirectPattern {
+  pattern: string;
+  groupCount: number;
+  regex: RegExp;
+}
+
+function invalidPattern(message: string): RedirectError {
+  return new RedirectError('INVALID_REGEX_PATTERN', message, 400);
+}
+
+/** Validates a regex redirect source and compiles it. Throws RedirectError with a plain-words reason. */
+export function validateRegexPattern(raw: string): RegexRedirectPattern {
+  const pattern = raw.trim();
+  if (pattern.length > MAX_REGEX_PATTERN_LENGTH) {
+    throw invalidPattern(`Regex pattern can be at most ${MAX_REGEX_PATTERN_LENGTH} characters.`);
+  }
+  if (!pattern.startsWith('^/') || !pattern.endsWith('$') || pattern.endsWith('\\$')) {
+    throw invalidPattern('Regex pattern must be anchored, like ^/old/(.*)$.');
+  }
+  if (/[\u0000-\u001f\u007f]/.test(pattern)) {
+    throw invalidPattern('Regex pattern contains invalid characters.');
+  }
+  if (/\(\?[=!<]/.test(pattern) || /\\[1-9k]/.test(pattern)) {
+    throw invalidPattern('Regex pattern must not use lookarounds or backreferences.');
+  }
+
+  // One pass over the pattern: count capture groups, and refuse a quantifier on a group that
+  // itself contains a quantifier or a choice — `(a+)+`, `(.*)*`, `(a|aa)+` can take exponential
+  // time on a path an unauthenticated visitor chooses. A quantified plain group (`(ab)+`) is fine.
+  let groupCount = 0;
+  let quantifiers = 0;
+  let choices = 0;
+  const stack: Array<{ risky: boolean }> = [];
+  let lastWasQuantifier = false;
+  let lastGroupRisky: boolean | null = null;
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i]!;
+    if (ch === '\\') { i++; lastWasQuantifier = false; lastGroupRisky = null; continue; }
+    if (ch === '[') {
+      // Character class: skip to its close (a `]` right after `[` or `[^` is a literal).
+      i++;
+      if (pattern[i] === '^') i++;
+      if (pattern[i] === ']') i++;
+      while (i < pattern.length && pattern[i] !== ']') { if (pattern[i] === '\\') i++; i++; }
+      lastWasQuantifier = false; lastGroupRisky = null; continue;
+    }
+    if (ch === '(') {
+      if (pattern.startsWith('(?:', i)) i += 2;
+      else groupCount++;
+      stack.push({ risky: false });
+      lastWasQuantifier = false; lastGroupRisky = null; continue;
+    }
+    if (ch === ')') {
+      const group = stack.pop();
+      if (!group) throw invalidPattern('Regex pattern has an unmatched ).');
+      if (stack.length) stack[stack.length - 1]!.risky ||= group.risky;
+      lastGroupRisky = group.risky;
+      lastWasQuantifier = false; continue;
+    }
+    if (ch === '|') {
+      choices++;
+      if (stack.length) stack[stack.length - 1]!.risky = true;
+      lastWasQuantifier = false; lastGroupRisky = null; continue;
+    }
+    const brace = ch === '{' ? /^\{\d+(?:,\d*)?\}/.exec(pattern.slice(i)) : null;
+    if (ch === '*' || ch === '+' || ch === '?' || brace) {
+      // A `?` right after a quantifier is the lazy marker (`.*?`), not a second quantifier.
+      if (ch === '?' && lastWasQuantifier) { lastWasQuantifier = false; continue; }
+      if (lastWasQuantifier) throw invalidPattern('Regex pattern quantifies the same thing twice.');
+      if (lastGroupRisky) {
+        throw invalidPattern('Regex pattern repeats a group that can match the same text more than one way; simplify it so it cannot stall the server.');
+      }
+      quantifiers++;
+      if (stack.length) stack[stack.length - 1]!.risky = true;
+      if (brace) i += brace[0].length - 1;
+      lastWasQuantifier = true; lastGroupRisky = null; continue;
+    }
+    lastWasQuantifier = false; lastGroupRisky = null;
+  }
+  if (stack.length) throw invalidPattern('Regex pattern has an unmatched (.');
+  if (groupCount > 9) throw invalidPattern('Regex pattern can have at most 9 capture groups ($1 to $9).');
+  if (quantifiers > 24 || choices > 24) throw invalidPattern('Regex pattern is too complex; split it into simpler rules.');
+
+  // The literal start must not claim the app's own addresses. (The request path check also skips
+  // reserved paths at runtime, so a pattern can never shadow them; this just refuses a dead rule.)
+  const literal = pattern.slice(1).split(/[.\\*+?()\[\]{|}$]/)[0] ?? '';
+  if (literal && isReservedPath(literal)) {
+    throw new RedirectError('RESERVED_FROM_PATH', `Source path '${literal}' is reserved by the application.`, 400);
+  }
+
+  let regex: RegExp;
+  try {
+    regex = new RegExp(pattern);
+  } catch {
+    throw invalidPattern('Regex pattern is not a valid regular expression.');
+  }
+  if (regex.test('')) throw invalidPattern('Regex pattern must not match an empty path.');
+  return { pattern, groupCount, regex };
+}
+
+/**
+ * Validates a regex redirect target template. `$1`..`$9` reuse captures; every `$` must be one of
+ * those, and a placeholder may never sit where it could choose the scheme or host (`$1`, `/$1`,
+ * `https://$1.example.com/…`) — the fixed part of the target decides where visitors land.
+ */
+export function validateRegexTarget(raw: string, groupCount: number): string {
+  const trimmed = raw.trim();
+  for (let i = 0; i < trimmed.length; i++) {
+    if (trimmed[i] !== '$') continue;
+    const digit = trimmed[i + 1] ?? '';
+    if (!/[1-9]/.test(digit) || Number(digit) > groupCount) {
+      throw new RedirectError('INVALID_TO_URL', `Target can only reuse captures $1 to $${groupCount} from the pattern.`, 400);
+    }
+    i++;
+  }
+  const firstPlaceholder = trimmed.indexOf('$');
+  if (firstPlaceholder !== -1) {
+    if (trimmed.startsWith('/')) {
+      if (firstPlaceholder < 2) {
+        throw new RedirectError('INVALID_TO_URL', 'Target must start with a fixed path before any $ capture, like /new/$1.', 400);
+      }
+    } else {
+      const hostEnd = trimmed.indexOf('/', trimmed.indexOf('://') + 3);
+      if (hostEnd === -1 || firstPlaceholder < hostEnd) {
+        throw new RedirectError('INVALID_TO_URL', 'A $ capture cannot be part of the target host; put it in the path, like https://example.com/new/$1.', 400);
+      }
+    }
+  }
+  // The template with a sample capture must pass the same checks as an exact target.
+  validateRedirectTarget(trimmed.replace(/\$[1-9]/g, 'x'));
+  return trimmed;
+}
+
+/**
+ * Fills a target template with the captures from one request. Captures are encoded segment by
+ * segment, so a captured `?`, `#`, backslash or space cannot inject a query, fragment or host;
+ * `/` inside a capture stays a path separator. The caller re-validates the result before use.
+ */
+export function substituteRegexTarget(template: string, captures: Array<string | undefined>): string {
+  return template.replace(/\$([1-9])/g, (_m, digit: string) => {
+    const capture = captures[Number(digit) - 1] ?? '';
+    return capture.split('/').map((segment) => encodeURIComponent(segment)).join('/');
+  });
+}
+
 /**
  * The stored target for a status code: a 410 has none (a target with it is a mistake), every other
  * code needs a valid one. `undefined` on update keeps the stored target unless the code becomes 410.
  */
-function resolveTarget(statusCode: RedirectStatusCode, raw: string | undefined, existing = ''): string {
+function resolveTarget(
+  statusCode: RedirectStatusCode,
+  raw: string | undefined,
+  existing = '',
+  regexGroupCount?: number
+): string {
   if (statusCode === 410) {
     if (raw !== undefined && raw.trim() !== '' && raw !== existing) {
       throw new RedirectError('INVALID_TO_URL', 'A 410 (Gone) redirect has no target URL.', 400);
     }
     return '';
   }
-  return validateRedirectTarget(raw ?? existing);
+  const target = raw ?? existing;
+  return regexGroupCount === undefined ? validateRedirectTarget(target) : validateRegexTarget(target, regexGroupCount);
+}
+
+/** The stored source for a rule: a normalised path, or a validated pattern with its group count. */
+function resolveSource(raw: string, isRegex: boolean): { fromPath: string; groupCount?: number } {
+  if (!isRegex) return { fromPath: normalizeSourcePath(raw) };
+  const { pattern, groupCount } = validateRegexPattern(raw);
+  return { fromPath: pattern, groupCount };
 }
 
 /** The local path a target points at (relative, or absolute on SITE_URL's host), else null. */
@@ -169,39 +339,77 @@ function extractComparablePath(toUrl: string): string | null {
   return null;
 }
 
+interface LoopCandidate {
+  fromPath: string;
+  toUrl: string;
+  isRegex?: boolean;
+}
+
+/**
+ * Refuses a rule that would send visitors round in a circle. Exact chains are followed exactly;
+ * a regex rule is followed with a sample capture (`x` for each group), so `^/a/(.*)$` -> `/a/$1`
+ * and a target that lands back on a pattern are caught, while a loop that only closes for some
+ * other capture value is left to the browser's own redirect limit. At most 25 hops are followed.
+ */
 async function assertNoLoop(
   db: MayoDB,
-  fromPath: string,
-  toUrl: string,
+  candidate: LoopCandidate,
   excludeId?: string,
-  pending?: Map<string, string>
+  pending?: LoopCandidate[]
 ): Promise<void> {
   const { redirects } = schemaFor(db);
-  if (!toUrl) return; // 410: nothing to loop through.
-  const directTarget = extractComparablePath(toUrl);
+  if (!candidate.toUrl) return; // 410: nothing to loop through.
+  const sampleTarget = candidate.isRegex ? substituteRegexTarget(candidate.toUrl, Array(9).fill('x')) : candidate.toUrl;
+  const directTarget = extractComparablePath(sampleTarget);
   if (!directTarget) return;
-  if (directTarget === fromPath) {
+  const candidateRegex = candidate.isRegex ? validateRegexPattern(candidate.fromPath).regex : null;
+  if (!candidateRegex && directTarget === candidate.fromPath) {
     throw new RedirectError('REDIRECT_LOOP', 'Redirect cannot point to itself.', 400);
+  }
+  if (candidateRegex?.test(directTarget)) {
+    throw new RedirectError('REDIRECT_LOOP', 'Redirect target matches its own pattern.', 400);
   }
 
   const all = await execAll(db.select().from(redirects));
-  const byFrom = new Map<string, string>();
+  const exact = new Map<string, string>();
+  const patterns: Array<{ regex: RegExp; toUrl: string }> = [];
+  const addRule = (fromPath: string, toUrl: string, isRegex: boolean) => {
+    if (isRegex) {
+      try { patterns.push({ regex: validateRegexPattern(fromPath).regex, toUrl }); } catch { /* a stored pattern that no longer validates never matches */ }
+    } else {
+      exact.set(normalizeRedirectPath(fromPath), toUrl);
+    }
+  };
   for (const row of all) {
     if (excludeId && row.id === excludeId) continue;
-    byFrom.set(normalizeRedirectPath(row.fromPath), row.toUrl);
+    addRule(row.fromPath, row.toUrl, row.isRegex);
   }
-  if (pending) for (const [k, v] of pending) byFrom.set(k, v);
-  byFrom.set(fromPath, toUrl);
+  if (pending) for (const rule of pending) addRule(rule.fromPath, rule.toUrl, Boolean(rule.isRegex));
 
-  const visited = new Set<string>([fromPath]);
+  const visited = new Set<string>(candidateRegex ? [] : [candidate.fromPath]);
   let cursor: string | null = directTarget;
   for (let steps = 0; steps < 25 && cursor; steps++) {
-    if (visited.has(cursor)) {
+    if (visited.has(cursor) || candidateRegex?.test(cursor)) {
       throw new RedirectError('REDIRECT_LOOP', `Redirect loop detected involving '${cursor}'.`, 400);
     }
     visited.add(cursor);
-    const nextTo = byFrom.get(cursor);
+    let nextTo = exact.get(cursor);
+    if (nextTo === undefined) {
+      for (const rule of patterns) {
+        const match = rule.regex.exec(cursor);
+        if (match) { nextTo = substituteRegexTarget(rule.toUrl, match.slice(1)); break; }
+      }
+    }
     cursor = nextTo ? extractComparablePath(nextTo) : null; // '' is a 410: the chain ends there.
+  }
+}
+
+async function assertRegexRoom(db: MayoDB, excludeId?: string): Promise<void> {
+  const { redirects } = schemaFor(db);
+  const rows = await execAll(db.select({ id: redirects.id }).from(redirects).where(eq(redirects.isRegex, true)));
+  const others = rows.filter((r) => r.id !== excludeId).length;
+  if (others >= MAX_REGEX_REDIRECTS) {
+    throw new RedirectError('REGEX_LIMIT', `At most ${MAX_REGEX_REDIRECTS} regex redirects can exist; delete one first.`, 400);
   }
 }
 
@@ -226,18 +434,20 @@ export async function listRedirects(db: MayoDB, options: { limit?: number; offse
 
 export async function createRedirect(
   db: MayoDB,
-  input: { fromPath: string; toUrl?: string; statusCode: RedirectStatusCode }
+  input: { fromPath: string; toUrl?: string; statusCode: RedirectStatusCode; isRegex?: boolean }
 ) {
   const { redirects } = schemaFor(db);
-  const fromPath = normalizeSourcePath(input.fromPath);
-  const toUrl = resolveTarget(input.statusCode, input.toUrl);
+  const isRegex = Boolean(input.isRegex);
+  const { fromPath, groupCount } = resolveSource(input.fromPath, isRegex);
+  const toUrl = resolveTarget(input.statusCode, input.toUrl, '', groupCount);
 
   const existing = await execGet(db.select().from(redirects).where(eq(redirects.fromPath, fromPath)));
   if (existing) {
     throw new RedirectError('REDIRECT_EXISTS', `A redirect from '${fromPath}' already exists.`, 409);
   }
+  if (isRegex) await assertRegexRoom(db);
 
-  await assertNoLoop(db, fromPath, toUrl);
+  await assertNoLoop(db, { fromPath, toUrl, isRegex });
 
   const id = randomUUID();
   const createdAt = new Date().toISOString();
@@ -247,19 +457,20 @@ export async function createRedirect(
       fromPath,
       toUrl,
       statusCode: input.statusCode,
+      isRegex,
       hits: 0,
       createdAt,
     })
   );
   invalidateRedirectCache();
-  await clearNotFound(db, fromPath).catch(() => {});
+  if (!isRegex) await clearNotFound(db, fromPath).catch(() => {});
   return (await execGet(db.select().from(redirects).where(eq(redirects.id, id))))!;
 }
 
 export async function updateRedirect(
   db: MayoDB,
   id: string,
-  input: { fromPath?: string; toUrl?: string; statusCode?: RedirectStatusCode }
+  input: { fromPath?: string; toUrl?: string; statusCode?: RedirectStatusCode; isRegex?: boolean }
 ) {
   const { redirects } = schemaFor(db);
   const existing = await execGet(db.select().from(redirects).where(eq(redirects.id, id)));
@@ -267,9 +478,10 @@ export async function updateRedirect(
     throw new RedirectError('REDIRECT_NOT_FOUND', 'Redirect not found.', 404);
   }
 
-  const nextFrom = input.fromPath !== undefined ? normalizeSourcePath(input.fromPath) : existing.fromPath;
+  const nextIsRegex = input.isRegex ?? existing.isRegex;
+  const { fromPath: nextFrom, groupCount } = resolveSource(input.fromPath ?? existing.fromPath, nextIsRegex);
   const nextCode = input.statusCode ?? (existing.statusCode as RedirectStatusCode);
-  const nextTo = resolveTarget(nextCode, input.toUrl, existing.toUrl);
+  const nextTo = resolveTarget(nextCode, input.toUrl, existing.toUrl, groupCount);
 
   if (nextFrom !== existing.fromPath) {
     const conflict = await execGet(db.select().from(redirects).where(eq(redirects.fromPath, nextFrom)));
@@ -277,13 +489,14 @@ export async function updateRedirect(
       throw new RedirectError('REDIRECT_EXISTS', `A redirect from '${nextFrom}' already exists.`, 409);
     }
   }
+  if (nextIsRegex && !existing.isRegex) await assertRegexRoom(db, id);
 
-  await assertNoLoop(db, nextFrom, nextTo, id);
+  await assertNoLoop(db, { fromPath: nextFrom, toUrl: nextTo, isRegex: nextIsRegex }, id);
 
   await execRun(
     db
       .update(redirects)
-      .set({ fromPath: nextFrom, toUrl: nextTo, statusCode: nextCode })
+      .set({ fromPath: nextFrom, toUrl: nextTo, statusCode: nextCode, isRegex: nextIsRegex })
       .where(eq(redirects.id, id))
   );
   invalidateRedirectCache();
@@ -301,32 +514,50 @@ export async function deleteRedirect(db: MayoDB, id: string): Promise<void> {
 }
 
 type RedirectEntry = { id: string; toUrl: string; statusCode: number };
-let redirectCache: { db: MayoDB; byPath: Map<string, RedirectEntry> } | null = null;
+type RegexEntry = RedirectEntry & { regex: RegExp };
+interface RedirectRules {
+  exact: Map<string, RedirectEntry>;
+  /** Oldest first, so the rule the owner made first wins when two patterns match. */
+  patterns: RegexEntry[];
+}
+let redirectCache: { db: MayoDB; rules: RedirectRules } | null = null;
 let redirectCacheGeneration = 0;
 
-/** Drops the in-memory redirect map; the next request reloads it. */
+/** Drops the in-memory redirect rules; the next request reloads them. */
 export function invalidateRedirectCache(): void {
   redirectCache = null;
   redirectCacheGeneration += 1;
 }
 
-async function loadRedirectMap(db: MayoDB): Promise<Map<string, RedirectEntry>> {
+async function loadRedirectRules(db: MayoDB): Promise<RedirectRules> {
   // Keyed by connection so a restored or re-initialised database is never served stale rules.
-  if (redirectCache?.db === db) return redirectCache.byPath;
+  if (redirectCache?.db === db) return redirectCache.rules;
   const { redirects } = schemaFor(db);
   const generation = redirectCacheGeneration;
-  const rows = await execAll(db.select().from(redirects));
-  const byPath = new Map<string, RedirectEntry>();
+  const rows = await execAll(db.select().from(redirects).orderBy(asc(redirects.createdAt), asc(redirects.id)));
+  const rules: RedirectRules = { exact: new Map(), patterns: [] };
   for (const row of rows) {
-    // Rows saved before paths were stored decoded still match.
-    byPath.set(normalizeRedirectPath(row.fromPath), { id: row.id, toUrl: row.toUrl, statusCode: row.statusCode });
+    if (row.isRegex) {
+      // A stored pattern that no longer validates (limits tightened, hand-edited row) never
+      // matches, rather than running unchecked on visitor-chosen paths.
+      try {
+        rules.patterns.push({ id: row.id, toUrl: row.toUrl, statusCode: row.statusCode, regex: validateRegexPattern(row.fromPath).regex });
+      } catch { /* skip */ }
+    } else {
+      // Rows saved before paths were stored decoded still match.
+      rules.exact.set(normalizeRedirectPath(row.fromPath), { id: row.id, toUrl: row.toUrl, statusCode: row.statusCode });
+    }
   }
   // A write during the SELECT invalidated this snapshot: use it once, don't cache it.
-  if (generation === redirectCacheGeneration) redirectCache = { db, byPath };
-  return byPath;
+  if (generation === redirectCacheGeneration) redirectCache = { db, rules };
+  return rules;
 }
 
-/** Looks up a redirect for the request path; hit counting runs in the background. */
+/**
+ * Looks up a redirect for the request path; hit counting runs in the background. An exact rule
+ * always wins; otherwise regex rules are tried oldest first, and only for paths within the source
+ * length cap, so a visitor cannot make the server run patterns over an unbounded string.
+ */
 export async function matchAndRecordRedirect(
   db: MayoDB,
   requestPath: string,
@@ -339,7 +570,29 @@ export async function matchAndRecordRedirect(
     return null;
   }
 
-  const match = (await loadRedirectMap(db)).get(normalized);
+  const rules = await loadRedirectRules(db);
+  let match = rules.exact.get(normalized) ?? null;
+  let toUrl = match?.toUrl ?? '';
+  if (!match && normalized.length <= MAX_REDIRECT_FROM_LENGTH) {
+    for (const rule of rules.patterns) {
+      const found = rule.regex.exec(normalized);
+      if (!found) continue;
+      if (rule.statusCode === 410) {
+        match = rule;
+        toUrl = '';
+        break;
+      }
+      try {
+        // The substituted target must pass the same checks as an exact one; a capture that
+        // somehow breaks them means this rule does not fire for this path.
+        toUrl = validateRedirectTarget(substituteRegexTarget(rule.toUrl, found.slice(1)));
+      } catch {
+        continue;
+      }
+      match = rule;
+      break;
+    }
+  }
   if (!match) return null;
 
   const { redirects } = schemaFor(db);
@@ -350,7 +603,7 @@ export async function matchAndRecordRedirect(
       .where(eq(redirects.id, match.id))
   ).catch(onHitError);
 
-  return { toUrl: match.toUrl, statusCode: match.statusCode };
+  return { toUrl, statusCode: match.statusCode };
 }
 
 /** The public path of a post: pages live at the root, other types under their slug. */
@@ -377,7 +630,7 @@ export async function redirectOnSlugChange(
   const to = postPublicPath(input.postTypeSlug, input.newSlug);
   if (isReservedPath(from)) return false;
 
-  const all = await execAll(db.select().from(redirects));
+  const all = (await execAll(db.select().from(redirects))).filter((r) => !r.isRegex);
   for (const row of all) {
     const rowFrom = normalizeRedirectPath(row.fromPath);
     if (rowFrom === to) {
@@ -392,7 +645,7 @@ export async function redirectOnSlugChange(
     return false;
   }
   await execRun(
-    db.insert(redirects).values({ id: randomUUID(), fromPath: from, toUrl: to, statusCode: 301, hits: 0, createdAt: new Date().toISOString() })
+    db.insert(redirects).values({ id: randomUUID(), fromPath: from, toUrl: to, statusCode: 301, isRegex: false, hits: 0, createdAt: new Date().toISOString() })
   );
   invalidateRedirectCache();
   await clearNotFound(db, from).catch(() => {});
@@ -408,11 +661,11 @@ function csvCell(value: string | number): string {
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-/** All redirects as CSV (`from,to,status,hits`). */
+/** All redirects as CSV (`from,to,status,hits,regex`); importing the file back reads the same columns. */
 export async function exportRedirectsCsv(db: MayoDB): Promise<string> {
   const rows = await execAll(db.select().from(schemaFor(db).redirects).orderBy(desc(schemaFor(db).redirects.createdAt)));
-  const lines = rows.map((r) => [r.fromPath, r.toUrl, r.statusCode, r.hits].map(csvCell).join(','));
-  return ['from,to,status,hits', ...lines].join('\n') + '\n';
+  const lines = rows.map((r) => [r.fromPath, r.toUrl, r.statusCode, r.hits, r.isRegex ? 'true' : 'false'].map(csvCell).join(','));
+  return ['from,to,status,hits,regex', ...lines].join('\n') + '\n';
 }
 
 function parseCsv(text: string): string[][] {
@@ -444,52 +697,77 @@ export interface RedirectImportReport {
   dryRun: boolean;
   total: number;
   created: number;
-  /** Source paths that were (or, on a dry run, would be) created, for selective cache invalidation. Capped at 51: past that the caller drops the whole cache anyway. */
+  /** Exact source paths that were (or, on a dry run, would be) created, for selective cache invalidation. Capped at 51: past that the caller drops the whole cache anyway. */
   createdPaths: string[];
+  /** Regex rules created; a pattern covers many paths, so the caller drops the whole page cache when this is not zero. */
+  createdRegex: number;
   errors: Array<{ line: number; fromPath: string; code: string; message: string }>;
 }
 
 /**
- * Imports redirects from CSV (`from,to[,status]`, header optional). Every row goes through the same checks as
- * a single create (reserved paths, unsafe targets, loops, duplicates). With `dryRun` nothing is written.
+ * Imports redirects from CSV (`from,to[,status[,regex]]`, header optional; an exported file's
+ * `hits` column is read and ignored). The regex column accepts true/false, 1/0 or yes/no. Every
+ * row goes through the same checks as a single create (reserved paths, pattern limits, unsafe
+ * targets, loops, duplicates). With `dryRun` nothing is written.
  */
 export async function importRedirectsCsv(db: MayoDB, csv: string, dryRun: boolean): Promise<RedirectImportReport> {
   let rows = parseCsv(csv.replace(/^\uFEFF/, ''));
   let firstLine = 1;
+  let columns: Record<string, number> | null = null;
   if (rows[0] && rows[0][0]?.trim().toLowerCase() === 'from') {
+    columns = {};
+    rows[0].forEach((name, index) => { columns![name.trim().toLowerCase()] = index; });
     rows = rows.slice(1);
     firstLine = 2;
   }
   if (rows.length > MAX_REDIRECT_CSV_ROWS) {
     throw new RedirectError('CSV_TOO_LARGE', `A file can hold at most ${MAX_REDIRECT_CSV_ROWS} redirects.`, 413);
   }
-  const report: RedirectImportReport = { dryRun, total: rows.length, created: 0, createdPaths: [], errors: [] };
+  const report: RedirectImportReport = { dryRun, total: rows.length, created: 0, createdPaths: [], createdRegex: 0, errors: [] };
   const seen = new Set<string>();
-  const pending = new Map<string, string>();
+  const pending: LoopCandidate[] = [];
+  const cell = (row: string[], name: string, position: number): string =>
+    (row[columns ? (columns[name] ?? -1) : position] ?? '').trim();
   for (let i = 0; i < rows.length; i++) {
-    const [from = '', to = '', code = ''] = rows[i]!.map((c) => c.trim());
+    const row = rows[i]!.map((c) => c.trim());
+    const from = cell(row, 'from', 0);
+    const to = cell(row, 'to', 1);
+    const code = cell(row, 'status', 2);
+    // Without a header the fourth column is the regex flag, unless it is a hit count from an
+    // exported file whose header was removed, in which case the flag is the fifth.
+    let regexCell = cell(row, 'regex', 3);
+    if (!columns && /^\d+$/.test(regexCell)) regexCell = row[4] ?? '';
     const line = i + firstLine;
     try {
       const status = code === '' ? 301 : Number(code);
       if (!(REDIRECT_STATUS_CODES as readonly number[]).includes(status)) {
         throw new RedirectError('INVALID_STATUS', `Status must be one of ${REDIRECT_STATUS_CODES.join(', ')}.`, 400);
       }
-      const key = normalizeSourcePath(from);
+      const flag = regexCell.toLowerCase();
+      if (!['', 'true', 'false', '1', '0', 'yes', 'no'].includes(flag)) {
+        throw new RedirectError('INVALID_REGEX_FLAG', 'The regex column must be true or false.', 400);
+      }
+      const isRegex = flag === 'true' || flag === '1' || flag === 'yes';
+      const { fromPath: key, groupCount } = resolveSource(from, isRegex);
       if (seen.has(key)) throw new RedirectError('REDIRECT_EXISTS', `'${key}' appears twice in the file.`, 409);
       if (dryRun) {
-        const target = resolveTarget(status as RedirectStatusCode, to);
+        const target = resolveTarget(status as RedirectStatusCode, to, '', groupCount);
         const { redirects } = schemaFor(db);
         if (await execGet(db.select({ id: redirects.id }).from(redirects).where(eq(redirects.fromPath, key)))) {
           throw new RedirectError('REDIRECT_EXISTS', `A redirect from '${key}' already exists.`, 409);
         }
-        await assertNoLoop(db, key, target, undefined, pending);
-        pending.set(key, target);
+        if (isRegex && pending.filter((r) => r.isRegex).length >= MAX_REGEX_REDIRECTS) {
+          throw new RedirectError('REGEX_LIMIT', `At most ${MAX_REGEX_REDIRECTS} regex redirects can exist; delete one first.`, 400);
+        }
+        await assertNoLoop(db, { fromPath: key, toUrl: target, isRegex }, undefined, pending);
+        pending.push({ fromPath: key, toUrl: target, isRegex });
       } else {
-        await createRedirect(db, { fromPath: from, toUrl: to, statusCode: status as RedirectStatusCode });
+        await createRedirect(db, { fromPath: from, toUrl: to, statusCode: status as RedirectStatusCode, isRegex });
       }
       seen.add(key);
       report.created += 1;
-      if (report.createdPaths.length <= 50) report.createdPaths.push(key);
+      if (isRegex) report.createdRegex += 1;
+      else if (report.createdPaths.length <= 50) report.createdPaths.push(key);
     } catch (err) {
       if (!(err instanceof RedirectError)) throw err;
       report.errors.push({ line, fromPath: from, code: err.code, message: err.message });
