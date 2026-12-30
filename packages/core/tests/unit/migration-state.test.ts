@@ -95,19 +95,22 @@ describe.skipIf(!onSqlite)('db:rollback only undoes a migration that ships a dow
   it('undoes the newest migration when a down file exists, and it can be applied again', async () => {
     const folder = join(dir, 'm');
     cpSync(MIGRATIONS, folder, { recursive: true });
+    // The down file must undo the newest migration (0027_embeds_click_to_load);
+    // update this fixture when a newer migration lands.
     writeFileSync(
       join(folder, `${lastTag(folder)}.down.sql`),
-      'DROP INDEX `idx_not_found_log_hits`;\n--> statement-breakpoint\nDROP TABLE `not_found_log`;'
+      'ALTER TABLE `posts` DROP COLUMN `embeds_click_to_load`;'
     );
     const conn = createDatabase(join(dir, 'b.db'));
     await runDialectMigrations(conn, { sqlite: folder });
     const undone = await rollbackLastMigration(conn, { sqlite: folder });
     expect(undone).toBe(lastTag(folder));
     const sqlite = requireSqlite(conn);
-    expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE name = 'not_found_log'").get()).toBeUndefined();
+    const postColumns = () => (sqlite.prepare('PRAGMA table_info(posts)').all() as Array<{ name: string }>).map((c) => c.name);
+    expect(postColumns()).not.toContain('embeds_click_to_load');
     expect((sqlite.prepare('SELECT status FROM mayo_migration_state WHERE id = 1').get() as { status: string }).status).toBe('ok');
     await runDialectMigrations(conn, { sqlite: folder });
-    expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE name = 'not_found_log'").get()).toBeDefined();
+    expect(postColumns()).toContain('embeds_click_to_load');
     conn.close();
   });
 });

@@ -40,6 +40,12 @@ export const UpdateSettingsSchema = z.object({
   formSubmissionRetentionDays: z.coerce.number().int().min(0).max(3650).optional(),
   /** Days trashed content is kept before the daily purge deletes it for good: 7, 30 (default), 90, or 0 = keep forever. */
   trashRetentionDays: z.coerce.number().int().refine((v) => [0, 7, 30, 90].includes(v), 'Trash retention must be 0 (never), 7, 30 or 90 days.').optional(),
+  /** Embeds load only after a visitor clicks (default on); a post/page can override it. */
+  embedsClickToLoad: z.boolean().optional(),
+  /** Turn a webhook off after this many exhausted deliveries in a row: 5, 10 (default), 20, or 0 = never. */
+  webhookAutoDisableAfter: z.coerce.number().int().refine((v) => [0, 5, 10, 20].includes(v), 'Webhook auto-disable must be 0 (never), 5, 10 or 20.').optional(),
+  /** Monthly AI assistant token cap; 0 (default) = no cap. Warn at 80%, stop at 100%. */
+  aiMonthlyBudgetTokens: z.coerce.number().int().min(0).max(1_000_000_000).optional(),
   timezone: z
     .string()
     .trim()

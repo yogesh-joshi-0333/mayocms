@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { closeDatabase } from '../../src/server/db/client.js';
+import { rawQuery } from '../helpers/dialect.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loosely typed API responses in assertions
@@ -68,10 +69,10 @@ describe('generic import (tasks 76/77): CSV, Markdown, Ghost, model CSV', () => 
     const again = await send('/api/v1/tools/import-generic', { format: 'csv', content: csv });
     expect(again.json.data).toMatchObject({ imported: 0, skippedDuplicates: 2 });
 
-    const { sqlite } = getDatabase(process.env.DATABASE_PATH!);
-    const rows = sqlite!.prepare("SELECT slug, status FROM posts WHERE slug IN ('first-post','second-post') ORDER BY slug").all() as Array<{ slug: string; status: string }>;
+    // rawQuery, not the SQLite handle: this suite also runs on PostgreSQL/MySQL.
+    const rows = await rawQuery("SELECT slug, status FROM posts WHERE slug IN ('first-post','second-post') ORDER BY slug");
     expect(rows).toEqual([{ slug: 'first-post', status: 'published' }, { slug: 'second-post', status: 'draft' }]);
-    const term = sqlite!.prepare("SELECT name FROM terms WHERE taxonomy_slug = 'post_tag' AND slug = 'news'").get() as { name: string } | undefined;
+    const [term] = await rawQuery("SELECT name FROM terms WHERE taxonomy_slug = 'post_tag' AND slug = 'news'");
     expect(term?.name).toBe('news');
   });
 
@@ -84,8 +85,7 @@ describe('generic import (tasks 76/77): CSV, Markdown, Ghost, model CSV', () => 
     });
     expect(rss.json.data).toMatchObject({ imported: 1, format: 'rss' });
 
-    const { sqlite } = getDatabase(process.env.DATABASE_PATH!);
-    const imported = sqlite!.prepare("SELECT slug, status FROM posts WHERE slug IN ('md-post','rss-post') ORDER BY slug").all() as Array<{ slug: string; status: string }>;
+    const imported = await rawQuery("SELECT slug, status FROM posts WHERE slug IN ('md-post','rss-post') ORDER BY slug");
     expect(imported).toEqual([{ slug: 'md-post', status: 'draft' }, { slug: 'rss-post', status: 'draft' }]);
 
     const ghost = await send('/api/v1/tools/import-generic', {
@@ -96,9 +96,9 @@ describe('generic import (tasks 76/77): CSV, Markdown, Ghost, model CSV', () => 
       ] } }] }),
     });
     expect(ghost.json.data).toMatchObject({ imported: 3, format: 'ghost' });
-    const ghostRows = sqlite!.prepare(
+    const ghostRows = await rawQuery(
       "SELECT slug, visibility FROM posts WHERE slug IN ('ghosty','ghost-members','ghost-paid') ORDER BY slug"
-    ).all() as Array<{ slug: string; visibility: string }>;
+    );
     expect(ghostRows).toEqual([
       { slug: 'ghost-members', visibility: 'members' },
       { slug: 'ghost-paid', visibility: 'members' },

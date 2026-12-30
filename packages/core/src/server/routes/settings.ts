@@ -7,6 +7,9 @@
 
 import { parseRevisionsPerPost } from '../services/content/revision-service.js';
 import { parseTrashRetentionDays } from '../services/content/scheduler.js';
+import { parseEmbedsClickToLoad } from '../services/content/embeds.js';
+import { parseWebhookAutoDisableAfter } from '../services/webhooks/webhook-service.js';
+import { parseAiMonthlyBudgetTokens } from '../services/ai/ai-budget.js';
 import { resetIndexingCache } from '../services/content/search-visibility.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { recordAudit } from '../services/audit/audit-log-service.js';
@@ -87,6 +90,9 @@ export function settingsRouter(): Router {
         aiCrawlersAllowed: (map.ai_crawlers_allowed ?? 'true') === 'true',
         formSubmissionRetentionDays: Math.max(0, Number.parseInt(map.form_submission_retention_days ?? '0', 10) || 0),
         trashRetentionDays: parseTrashRetentionDays(map.trash_retention_days),
+        embedsClickToLoad: parseEmbedsClickToLoad(map.embeds_click_to_load),
+        webhookAutoDisableAfter: parseWebhookAutoDisableAfter(map.webhook_auto_disable_after),
+        aiMonthlyBudgetTokens: parseAiMonthlyBudgetTokens(map.ai_monthly_budget_tokens),
         timezone: map.timezone ?? 'UTC',
         dateFormat: map.date_format ?? 'YYYY-MM-DD',
       },
@@ -157,6 +163,9 @@ export function settingsRouter(): Router {
     if (data.aiCrawlersAllowed !== undefined) pairs.push(['ai_crawlers_allowed', String(data.aiCrawlersAllowed), false]);
     if (data.formSubmissionRetentionDays !== undefined) pairs.push(['form_submission_retention_days', String(data.formSubmissionRetentionDays), false]);
     if (data.trashRetentionDays !== undefined) pairs.push(['trash_retention_days', String(data.trashRetentionDays), false]);
+    if (data.embedsClickToLoad !== undefined) pairs.push(['embeds_click_to_load', String(data.embedsClickToLoad), true]);
+    if (data.webhookAutoDisableAfter !== undefined) pairs.push(['webhook_auto_disable_after', String(data.webhookAutoDisableAfter), false]);
+    if (data.aiMonthlyBudgetTokens !== undefined) pairs.push(['ai_monthly_budget_tokens', String(data.aiMonthlyBudgetTokens), false]);
     if (data.timezone !== undefined) pairs.push(['timezone', data.timezone, true]);
     if (data.dateFormat !== undefined) pairs.push(['date_format', data.dateFormat, true]);
 

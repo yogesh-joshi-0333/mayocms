@@ -40,6 +40,7 @@ import {
   CalloutBlock,
   ColumnsBlock,
   DesignBlock,
+  EmbedBlock,
   FormEmbedBlock,
   GalleryBlock,
   HeroBlock,
@@ -85,6 +86,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     { id: 'callout', label: 'Callout' },
     { id: 'gallery', label: 'Gallery' },
     { id: 'form', label: 'Form' },
+    { id: 'embed', label: 'Embed (video / map)' },
     { id: 'columns', label: 'Columns (2 or 3)' },
     { id: 'button', label: 'Button' },
     { id: 'table', label: 'Table' },
@@ -105,6 +107,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
       CalloutBlock,
       GalleryBlock,
       FormEmbedBlock,
+      EmbedBlock,
       ColumnsBlock,
       ButtonBlock,
       DesignBlock,
@@ -308,6 +311,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     else if (id === 'button') void handleInsertButton();
     else if (id === 'table') handleInsertTable();
     else if (id === 'form') void handleInsertForm();
+    else if (id === 'embed') void handleInsertEmbed();
   }
 
   /** Pick one of the site's forms (Forms screen) to insert as a form block. */
@@ -328,6 +332,20 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     });
     const formSlug = answer?.slug?.trim();
     if (formSlug) editor.chain().focus().insertContent({ type: 'form', attrs: { formSlug } }).run();
+  };
+
+  const handleInsertEmbed = async () => {
+    const answer = await formDialog({
+      title: 'Insert embed',
+      message: 'Paste a YouTube, Vimeo, Google Maps or OpenStreetMap link. Visitors see a placeholder and the embed loads only after a click (Settings → Privacy can change this).',
+      fields: [
+        { name: 'url', label: 'Embed link', placeholder: 'https://www.youtube.com/watch?v=…', required: true },
+        { name: 'title', label: 'Title (what it shows)', placeholder: 'Video: …' },
+      ],
+      confirmText: 'Insert',
+    });
+    const url = answer?.url?.trim();
+    if (url) editor.chain().focus().insertContent({ type: 'embed', attrs: { url, title: answer?.title?.trim() ?? '' } }).run();
   };
 
   const handleInsertHero = async () => {

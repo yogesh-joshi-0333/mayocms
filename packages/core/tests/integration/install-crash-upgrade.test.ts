@@ -68,8 +68,13 @@ describe('upgrade from the previous release (CI gate for a broken migration)', (
     // earlier migration), give it that column while seeding, then take it away again so the real migration still has to add it.
     const hasFolderId = (sqlite.prepare('PRAGMA table_info(media_assets)').all() as Array<{ name: string }>).some((column) => column.name === 'folder_id');
     if (!hasFolderId) sqlite.exec('ALTER TABLE media_assets ADD COLUMN folder_id text');
+    // Same shim for posts.embeds_click_to_load (migration 0027): seed with it, then
+    // drop it so the real migration still has to add it.
+    const hasEmbedsClickToLoad = (sqlite.prepare('PRAGMA table_info(posts)').all() as Array<{ name: string }>).some((column) => column.name === 'embeds_click_to_load');
+    if (!hasEmbedsClickToLoad) sqlite.exec('ALTER TABLE posts ADD COLUMN embeds_click_to_load integer');
     await seedInitialDatabase(db, SEED);
     if (!hasFolderId) sqlite.exec('ALTER TABLE media_assets DROP COLUMN folder_id');
+    if (!hasEmbedsClickToLoad) sqlite.exec('ALTER TABLE posts DROP COLUMN embeds_click_to_load');
     const before = sqlite.prepare('SELECT count(*) AS n FROM posts').get() as { n: number };
     const settingsBefore = sqlite.prepare("SELECT value FROM site_settings WHERE key = 'site_title'").get() as { value: string };
 
