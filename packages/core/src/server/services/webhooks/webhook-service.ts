@@ -7,10 +7,10 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import net from 'node:net';
-import { and, count, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, lt } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
-import { siteSettings, webhookDeliveries, webhooks } from '../../db/schema.js';
+import { backgroundJobs, siteSettings, webhookDeliveries, webhooks } from '../../db/schema.js';
 import { recordAudit } from '../audit/audit-log-service.js';
 import { setPluginNotice } from '../plugins/plugin-notices.js';
 import { enqueueJob, redactPayload } from '../jobs/job-queue.js';
@@ -30,6 +30,8 @@ export const SUPPORTED_WEBHOOK_EVENTS = [
   'add_attachment',
   'activated_plugin',
   'deactivated_plugin',
+  'comment_post',
+  'form_submitted',
   'webhook:test',
   '*',
 ] as const;
@@ -379,12 +381,20 @@ export async function redeliverWebhookDelivery(db: MayoDB, webhookId: string, de
     throw new WebhookError('DELIVERY_NOT_FOUND', 'Webhook delivery not found.', 404);
   }
   const id = randomUUID();
+  let payloadJson = original.payloadJson;
+  try {
+    const parsed = JSON.parse(original.payloadJson) as Record<string, unknown>;
+    parsed.id = id;
+    payloadJson = JSON.stringify(parsed);
+  } catch {
+    // A payload that is not JSON is copied as it was.
+  }
   await execRun(db.insert(webhookDeliveries)
     .values({
       id,
       webhookId,
       event: original.event,
-      payloadJson: original.payloadJson,
+      payloadJson,
       status: 'pending',
       attempts: 0,
       createdAt: new Date().toISOString(),
@@ -423,7 +433,9 @@ export async function dispatchWebhookEvent(
         id: deliveryId,
         webhookId: hook.id,
         event,
-        payloadJson: JSON.stringify({ event, timestamp: nowIso, data: payload }),
+        // `id` is the delivery id (also the X-Mayo-Delivery header): stable
+        // across retries of this delivery, so receivers can de-duplicate.
+        payloadJson: JSON.stringify({ id: deliveryId, event, timestamp: nowIso, data: payload }),
         status: 'pending',
         attempts: 0,
         createdAt: nowIso,
@@ -583,6 +595,36 @@ export async function deliverWebhookJob(
   return toDeliveryDTO(updated);
 }
 
+/** Finished deliveries are kept this long for the admin log, then purged. */
+export const WEBHOOK_DELIVERY_RETENTION_DAYS = 30;
+
+/**
+ * Deletes success/failed deliveries older than the retention window
+ * (task 146). Pending deliveries are never purged: they still owe a send.
+ * Returns how many rows were deleted.
+ */
+export async function purgeOldWebhookDeliveries(db: MayoDB, nowMs: number = Date.now()): Promise<number> {
+  const cutoff = new Date(nowMs - WEBHOOK_DELIVERY_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const due = await execAll(
+    db.select({ id: webhookDeliveries.id }).from(webhookDeliveries)
+      .where(and(lt(webhookDeliveries.createdAt, cutoff), inArray(webhookDeliveries.status, ['success', 'failed'])))
+      .limit(1000)
+  );
+  if (due.length === 0) return 0;
+  await execRun(db.delete(webhookDeliveries).where(inArray(webhookDeliveries.id, due.map((r) => r.id))));
+  return due.length;
+}
+
+/** Queues the daily delivery purge once (the handler re-queues itself). */
+export async function scheduleNextWebhookPurge(db: MayoDB, runAtMs: number = Date.now() + 24 * 60 * 60 * 1000): Promise<void> {
+  const existing = await execGet(
+    db.select({ id: backgroundJobs.id }).from(backgroundJobs)
+      .where(and(eq(backgroundJobs.type, 'webhook:purge-deliveries'), eq(backgroundJobs.status, 'pending')))
+  );
+  if (existing) return;
+  await enqueueJob(db, { type: 'webhook:purge-deliveries', runAt: new Date(runAtMs).toISOString() });
+}
+
 let bridgeRegistered = false;
 
 export function registerWebhookEventBridge(getDb: () => MayoDB): void {
@@ -601,13 +643,22 @@ export function registerWebhookEventBridge(getDb: () => MayoDB): void {
     'add_attachment',
     'activated_plugin',
     'deactivated_plugin',
+    'comment_post',
+    'form_submitted',
   ];
 
   for (const eventName of bridgedEvents) {
     pluginEngine.hooks.on(eventName, async (payload) => {
       try {
         const db = getDb();
-        await dispatchWebhookEvent(db, eventName, payload);
+        // Form fields are what visitors typed: they stay on the site.
+        // Receivers get the form and submission ids and can read the
+        // submission through the admin API with their own credentials.
+        const data =
+          eventName === 'form_submitted' && payload && typeof payload === 'object'
+            ? { form: (payload as { form?: unknown }).form, submissionId: (payload as { submissionId?: unknown }).submissionId }
+            : payload;
+        await dispatchWebhookEvent(db, eventName, data);
       } catch {
         // Ignore if DB is not initialized yet
       }

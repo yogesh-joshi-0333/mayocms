@@ -72,6 +72,7 @@ Generators never overwrite a file unless you pass `--force`.
 | `scaffold:theme <slug> [--astro]` (or `make:theme`) | A theme starter |
 | `scaffold:plugin <slug>` (or `make:plugin`) | A plugin starter |
 | `generate:types` | TypeScript types for post types and models |
+| `routes:list [--json]` | Every route in serving order (core, developer `routes.ts`, no-code), with shadowed routes flagged. Plugin pages are listed by `GET /api/v1/routes/table` on the running site |
 
 `make:model` also accepts `--plural <name>` for a post type, and `--label <name>` with `--table` or `--file`.
 

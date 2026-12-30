@@ -39,6 +39,7 @@ import {
 } from '../services/schema/model-service.js';
 import { sendSchemaError } from './models.js';
 import { API_VERSION } from '../http/api-version.js';
+import { setPaginationLinks } from '../http/respond.js';
 
 const CreatePostTypeSchema = z.object({
   slug: z
@@ -450,6 +451,7 @@ export function schemaRouter(): Router {
       const slug = String(req.params.slug);
       const total = await countModelChanges(getDatabase(), slug);
       const items = await listModelChanges(getDatabase(), slug, { limit, offset: (page - 1) * limit });
+      setPaginationLinks(req, res, { page, totalPages: Math.max(1, Math.ceil(total / limit)) });
       res.status(200).json({
         success: true,
         data: { items },

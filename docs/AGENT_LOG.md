@@ -4698,3 +4698,38 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 
 - CI retrigger note: the three OS test jobs in the previous run were cancelled, so this note re-runs the full check set on the same code.
 - The full-ci OS test jobs time out at the workflow 5-minute limit running the whole suite (18 other jobs green, including suite shards, databases, coverage, e2e and Node 24); the label is removed so the standard required checks run, and the workflow timeout needs an owner-side workflow update.
+## 2026-12-30: Phase 8 partly leftovers — routes:list, Link headers, ETags, include cap, webhook events (tasks 140/141/145/146/147/148/151, partly)
+
+- `mayo routes:list [--json]` reads the unified route table (core, developer
+  `routes.ts` loaded as at startup, no-code from the database when one
+  exists), flags shadowed routes, and notes plugin pages live on
+  `GET /api/v1/routes/table`. A snapshot test pins the core mount serving
+  order (147/148).
+- Paged list answers (content, models, redirects, schema changes, taxonomy
+  terms, webhooks and their deliveries) send an RFC 8288 `Link` header
+  (`first`/`prev`/`next`/`last`, caller's filters kept) next to
+  `meta.pagination` (140).
+- `GET /api/v1/settings` and `GET /api/v1/content/:postType/:id` send a
+  strong `ETag` of the exact data sent and answer 304 to `If-None-Match`;
+  the ETag helpers moved to `http/etag.ts` (models re-export them) (141).
+- Model single reads refuse an unknown or deeper-than-one-level `include`
+  with 422 + `error.details` instead of ignoring it; injection-shaped
+  filter/search/sort values are covered as values (151).
+- Webhooks bridge `comment_post` and `form_submitted` (form fields stay on
+  the site: receivers get `{ form, submissionId }` only), the payload body
+  carries `id` = the delivery id (stable across retries; a redelivery gets
+  its own), finished deliveries purge after 30 days via the daily
+  `webhook:purge-deliveries` job, and the REST docs list the event registry
+  with a signature-verification snippet (145/146).
+- Tests first (each new case failed before its change): cli-v2, route-table,
+  respond-links (new), model-api-hardening, webhooks. Verified: build,
+  lint 0 errors (84 pre-existing warnings), typecheck clean, OpenAPI regen
+  no diff, targeted+neighbour 96/96 in 11 files. Full suite and
+  PostgreSQL/MySQL not run locally.
+- Still open: 140 cursor pagination + shared list contract on the remaining
+  lists; 141 Idempotency-Key table (migration); 145 admin delivery-log
+  paging; 146 dual-signature window on secret rotation (needs a
+  previous-secret column, migration) — auto-disable threshold/notice landed
+  with the owner-settings batch (#557); 147/148 theme paths still allowed for
+  developer/no-code routes; 150 option labels/repeater/per-field access;
+  151 per-relation `onDelete`. All seven tasks stay partly.

@@ -80,6 +80,8 @@ import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, chec
 import { can } from '../services/auth/policy.js';
 import { recordAudit } from '../services/audit/audit-log-service.js';
 import { API_VERSION } from '../http/api-version.js';
+import { setPaginationLinks } from '../http/respond.js';
+import { answerNotModified } from '../http/etag.js';
 import { slugifyText } from '../services/slugify.js';
 
 
@@ -467,6 +469,7 @@ export function contentDynamicRouter(): Router {
       };
     });
 
+    setPaginationLinks(req, res, { page, totalPages });
     res.status(200).json({
       success: true,
       data: {
@@ -819,34 +822,36 @@ export function contentDynamicRouter(): Router {
       }
     }
 
+    const data = {
+      post: {
+        id: row.id,
+        postTypeSlug: row.postTypeSlug,
+        title: finalTitle,
+        slug: row.slug,
+        excerpt: finalExcerpt,
+        contentBlocks: finalContentBlocks,
+        parentId: row.parentId,
+        isSticky: row.isSticky,
+        embedsClickToLoad: row.embedsClickToLoad ?? null,
+        status: row.status,
+        visibility: row.visibility,
+        seoTitle: row.seoTitle,
+        seoDescription: row.seoDescription,
+        ogImage: row.ogImage,
+        featuredImageId: row.featuredImageId,
+        featuredImageUrl: row.featuredImageFileName ? mediaPublicUrl(row.featuredImageFileName) : null,
+        author: { id: row.authorId, displayName: row.authorName },
+        publishedAt: row.publishedAt,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        customFields: isMembersLocked ? {} : customFields,
+        terms: postTermsRows,
+      },
+    };
+    if (answerNotModified(req, res, data)) return;
     res.status(200).json({
       success: true,
-      data: {
-        post: {
-          id: row.id,
-          postTypeSlug: row.postTypeSlug,
-          title: finalTitle,
-          slug: row.slug,
-          excerpt: finalExcerpt,
-          contentBlocks: finalContentBlocks,
-          parentId: row.parentId,
-          isSticky: row.isSticky,
-          embedsClickToLoad: row.embedsClickToLoad ?? null,
-          status: row.status,
-          visibility: row.visibility,
-          seoTitle: row.seoTitle,
-          seoDescription: row.seoDescription,
-          ogImage: row.ogImage,
-          featuredImageId: row.featuredImageId,
-          featuredImageUrl: row.featuredImageFileName ? mediaPublicUrl(row.featuredImageFileName) : null,
-          author: { id: row.authorId, displayName: row.authorName },
-          publishedAt: row.publishedAt,
-          createdAt: row.createdAt,
-          updatedAt: row.updatedAt,
-          customFields: isMembersLocked ? {} : customFields,
-          terms: postTermsRows,
-        },
-      },
+      data,
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
@@ -1695,6 +1700,7 @@ export function contentDynamicRouter(): Router {
     const limit = Math.min(500, Math.max(1, Number.parseInt(String(req.query.limit ?? '100'), 10) || 100));
     const total = await countPostRevisions(db, id);
     const items = await listPostRevisions(db, id, { limit, offset: (page - 1) * limit });
+    setPaginationLinks(req, res, { page, totalPages: Math.max(1, Math.ceil(total / limit)) });
     res.status(200).json({
       success: true,
       data: { items },
