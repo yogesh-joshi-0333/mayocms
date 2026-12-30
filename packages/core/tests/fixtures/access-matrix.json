@@ -34,6 +34,7 @@
     "POST /content/:postType/:id/duplicate": "deny,deny,deny",
     "DELETE /content/:postType/:id/assignment": "deny,deny,allow",
     "GET /content/:postType/:id/assignment": "deny,deny,allow",
+    "GET /content/:postType/:id/assignment/candidates": "deny,deny,allow",
     "PUT /content/:postType/:id/assignment": "deny,deny,allow",
     "DELETE /content/:postType/:id/autosave": "deny,deny,allow",
     "GET /content/:postType/:id/autosave": "deny,deny,allow",

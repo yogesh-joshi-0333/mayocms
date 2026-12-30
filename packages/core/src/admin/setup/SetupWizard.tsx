@@ -175,6 +175,17 @@ export function SetupWizard() {
     setStep((s) => Math.min(5, s + 1));
   };
 
+  /** Test email to the admin address, with the setup code; the server only uses its own configured mail server. */
+  const handleTestMail = async (): Promise<string> => {
+    const res = await fetch('/api/v1/setup/test-mail', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Mayo-Setup-Token': formData.setupCode },
+      body: JSON.stringify({ adminEmail: formData.adminEmail.trim() }),
+    });
+    const json = (await res.json().catch(() => null)) as { data?: { message?: string }; error?: { message?: string } } | null;
+    return json?.data?.message ?? json?.error?.message ?? 'The test email could not be sent. You can set up email after installing, in Settings -> Email.';
+  };
+
   const handleBack = () => {
     setErrors({});
     setSubmitError(null);
@@ -337,7 +348,7 @@ export function SetupWizard() {
             <StepSiteInfo formData={formData} onChange={updateForm} errors={errors} />
           )}
           {step === 4 && (
-            <StepAdminUser formData={formData} onChange={updateForm} errors={errors} />
+            <StepAdminUser formData={formData} onChange={updateForm} errors={errors} onTestMail={handleTestMail} />
           )}
           {step === 5 && (
             <StepBranding formData={formData} onChange={updateForm} errors={errors} telemetryAvailable={Boolean(health?.telemetryAvailable)} />

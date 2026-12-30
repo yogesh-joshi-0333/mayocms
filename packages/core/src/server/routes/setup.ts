@@ -40,6 +40,7 @@ import { API_VERSION } from '../http/api-version.js';
 import { allSiteKindPlans, saveSiteKind, SITE_KINDS } from '../services/installer/site-kinds.js';
 import { explainDatabaseError, hostKeepsNoFiles, SQLITE_NOT_HERE } from '../db/database-url.js';
 import { plainValidationMessage } from '../http/validation-message.js';
+import { sendMail } from '../services/email/mailer.js';
 import { isValidLogoUrl, LOGO_URL_MESSAGE } from '../../shared/logo-url.js';
 
 const InstallInputSchema = z.object({
@@ -309,6 +310,58 @@ export function setupRouter(): Router {
       } finally {
         await conn.close();
       }
+    }
+  );
+
+  /**
+   * POST /api/v1/setup/test-mail
+   * Sends one test email to the address being set up as admin, using only
+   * the mail server already configured on this server (SMTP_* environment
+   * or config file). The wizard never sends a mail host or password here:
+   * a pre-install endpoint that took those would be an open relay / SSRF
+   * hole. Setup code + rate limit + locked once installed, like test-db.
+   * Without SMTP configured it says so plainly; email can be set up and
+   * tested after install in Settings -> Email.
+   */
+  router.post(
+    '/test-mail',
+    createRateLimiter({ name: 'setup-test-mail', max: () => Math.min(5, getEnvConfig().PUBLIC_RATE_LIMIT_MAX), windowMs: 60_000 }),
+    setupGuard,
+    async (req: Request, res: Response) => {
+      const parsed = z.object({ adminEmail: z.string().trim().email('Valid email address is required') }).safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Enter a valid email address first.', httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+      const result = await sendMail({
+        to: parsed.data.adminEmail,
+        subject: 'Test email from your new Mayo site',
+        text: 'It works: this server can send email for your Mayo site. Password resets and notices will arrive here.',
+      });
+      if (result.sent) {
+        res.status(200).json({
+          success: true,
+          data: { ok: true, message: `Test email sent to ${parsed.data.adminEmail}. Check the inbox and the spam folder.` },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+      const notConfigured = result.reason === 'not_configured';
+      res.status(notConfigured ? 400 : 502).json({
+        success: false,
+        error: {
+          code: notConfigured ? 'EMAIL_NOT_CONFIGURED' : 'TEST_FAILED',
+          message: notConfigured
+            ? 'No mail server is set up on this server yet, so no test email was sent. You can finish installing, then set up and test email in Settings -> Email.'
+            : 'The test email was not sent. Check the mail server settings on this server, or finish installing and test again in Settings -> Email.',
+          httpStatus: notConfigured ? 400 : 502,
+        },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
     }
   );
 

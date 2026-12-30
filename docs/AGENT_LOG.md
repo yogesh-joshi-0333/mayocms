@@ -4969,3 +4969,38 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   racing restore wins.
 - Fail-first: new `media-trash` integration suite 5/5 failed before,
   5/5 after. Task 63 stays partly (direct S3 upload flow is 74/75).
+
+## 2026-12-30: daily-use editor UI + setup test email (tasks 57/70/71, partly)
+
+- Editor UI for the lifecycle APIs that had none: `EditorialPanel` in the
+  post editor sidebar takes the advisory edit lock on open, renews it every
+  45s (server TTL 90s), releases it on close, and warns by name on a 409
+  `POST_LOCKED` without blocking typing (the save conflict check still
+  protects the post). Assignment panel (person picker, note, due date in
+  the site time zone, clear) and scheduled-change panel (plan from the
+  current editor text at a future site-zone time, replace, cancel).
+  Revision compare in the history card: older vs newer or the current
+  version, readable change lines (title, changed/added/removed blocks by
+  their text, field changes), unchanged blocks left out.
+- New `GET /content/:postType/:id/assignment/candidates`: active people,
+  id + display name only (never email), same `posts:update` + edit-access
+  rule as the assignment, so the picker works without `users:manage`.
+  Access matrix and OpenAPI regenerated.
+- Content list calendar view (task 70): List/Calendar toggle; the calendar
+  shows scheduled items (first 100, soonest first) on a Sunday-start month
+  grid grouped by site-time-zone day, click to open in the editor.
+- Setup wizard test email: "Send a test email" on the admin step calls
+  `POST /setup/test-mail` (setup code, rate limited to 5/minute, locked
+  after install). It sends only through the mail server already configured
+  on the server (`SMTP_*`/config); a host or password in the request body
+  is ignored, so it cannot be used as an open relay. No mail server:
+  400 `EMAIL_NOT_CONFIGURED` pointing to Settings -> Email after install.
+- Tests first: `tests/unit/admin-editorial-ui.test.tsx` (10, failed before
+  the components existed); candidates and test-mail cases added to
+  `content-lifecycle` (12) and `setup-api` (6). Verified: those suites
+  plus content-list-pages, setup-site-url, openapi-drift, access-matrix
+  pass; admin + server `tsc` clean, astro check 0, eslint 0 errors on
+  changed files (1 pre-existing warning). Full suite, build, PostgreSQL/
+  MySQL and a real-browser check not run here.
+- Still open: autosave offer UI (57), review-comments UI (70), calendar
+  beyond scheduled items (assignment due dates have no list endpoint).

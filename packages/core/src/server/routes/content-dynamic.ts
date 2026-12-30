@@ -1635,6 +1635,19 @@ export function contentDynamicRouter(): Router {
     await setAssignment(found.db, found.row.id, assignment);
     res.status(200).json({ success: true, data: { assignment }, meta: lifecycleMeta() });
   });
+  // Who can be assigned: active people, name only (never email), for the
+  // editor picker. Same edit-access rule as the assignment itself, so a
+  // contributor without users:manage can still assign their own post.
+  router.get('/:postType/:id/assignment/candidates', requirePermission('posts:update'), async (req: Request, res: Response) => {
+    const found = await loadEditable(req, res);
+    if (!found) return;
+    const { users } = schemaFor(found.db);
+    const items = await execAll(
+      found.db.select({ id: users.id, displayName: users.displayName }).from(users)
+        .where(eq(users.status, 'active')).orderBy(asc(users.displayName)).limit(100)
+    );
+    res.status(200).json({ success: true, data: { items }, meta: lifecycleMeta() });
+  });
   router.get('/:postType/:id/assignment', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
