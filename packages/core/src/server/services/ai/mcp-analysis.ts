@@ -1,4 +1,4 @@
-import { desc, eq, ne } from 'drizzle-orm';
+import { desc, eq, ne, sql } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
 import {
@@ -69,6 +69,7 @@ export async function runSeoAudit(db: MayoDB) {
           altText: mediaAssets.altText,
         })
         .from(mediaAssets)
+        .where(sql`${mediaAssets.deletedAt} IS NULL`)
     ),
   ]);
 
@@ -105,7 +106,7 @@ export async function runSeoAudit(db: MayoDB) {
 
 export async function runUnusedMedia(db: MayoDB) {
   const [allMedia, allPosts, allFields, allSettings, allMenus, allRevisions] = await Promise.all([
-    execAll(db.select().from(mediaAssets)),
+    execAll(db.select().from(mediaAssets).where(sql`${mediaAssets.deletedAt} IS NULL`)),
     execAll(
       db
         .select({

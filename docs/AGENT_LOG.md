@@ -4937,3 +4937,35 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   database was still open; it closes the database first.
 - Verified by: both files pass on Windows. The full suite on Windows with
   SQLite had 2,800 passed and these 6 failed before the repair.
+
+## 2026-12-30 — Media trash: restore and retention purge (task 63, partly)
+
+- `media_assets.deleted_at` (migrations sqlite 0031 / postgres 0021 /
+  mysql 0017, next after the idempotency 0030/0020/0016; renumber if
+  another migration lands first — journals, hash locks, file names and
+  the migration-state fixture move together), index
+  `idx_media_deleted_at`, column in all three dialect schemas. No new
+  environment variable.
+- Deleting now trashes: `DELETE /api/v1/media/:id` and bulk-delete set
+  `deleted_at` and keep the bytes, so restore is exact and an embed
+  that still names the file keeps working until purge. Trashed files
+  are hidden from the library list, stats totals, folder counts,
+  admin search, WP-compat media, AI/MCP media lists and the dashboard
+  count; `GET /api/v1/media?trashed=1` lists the trash, answers carry
+  `deletedAt`, stats report `trashed`, and trashed bytes still count
+  toward the media quota. Editing/replacing/cropping a trashed file
+  answers 409 `MEDIA_TRASHED`; bulk alt and folder moves skip it.
+- Restore: `POST /api/v1/media/:id/restore` and `bulk-restore`
+  (`media:delete`), Admin → Media gains a Trash view with restore and
+  delete-forever (single and bulk). Permanent delete only from the
+  trash (`?permanent=1` / `{ permanent: true }`, else 409
+  `MEDIA_NOT_TRASHED`); `?force=1` still skips the in-use refusal, and
+  `delete_attachment` now fires on purge only, not on trashing.
+- The daily `content:trash-purge` job also purges media trash past the
+  same `trash_retention_days` setting (30 default, 0 = never), one
+  batch of 100, skipping any file content still references so the
+  purge never breaks a page on its own. Re-trashing keeps the original
+  `deleted_at`; the purge delete is guarded on still-trashed, so a
+  racing restore wins.
+- Fail-first: new `media-trash` integration suite 5/5 failed before,
+  5/5 after. Task 63 stays partly (direct S3 upload flow is 74/75).

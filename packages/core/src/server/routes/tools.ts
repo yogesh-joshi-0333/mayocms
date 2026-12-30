@@ -170,7 +170,7 @@ export function toolsRouter(): Router {
       (await execGet(db.select({ c: sql<number>`count(*)` }).from(users)))?.c ?? 0
     );
     const mediaCount = Number(
-      (await execGet(db.select({ c: sql<number>`count(*)` }).from(mediaAssets)))?.c ?? 0
+      (await execGet(db.select({ c: sql<number>`count(*)` }).from(mediaAssets).where(sql`${mediaAssets.deletedAt} IS NULL`)))?.c ?? 0
     );
     const formCount = Number(
       (await execGet(db.select({ c: sql<number>`count(*)` }).from(forms)))?.c ?? 0

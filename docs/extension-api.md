@@ -221,7 +221,7 @@ if (!answer) return; // my-shop is off, or it failed
 | `delete_user` | `{ userId, roleId }` |
 | `password_reset` | `{ userId }` |
 | `wp_login_failed` | `{ reason, ip }` (never the password) |
-| `delete_attachment` | `{ mediaId }` |
+| `delete_attachment` | `{ mediaId }` | Fires when a media file is deleted for good (purged from the trash), not when it is moved to the trash |
 | `form_submitted` | `{ form, submissionId, fields }`: **visitors' entered data**; the approval screen says so |
 | `updated_option` | `{ keys }` (setting keys only, never values) |
 | `job_failed` | `{ jobId, type, attempts, dead, error, code? }` (`code: 'JOB_TIMEOUT'` when the per-type run limit passed) |

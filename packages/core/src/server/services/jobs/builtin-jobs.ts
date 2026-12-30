@@ -11,7 +11,9 @@ import sharp from 'sharp';
 import { mediaAssets } from '../../db/schema.js';
 import { execGet, execRun } from '../../db/async-adapter.js';
 import { getUploadsDir } from '../../config/paths.js';
-import { publishDueScheduledPosts, purgeExpiredTrash, scheduleNextPublishJob, scheduleNextTrashPurge } from '../content/scheduler.js';
+import { publishDueScheduledPosts, purgeExpiredTrash, readTrashRetentionDays, scheduleNextPublishJob, scheduleNextTrashPurge } from '../content/scheduler.js';
+import { purgeExpiredMediaTrash } from '../media/media-service.js';
+import { fireHook } from '../plugins/core-hooks.js';
 import { deliverWebhookJob, purgeOldWebhookDeliveries, scheduleNextWebhookPurge } from '../webhooks/webhook-service.js';
 import { runRevocationCheck, scheduleNextRevocationJob } from '../marketplace/revocations.js';
 import { runExternalLinkCheck, scheduleNextLinkCheck } from '../content/link-checker.js';
@@ -67,6 +69,11 @@ export function registerBuiltinJobHandlers(): void {
   registerJobHandler('content:trash-purge', async (_payload, db) => {
     try {
       await purgeExpiredTrash(db);
+      // Media trash shares the same retention setting and daily run.
+      await purgeExpiredMediaTrash(db, getUploadsDir(), {
+        retentionDays: await readTrashRetentionDays(db),
+        onPurged: (mediaId) => fireHook('delete_attachment', { mediaId }),
+      });
     } finally {
       await scheduleNextTrashPurge(db);
     }

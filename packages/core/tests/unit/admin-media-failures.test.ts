@@ -30,6 +30,7 @@ describe('media library shows a message when a save or delete fails', () => {
     vi.stubGlobal('fetch', reply(409, { success: false, error: { message: 'File is in use' } }));
     expect(await deleteMediaAsset('a1')).toBe('File is in use');
     vi.stubGlobal('fetch', reply(500, ''));
-    expect(await deleteMediaAsset('a1')).toBe('Failed to delete the file.');
+    expect(await deleteMediaAsset('a1')).toBe('Failed to move the file to the trash.');
+    expect(await deleteMediaAsset('a1', true)).toBe('Failed to delete the file forever.');
   });
 });

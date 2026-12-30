@@ -182,11 +182,13 @@ export const mediaAssets = sqliteTable(
       .references(() => users.id, { onDelete: 'restrict' }),
     /** media_folders.id; null = the top level (migrations/0025). */
     folderId: text('folder_id'),
+    /** When the file was moved to the trash (migrations/0031); null = in the library. Bytes stay until purge. */
+    deletedAt: text('deleted_at'),
     createdAt: text('created_at')
       .notNull()
       .default(sql`CURRENT_TIMESTAMP`),
   },
-  (table) => [index('idx_media_uploaded_by').on(table.uploadedBy), index('idx_media_folder').on(table.folderId)]
+  (table) => [index('idx_media_uploaded_by').on(table.uploadedBy), index('idx_media_folder').on(table.folderId), index('idx_media_deleted_at').on(table.deletedAt)]
 );
 
 export const mediaFolders = sqliteTable(

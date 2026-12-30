@@ -119,9 +119,12 @@ export async function adminSearch(db: MayoDB, actor: AdminSearchActor, query: st
         .select({ id: mediaAssets.id, originalName: mediaAssets.originalName, mimeType: mediaAssets.mimeType, altText: mediaAssets.altText })
         .from(mediaAssets)
         .where(
-          or(
+          and(
+            sql`${mediaAssets.deletedAt} IS NULL`,
+            or(
             ...[mediaAssets.originalName, mediaAssets.fileName, mediaAssets.altText].map(
               (column) => sql`lower(${column}) like ${pattern} escape '!'`
+            )
             )
           )
         )
