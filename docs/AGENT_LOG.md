@@ -4746,6 +4746,30 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   succeeded), then passes; password-reset 10/10, email-change 4/4,
   forms-and-invites 4/4, register-enumeration 2/2 on SQLite; typecheck and
   lint clean. Not run here: PostgreSQL/MySQL, build, e2e.
+### 2026-12-30: scheduled posts need a date, imports keep every post
+
+- Create refuses `scheduled` without a date (400); the WXR and generic
+  importers turn such a post into a draft. Before, it was published at once.
+- The generic importer numbers a second post whose address ends up the same
+  (repeat runs still skip both); before, it was dropped as a duplicate.
+- Checked: the new cases fail on the old code and pass now, SQLite only.
+
+### 2026-12-30: the OpenAPI description matches the server
+
+- `http/openapi.ts` now sees guards set with `router.use` and guard lists kept
+  under a name, optional sign-in, `201`, uploads and bodies. Request and answer
+  schemas are still named or generic, not written out field by field.
+- New `openapi-contract.test.ts` calls every described operation without a
+  sign-in and compares: 28 mismatches before, 0 now. SQLite only.
+
+### 2026-12-30: the two-factor rule also covers application passwords
+
+- `middleware/auth.ts`: one helper decides whether two-factor is still to be
+  set up; the cookie and the application-password branches of `requireAuth`
+  and `optionalAuth` all use it. `POST /auth/app-passwords` refuses until then.
+- Checked: 3 new cases in `mfa-required-roles.test.ts` fail on the old code and
+  pass now (8/8). PostgreSQL/MySQL not run.
+
 ## 2026-12-30 — Application password expiry + session idle timeout (SEC-006/SEC-015, partly)
 
 - Application passwords may expire: `POST /api/v1/auth/app-passwords` accepts
@@ -4778,11 +4802,3 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   they apply (new test in `auth-expiry.test.ts`, 6/6); and
   `SESSION_IDLE_TIMEOUT_HOURS` was missing from `.env.example`
   (`env-example.test.ts` caught it).
-
-### 2026-12-30: scheduled posts need a date, imports keep every post
-
-- Create refuses `scheduled` without a date (400); the WXR and generic
-  importers turn such a post into a draft. Before, it was published at once.
-- The generic importer numbers a second post whose address ends up the same
-  (repeat runs still skip both); before, it was dropped as a duplicate.
-- Checked: the new cases fail on the old code and pass now, SQLite only.

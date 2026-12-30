@@ -5,12 +5,12 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Breaking
-- `POST /api/v1/content/:postType` with status `scheduled` and no `publishedAt` answers 400, as updates already did; before, the post went live at once. Imported scheduled posts without a date come in as drafts
 - A third-party plugin whose slug is a core API path (`auth`, `users`, `settings`, `plugins`, `media`, `jobs`, … the full list is in `plugin-reserved.ts`) can no longer be installed or switched on (`RESERVED_PLUGIN_SLUG`, 400); before, its API answered the requests the core did not handle under that path. Rename the plugin's slug
 - CLI: destructive commands need `--yes` when run non-interactively (exit 4, nothing changed), and unknown flags now exit 2; scripts must add `--yes`
 - Model single reads with an unknown or deeper-than-one-level `?include=` (only `include=related` exists) now answer 422 with `error.details` instead of ignoring it
 - Model list requests with more than 10 filters (or more than 100 values in one `in`/`nin` list) now answer 400 instead of running
 - Settings validation now answers 422 (was 400) with `error.details` naming the field: `PUT`/`PATCH /api/v1/settings`, `PUT /api/v1/settings/locales`, `PUT /api/v1/settings/telemetry` and server-settings saves. API clients that check for 400 on these routes must check for 422 instead
+- `POST /api/v1/content/:postType` with status `scheduled` and no `publishedAt` answers 400, as updates already did; before, the post went live at once. Imported scheduled posts without a date come in as drafts
 
 ### Added
 - Application passwords can expire: `POST /api/v1/auth/app-passwords` accepts `expiresInDays` (1-3650; omitted = never expires, as before), the list and creation answer carry `expiresAt`, and an expired password is refused like a wrong one. Sessions record last use (`lastSeenAt` in the session list), and `SESSION_IDLE_TIMEOUT_HOURS` (default `0`, off) signs a session out after that many hours without use, even inside `SESSION_TTL_DAYS`
@@ -45,7 +45,6 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - **Razorpay** as a second payment gateway (hosted Payment Links, signed webhooks, refunds); plugins use the same `ctx.payments` API
 
 ### Fixed
-- CSV, JSON, Markdown, feed and Ghost import: two different posts of a file whose addresses end up alike (`Hello!` and `Hello?`) are both imported; before, the second one was skipped
 - Password reset, invitation, email verification and email-change links are consumed with one conditional update, so two requests sent at the same moment with the same link can no longer both succeed on PostgreSQL or MySQL
 - AI tools `list_routes` and `get_audit_events` are now listed (REST, CLI `ai:tools`, Admin → AI) as needing `settings:manage`, the permission they already required; they were shown as open to any signed-in user. Access is unchanged
 - Erasing a person also takes their name out of editorial assignments, review comments and edit locks; the personal-data export lists their assignments and review comments
@@ -54,6 +53,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Background jobs: with several workers on MySQL or MariaDB, a worker that loses a job to another one takes the next job instead of stopping early
 - Admin: the Sign Out button is no longer cut off on a phone
 - Forms of signed-in visitors and the cookie notice were refused with 403 (`Referrer-Policy` is now `same-origin`)
+- CSV, JSON, Markdown, feed and Ghost import: two different posts of a file whose addresses end up alike (`Hello!` and `Hello?`) are both imported; before, the second one was skipped
+- OpenAPI description: 27 operations that need a sign-in were listed as public and one public webhook as signed in; optional sign-in, `201` answers, file uploads and request bodies are now described too. A test calls every operation and compares
 
 ## [0.1.0] - 2026-12-13
 
