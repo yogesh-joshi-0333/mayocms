@@ -536,6 +536,9 @@ describe('Feature 3: Webhooks and Event-Driven Integrations', () => {
     expect(await purgeOldWebhookDeliveries(db, now)).toBe(2);
     const left = (await listWebhookDeliveries(db, webhook.id)).map((d) => d.id).sort();
     expect(left).toEqual(['purge-old-pending', 'purge-recent']);
+    // A busy site can owe more than one batch: one purge run clears them all.
+    for (let i = 0; i < 1005; i++) await seed(`purge-bulk-${i}`, 'success', 31);
+    expect(await purgeOldWebhookDeliveries(db, now)).toBe(1005);
   });
 
   it('turns itself off after repeated exhausted failures, but not after a success in between', async () => {

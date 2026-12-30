@@ -605,14 +605,18 @@ export const WEBHOOK_DELIVERY_RETENTION_DAYS = 30;
  */
 export async function purgeOldWebhookDeliveries(db: MayoDB, nowMs: number = Date.now()): Promise<number> {
   const cutoff = new Date(nowMs - WEBHOOK_DELIVERY_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const due = await execAll(
-    db.select({ id: webhookDeliveries.id }).from(webhookDeliveries)
-      .where(and(lt(webhookDeliveries.createdAt, cutoff), inArray(webhookDeliveries.status, ['success', 'failed'])))
-      .limit(1000)
-  );
-  if (due.length === 0) return 0;
-  await execRun(db.delete(webhookDeliveries).where(inArray(webhookDeliveries.id, due.map((r) => r.id))));
-  return due.length;
+  let deleted = 0;
+  for (;;) {
+    const due = await execAll(
+      db.select({ id: webhookDeliveries.id }).from(webhookDeliveries)
+        .where(and(lt(webhookDeliveries.createdAt, cutoff), inArray(webhookDeliveries.status, ['success', 'failed'])))
+        .limit(1000)
+    );
+    if (due.length === 0) return deleted;
+    await execRun(db.delete(webhookDeliveries).where(inArray(webhookDeliveries.id, due.map((r) => r.id))));
+    deleted += due.length;
+    if (due.length < 1000) return deleted;
+  }
 }
 
 /** Queues the daily delivery purge once (the handler re-queues itself). */
