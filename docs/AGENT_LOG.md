@@ -4803,3 +4803,11 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   plugin pages again after the theme is built again.
 - The layout change has no automated test; it was measured in a browser at
   column widths from 640 to 1200 px and at screens of 390, 1024 and 1366 px.
+
+## 2026-12-30: two newer unit tests run on Windows
+
+- `admin-phone` built its folder from `URL.pathname` (`C:\\C:\\...` on
+  Windows); it uses `fileURLToPath` now. `cli-v2` deleted a folder whose
+  database was still open; it closes the database first.
+- Verified by: both files pass on Windows. The full suite on Windows with
+  SQLite had 2,800 passed and these 6 failed before the repair.
