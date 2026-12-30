@@ -46,8 +46,8 @@ answers 409 `IDEMPOTENCY_IN_PROGRESS` with `Retry-After`. A malformed key
 answers 400 `IDEMPOTENCY_KEY_INVALID`. Anonymous requests, sign-in and
 setup endpoints, payment webhooks and file uploads are never stored, and
 neither are answers that set a cookie, carry `Cache-Control: no-store`
-(such as a shown-once webhook secret or a privacy export), or fail with
-401, 403, 408, 429 or 5xx — a retry after fixing the cause really runs,
+(such as a shown-once webhook secret, an invite link, or a privacy
+export), or fail with 401, 403, 408, 429 or 5xx — a retry after fixing the cause really runs,
 and a no-store body is never kept in the database.
 
 ## Versioning

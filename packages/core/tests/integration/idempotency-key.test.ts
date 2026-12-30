@@ -141,7 +141,7 @@ describe('Idempotency-Key (141): stored answers for authenticated API writes', (
     expect(second.headers.get('idempotency-replayed')).toBeNull();
   });
 
-  it('a no-store answer (webhook secret, privacy export) is never stored or replayed', async () => {
+  it('a no-store answer (webhook secret, invite link, privacy export) is never stored or replayed', async () => {
     const secrets: string[] = [];
 
     // Webhook create returns the signing secret once: private, no-store,
@@ -177,6 +177,30 @@ describe('Idempotency-Key (141): stored answers for authenticated API writes', (
     expect(rotatedRetryBody.data.secret).not.toBe(rotatedBody.data.secret);
     secrets.push(rotatedRetryBody.data.secret);
 
+    // An invite with email unconfigured returns the invite link (a plain
+    // set-your-password token, valid 7 days) in the answer: private,
+    // no-store, and a retry with the same key runs again — here it meets
+    // the account the first call created (409) instead of replaying the
+    // stored link.
+    const inviteBody = { email: 'invitee@idempotency.test', displayName: 'Invitee', roleId: 'author' };
+    const invited = await post('/api/v1/users/invite', inviteBody, { 'Idempotency-Key': 'user-invite-1' });
+    expect(invited.status).toBe(201);
+    expect(invited.headers.get('cache-control')).toContain('private');
+    expect(invited.headers.get('cache-control')).toContain('no-store');
+    const invitedBody = (await invited.json()) as { data: { emailed: boolean; inviteLink?: string } };
+    expect(invitedBody.data.emailed).toBe(false);
+    expect(invitedBody.data.inviteLink).toContain('token=');
+    secrets.push(invitedBody.data.inviteLink ?? '');
+    const inviteToken = new URL(invitedBody.data.inviteLink ?? '').searchParams.get('token') ?? '';
+    expect(inviteToken).toBeTruthy();
+    secrets.push(inviteToken);
+
+    const invitedRetry = await post('/api/v1/users/invite', inviteBody, { 'Idempotency-Key': 'user-invite-1' });
+    expect(invitedRetry.status).toBe(409);
+    expect(invitedRetry.headers.get('idempotency-replayed')).toBeNull();
+    expect(invitedRetry.headers.get('cache-control')).toContain('no-store');
+    await invitedRetry.text();
+
     // Any other no-store answer (the privacy export already sends it) is
     // likewise freed, not stored for 24 hours.
     const exportBody = { email: 'admin@idempotency.test' };
@@ -196,7 +220,9 @@ describe('Idempotency-Key (141): stored answers for authenticated API writes', (
     const { db } = getDatabase(dbPath);
     const { idempotencyKeys } = schemaFor(db);
     const rows = await execAll(db.select().from(idempotencyKeys));
-    expect(rows.filter((r) => r.path.includes('/webhooks') || r.path.includes('/privacy/export'))).toHaveLength(0);
+    expect(
+      rows.filter((r) => r.path.includes('/webhooks') || r.path.includes('/users/invite') || r.path.includes('/privacy/export'))
+    ).toHaveLength(0);
     for (const row of rows) {
       for (const secret of secrets) expect(row.responseBody ?? '').not.toContain(secret);
     }

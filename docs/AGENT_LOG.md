@@ -4857,3 +4857,26 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   for those paths or contains a shown-once secret. It failed before
   the fix (no `Cache-Control` on webhook create) and passes after.
   Targeted test file only; no full suite/build run for this fix.
+
+## 2026-12-30 — Idempotency-Key: invite answer is no-store (review fix)
+
+- Review found `POST /api/v1/users/invite` returned `inviteLink` (the
+  plain set-your-password token, valid 7 days) when email is not
+  configured, without `Cache-Control: private, no-store`, so an
+  `Idempotency-Key` request would have kept the token in
+  `idempotency_keys` for 24 hours. The invite handler now sends
+  `private, no-store` on every answer, so the key is freed and a
+  retry runs again instead of replaying the link.
+- Audited the other signed-in writes in `src/server/routes/` for the
+  same pattern: webhook create/rotate-secret, preview-link, post
+  unlock and privacy export already send `no-store`; sign-in/setup
+  answers (recovery codes, application passwords, passkey options)
+  are excluded from the store by path; no other route returns a
+  token, secret or shown-once credential. No further fix needed.
+- Fail-first integration test extended in
+  `tests/integration/idempotency-key.test.ts`: invite with a key
+  answers `private, no-store` with the link, a retry is not replayed
+  (409, the account now exists) and also `no-store`, and no stored
+  row exists for the invite path or contains the invite token. It
+  failed before the fix (no `Cache-Control` on the invite answer).
+  Targeted test file only; no full suite/build run for this fix.
