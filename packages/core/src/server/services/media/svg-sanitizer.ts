@@ -94,7 +94,7 @@ function safeStyle(v: string): string | null {
 function cleanAttrs(raw: string): string {
   let out = '';
   const seen = new Set<string>();
-  for (const m of raw.matchAll(/([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g)) {
+  for (const m of raw.matchAll(/(?:^|\s)([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g)) {
     const name = m[1]!.toLowerCase();
     if (seen.has(name) || !ALLOWED_ATTRS.has(name)) continue;
     seen.add(name);

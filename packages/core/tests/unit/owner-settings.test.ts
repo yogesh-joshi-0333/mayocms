@@ -209,6 +209,13 @@ describe('SVG sanitized-only upload', () => {
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
+  it('scans a long attribute name without = in linear time', () => {
+    const doc = `<svg xmlns="http://www.w3.org/2000/svg"><rect ${'a'.repeat(160_000)}/></svg>`;
+    const started = Date.now();
+    expect(sanitizeSvg(Buffer.from(doc))).not.toBeNull();
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
   it('forces the root xmlns to the SVG namespace', () => {
     const out = sanitizeSvg(Buffer.from(
       '<svg xmlns="http://www.w3.org/1999/xhtml" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'

@@ -4565,4 +4565,4 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   (malformed markup is invalid XML). Root xmlns is forced to the SVG
   namespace. New unit tests: 300 KB malformed input refused under 1 s, foreign
   root xmlns canonicalised; owner-settings 16/16 and media-safety 5/5 pass,
-  build, lint (0 errors) and typecheck pass.
+  build, lint (0 errors) and typecheck pass. Attribute scan anchored at start/whitespace so a long attribute name without `=` is linear too (160 KB timing test).
