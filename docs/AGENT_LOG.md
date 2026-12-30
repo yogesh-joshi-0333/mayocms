@@ -4695,3 +4695,5 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   s3-presign), targeted integration suites 30 passed (branding-and-setup,
   make-generators, update-cli, scaffold-pack-install), lint 0 errors
   (84 warnings), typecheck clean, build ok, OpenAPI regeneration no diff.
+
+- CI retrigger note: the three OS test jobs in the previous run were cancelled, so this note re-runs the full check set on the same code.
