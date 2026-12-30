@@ -5033,3 +5033,8 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   without FKs (`terms.parent_id`, `comments.parent_id`,
   `media_folders.parent_id`, `media_assets.folder_id`) were not touched:
   each delete path needs verifying first, so they stay a named leftover.
+- CI fix: suite/postgres/mariadb failed only the raw-sqlite ratchets (the
+  parent-key check added two `.prepare().all()` calls in `db/migrate.ts`);
+  it now reads the rows from `pragma()` instead, so no count grows. The
+  WordPress API parent now runs the same reference check as the content API
+  (unknown, cross-type, self or cycle parent is a 400, not stored).

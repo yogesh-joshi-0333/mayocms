@@ -49,8 +49,7 @@ export function runMigrations(
   const sqlite = (
     db as unknown as {
       $client?: {
-        pragma: (source: string) => unknown;
-        prepare: (source: string) => { all: () => Array<Record<string, unknown>> };
+        pragma: (source: string) => Array<Record<string, unknown>>;
       };
     }
   ).$client;
@@ -65,13 +64,11 @@ export function runMigrations(
     sqlite.pragma('foreign_keys = ON');
   }
   const parentKey = sqlite
-    .prepare("PRAGMA foreign_key_list('posts')")
-    .all()
+    .pragma("foreign_key_list('posts')")
     .find((row) => row.from === 'parent_id');
   if (parentKey) {
     const violations = sqlite
-      .prepare("PRAGMA foreign_key_check('posts')")
-      .all()
+      .pragma("foreign_key_check('posts')")
       .filter((row) => row.fkid === parentKey.id);
     if (violations.length > 0) {
       throw new Error(

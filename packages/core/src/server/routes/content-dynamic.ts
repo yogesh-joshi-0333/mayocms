@@ -176,7 +176,7 @@ function getDbPath(): string {
  * dangling (parent) or failed the write with a 500 (term/featured image FK).
  * Returns the refusal to send, or null when every reference is sound.
  */
-async function checkPostReferences(
+export async function checkPostReferences(
   db: ReturnType<typeof getDatabase>['db'],
   postTypeSlug: string,
   input: { parentId?: string | null; featuredImageId?: string | null; termIds?: string[] },
@@ -184,6 +184,7 @@ async function checkPostReferences(
 ): Promise<{ code: string; message: string } | null> {
   const { posts, terms, mediaAssets } = schemaFor(db);
   if (input.parentId) {
+    if (selfId && input.parentId === selfId) return { code: 'PARENT_CYCLE', message: 'A post cannot be its own ancestor.' };
     const parent = await execGet(
       db.select({ id: posts.id, parentId: posts.parentId }).from(posts)
         .where(and(eq(posts.id, input.parentId), eq(posts.postTypeSlug, postTypeSlug)))

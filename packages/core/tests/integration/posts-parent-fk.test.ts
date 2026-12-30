@@ -134,4 +134,25 @@ describe('posts.parent_id foreign key: delete and revision restore', () => {
     expect(restored.status).toBe(200);
     expect((await getPost(b)).parentId).toBeNull();
   });
+
+  it('refuses a self, cross-type or cycle parent through the WordPress API with 400', async () => {
+    const pageRes = await send('POST', '/api/v1/content/page', { title: 'Wp Parent Page', status: 'draft', contentBlocks: blocks });
+    expect(pageRes.status).toBe(201);
+    const pageId = ((await pageRes.json()) as { data: { post: { id: string } } }).data.post.id;
+
+    // Cross-type parent on create, and an unknown parent.
+    expect((await send('POST', '/wp-json/wp/v2/posts', { title: 'Wp Cross', status: 'draft', parent: pageId })).status).toBe(400);
+    expect((await send('POST', '/wp-json/wp/v2/posts', { title: 'Wp Unknown', status: 'draft', parent: 'no-such-post' })).status).toBe(400);
+
+    const a = await createPost('Wp Cycle A');
+    const b = await createPost('Wp Cycle B', { parentId: a });
+    // Self parent, then a parent that would close a cycle, on update.
+    expect((await send('POST', `/wp-json/wp/v2/posts/${a}`, { parent: a })).status).toBe(400);
+    expect((await send('POST', `/wp-json/wp/v2/posts/${a}`, { parent: b })).status).toBe(400);
+    expect((await getPost(a)).parentId).toBeNull();
+
+    // A sound same-type parent still works through the WordPress API.
+    const ok = await send('POST', '/wp-json/wp/v2/posts', { title: 'Wp Child', status: 'draft', parent: a });
+    expect(ok.status).toBe(201);
+  });
 });
