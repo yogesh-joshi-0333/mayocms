@@ -4558,6 +4558,118 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Open: plugin admin forms always answer "Saved." and plugin pages cannot
   offer a file download.
 
+## 2026-12-28: editor accessibility and image descriptions
+
+- Inserting an image or gallery picture no longer uses the file name as its
+  description. The author is asked to describe the image or mark it
+  decorative (an image already marked decorative in the media library skips
+  the question); decorative images store a `decorative` flag, render
+  `alt=""` with no caption, and are validated as a boolean. Media library
+  previews follow the same rule.
+- Before publishing, images with no description are listed beside the
+  editor with links that jump to each block, and publishing asks first.
+  Publishing is never blocked by default; the new Settings → Reading option
+  "Require a description for every image before publishing"
+  (`requireAltText`, off by default) makes it block.
+- The editor gained an "Add block" inserter panel (categories and search),
+  a List View outline (jump to a block, drag to reorder, Move up/down
+  buttons for keyboard-only reorder), a heading-order notice when a level
+  is skipped, and screen-reader announcements for block operations.
+- Block validation rejects a non-boolean `decorative` flag on image and
+  gallery blocks. The `requireAltText` check runs in the editor only;
+  publishing through other routes is not blocked by it.
+- Tests: `tests/unit/editor-a11y.test.ts`,
+  `tests/unit/editor-panels-a11y.test.tsx`, a `requireAltText` case in
+  `tests/integration/branding-and-setup.test.ts`, and an axe case with the
+  inserter and List View open in `tests/e2e/accessibility.e2e.ts`.
+  Dragging, focus movement and screen-reader announcements were not
+  checked in a real browser.
+
+## 2026-12-28: CLI framework v2 finished (#37 / task 185)
+
+- One registry (`CLI_COMMANDS` in `server/cli.ts`) names every command and
+  its flags; validation runs through `node:util` parseArgs before dispatch.
+  Unknown command (with a did-you-mean), unknown flag, missing flag value
+  and a value on a boolean flag exit 2 naming the problem; `plugin:run`
+  arguments pass through unchecked (they belong to the plugin).
+- Destructive commands (`backup:restore`, `backup:bundle-restore`,
+  `db:rollback`, `db:switch` without `--dry-run`, `update`,
+  `update:rollback`) ask `[y/N]` in a terminal and need `--yes` without
+  one (exit 4, nothing changed). Scripts that called them must add `--yes`.
+- `mayo help [<command>]`, exit-code list in `--help`, and `--json` for
+  `db:status` (exit 1 while migrations are pending), `backup:list` and
+  `update:status`. Every registered command must have a help line (test).
+- Tests: `tests/unit/cli-v2.test.ts` (18, fail-first: 13 failed before);
+  existing destructive-command tests now pass `--yes`. Build, lint
+  (0 errors, 84 pre-existing warnings) and typecheck pass; built CLI
+  smoke-checked for exit codes 2/4/0. Docs: developer-guide §3 and the
+  site CLI reference. The registry also covers the commands merged since
+  (`privacy:*`, `config:*`, `plugin:check`, `theme:check`,
+  `ai:tools/call/proposals/policy/audit`); `config:reset` (`--force`) and
+  `privacy:erase` (`--yes`) keep their own handler gates. Re-verified
+  2026-12-29 on current main (content lifecycle, #551, added no CLI
+  commands): build, lint (0 errors, 84 warnings), typecheck and OpenAPI
+  regeneration (no diff) pass; targeted suites 60 passed, 2 skipped
+  (`db-switch` needs throwaway PostgreSQL/MySQL URLs, CI matrix covers it).
+- Left: task 194 generators (`make:job/policy/test/block/command`) still
+  open — there are no site-folder loaders for jobs/policies/blocks/
+  commands yet, so generators alone would create files nothing runs.
+
+## 2026-12-29: admin on a phone, first slice (task 78)
+
+- Scouted the admin at phone width: the drawer, responsive grids and most
+  table scroll wrappers already existed. Gaps fixed here: iOS zoomed on
+  every field under 16px, many row/icon buttons were 28-36px tall, the
+  webhook delivery table had no sideways-scroll wrapper, the top bar
+  overflowed at 360px, the drawer had no Escape/scroll-lock and was a fixed
+  256px, and heights used `100vh` (mobile browser chrome pushed content
+  off-screen) with no safe-area insets.
+- Fix is CSS-first (`styles/index.css`, unlayered phone block: 16px fields
+  under 768px, 44px targets on coarse pointers, tighter table cells,
+  safe-area padding) plus small class changes: `dvh` heights everywhere in
+  the admin, `viewport-fit=cover`, icon-only Sign Out and tighter header
+  gaps on phones, secondary list columns hidden (content Author/Updated,
+  taxonomy Description), Settings date/time fields stack, dialog actions
+  wrap, media modal padding shrinks.
+- Verified: new `tests/unit/admin-phone.test.ts` (5 tests) plus
+  admin-a11y-landmarks and admin-nav pass, and the built CSS carries the
+  phone rules. Re-verified 2026-12-29 on current main (content lifecycle,
+  #551): full build, lint (0 errors, 84 warnings), typecheck and OpenAPI
+  regeneration (no diff) pass; targeted suites 48 passed (admin-phone,
+  a11y landmarks, nav, command palette, dialog a11y, post-editor publish,
+  content lifecycle). Not verified: a real phone (iOS Safari
+  zoom, notch insets, drawer feel) and the desktop-grade screens (visual /
+  theme builder, schema builder, theme file editor), which still need a
+  wider screen; tables still scroll sideways rather than becoming cards,
+  and there is no sticky save bar in the post editor on a phone.
+
+## 2026-12-29: S3 presigned links and HEAD (tasks 74/75 foundation, partly)
+
+- `StorageProvider` gains optional `presignGet` / `presignPut` / `headObject`;
+  only the S3 provider implements them, local and Vercel Blob are unchanged
+  and nothing calls the new methods yet, so behaviour does not change.
+  Callers must check for the method and never fall back to a public link
+  for a private file.
+- SigV4 query-string signing in `storage-provider.ts`: path-style address
+  and key prefix honoured, expiry validated (1 second to 7 days, the SigV4
+  limit), a GET may carry a signed `response-cache-control` (for
+  `private, no-store`), a PUT is bound to one signed content type and
+  returns the exact headers the browser must send. A presigned PUT cannot
+  bind the file size; the server must check the real bytes after a direct
+  upload before the file becomes a media asset.
+- `headObject` is a signed HEAD reporting size, content type and etag, or
+  null when the object is not there, for checking a direct upload.
+- Tests: `tests/unit/s3-presign.test.ts` (known-answer signatures computed
+  independently from the SigV4 spec, expiry refusal, HEAD with a fake
+  fetch), neighbours object-storage and vercel-blob-storage. Re-verified
+  2026-12-29 on current main (content lifecycle, #551): full build, lint
+  (0 errors, 84 warnings), typecheck and OpenAPI regeneration (no diff)
+  pass; targeted suites 28 passed (s3-presign, object-storage,
+  vercel-blob-storage, s3-media-urls, content lifecycle). Not done here: private
+  visibility, the authorised serving route, `media:migrate`, direct-upload
+  routes and admin flow, Blob private/client uploads, and any live
+  S3/R2/MinIO check (no credentials used).
+
 ## 2026-12-30: SVG sanitizer linear scan
 
 - Malformed SVG no longer rescans quadratically: the tag scan uses a sticky
@@ -4566,3 +4678,23 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   namespace. New unit tests: 300 KB malformed input refused under 1 s, foreign
   root xmlns canonicalised; owner-settings 16/16 and media-safety 5/5 pass,
   build, lint (0 errors) and typecheck pass. Attribute scan anchored at start/whitespace so a long attribute name without `=` is linear too (160 KB timing test).
+
+## 2026-12-30: CLI registry — themes:validate/new/pack reachable again
+
+- The flag registry (`CLI_COMMANDS`) had no entries for `themes:validate`,
+  `themes:new` or `themes:pack`, so all three answered "Unknown command"
+  (exit 2) even though their handlers and help lines existed; the
+  `theme:validate` alias was unreachable the same way. All four are now
+  registered with their flags (`--astro` for `themes:new`, `--out` for
+  `themes:pack`), and the validate help line names both spellings.
+- Verified: `tests/unit/theme-manifest-v2.test.ts` failed first (3 tests,
+  unknown command), then passes; `tests/unit/cli-v2.test.ts` now covers the
+  four names (unknown flag, missing `--out` value and `--astro=true` all
+  exit 2). Group re-verified on current main: targeted unit suites 60 passed
+  (cli-v2, theme-manifest-v2, editor-a11y, editor-panels-a11y, admin-phone,
+  s3-presign), targeted integration suites 30 passed (branding-and-setup,
+  make-generators, update-cli, scaffold-pack-install), lint 0 errors
+  (84 warnings), typecheck clean, build ok, OpenAPI regeneration no diff.
+
+- CI retrigger note: the three OS test jobs in the previous run were cancelled, so this note re-runs the full check set on the same code.
+- The full-ci OS test jobs time out at the workflow 5-minute limit running the whole suite (18 other jobs green, including suite shards, databases, coverage, e2e and Node 24); the label is removed so the standard required checks run, and the workflow timeout needs an owner-side workflow update.

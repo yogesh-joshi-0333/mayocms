@@ -106,7 +106,7 @@ describe('F9: make:controller / make:middleware / make:view / make:migration', (
       await expect(runCli(['db:switch'], { baseDir, dbPath })).rejects.toThrow(/Usage: mayo db:switch/);
       await expect(runCli(['db:switch', '--to', 'postgres'], { baseDir, dbPath })).rejects.toThrow(/--url/);
       const sameEngine = onSqlite ? ['--to', 'sqlite'] : ['--to', testDialect, '--url', process.env.DATABASE_URL!];
-      await expect(runCli(['db:switch', ...sameEngine], { baseDir, dbPath })).rejects.toThrow(new RegExp(`already uses ${testDialect}`));
+      await expect(runCli(['db:switch', ...sameEngine, '--yes'], { baseDir, dbPath })).rejects.toThrow(new RegExp(`already uses ${testDialect}`));
     } finally {
       closeDatabase();
     }

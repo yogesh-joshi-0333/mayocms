@@ -14,6 +14,53 @@ export interface StorageProvider {
   getObject?(key: string): Promise<Buffer>;
   deleteObject(key: string): Promise<void>;
   getPublicUrl(key: string): string;
+  /**
+   * A short-lived signed link to read one object from a private bucket
+   * (task 74). Only storages that can sign links offer it; callers must
+   * check for the method and never fall back to a public link for a
+   * private file.
+   */
+  presignGet?(key: string, options?: PresignGetOptions): Promise<string>;
+  /**
+   * A short-lived signed address the browser uploads one object to
+   * directly (task 75), bound to one content type. The object is not a
+   * media asset until the server has checked its real bytes.
+   */
+  presignPut?(key: string, options: PresignPutOptions): Promise<PresignedUpload>;
+  /** Size/type/etag of a stored object, or null when it is not there. */
+  headObject?(key: string): Promise<StorageObjectHead | null>;
+}
+
+export interface PresignGetOptions {
+  /** Link lifetime in seconds (default 3600, at most 7 days: the SigV4 limit). */
+  expiresInSeconds?: number;
+  /** Sent back as the response Cache-Control, signed into the link (e.g. `private, no-store`). */
+  responseCacheControl?: string;
+  /** Clock override for tests. */
+  now?: Date;
+}
+
+export interface PresignPutOptions {
+  /** The one content type the upload is signed for; any other type is refused by the storage. */
+  contentType: string;
+  /** Link lifetime in seconds (default 900, at most 7 days: the SigV4 limit). */
+  expiresInSeconds?: number;
+  /** Clock override for tests. */
+  now?: Date;
+}
+
+export interface PresignedUpload {
+  url: string;
+  method: 'PUT';
+  /** Headers the browser must send exactly as given, or the storage refuses the upload. */
+  headers: Record<string, string>;
+  expiresAt: string;
+}
+
+export interface StorageObjectHead {
+  size: number;
+  contentType: string | null;
+  etag: string | null;
 }
 
 export class LocalStorageProvider implements StorageProvider {
@@ -115,7 +162,7 @@ export class S3StorageProvider implements StorageProvider {
   }
 
   private signHeaders(
-    method: 'GET' | 'PUT' | 'DELETE',
+    method: 'GET' | 'PUT' | 'DELETE' | 'HEAD',
     url: URL,
     payloadHash: string,
     extraHeaders: Record<string, string> = {}
@@ -199,6 +246,112 @@ export class S3StorageProvider implements StorageProvider {
   getPublicUrl(key: string): string {
     return s3PublicUrl(this.config, key);
   }
+
+  /**
+   * SigV4 query-string authentication: the signature covers the method, the
+   * encoded path, every query value and the signed headers, so changing the
+   * expiry, the cache header or the content type breaks the link. The
+   * payload is UNSIGNED-PAYLOAD (the bytes are not known when signing);
+   * a PUT is therefore bound by its signed content-type header only, never
+   * by size, which the server must check after the upload (task 75).
+   */
+  private presign(
+    method: 'GET' | 'PUT',
+    key: string,
+    options: { expiresInSeconds: number; signedHeaders: Record<string, string>; query?: Record<string, string>; now?: Date }
+  ): string {
+    const expires = options.expiresInSeconds;
+    if (!Number.isInteger(expires) || expires < 1 || expires > 7 * 24 * 3600) {
+      throw new Error('Presigned link expiry must be a whole number of seconds between 1 and 604800 (7 days).');
+    }
+    const endpoint = new URL(this.config.endpoint.replace(/\/+$/, ''));
+    const cleanKey = normalizePrefix(this.config.keyPrefix) + key.replace(/^\/+/, '');
+    const canonicalPath =
+      endpoint.pathname.replace(/\/+$/, '') +
+      '/' +
+      [this.config.bucket, ...cleanKey.split('/')].map(awsEncode).join('/');
+    const now = options.now ?? new Date();
+    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+    const dateStamp = amzDate.slice(0, 8);
+    const scope = `${dateStamp}/${this.config.region}/s3/aws4_request`;
+    const headers: Record<string, string> = { host: endpoint.host, ...options.signedHeaders };
+    const signedHeaderNames = Object.keys(headers).sort();
+    const query: Record<string, string> = {
+      'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
+      'X-Amz-Credential': `${this.config.accessKeyId}/${scope}`,
+      'X-Amz-Date': amzDate,
+      'X-Amz-Expires': String(expires),
+      'X-Amz-SignedHeaders': signedHeaderNames.join(';'),
+      ...options.query,
+    };
+    const canonicalQuery = Object.keys(query)
+      .sort()
+      .map((name) => `${awsEncode(name)}=${awsEncode(query[name]!)}`)
+      .join('&');
+    const canonicalHeaders = signedHeaderNames.map((name) => `${name}:${headers[name]!.trim()}\n`).join('');
+    const canonicalRequest = [
+      method,
+      canonicalPath,
+      canonicalQuery,
+      canonicalHeaders,
+      signedHeaderNames.join(';'),
+      'UNSIGNED-PAYLOAD',
+    ].join('\n');
+    const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256Hex(canonicalRequest)].join('\n');
+    const kDate = hmacSha256(`AWS4${this.config.secretAccessKey}`, dateStamp);
+    const kRegion = hmacSha256(kDate, this.config.region);
+    const kService = hmacSha256(kRegion, 's3');
+    const kSigning = hmacSha256(kService, 'aws4_request');
+    const signature = hmacSha256(kSigning, stringToSign).toString('hex');
+    return `${endpoint.origin}${canonicalPath}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+  }
+
+  async presignGet(key: string, options: PresignGetOptions = {}): Promise<string> {
+    return this.presign('GET', key, {
+      expiresInSeconds: options.expiresInSeconds ?? 3600,
+      signedHeaders: {},
+      query: options.responseCacheControl ? { 'response-cache-control': options.responseCacheControl } : undefined,
+      now: options.now,
+    });
+  }
+
+  async presignPut(key: string, options: PresignPutOptions): Promise<PresignedUpload> {
+    const expiresInSeconds = options.expiresInSeconds ?? 900;
+    const now = options.now ?? new Date();
+    const url = this.presign('PUT', key, {
+      expiresInSeconds,
+      signedHeaders: { 'content-type': options.contentType },
+      now,
+    });
+    return {
+      url,
+      method: 'PUT',
+      headers: { 'Content-Type': options.contentType },
+      expiresAt: new Date(now.getTime() + expiresInSeconds * 1000).toISOString(),
+    };
+  }
+
+  async headObject(key: string): Promise<StorageObjectHead | null> {
+    const url = this.buildObjectUrl(key);
+    const res = await fetchWithRetry(this.fetchFn, url.toString(), { method: 'HEAD' }, () => ({
+      headers: this.signHeaders('HEAD', url, sha256Hex('')),
+    }));
+    if (res.status === 404) return null;
+    if (!res.ok) {
+      throw new Error(`S3 HEAD failed (${res.status}).`);
+    }
+    const size = Number(res.headers.get('content-length'));
+    return {
+      size: Number.isFinite(size) ? size : 0,
+      contentType: res.headers.get('content-type'),
+      etag: res.headers.get('etag')?.replace(/^"|"$/g, '') ?? null,
+    };
+  }
+}
+
+/** SigV4 URI encoding: everything except the unreserved `A-Za-z0-9-_.~` is percent-encoded. */
+function awsEncode(value: string): string {
+  return encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
 type BlobClient = Pick<typeof import('@vercel/blob'), 'put' | 'del'>;

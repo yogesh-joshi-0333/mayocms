@@ -162,6 +162,19 @@ export function AdminLayout({
     };
   }, [paletteOpen]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSidebarOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [sidebarOpen]);
   const [searchOpen, setSearchOpen] = useState(false);
   const shortcutLabel = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
@@ -228,7 +241,7 @@ export function AdminLayout({
   };
 
   return (
-    <div className="min-h-screen flex text-slate-100">
+    <div className="min-h-dvh flex text-slate-100">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:rounded-md focus:bg-blue-600 focus:text-white"
@@ -245,7 +258,7 @@ export function AdminLayout({
 
       {/* Sidebar */}
       <aside
-        className={`fixed lg:sticky lg:top-0 lg:h-screen inset-y-0 left-0 z-40 ${hideLabels ? 'w-64 lg:w-20' : 'w-64'} admin-dark glass-dark lg:rounded-r-[28px] flex flex-col transition-transform duration-200 ${
+        className={`fixed lg:sticky lg:top-0 lg:h-dvh inset-y-0 left-0 z-40 ${hideLabels ? 'w-[min(16rem,85vw)] lg:w-20' : 'w-[min(16rem,85vw)] lg:w-64'} admin-dark glass-dark lg:rounded-r-[28px] flex flex-col transition-transform duration-200 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
@@ -342,13 +355,14 @@ export function AdminLayout({
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top bar: translucent over the page. */}
-        <header className="sticky top-0 z-20 h-20 px-4 sm:px-8 flex items-center justify-between gap-4 bg-white/40 backdrop-blur-md">
+        <header className="sticky top-0 z-20 h-20 px-4 sm:px-8 flex items-center justify-between gap-2 sm:gap-4 bg-white/40 backdrop-blur-md">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               className="lg:hidden p-2 rounded text-slate-300 hover:text-slate-50 hover:bg-slate-800"
               aria-label="Open sidebar"
+              aria-expanded={sidebarOpen}
             >
               <Menu className="w-5 h-5" aria-hidden="true" />
             </button>
@@ -358,7 +372,7 @@ export function AdminLayout({
               <span className="font-bold text-slate-100 truncate">{pageTitle}</span>
             </nav>
             {helpHref ? (
-              <a href={helpHref} target="_blank" rel="noopener noreferrer" className="text-sm text-slate-400 hover:text-slate-100 underline">
+              <a href={helpHref} target="_blank" rel="noopener noreferrer" className="hidden sm:inline text-sm text-slate-400 hover:text-slate-100 underline">
                 Help
               </a>
             ) : null}
