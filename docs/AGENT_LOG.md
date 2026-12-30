@@ -4557,3 +4557,12 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   not run on MySQL or MariaDB here: the database jobs in CI cover it.
 - Open: plugin admin forms always answer "Saved." and plugin pages cannot
   offer a file download.
+
+## 2026-12-30: SVG sanitizer linear scan
+
+- Malformed SVG no longer rescans quadratically: the tag scan uses a sticky
+  regex at the current position and refuses the file when no tag matches there
+  (malformed markup is invalid XML). Root xmlns is forced to the SVG
+  namespace. New unit tests: 300 KB malformed input refused under 1 s, foreign
+  root xmlns canonicalised; owner-settings 16/16 and media-safety 5/5 pass,
+  build, lint (0 errors) and typecheck pass.

@@ -202,6 +202,21 @@ describe('SVG sanitized-only upload', () => {
     expect(sanitizeSvg(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg">${'<rect/>'.repeat(200_000)}</svg>`))).toBeNull();
   });
 
+  it('refuses malformed SVG fast instead of scanning quadratically', () => {
+    const malformed = `<svg xmlns="http://www.w3.org/2000/svg">${'<a '.repeat(100_000)}`;
+    const started = Date.now();
+    expect(sanitizeSvg(Buffer.from(malformed))).toBeNull();
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('forces the root xmlns to the SVG namespace', () => {
+    const out = sanitizeSvg(Buffer.from(
+      '<svg xmlns="http://www.w3.org/1999/xhtml" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'
+    ));
+    expect(out!.svg).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(out!.svg).not.toContain('1999/xhtml');
+  });
+
   it('serves uploaded SVG with nosniff and a sandbox CSP', () => {
     const headers = uploadResponseHeaders('2026/12/logo.svg');
     expect(headers['X-Content-Type-Options']).toBe('nosniff');

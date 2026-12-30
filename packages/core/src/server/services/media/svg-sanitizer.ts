@@ -103,6 +103,8 @@ function cleanAttrs(raw: string): string {
       // In-document references only (<use href="#icon">); never a URL.
       if (!/^#[A-Za-z_][\w:.-]*$/.test(value.trim())) continue;
       value = value.trim();
+    } else if (name === 'xmlns') {
+      value = 'http://www.w3.org/2000/svg';
     } else if (name === 'xmlns:xlink') {
       // Kept only in canonical form, so a kept xlink:href always has its
       // namespace declared (an undeclared prefix is invalid XML) and a foreign
@@ -194,13 +196,10 @@ export function sanitizeSvg(buffer: Buffer): SanitizedSvg | null {
       i = end + 1;
       continue;
     }
-    const tag = text.slice(lt).match(/^<(\/?)([A-Za-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/);
-    if (!tag) {
-      // A stray '<' in text: keep it escaped, move one character.
-      if (dropDepth === 0 && stack.length > 0) out.push('&lt;');
-      i = lt + 1;
-      continue;
-    }
+    const tagRe = /<(\/?)([A-Za-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/y;
+    tagRe.lastIndex = lt;
+    const tag = tagRe.exec(text);
+    if (!tag) return null; // malformed markup is invalid XML; refuse, never rescan
     i = lt + tag[0].length;
     const closing = tag[1] === '/';
     const rawName = tag[2]!.toLowerCase().replace(/^[^:]+:/, '');
