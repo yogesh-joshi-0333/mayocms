@@ -67,7 +67,8 @@ Plugin settings are declared in each plugin manifest (`settings[]`) and stored a
 | `AI_RATE_LIMIT_MAX` | AI calls per minute | security | number | 30 | no | no | 0.1.0 | Per application password or user, for MCP and AI-flagged API calls. 0 turns the limit off. |
 | `AI_RATE_LIMIT_DAILY_MAX` | AI calls per day | security | number | 1000 | no | no | 0.1.0 | The same AI calls per day. 0 turns the limit off. |
 | `TRUST_PROXY` | Proxies in front of Mayo | security | text | (empty) | no | no | 0.1.0 | Only when Mayo runs behind nginx, Caddy, a load balancer or a CDN: how many there are, or their IP addresses separated by commas. Leave empty if there is none. Without it, all visitors share one limit; a number that is too high lets visitors fake their address. |
-| `CORS_ORIGIN` | Other websites that may use the API | security | text | (empty) | no | no | 0.1.0 | Full addresses separated by commas, only for sites you control: they can act for people who are signed in here. Leave empty if you have no separate front end. |
+| `CORS_ORIGIN` | Your own websites that may use the API | security | text | (empty) | no | no | 0.1.0 | Full addresses separated by commas, only for sites you control: they can act for people who are signed in here. Leave empty if you have no separate front end. |
+| `CORS_PUBLIC_ORIGIN` | Other websites that may read the API | security | text | (empty) | no | no | 0.1.0 | Full addresses separated by commas. These sites can only read public answers in a browser: never sign-in details, and they cannot save anything. Leave empty if no other site needs this. |
 | `port` | Port | config | number | 4444 | no | yes | 0.1.0 | Where Mayo listens. |
 | `host` | Host | config | text | 0.0.0.0 | no | yes | 0.1.0 | Network address Mayo listens on. |
 | `siteUrl` | Site address (config file) | config | url | http://localhost:4444 | no | yes | 0.1.0 | Public address of the site, when set in mayo.config instead of the admin. |

@@ -5006,3 +5006,30 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   MySQL and a real-browser check not run here.
 - Still open: autosave offer UI (57), review-comments UI (70), calendar
   beyond scheduled items (assignment due dates have no list endpoint).
+
+## 2026-12-30: CORS profiles and WordPress compatibility matrix (task 144, partly)
+
+- CORS: `CORS_ORIGIN` is now the credentialed admin profile and new
+  `CORS_PUBLIC_ORIGIN` a read-only, never-credentialed public profile
+  (GET/HEAD/OPTIONS, no write preflight, no CSRF exemption). Both are
+  validated exact-origin lists in Settings (422) and the environment
+  (startup stops on a wildcard/malformed entry instead of ignoring it);
+  development localhost front ends join the admin profile and configured
+  origins are honoured in development too.
+- WordPress compat: one code matrix (`routes/wp-compat.ts`, 30 supported +
+  34 known-unsupported rows) drives the discovery index (now with `:id`
+  routes), `docs/reference/wp-compat-matrix.md`, and a 501
+  `mayo_not_implemented` envelope for known-but-unsupported routes;
+  unknown addresses keep the 404 `rest_no_route` envelope.
+- Verified: new unit cors-profiles 6/6, integration cors-profiles 4/4,
+  wp-compat-matrix 5/5 (calls every matrix route); neighbours
+  cors-origin-csrf 3/3, wp-v2-api 13/13, wp-v2-writes 5/5, env-docs 2/2,
+  settings-registry 6/6, server-settings 10/10; eslint on changed files
+  0 errors (2 pre-existing warnings); server tsc clean; astro + admin
+  build ok (full build's tsc step was OOM-killed once under parallel load,
+  then passed standalone). Not run: full suite, PostgreSQL/MySQL (no DB
+  change), Node 26, Windows/macOS.
+- Still open in 144: shared adapter `test()` contract for
+  mail/storage/AV/search, and MCP `mcp:write` scope for destructive tools
+  (needs scoped tokens, task 143; the audit row already exists). Task
+  stays partly.

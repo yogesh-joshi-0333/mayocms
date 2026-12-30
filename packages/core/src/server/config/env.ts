@@ -13,13 +13,24 @@ import { z } from 'zod';
 import { getSiteDir } from './paths.js';
 import { applyDatabaseUrlAlias } from '../db/database-url.js';
 import { parseMarketplaceKeys } from '../services/marketplace/package-signing.js';
+import { corsOriginsProblem } from '../http/cors-profiles.js';
 
 export const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   HOST: z.string().trim().min(1).default('0.0.0.0'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4444),
   SITE_URL: z.string().trim().default('http://localhost:4444'),
-  CORS_ORIGIN: z.string().trim().default(''),
+  // CORS profiles (task 144): CORS_ORIGIN is the credentialed admin profile (the owner's own front
+  // end, may save when signed in); CORS_PUBLIC_ORIGIN is read-only and never credentialed. Exact
+  // origins only: a wildcard or malformed entry stops startup instead of being silently ignored.
+  CORS_ORIGIN: z.string().trim().default('').superRefine((raw, ctx) => {
+    const problem = corsOriginsProblem(raw);
+    if (problem) ctx.addIssue({ code: 'custom', message: `CORS_ORIGIN: ${problem}` });
+  }),
+  CORS_PUBLIC_ORIGIN: z.string().trim().default('').superRefine((raw, ctx) => {
+    const problem = corsOriginsProblem(raw);
+    if (problem) ctx.addIssue({ code: 'custom', message: `CORS_PUBLIC_ORIGIN: ${problem}` });
+  }),
   DATABASE_CLIENT: z.enum(['sqlite', 'postgres', 'mysql']).default('sqlite'),
   DATABASE_URL: z.string().trim().default(''),
   DATABASE_PATH: z.string().trim().default('./data/mayo.db'),

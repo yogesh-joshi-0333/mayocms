@@ -22,6 +22,7 @@ import { publicRouteCache } from '../cache/route-cache.js';
 import { sendMail } from '../email/mailer.js';
 import { isSystemInstalled } from '../installer/health-check.js';
 import { getStorageProvider } from '../media/storage-provider.js';
+import { corsOriginsProblem } from '../../http/cors-profiles.js';
 
 type Key = keyof EnvConfig;
 
@@ -154,11 +155,19 @@ export const SERVER_SETTING_GROUPS: Group[] = [
       },
       {
         key: 'CORS_ORIGIN',
-        label: 'Other websites that may use the API',
+        label: 'Your own websites that may use the API',
         type: 'text',
         placeholder: 'https://app.example.com',
         help: 'Full addresses separated by commas, only for sites you control: they can act for people who are signed in here. Leave empty if you have no separate front end.',
-        check: (v) => (v.split(',').every((part) => isOrigin(part.trim())) ? null : 'Enter full addresses like https://app.example.com, separated by commas.'),
+        check: corsOriginsProblem,
+      },
+      {
+        key: 'CORS_PUBLIC_ORIGIN',
+        label: 'Other websites that may read the API',
+        type: 'text',
+        placeholder: 'https://reader.example.com',
+        help: 'Full addresses separated by commas. These sites can only read public answers in a browser: never sign-in details, and they cannot save anything. Leave empty if no other site needs this.',
+        check: corsOriginsProblem,
       },
     ],
   },

@@ -272,6 +272,11 @@
           "description": "Full addresses separated by commas, only for sites you control: they can act for people who are signed in here. Leave empty if you have no separate front end.",
           "type": "string",
           "default": ""
+        },
+        "CORS_PUBLIC_ORIGIN": {
+          "description": "Full addresses separated by commas. These sites can only read public answers in a browser: never sign-in details, and they cannot save anything. Leave empty if no other site needs this.",
+          "type": "string",
+          "default": ""
         }
       }
     }

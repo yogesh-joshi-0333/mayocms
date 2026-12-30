@@ -28,6 +28,7 @@ import { parseTrustProxy } from './middleware/rate-limit.js';
 import express, { type Express, type Request, type Response, type NextFunction } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
+import { corsDecision, normalizeCorsOrigin, parseCorsOrigins, type CorsProfiles } from './http/cors-profiles.js';
 import cookieParser from 'cookie-parser';
 import pinoHttp from 'pino-http';
 import { requestLogSerializers } from './logger.js';
@@ -199,18 +200,34 @@ export async function createApp(config: AppConfig): Promise<Express> {
       );
   });
 
-  // CORS — explicit localhost allowlist in development, configurable via CORS_ORIGIN in production
-  const corsOrigins = (): string[] => getEnvConfig().CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean);
+  // CORS profiles (task 144): CORS_ORIGIN is the credentialed admin profile (the owner's own front
+  // end); CORS_PUBLIC_ORIGIN is read-only and never credentialed. In development the usual localhost
+  // front ends join the admin profile. Both lists are validated exact origins (env + Settings).
   const devOrigins = [
     'http://localhost:4444',
     'http://127.0.0.1:4444',
     'http://localhost:4321',
     'http://localhost:5173',
   ];
+  const corsProfiles = (): CorsProfiles => {
+    const config = getEnvConfig();
+    const admin = parseCorsOrigins(config.CORS_ORIGIN).origins;
+    return {
+      admin: env.NODE_ENV === 'production' ? admin : [...new Set([...devOrigins, ...admin])],
+      public: parseCorsOrigins(config.CORS_PUBLIC_ORIGIN).origins,
+    };
+  };
   app.use(
-    cors((_req, done) => {
-      const allowed = corsOrigins();
-      done(null, { origin: env.NODE_ENV === 'production' ? (allowed.length > 0 ? allowed : false) : devOrigins, credentials: true });
+    cors((req, done) => {
+      const origin = req.headers.origin;
+      // A preflight is judged by the method it asks for, so a public origin gets no write preflight.
+      const method = req.method === 'OPTIONS' ? (req.headers['access-control-request-method'] ?? 'OPTIONS') : req.method;
+      const decision = corsDecision(corsProfiles(), origin, method);
+      done(null, {
+        origin: decision && origin ? [origin] : false,
+        credentials: decision?.credentials ?? false,
+        ...(decision?.profile === 'public' ? { methods: ['GET', 'HEAD', 'OPTIONS'] } : {}),
+      });
     })
   );
 
@@ -220,17 +237,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Brotli/gzip for text answers (HTML, JSON, CSS, JavaScript); built in, no extra package.
   app.use(compressionMiddleware());
 
-  // Exact origins (scheme://host:port) from CORS_ORIGIN; malformed entries are ignored.
-  const normalizeOrigin = (raw: string): string | null => {
-    if (raw === 'null') return null;
-    try {
-      const parsed = new URL(raw);
-      return ['http:', 'https:'].includes(parsed.protocol) ? parsed.origin : null;
-    } catch {
-      return null;
-    }
-  };
-  const allowedCorsOrigins = () => new Set(corsOrigins().map(normalizeOrigin).filter((o): o is string => o !== null));
+  // Only the admin CORS profile is trusted by the CSRF guard; a public-profile origin never is.
+  const normalizeOrigin = normalizeCorsOrigin;
+  const allowedCorsOrigins = () => new Set(corsProfiles().admin);
 
   // CSRF Origin/Referer guard for cookie-authenticated state-changing API requests
   // Also guards developer routes from routes.ts (see site-app.ts).
@@ -290,7 +299,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
         }
         const allowedHosts = new Set<string>();
         if (host) allowedHosts.add(host);
-        for (const allowed of corsOrigins()) {
+        for (const allowed of corsProfiles().admin) {
           try {
             allowedHosts.add(new URL(allowed).host);
           } catch {

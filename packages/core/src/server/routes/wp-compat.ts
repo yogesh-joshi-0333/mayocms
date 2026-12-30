@@ -1,0 +1,132 @@
+/**
+ * @module routes/wp-compat.ts
+ * @description The WordPress-compatibility matrix (task 144, API-WP-001): every `/wp-json/wp/v2`
+ * route Mayo supports, and the known WordPress routes it does not.
+ *
+ * This list is the single source for three things, so they cannot drift apart:
+ * - the discovery index (`GET /wp-json`) is generated from `WP_SUPPORTED_ROUTES`;
+ * - a known but unsupported WordPress route answers a 501 envelope (`mayo_not_implemented`)
+ *   instead of looking like a typo, while an unknown address keeps the WordPress 404
+ *   `rest_no_route` envelope;
+ * - `docs/reference/wp-compat-matrix.md` lists the same rows, checked by
+ *   `tests/integration/wp-compat-matrix.test.ts`, which also calls every route.
+ *
+ * Dynamic routes are not rows here: a custom post type gets the posts endpoints under its own slug,
+ * and a public model is readable at `GET /wp-json/wp/v2/<model>` and `.../<model>/<id>`.
+ */
+
+export interface WpRoute {
+  method: string;
+  /** Concrete path shape; `:id` and `:uuid` are placeholders. */
+  path: string;
+  /** Who may call it, in plain words for the matrix document. */
+  auth: string;
+}
+
+const postTypeRoutes = (base: string): WpRoute[] => [
+  { method: 'GET', path: `/wp-json/wp/v2/${base}`, auth: 'anyone (published); signed-in roles see more' },
+  { method: 'POST', path: `/wp-json/wp/v2/${base}`, auth: 'posts:create' },
+  { method: 'GET', path: `/wp-json/wp/v2/${base}/:id`, auth: 'anyone (published); signed-in roles see more' },
+  { method: 'POST', path: `/wp-json/wp/v2/${base}/:id`, auth: 'posts:update' },
+  { method: 'PUT', path: `/wp-json/wp/v2/${base}/:id`, auth: 'posts:update' },
+  { method: 'PATCH', path: `/wp-json/wp/v2/${base}/:id`, auth: 'posts:update' },
+  { method: 'DELETE', path: `/wp-json/wp/v2/${base}/:id`, auth: 'posts:delete' },
+];
+
+export const WP_SUPPORTED_ROUTES: WpRoute[] = [
+  { method: 'GET', path: '/wp-json', auth: 'anyone' },
+  { method: 'GET', path: '/wp-json/wp/v2/types', auth: 'anyone' },
+  { method: 'GET', path: '/wp-json/wp/v2/statuses', auth: 'anyone' },
+  { method: 'GET', path: '/wp-json/wp/v2/users', auth: 'anyone (public fields); users:manage sees more' },
+  { method: 'GET', path: '/wp-json/wp/v2/users/me', auth: 'signed in' },
+  { method: 'GET', path: '/wp-json/wp/v2/users/me/application-passwords', auth: 'signed in (session)' },
+  { method: 'POST', path: '/wp-json/wp/v2/users/me/application-passwords', auth: 'signed in (session)' },
+  { method: 'DELETE', path: '/wp-json/wp/v2/users/me/application-passwords/:uuid', auth: 'signed in (session)' },
+  { method: 'GET', path: '/wp-json/wp/v2/settings', auth: 'settings:manage' },
+  { method: 'POST', path: '/wp-json/wp/v2/settings', auth: 'settings:manage' },
+  { method: 'GET', path: '/wp-json/wp/v2/categories', auth: 'anyone' },
+  { method: 'POST', path: '/wp-json/wp/v2/categories', auth: 'terms permission' },
+  { method: 'GET', path: '/wp-json/wp/v2/tags', auth: 'anyone' },
+  { method: 'POST', path: '/wp-json/wp/v2/tags', auth: 'terms permission' },
+  { method: 'GET', path: '/wp-json/wp/v2/media', auth: 'anyone (public media); media roles see more' },
+  { method: 'POST', path: '/wp-json/wp/v2/media', auth: 'media:upload' },
+  ...postTypeRoutes('posts'),
+  ...postTypeRoutes('pages'),
+];
+
+/** Known WordPress REST routes Mayo does not implement. Each answers the 501 envelope. */
+export const WP_UNSUPPORTED_ROUTES: WpRoute[] = [
+  { method: 'GET', path: '/wp-json/wp/v2/comments', auth: 'not implemented' },
+  { method: 'POST', path: '/wp-json/wp/v2/comments', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/comments/:id', auth: 'not implemented' },
+  { method: 'POST', path: '/wp-json/wp/v2/comments/:id', auth: 'not implemented' },
+  { method: 'DELETE', path: '/wp-json/wp/v2/comments/:id', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/taxonomies', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/taxonomies/:slug', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/media/:id', auth: 'not implemented' },
+  { method: 'POST', path: '/wp-json/wp/v2/media/:id', auth: 'not implemented' },
+  { method: 'DELETE', path: '/wp-json/wp/v2/media/:id', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/users/:id', auth: 'not implemented' },
+  { method: 'POST', path: '/wp-json/wp/v2/users', auth: 'not implemented' },
+  { method: 'POST', path: '/wp-json/wp/v2/users/:id', auth: 'not implemented' },
+  { method: 'DELETE', path: '/wp-json/wp/v2/users/:id', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/categories/:id', auth: 'not implemented' },
+  { method: 'POST', path: '/wp-json/wp/v2/categories/:id', auth: 'not implemented' },
+  { method: 'DELETE', path: '/wp-json/wp/v2/categories/:id', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/tags/:id', auth: 'not implemented' },
+  { method: 'POST', path: '/wp-json/wp/v2/tags/:id', auth: 'not implemented' },
+  { method: 'DELETE', path: '/wp-json/wp/v2/tags/:id', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/posts/:id/revisions', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/pages/:id/revisions', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/posts/:id/autosaves', auth: 'not implemented' },
+  { method: 'POST', path: '/wp-json/wp/v2/posts/:id/autosaves', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/search', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/blocks', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/block-types', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/menus', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/menu-items', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/themes', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/plugins', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/widgets', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/sidebars', auth: 'not implemented' },
+  { method: 'GET', path: '/wp-json/wp/v2/templates', auth: 'not implemented' },
+];
+
+const patternOf = (path: string): RegExp =>
+  new RegExp(`^${path.replace(/:[a-z]+/g, '[^/]+').replace(/\//g, '\\/')}/?$`);
+
+/**
+ * The unsupported row a request matches, or null. Also covers a method Mayo does not offer on a
+ * supported path (for example `DELETE /wp-json/wp/v2/posts`), which is a known WordPress shape.
+ * HEAD and OPTIONS are never 501: Express and the CORS preflight answer them.
+ */
+export function unsupportedWpRoute(method: string, path: string): WpRoute | null {
+  const verb = method.toUpperCase();
+  if (verb === 'HEAD' || verb === 'OPTIONS') return null;
+  const clean = path.length > 1 ? path.replace(/\/+$/, '') : path;
+  for (const route of WP_UNSUPPORTED_ROUTES) {
+    if (route.method === verb && patternOf(route.path).test(clean)) return route;
+  }
+  for (const route of WP_SUPPORTED_ROUTES) {
+    if (patternOf(route.path).test(clean)) {
+      const offered = WP_SUPPORTED_ROUTES.some((r) => r.path === route.path && r.method === verb);
+      return offered ? null : { method: verb, path: route.path, auth: 'not implemented' };
+    }
+  }
+  return null;
+}
+
+/** Discovery-index routes, generated from the supported matrix (WordPress key shape). */
+export function wpDiscoveryRoutes(): Record<string, { namespace: string; methods: string[] }> {
+  const routes: Record<string, { namespace: string; methods: string[] }> = {};
+  for (const route of WP_SUPPORTED_ROUTES) {
+    if (route.path === '/wp-json') continue;
+    const key = route.path
+      .replace('/wp-json', '')
+      .replace(':id', '(?P<id>[\\d]+)')
+      .replace(':uuid', '(?P<uuid>[\\w-]+)');
+    routes[key] ??= { namespace: 'wp/v2', methods: [] };
+    if (!routes[key].methods.includes(route.method)) routes[key].methods.push(route.method);
+  }
+  return routes;
+}

@@ -44,6 +44,7 @@ import { SchemaError } from '../services/schema/schema-service.js';
 import { can } from '../services/auth/policy.js';
 import { slugifyText } from '../services/slugify.js';
 import { ensureTermsPermission } from '../services/content/term-service.js';
+import { unsupportedWpRoute, wpDiscoveryRoutes } from './wp-compat.js';
 
 /** A URL-safe name for an author made from the display name only. */
 export function publicAuthorSlug(displayName: string): string {
@@ -288,22 +289,7 @@ export function wpJsonRouter(): Router {
       url: wpSiteUrl(),
       namespaces: ['wp/v2'],
       authentication: { 'application-passwords': { endpoints: { authorization: '/admin/users' } } },
-      routes: {
-        '/wp/v2/posts': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/pages': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/categories': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/tags': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/media': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/users': { namespace: 'wp/v2', methods: ['GET'] },
-        '/wp/v2/users/me': { namespace: 'wp/v2', methods: ['GET'] },
-        '/wp/v2/users/me/application-passwords': {
-          namespace: 'wp/v2',
-          methods: ['GET', 'POST', 'DELETE'],
-        },
-        '/wp/v2/settings': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/types': { namespace: 'wp/v2', methods: ['GET'] },
-        '/wp/v2/statuses': { namespace: 'wp/v2', methods: ['GET'] },
-      },
+      routes: wpDiscoveryRoutes(),
     });
   });
 
@@ -1299,6 +1285,19 @@ export function wpJsonRouter(): Router {
       res.status(200).json(toWpRecord(model, record, await siteTimeZone()));
     })
   );
+
+  // Known WordPress routes Mayo does not implement answer a 501 envelope (task 144), after the
+  // dynamic custom-type and model routes so those keep their slugs. Unknown addresses fall
+  // through to the WordPress 404 `rest_no_route` envelope in app.ts.
+  v2.use((req: Request, res: Response, next: NextFunction) => {
+    const unsupported = unsupportedWpRoute(req.method, `/wp-json/wp/v2${req.path}`);
+    if (!unsupported) return next();
+    res.status(501).json({
+      code: 'mayo_not_implemented',
+      message: `Mayo does not implement ${unsupported.method} ${unsupported.path} yet. See the WordPress compatibility matrix.`,
+      data: { status: 501 },
+    });
+  });
 
   router.use('/wp/v2', v2);
   return router;
