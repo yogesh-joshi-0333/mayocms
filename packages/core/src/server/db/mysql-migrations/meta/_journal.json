@@ -127,6 +127,13 @@
       "when": 1799280000000,
       "tag": "0017_media_trash",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1799452800000,
+      "tag": "0019_notifications",
+      "breakpoints": true
     }
   ]
 }

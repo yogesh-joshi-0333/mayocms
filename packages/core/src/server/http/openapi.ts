@@ -27,6 +27,7 @@ export const ROUTE_MOUNTS: Record<string, string> = {
   'routes/models.ts': '/models',
   'routes/taxonomies.ts': '/taxonomies',
   'routes/comments.ts': '/comments',
+  'routes/notifications.ts': '/notifications',
   'routes/menus.ts': '/menus',
   'routes/customizer.ts': '/customizer',
   'routes/redirects.ts': '/redirects',

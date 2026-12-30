@@ -551,3 +551,35 @@ export const mySharedState = mysqlTable(
   },
   (table) => [index('idx_shared_state_expires_at').on(table.expiresAt)]
 );
+
+export const myNotifications = mysqlTable(
+  'notifications',
+  {
+    id: id('id').primaryKey(),
+    userId: id('user_id').notNull(),
+    category: varchar('category', { length: 64 }).notNull(),
+    title: longtext('title').notNull(),
+    body: longtext('body').notNull(),
+    link: longtext('link'),
+    emailState: varchar('email_state', { length: 16 }).notNull().default('none'),
+    readAt: varchar('read_at', { length: 64 }),
+    createdAt: varchar('created_at', { length: 64 }).notNull(),
+  },
+  (table) => [
+    index('idx_notifications_user_created').on(table.userId, table.createdAt),
+    index('idx_notifications_user_read').on(table.userId, table.readAt),
+    index('idx_notifications_email_state').on(table.emailState),
+  ]
+);
+
+export const myNotificationPreferences = mysqlTable(
+  'notification_preferences',
+  {
+    userId: id('user_id').notNull(),
+    category: varchar('category', { length: 64 }).notNull(),
+    inApp: boolean('in_app').notNull().default(true),
+    emailMode: varchar('email_mode', { length: 16 }).notNull().default('instant'),
+    updatedAt: varchar('updated_at', { length: 64 }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.category] })]
+);

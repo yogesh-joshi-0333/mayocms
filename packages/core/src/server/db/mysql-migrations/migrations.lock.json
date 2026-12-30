@@ -16,5 +16,6 @@
   "0014_auth_expiry.sql": "31e878f3c2557459d3435344ad6072bdaed8ef076fb785ae51e28cc7f605f8ce",
   "0015_job_unique_key_lease.sql": "03ab8590a65d8b5676e1d83ac959d6ecfe82cf111ad9332bdadfb5602cd8a5ba",
   "0016_idempotency_keys.sql": "d3bf1b872f90757902a71547ce4952ec37d84626d9dda4c519f9970c704f7eb0",
-  "0017_media_trash.sql": "bc5e4dc63f113ce357120bf6e7d616c78fabb553a2201c3cf6e7bf520173e195"
+  "0017_media_trash.sql": "bc5e4dc63f113ce357120bf6e7d616c78fabb553a2201c3cf6e7bf520173e195",
+  "0019_notifications.sql": "406d60a0ac0061db4556c4b7b3d0c135a5c6a6beacf09d0f813823d6894f2585"
 }

@@ -5006,3 +5006,49 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   MySQL and a real-browser check not run here.
 - Still open: autosave offer UI (57), review-comments UI (70), calendar
   beyond scheduled items (assignment due dates have no list endpoint).
+
+## 2026-12-30: shared admin list contract (task 54, partly)
+
+- New shared `AdminList` component: page sizes 20/50/100, sortable headers
+  with `aria-sort`, bulk bar with select-all-matching (honestly capped at
+  the bulk endpoint's 200 ids, labelled in the UI), and a bulk result
+  summary naming every failure reason with its count.
+- Content list: page size in the address (`?perPage=`), sortable
+  Title/Updated headers, select-all-matching. Users list: server `?roleId=`
+  filter (unknown role is a 400, never silent-all) plus role filter and
+  page size in the UI. Comments: new `POST /api/v1/comments/bulk`
+  (per-item results, same hooks/cache invalidation as single-item routes)
+  with checkboxes, bulk bar and page size in the UI. Media keeps its grid
+  with load-more and existing bulk actions; the table contract does not
+  fit a media grid.
+- Verified: new unit 5/5 + integration 2/2; neighbours content-list-pages,
+  users-paging, content-bulk pass; lint 0 errors, typecheck and build
+  clean. Browser click-through and PostgreSQL/MySQL not run locally.
+- Still open on 54: content author-filter UI (server ready), users bulk
+  actions (needs its own safety design), saved views / bulk job over 200
+  (task 56). Task 54 stays partly.
+
+## 2026-12-30: notification centre (tasks 79/80, partly)
+
+- Migration `0033_notifications` (PostgreSQL `0022`, MySQL `0018`, journals
+  and lock hashes updated, schema parity kept): `notifications` bell rows
+  plus `notification_preferences` per person and category (system, jobs,
+  comments, updates; in-app on/off, email instant/daily-digest/off,
+  defaults in-app on and email instant).
+- `notify()` honours preferences (off in-app and by email creates no row),
+  records mail failure instead of throwing, drops off-site links, and every
+  email carries a signed one-click unsubscribe that works without login
+  and can only turn that category's email off. Daily digest job
+  `notifications:digest` sends one mail per person and never re-sends.
+- Producers wired: automated backup failure to `settings:manage` holders,
+  dead job to super-admins (bell even when mail is not configured; hourly
+  throttle kept), new comment to the post author (replaces direct mail).
+  Admin bell in the top bar with unread badge, mark read/all and
+  preference toggles. OpenAPI regenerated.
+- Verified: new integration 5/5 (bell+email, isolation, digest, off,
+  unsubscribe signature, anonymous refused); background-jobs 11/11;
+  schema-parity and migrations-lock pass; lint 0 errors, typecheck and
+  build clean. PostgreSQL/MySQL suites and browser click-through not run
+  locally — CI database matrix must prove the migration.
+- Still open: updates/orders producers, HTML email templates, pruning old
+  read rows, plugin notify API (permission design). Tasks 79/80 stay partly.

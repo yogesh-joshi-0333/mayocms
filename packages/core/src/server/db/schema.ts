@@ -717,3 +717,42 @@ export const sharedState = sqliteTable(
   },
   (table) => [index('idx_shared_state_expires_at').on(table.expiresAt)]
 );
+
+// ----------------------------------------------------------------------------
+// Notification centre (tasks 79/80): one row per person per event for the
+// admin bell, plus per-person, per-category preferences. email_state tracks
+// the mail side: 'none' (in-app only), 'instant' is sent at once and stored
+// as 'sent'/'failed', 'digest' waits for the digest job. No row is created
+// when the person turned the category off in-app and by email.
+// ----------------------------------------------------------------------------
+export const notifications = sqliteTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    category: text('category').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull().default(''),
+    link: text('link'),
+    emailState: text('email_state', { enum: ['none', 'digest', 'sent', 'failed'] }).notNull().default('none'),
+    readAt: text('read_at'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_notifications_user_created').on(table.userId, table.createdAt),
+    index('idx_notifications_user_read').on(table.userId, table.readAt),
+    index('idx_notifications_email_state').on(table.emailState),
+  ]
+);
+
+export const notificationPreferences = sqliteTable(
+  'notification_preferences',
+  {
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    category: text('category').notNull(),
+    inApp: integer('in_app', { mode: 'boolean' }).notNull().default(true),
+    emailMode: text('email_mode', { enum: ['instant', 'digest', 'off'] }).notNull().default('instant'),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.category] })]
+);

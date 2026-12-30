@@ -366,8 +366,22 @@ export function startBackupScheduler(
             backupLogger.error({ err }, 'Copying the backup to BACKUP_S3_BUCKET failed');
           });
         })
-        .catch((err: unknown) => {
+        .catch(async (err: unknown) => {
           backupLogger.error({ err }, 'Automated database backup failed');
+          // Bell + email per preference for everyone who manages settings (tasks 79/80).
+          try {
+            const { notify, userIdsWithPermission } = await import('../notifications/notification-service.js');
+            const userIds = await userIdsWithPermission(conn.db, 'settings:manage');
+            await notify(conn.db, {
+              userIds,
+              category: 'system',
+              title: 'Automated backup failed',
+              body: `The scheduled backup did not finish: ${err instanceof Error ? err.message.slice(0, 300) : 'unknown error'}. Check Admin → Tools → Backups.`,
+              link: '/admin/tools',
+            });
+          } catch {
+            // The log line above stands; a failed notice must not break the scheduler.
+          }
         })
         .finally(() => {
           running = false;

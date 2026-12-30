@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ColorPalette } from './ColorPalette';
 import { AdminViewPicker } from './AdminViewPicker';
 import { CommandPalette } from './CommandPalette';
+import { NotificationBell } from './NotificationBell';
 import { ADMIN_PRESETS } from '../ui';
 import { helpUrlFor } from '../help-links';
 import { postTypeIcon } from '../post-type-icons';
@@ -390,6 +391,7 @@ export function AdminLayout({
               <span className="hidden sm:inline">Search</span>{' '}
               <kbd className="hidden md:inline text-xs text-slate-400">{shortcutLabel}</kbd>
             </button>
+            <NotificationBell onNavigate={onNavigate} />
             <AdminViewPicker />
             {onAdminColorChange && hasPermission('settings:manage') && (
               <div ref={paletteRef} className="relative">

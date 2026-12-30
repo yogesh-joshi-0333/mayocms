@@ -6,7 +6,6 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { mediaAssets } from '../../db/schema.js';
 import { execGet, execRun } from '../../db/async-adapter.js';
@@ -17,7 +16,9 @@ import { fireHook } from '../plugins/core-hooks.js';
 import { deliverWebhookJob, purgeOldWebhookDeliveries, scheduleNextWebhookPurge } from '../webhooks/webhook-service.js';
 import { runRevocationCheck, scheduleNextRevocationJob } from '../marketplace/revocations.js';
 import { runExternalLinkCheck, scheduleNextLinkCheck } from '../content/link-checker.js';
-import { registerJobHandler, setJobRetryPolicy } from './job-queue.js';
+import { enqueueJob, registerJobHandler, setJobRetryPolicy } from './job-queue.js';
+import { sendNotificationDigests } from '../notifications/notification-service.js';
+import { eq } from 'drizzle-orm';
 import { getDatabase } from '../../db/client.js';
 import { getSiteDir } from '../../config/paths.js';
 import { expireProposals, scheduleProposalExpiry } from '../ai/proposals.js';
@@ -95,6 +96,14 @@ export function registerBuiltinJobHandlers(): void {
     await deliverWebhookJob(db, data.deliveryId);
   });
 
+  registerJobHandler('notifications:digest', async (_payload, db) => {
+    try {
+      await sendNotificationDigests(db);
+    } finally {
+      await scheduleNextNotificationDigest(db);
+    }
+  });
+
   registerJobHandler('media:generate-variants', async (payload, db) => {
     const data = payload as { mediaId?: string; uploadsDir?: string } | null;
     if (!data?.mediaId) {
@@ -145,4 +154,12 @@ export function registerBuiltinJobHandlers(): void {
       })
       .where(eq(mediaAssets.id, row.id)));
   });
+}
+
+/** Daily digest run (tasks 79/80); one pending run at a time. */
+export async function scheduleNextNotificationDigest(
+  db: Parameters<typeof enqueueJob>[0],
+  runAtMs: number = Date.now() + 24 * 60 * 60 * 1000,
+): Promise<void> {
+  await enqueueJob(db, { type: 'notifications:digest', uniqueKey: 'notifications:digest', runAt: new Date(runAtMs).toISOString() });
 }

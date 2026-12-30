@@ -14,13 +14,13 @@ import { and, count, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun } from '../db/async-adapter.js';
-import { comments, posts, siteSettings, users } from '../db/schema.js';
+import { comments, posts, siteSettings } from '../db/schema.js';
 import { optionalAuth, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { postPublicPath } from '../services/content/redirect-service.js';
 import { getSiteDir } from '../config/paths.js';
 import { lockedPostIds } from '../services/content/post-access.js';
-import { sendMail } from '../services/email/mailer.js';
+import { notify } from '../services/notifications/notification-service.js';
 import { API_VERSION } from '../http/api-version.js';
 
 const CreateCommentSchema = z.object({
@@ -34,6 +34,11 @@ const CreateCommentSchema = z.object({
 
 const ModerateCommentSchema = z.object({
   status: z.enum(['approved', 'pending', 'spam', 'trash']),
+});
+
+const BulkCommentSchema = z.object({
+  action: z.enum(['approved', 'pending', 'spam', 'trash', 'delete']),
+  ids: z.array(z.string().min(1).max(64)).min(1).max(200),
 });
 
 type CommentStatus = 'pending' | 'approved' | 'spam';
@@ -230,24 +235,16 @@ export function commentsRouter(): Router {
     // The commenter's email is personal data: not sent to plugins.
     fireHook('comment_post', { commentId: id, postId: parsed.data.postId, status, authorName: parsed.data.authorName, userId: req.userSession?.user.id ?? null, parentId: parsed.data.parentId ?? null, content: parsed.data.content });
 
-    // Tell the post's author, unless they wrote the comment or it was marked as spam. Mail never delays or fails the comment.
+    // Tell the post's author, unless they wrote the comment or it was marked as spam.
+    // Bell + email follow the author's preference; never delays or fails the comment.
     if (status !== 'spam' && req.userSession?.user.id !== post.authorId) {
-      const author = await execGet(db.select({ email: users.email }).from(users).where(eq(users.id, post.authorId)));
-      if (author?.email) {
-        void sendMail({
-          to: author.email,
-          subject: `New comment on "${post.title}"`,
-          text: [
-            `${parsed.data.authorName} commented on "${post.title}":`,
-            '',
-            parsed.data.content,
-            '',
-            status === 'pending'
-              ? 'It is waiting for your approval in Admin → Comments.'
-              : 'It is already visible on your site.',
-          ].join('\n'),
-        }).catch(() => undefined);
-      }
+      void notify(db, {
+        userIds: [post.authorId],
+        category: 'comments',
+        title: `New comment on "${post.title}"`,
+        body: `${parsed.data.authorName} commented: ${parsed.data.content} ${status === 'pending' ? 'It is waiting for your approval in Admin → Comments.' : 'It is already visible on your site.'}`,
+        link: '/admin/comments',
+      }).catch(() => undefined);
     }
 
     res.status(201).json({
@@ -262,6 +259,56 @@ export function commentsRouter(): Router {
             : 'Comment published!',
       },
       meta: { timestamp: nowIso, version: API_VERSION },
+    });
+  });
+
+  /**
+   * POST /api/v1/comments/bulk  { action, ids[] }
+   * Same per-item contract as content bulk (task 54): each id is checked and
+   * applied on its own, hooks and cache invalidation match the single-item
+   * routes, and every failure comes back with its reason.
+   */
+  router.post('/bulk', requirePermission('comments:moderate'), async (req: Request, res: Response) => {
+    const parsed = BulkCommentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk request.', httpStatus: 400, details: parsed.error.flatten() },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const { action } = parsed.data;
+    const ids = [...new Set(parsed.data.ids)];
+    const { db } = getDatabase(getDbPath());
+    const results: Array<{ id: string; ok: boolean; error?: string }> = [];
+    for (const id of ids) {
+      try {
+        const before = await execGet(db.select({ status: comments.status, postId: comments.postId }).from(comments).where(eq(comments.id, id)));
+        if (!before) { results.push({ id, ok: false, error: 'Comment not found.' }); continue; }
+        if (action === 'delete') {
+          await execRun(db.delete(comments).where(eq(comments.id, id)));
+          fireHook('delete_comment', { commentId: id, postId: before.postId });
+          if (before.status === 'approved') await invalidateCommentPost(before.postId);
+        } else {
+          await execRun(db.update(comments).set({ status: action }).where(eq(comments.id, id)));
+          if (before.status !== action && (before.status === 'approved' || action === 'approved')) {
+            await invalidateCommentPost(before.postId);
+          }
+          if (before.status !== action) {
+            fireHook('transition_comment_status', { commentId: id, postId: before.postId, oldStatus: before.status, newStatus: action });
+          }
+        }
+        results.push({ id, ok: true });
+      } catch (err) {
+        results.push({ id, ok: false, error: err instanceof Error ? err.message : 'Failed.' });
+      }
+    }
+    const ok = results.filter((r) => r.ok).length;
+    res.status(200).json({
+      success: true,
+      data: { action, ok, failed: ids.length - ok, results },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 

@@ -186,6 +186,8 @@ const PG_SCHEMA_MAP = {
   notFoundLog: pgSchema.pgNotFoundLog,
   idempotencyKeys: pgSchema.pgIdempotencyKeys,
   sharedState: pgSchema.pgSharedState,
+  notifications: pgSchema.pgNotifications,
+  notificationPreferences: pgSchema.pgNotificationPreferences,
 } as unknown as typeof schema;
 
 const MYSQL_SCHEMA_MAP = {
@@ -225,6 +227,8 @@ const MYSQL_SCHEMA_MAP = {
   notFoundLog: mysqlSchema.myNotFoundLog,
   idempotencyKeys: mysqlSchema.myIdempotencyKeys,
   sharedState: mysqlSchema.mySharedState,
+  notifications: mysqlSchema.myNotifications,
+  notificationPreferences: mysqlSchema.myNotificationPreferences,
 } as unknown as typeof schema;
 
 /** Table keys in foreign-key order (parents first), for copying between databases. */
