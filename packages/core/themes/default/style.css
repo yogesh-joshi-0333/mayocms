@@ -111,3 +111,8 @@ body:has(main .mv) { background: #ffffff; }
 body:has(main .mv) .ap-container { max-width: 84rem; }
 .ap-card:has(.mv) { padding: 0 !important; border: 0; border-radius: 0; }
 .ap-cart { display: inline-flex; align-items: center; min-height: 2.75rem; }
+
+/* Click-to-load embeds (video/maps). */
+.mayo-embed { margin: 1rem 0; }
+.mayo-embed iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px; }
+.mayo-embed-load { font: inherit; cursor: pointer; padding: 0.6rem 1rem; border-radius: 8px; }

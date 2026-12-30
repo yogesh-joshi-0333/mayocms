@@ -264,3 +264,32 @@ export const UnknownBlock = Node.create({
     ];
   },
 });
+
+/** Video/map embed (YouTube, Vimeo, Google Maps, OpenStreetMap). Click-to-load is a site/post setting. */
+export const EmbedBlock = Node.create({
+  name: 'embed',
+  group: 'block',
+  atom: true,
+
+  addAttributes() {
+    return {
+      url: { default: '' },
+      title: { default: '' },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-block-type="embed"]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return [
+      'div',
+      mergeAttributes(HTMLAttributes, {
+        'data-block-type': 'embed',
+        class: 'my-3 rounded-lg border border-blue-500/40 bg-blue-500/10 p-3 text-xs text-blue-200',
+      }),
+      `Embed: ${String(HTMLAttributes.title || HTMLAttributes.url || '')}`,
+    ];
+  },
+});

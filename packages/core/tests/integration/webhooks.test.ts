@@ -504,18 +504,19 @@ describe('Feature 3: Webhooks and Event-Driven Integrations', () => {
       return id;
     };
 
+    // Owner default (2026-12-29): auto-disable after 10 consecutive exhausted failures.
     const { webhook } = await createWebhook(db, { name: 'Dead endpoint', url: 'https://example.com/dead', events: ['save_post'] });
-    for (let m = 1; m <= 4; m++) await seed(webhook.id, 'failed', 6, m);
-    const current = await seed(webhook.id, 'failed', 5, 5);
+    for (let m = 1; m <= 9; m++) await seed(webhook.id, 'failed', 6, m);
+    const current = await seed(webhook.id, 'failed', 5, 10);
     await expect(
       deliverWebhookJob(db, current, { allowPrivate: true, fetchFn: async () => new Response('gone', { status: 500 }) })
     ).rejects.toThrow('HTTP 500');
     expect((await listWebhooks(db)).find((w) => w.id === webhook.id)?.isActive).toBe(false);
 
     const { webhook: alive } = await createWebhook(db, { name: 'Flaky', url: 'https://example.com/flaky', events: ['save_post'] });
-    for (let m = 1; m <= 4; m++) await seed(alive.id, 'failed', 6, m);
-    await seed(alive.id, 'success', 1, 5);
-    const current2 = await seed(alive.id, 'failed', 5, 6);
+    for (let m = 1; m <= 9; m++) await seed(alive.id, 'failed', 6, m);
+    await seed(alive.id, 'success', 1, 10);
+    const current2 = await seed(alive.id, 'failed', 5, 11);
     await expect(
       deliverWebhookJob(db, current2, { allowPrivate: true, fetchFn: async () => new Response('gone', { status: 500 }) })
     ).rejects.toThrow('HTTP 500');

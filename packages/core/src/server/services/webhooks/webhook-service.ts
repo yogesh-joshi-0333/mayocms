@@ -10,7 +10,9 @@ import net from 'node:net';
 import { and, count, desc, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
-import { webhookDeliveries, webhooks } from '../../db/schema.js';
+import { siteSettings, webhookDeliveries, webhooks } from '../../db/schema.js';
+import { recordAudit } from '../audit/audit-log-service.js';
+import { setPluginNotice } from '../plugins/plugin-notices.js';
 import { enqueueJob, redactPayload } from '../jobs/job-queue.js';
 import { decryptSecret, encryptSecret, secretKeyConfigured } from '../ai/secret-box.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
@@ -33,8 +35,15 @@ export const SUPPORTED_WEBHOOK_EVENTS = [
 ] as const;
 
 export const WEBHOOK_MAX_ATTEMPTS = 6;
-/** Turn a webhook off after this many deliveries in a row have used up every attempt. */
-export const WEBHOOK_AUTO_DISABLE_AFTER = 5;
+/** Default: turn a webhook off after this many deliveries in a row have used up every attempt. */
+export const WEBHOOK_AUTO_DISABLE_AFTER = 10;
+export const WEBHOOK_AUTO_DISABLE_OPTIONS = [0, 5, 10, 20] as const;
+
+/** Setting value (`webhook_auto_disable_after`): 5, 10 (default), 20, or 0 = never. */
+export function parseWebhookAutoDisableAfter(value: string | undefined | null): number {
+  const n = Number.parseInt(value ?? '', 10);
+  return (WEBHOOK_AUTO_DISABLE_OPTIONS as readonly number[]).includes(n) ? n : WEBHOOK_AUTO_DISABLE_AFTER;
+}
 
 export interface WebhookDTO {
   id: string;
@@ -437,22 +446,45 @@ export async function dispatchWebhookEvent(
  * A success (or a delivery still retrying) in between resets the count.
  */
 async function maybeAutoDisable(db: MayoDB, webhookId: string): Promise<void> {
+  const setting = await execGet(
+    db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'webhook_auto_disable_after'))
+  );
+  const after = parseWebhookAutoDisableAfter(setting?.value);
+  if (after === 0) return; // never auto-disable
   const recent = await execAll(db
     .select()
     .from(webhookDeliveries)
     .where(eq(webhookDeliveries.webhookId, webhookId))
     .orderBy(desc(webhookDeliveries.createdAt), desc(webhookDeliveries.id))
-    .limit(WEBHOOK_AUTO_DISABLE_AFTER + 5));
+    .limit(after + 5));
   let exhausted = 0;
   for (const row of recent) {
     if (row.status === 'failed' && row.attempts >= WEBHOOK_MAX_ATTEMPTS) exhausted++;
     else break;
   }
-  if (exhausted >= WEBHOOK_AUTO_DISABLE_AFTER) {
-    await execRun(db.update(webhooks)
-      .set({ isActive: false, updatedAt: new Date().toISOString() })
-      .where(eq(webhooks.id, webhookId)));
+  if (exhausted < after) return;
+  const hook = await execGet(db.select().from(webhooks).where(eq(webhooks.id, webhookId)));
+  if (!hook || !hook.isActive) return; // already off: no repeat notice
+  await execRun(db.update(webhooks)
+    .set({ isActive: false, updatedAt: new Date().toISOString() })
+    .where(eq(webhooks.id, webhookId)));
+  // Admin notice (top of the admin, settings:manage) plus a durable audit entry.
+  try {
+    setPluginNotice('mayo', `webhook-${webhookId.slice(0, 24)}`, {
+      text: `Webhook "${hook.name}" was turned off after ${after} failed deliveries in a row. Check the receiver, then turn it back on in Admin → Webhooks.`,
+      tone: 'warning',
+      capability: 'settings:manage',
+    });
+  } catch {
+    // A notice must never break delivery bookkeeping.
   }
+  await recordAudit(db, {
+    actorId: null,
+    action: 'webhook.auto_disabled',
+    targetType: 'webhook',
+    targetId: webhookId,
+    details: { name: hook.name, consecutiveFailures: exhausted, threshold: after },
+  });
 }
 
 export async function deliverWebhookJob(

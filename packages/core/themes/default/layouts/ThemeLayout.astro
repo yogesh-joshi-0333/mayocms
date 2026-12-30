@@ -39,6 +39,11 @@ const {
   image,
 } = Astro.props;
 const fontStack = FONT_STACKS[settings.fontFamily] ?? FONT_STACKS.system;
+// Zero-JS contract: the parts script ships only when the rendered page actually
+// contains a click-to-load embed placeholder (same check as HTML themes).
+const slotHtml = await Astro.slots.render('default');
+const needsPartsScript = [slotHtml, designHeader, designFooter, designSidebar, wpHeadHtml, wpFooterHtml, slotHead, slotBodyStart, slotBodyEnd]
+  .some((html) => html?.includes('data-mayo-embed='));
 ---
 
 <!doctype html>
@@ -87,7 +92,7 @@ const fontStack = FONT_STACKS[settings.fontFamily] ?? FONT_STACKS.system;
     <main class="ap-main">
       <div class={designSidebar ? 'ap-container ap-with-sidebar' : 'ap-container'}>
         <div class="ap-content">
-          <slot />
+          <Fragment set:html={slotHtml} />
         </div>
         {designSidebar && <aside class="ap-sidebar" aria-label="Sidebar"><Fragment set:html={designSidebar} /></aside>}
       </div>
@@ -95,5 +100,7 @@ const fontStack = FONT_STACKS[settings.fontFamily] ?? FONT_STACKS.system;
     {designFooter ? <Fragment set:html={designFooter} /> : <Footer settings={settings} />}
     {wpFooterHtml && <Fragment set:html={wpFooterHtml} />}
     {slotBodyEnd && <Fragment set:html={slotBodyEnd} />}
+    {/* Click-to-load embeds: nothing third-party loads before a click. Only on pages with one. */}
+    {needsPartsScript && <script src="/__mayo/parts.js" defer is:inline></script>}
   </body>
 </html>

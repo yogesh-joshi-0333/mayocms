@@ -10,7 +10,7 @@ import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
-// Phase 2 (#29, SEC-009/010): GIF originals are re-encoded, SVG is refused by name,
+// Phase 2 (#29, SEC-009/010): GIF originals are re-encoded, SVG is sanitized-only (owner decision 2026-12-29),
 // PDFs with appended payloads are refused, and /uploads answers with safe headers.
 describe('media upload safety (phase 2)', () => {
   let site: string;
@@ -81,11 +81,17 @@ describe('media upload safety (phase 2)', () => {
     expect((await sharp(original, { animated: true }).metadata()).pages).toBe(2);
   });
 
-  it('refuses an SVG upload with a clear reason', async () => {
-    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>');
+  it('accepts an SVG sanitized-only: script and handlers are stripped, served sandboxed', async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" onload="alert(1)"><script>alert(2)</script><rect width="10" height="10"/></svg>');
     const { status, body } = await upload(svg, 'logo.svg', 'image/svg+xml');
-    expect(status).toBe(400);
-    expect(body.error?.message).toMatch(/SVG files are not accepted/);
+    expect(status).toBe(201);
+    const res = await fetch(`${baseUrl}${body.data!.url}`);
+    const text = await res.text();
+    expect(text).toContain('<rect');
+    expect(text.toLowerCase()).not.toContain('<script');
+    expect(text.toLowerCase()).not.toContain('onload');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('content-security-policy')).toContain('sandbox');
   });
 
   it('refuses a PDF with data appended after %%EOF, serves a clean PDF inline with nosniff', async () => {
