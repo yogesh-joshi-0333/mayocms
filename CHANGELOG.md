@@ -7,6 +7,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ### Breaking
 - A third-party plugin whose slug is a core API path (`auth`, `users`, `settings`, `plugins`, `media`, `jobs`, … the full list is in `plugin-reserved.ts`) can no longer be installed or switched on (`RESERVED_PLUGIN_SLUG`, 400); before, its API answered the requests the core did not handle under that path. Rename the plugin's slug
 - CLI: destructive commands need `--yes` when run non-interactively (exit 4, nothing changed), and unknown flags now exit 2; scripts must add `--yes`
+- Trashed content is now deleted for good after 30 days by default, and its address answers 404 (add a 410 redirect for "gone"). Restore what you need before updating, or choose 7, 90 or never in Admin → Settings → Writing afterwards
 - Model single reads with an unknown or deeper-than-one-level `?include=` (only `include=related` exists) now answer 422 with `error.details` instead of ignoring it
 - Model list requests with more than 10 filters (or more than 100 values in one `in`/`nin` list) now answer 400 instead of running
 - Settings validation now answers 422 (was 400) with `error.details` naming the field: `PUT`/`PATCH /api/v1/settings`, `PUT /api/v1/settings/locales`, `PUT /api/v1/settings/telemetry` and server-settings saves. API clients that check for 400 on these routes must check for 422 instead
