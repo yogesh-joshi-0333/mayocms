@@ -149,9 +149,11 @@ export const myMediaAssets = mysqlTable(
       .notNull()
       .references(() => myUsers.id, { onDelete: 'restrict' }),
     folderId: id('folder_id'),
+    /** When the file was moved to the trash (mysql-migrations/0017); null = in the library. */
+    deletedAt: str('deleted_at'),
     createdAt: createdAt(),
   },
-  (table) => [index('idx_media_uploaded_by').on(table.uploadedBy), uniqueIndex('idx_media_assets_wp_id').on(table.wpId)]
+  (table) => [index('idx_media_uploaded_by').on(table.uploadedBy), uniqueIndex('idx_media_assets_wp_id').on(table.wpId), index('idx_media_deleted_at').on(table.deletedAt)]
 );
 
 export const myMediaFolders = mysqlTable('media_folders', {

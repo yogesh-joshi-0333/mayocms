@@ -626,11 +626,11 @@ export function wpJsonRouter(): Router {
     const manages = !!user && (user.permissions.includes('media:upload') || user.roleId === 'super-admin');
     let rows: Array<typeof mediaAssets.$inferSelect>;
     if (manages) {
-      rows = await execAll(db.select().from(mediaAssets).orderBy(desc(mediaAssets.createdAt)).limit(50));
+      rows = await execAll(db.select().from(mediaAssets).where(sql`${mediaAssets.deletedAt} IS NULL`).orderBy(desc(mediaAssets.createdAt)).limit(50));
     } else {
       rows = [];
       for (let offset = 0; rows.length < 50 && offset < 500; offset += 100) {
-        const batch = await execAll(db.select().from(mediaAssets).orderBy(desc(mediaAssets.createdAt)).limit(100).offset(offset));
+        const batch = await execAll(db.select().from(mediaAssets).where(sql`${mediaAssets.deletedAt} IS NULL`).orderBy(desc(mediaAssets.createdAt)).limit(100).offset(offset));
         if (batch.length === 0) break;
         for (const m of batch) {
           if (rows.length >= 50) break;

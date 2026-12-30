@@ -319,9 +319,13 @@ export function parseTrashRetentionDays(value: string | undefined | null): numbe
  * trash_retention_days 0 keeps trash forever. At most one batch per run; term links, revisions and
  * custom fields go with the row (foreign-key cascade), as in a manual delete.
  */
-export async function purgeExpiredTrash(db: MayoDB, nowMs: number = Date.now()): Promise<number> {
+export async function readTrashRetentionDays(db: MayoDB): Promise<number> {
   const setting = await execGet(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'trash_retention_days')));
-  const days = parseTrashRetentionDays(setting?.value);
+  return parseTrashRetentionDays(setting?.value);
+}
+
+export async function purgeExpiredTrash(db: MayoDB, nowMs: number = Date.now()): Promise<number> {
+  const days = await readTrashRetentionDays(db);
   if (days === 0) return 0;
   const cutoff = new Date(nowMs - days * 24 * 60 * 60 * 1000).toISOString();
   const due = await execAll(

@@ -148,6 +148,13 @@
       "when": 1799452800000,
       "tag": "0020_idempotency_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1799539200000,
+      "tag": "0021_media_trash",
+      "breakpoints": true
     }
   ]
 }

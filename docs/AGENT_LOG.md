@@ -4746,30 +4746,6 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   succeeded), then passes; password-reset 10/10, email-change 4/4,
   forms-and-invites 4/4, register-enumeration 2/2 on SQLite; typecheck and
   lint clean. Not run here: PostgreSQL/MySQL, build, e2e.
-### 2026-12-30: scheduled posts need a date, imports keep every post
-
-- Create refuses `scheduled` without a date (400); the WXR and generic
-  importers turn such a post into a draft. Before, it was published at once.
-- The generic importer numbers a second post whose address ends up the same
-  (repeat runs still skip both); before, it was dropped as a duplicate.
-- Checked: the new cases fail on the old code and pass now, SQLite only.
-
-### 2026-12-30: the OpenAPI description matches the server
-
-- `http/openapi.ts` now sees guards set with `router.use` and guard lists kept
-  under a name, optional sign-in, `201`, uploads and bodies. Request and answer
-  schemas are still named or generic, not written out field by field.
-- New `openapi-contract.test.ts` calls every described operation without a
-  sign-in and compares: 28 mismatches before, 0 now. SQLite only.
-
-### 2026-12-30: the two-factor rule also covers application passwords
-
-- `middleware/auth.ts`: one helper decides whether two-factor is still to be
-  set up; the cookie and the application-password branches of `requireAuth`
-  and `optionalAuth` all use it. `POST /auth/app-passwords` refuses until then.
-- Checked: 3 new cases in `mfa-required-roles.test.ts` fail on the old code and
-  pass now (8/8). PostgreSQL/MySQL not run.
-
 ## 2026-12-30 — Application password expiry + session idle timeout (SEC-006/SEC-015, partly)
 
 - Application passwords may expire: `POST /api/v1/auth/app-passwords` accepts
@@ -4860,80 +4836,34 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   only, and anonymous/public writes (comments, forms) have no
   idempotency store by design.
 
-## 2026-12-30 — Idempotency-Key: no-store answers are never stored (review fix)
+## 2026-12-30 — Media trash: restore and retention purge (task 63, partly)
 
-- Review found the stored-answer middleware ignored
-  `Cache-Control: no-store`, so a webhook create/rotate-secret answer
-  (the signing secret, shown once) or a privacy export sent with an
-  `Idempotency-Key` would have been kept in `idempotency_keys` for
-  24 hours and copied into backups. The middleware now checks the
-  answer's `Cache-Control` for the `no-store` directive (any case or
-  position) and abandons/deletes the key instead of storing the body,
-  so a retry runs again rather than replaying.
-- Webhook create and rotate-secret answers now send
-  `Cache-Control: private, no-store`; the preview-link answer, which
-  carries a preview token, does too. The privacy export already sent
-  it and is now honoured by the store.
-- Fail-first integration test in
-  `tests/integration/idempotency-key.test.ts`: webhook create, secret
-  rotation and privacy export with a key each answer `no-store`, a
-  retry is not replayed (fresh secret/id), and no stored row exists
-  for those paths or contains a shown-once secret. It failed before
-  the fix (no `Cache-Control` on webhook create) and passes after.
-  Targeted test file only; no full suite/build run for this fix.
-
-## 2026-12-30 — Idempotency-Key: invite answer is no-store (review fix)
-
-- Review found `POST /api/v1/users/invite` returned `inviteLink` (the
-  plain set-your-password token, valid 7 days) when email is not
-  configured, without `Cache-Control: private, no-store`, so an
-  `Idempotency-Key` request would have kept the token in
-  `idempotency_keys` for 24 hours. The invite handler now sends
-  `private, no-store` on every answer, so the key is freed and a
-  retry runs again instead of replaying the link.
-- Audited the other signed-in writes in `src/server/routes/` for the
-  same pattern: webhook create/rotate-secret, preview-link, post
-  unlock and privacy export already send `no-store`; sign-in/setup
-  answers (recovery codes, application passwords, passkey options)
-  are excluded from the store by path; no other route returns a
-  token, secret or shown-once credential. No further fix needed.
-- Fail-first integration test extended in
-  `tests/integration/idempotency-key.test.ts`: invite with a key
-  answers `private, no-store` with the link, a retry is not replayed
-  (409, the account now exists) and also `no-store`, and no stored
-  row exists for the invite path or contains the invite token. It
-  failed before the fix (no `Cache-Control` on the invite answer).
-  Targeted test file only; no full suite/build run for this fix.
-
-
-## 2026-12-30: plugin pages: file answers, download link, form messages
-
-- `res.file(name, text)` in plugin routes (csv, txt, json, xml, ics, up to
-  10 MB). The type comes from a fixed list; it is always a download with a
-  `sandbox` CSP, so plugin XML cannot run scripts on the site's address.
-- Admin component `download`, and a form shows the `message` of its route.
-- `mayo plugin:check` warns when the entry file calls a Node global that
-  plugin code does not have (`Buffer`, `URL`, timers, `fetch`). It is a text
-  search of the entry file only.
-- Learned: a plugin test that uses `require()` on the entry file has all Node
-  globals, so it passes for code that fails on a site. Test with
-  `createPluginHarness`.
-- Verified by: `plugin-file-answer.test.ts` (4 tests through a real server and
-  the plugin process), lint, typecheck, build.
-- Also fixed, seen in a browser: a theme printed the `seo.image` of a plugin
-  page as a cover above the page (it is now for shared links only, through
-  `Astro.locals.mayoImage`); the cart and checkout stand side by side only when
-  the column of the theme has room, so the quantity buttons are not cut; long
-  text in an admin `stats` card wraps.
-- An installed theme has `MayoHead` built in, so it shows the shared picture of
-  plugin pages again after the theme is built again.
-- The layout change has no automated test; it was measured in a browser at
-  column widths from 640 to 1200 px and at screens of 390, 1024 and 1366 px.
-
-## 2026-12-30: two newer unit tests run on Windows
-
-- `admin-phone` built its folder from `URL.pathname` (`C:\\C:\\...` on
-  Windows); it uses `fileURLToPath` now. `cli-v2` deleted a folder whose
-  database was still open; it closes the database first.
-- Verified by: both files pass on Windows. The full suite on Windows with
-  SQLite had 2,800 passed and these 6 failed before the repair.
+- `media_assets.deleted_at` (migrations sqlite 0031 / postgres 0021 /
+  mysql 0017, next after the idempotency 0030/0020/0016; renumber if
+  another migration lands first — journals, hash locks, file names and
+  the migration-state fixture move together), index
+  `idx_media_deleted_at`, column in all three dialect schemas. No new
+  environment variable.
+- Deleting now trashes: `DELETE /api/v1/media/:id` and bulk-delete set
+  `deleted_at` and keep the bytes, so restore is exact and an embed
+  that still names the file keeps working until purge. Trashed files
+  are hidden from the library list, stats totals, folder counts,
+  admin search, WP-compat media, AI/MCP media lists and the dashboard
+  count; `GET /api/v1/media?trashed=1` lists the trash, answers carry
+  `deletedAt`, stats report `trashed`, and trashed bytes still count
+  toward the media quota. Editing/replacing/cropping a trashed file
+  answers 409 `MEDIA_TRASHED`; bulk alt and folder moves skip it.
+- Restore: `POST /api/v1/media/:id/restore` and `bulk-restore`
+  (`media:delete`), Admin → Media gains a Trash view with restore and
+  delete-forever (single and bulk). Permanent delete only from the
+  trash (`?permanent=1` / `{ permanent: true }`, else 409
+  `MEDIA_NOT_TRASHED`); `?force=1` still skips the in-use refusal, and
+  `delete_attachment` now fires on purge only, not on trashing.
+- The daily `content:trash-purge` job also purges media trash past the
+  same `trash_retention_days` setting (30 default, 0 = never), one
+  batch of 100, skipping any file content still references so the
+  purge never breaks a page on its own. Re-trashing keeps the original
+  `deleted_at`; the purge delete is guarded on still-trashed, so a
+  racing restore wins.
+- Fail-first: new `media-trash` integration suite 5/5 failed before,
+  5/5 after. Task 63 stays partly (direct S3 upload flow is 74/75).

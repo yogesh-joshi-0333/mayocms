@@ -151,6 +151,8 @@ export const pgMediaAssets = pgTable('media_assets', {
     .notNull()
     .references(() => pgUsers.id, { onDelete: 'restrict' }),
   folderId: text('folder_id'),
+  /** When the file was moved to the trash (pg-migrations/0021); null = in the library. */
+  deletedAt: text('deleted_at'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 

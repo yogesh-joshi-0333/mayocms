@@ -234,7 +234,11 @@ describe('B7: media focal point, crop copy, and bulk actions (C18)', () => {
     const bulk = await send('POST', '/api/v1/media/bulk-delete', { ids: [asset.id] });
     expect(((await bulk.json()) as { data: { deleted: number } }).data.deleted).toBe(0);
 
+    // Forced delete moves it to the trash; permanent delete from there removes the row.
     expect((await send('DELETE', `/api/v1/media/${asset.id}?force=1`)).status).toBe(200);
+    const trashed = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, asset.id)));
+    expect(trashed?.deletedAt).toBeTruthy();
+    expect((await send('DELETE', `/api/v1/media/${asset.id}?permanent=1&force=1`)).status).toBe(200);
     expect(await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, asset.id)))).toBeFalsy();
   });
   it('filters the library by type/missing alt/date and reports stats', async () => {
