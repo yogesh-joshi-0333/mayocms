@@ -147,6 +147,8 @@ export function safeSitePath(value: unknown): string | null {
 
 /** Checked SEO a plugin page gave, carried on the page DTO; addresses stay same-site paths until the head is built. */
 export interface PluginPageSeoData {
+  /** Picture for shared links. Not `ogImage`: themes print that one as the cover of the page. */
+  image: string | null;
   canonicalPath: string | null;
   product: Omit<ProductSeo, 'url'> | null;
   breadcrumbs: Array<{ name: string; path: string }>;

@@ -67,6 +67,17 @@ function scan(dir: string, kind: 'plugin' | 'theme', report: PackageCheckReport,
   }
 }
 
+const NOT_IN_SANDBOX = ['Buffer', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'AbortController', 'AbortSignal', 'Blob', 'FormData', 'Headers', 'process', 'performance', 'setTimeout', 'setInterval', 'setImmediate', 'structuredClone', 'queueMicrotask', 'fetch', 'atob', 'btoa'];
+
+/** Node globals this code calls that plugin code does not have. A text search: a hint, not a proof. */
+export function missingGlobals(code: string): string[] {
+  const lines = code.split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).map((line) => line.replace(/\s\/\/.*$/, ''));
+  return NOT_IN_SANDBOX.filter((name) => {
+    if (new RegExp(`\\b${name}\\b[^}\\n]*\\} *= *require\\(|\\b(const|let|var|function|class) +${name}\\b`).test(code)) return false;
+    return lines.some((line) => new RegExp(`(?<![\\w.$'"\`-])${name}(\\.\\w+)?\\(`).test(line));
+  });
+}
+
 export function checkPluginPackage(dirArg: string): PackageCheckReport {
   const dir = resolve(dirArg);
   const report: PackageCheckReport = { ok: false, kind: 'plugin', slug: null, name: null, version: null, permissions: [], scannedFiles: 0, errors: [], warnings: [] };
@@ -101,6 +112,12 @@ export function checkPluginPackage(dirArg: string): PackageCheckReport {
   const entryPath = insideDir(dir, m.entry);
   if (!entryPath) report.errors.push(`Entry "${m.entry}" must stay inside the plugin folder.`);
   else if (!existsSync(entryPath)) report.errors.push(`Entry file not found: ${m.entry}`);
+  else {
+    for (const name of missingGlobals(readFileSync(entryPath, 'utf8'))) {
+      const how = name.startsWith('URL') ? ` Use: const { ${name} } = require('node:url').` : '';
+      report.warnings.push(`${m.entry} uses ${name}, which does not exist in the plugin sandbox: this code fails on a site.${how}`);
+    }
+  }
 
   if (m.models?.length) {
     if (!has('models:own')) report.errors.push('Plugins with "models" must request the "models:own" permission.');

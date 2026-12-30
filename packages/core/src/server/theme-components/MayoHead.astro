@@ -31,7 +31,7 @@ const {
   alternates = Astro.locals.mayoAlternates ?? [],
 } = Astro.props;
 
-const rawImage = image || settings.logoUrl;
+const rawImage = image || Astro.locals.mayoImage || settings.logoUrl;
 let absoluteImage: string | null = null;
 if (rawImage && rawImage.trim()) {
   try {

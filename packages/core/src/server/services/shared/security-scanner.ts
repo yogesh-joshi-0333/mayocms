@@ -27,6 +27,7 @@ import { Router, type Request, type Response } from 'express';
 import { PACKAGE_DIR } from '../../config/paths.js';
 import { isSiteSlot, sanitizeSlotHtml, slotFilterName } from '../plugins/site-slots.js';
 import { registerRouteAction, ROUTE_ACTION_NAME } from '../plugins/route-actions.js';
+import { sendPluginFile } from '../plugins/plugin-file-answer.js';
 import { parseGatewayInfo, registerPaymentGateway } from '../payments/gateway-registry.js';
 
 export interface SecurityFinding {
@@ -725,7 +726,11 @@ export async function activatePluginInWorkerSandbox(
                         ? { id: user.id, username: user.username, displayName: user.displayName ?? user.username, roleId: user.roleId, permissions: [...user.permissions] }
                         : null,
                     },
-                  }, { ip: req.ip, userId: user?.id })) as { status?: number; body?: unknown; redirect?: unknown };
+                  }, { ip: req.ip, userId: user?.id })) as { status?: number; body?: unknown; redirect?: unknown; file?: unknown };
+                  if (out && 'file' in out) {
+                    sendPluginFile(res, out.status, out.file);
+                    return;
+                  }
                   if (out && 'redirect' in out) {
                     sendPluginRedirect(res, out.redirect, startedCheckouts);
                     return;

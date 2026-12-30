@@ -442,6 +442,8 @@ export interface MayoRouteResponse {
   status(code: number): MayoRouteResponse;
   json(data: unknown): void;
   send(data: unknown): void;
+  /** Answer with a text file to download (.csv, .txt, .json, .xml or .ics, up to 10 MB). */
+  file(name: string, text: string): void;
   /** Redirect to a page of this site (or a payment provider's checkout); Mayo refuses anything else. */
   redirect(url: string): void;
 }
