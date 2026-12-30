@@ -57,6 +57,7 @@ import { recordPluginHealthFailure } from './plugin-health.js';
 import { decryptSecret, encryptSecret, secretKeyConfigured } from '../ai/secret-box.js';
 import { recordPluginHostCall } from './plugin-diagnostics.js';
 import { activePluginLimitMessage, maxActivePlugins, secretHostsAllow } from './plugin-limits.js';
+import { reservedPluginSlugMessage } from './plugin-reserved.js';
 import { deletePluginStorageValue, setPluginOptionValue, setPluginStorageValue } from './plugin-data.js';
 const activePluginWorkers = new Map<string, SandboxedPluginHandle>();
 const mountedPrefixesBySlug = new Map<string, Set<string>>();
@@ -485,6 +486,9 @@ export async function installPluginFromZip(
     const unfit = incompatibility(parsed.data.name, parsed.data.mayo);
     if (unfit) throw new PluginError('INCOMPATIBLE_MAYO', unfit);
 
+    const reserved = reservedPluginSlugMessage(parsed.data.slug);
+    if (reserved) throw new PluginError('RESERVED_PLUGIN_SLUG', reserved);
+
     const permCheck = validateManifestPermissions(parsed.data.permissions ?? []);
     if (!permCheck.valid) {
       throw new PluginError(
@@ -722,6 +726,8 @@ export async function activatePluginRuntime(
 ): Promise<void> {
   const unfit = incompatibility(plugin.manifest.name, plugin.manifest.mayo);
   if (unfit) throw new PluginError('INCOMPATIBLE_MAYO', unfit);
+  const reserved = plugin.isBuiltin ? null : reservedPluginSlugMessage(plugin.manifest.slug);
+  if (reserved) throw new PluginError('RESERVED_PLUGIN_SLUG', reserved);
   await deactivatePluginRuntime(plugin.manifest.slug);
   const tooMany = activePluginLimitMessage(activePluginWorkers.size, maxActivePlugins());
   if (tooMany) throw new PluginError('TOO_MANY_ACTIVE_PLUGINS', tooMany, 409);
