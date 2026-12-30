@@ -33,12 +33,52 @@ const DEFAULT_MYSQL_MIGRATIONS_FOLDER = migrationsFolder('mysql-migrations');
 
 /**
  * Runs all pending SQLite migrations inside Drizzle's transactional migrator.
+ *
+ * Foreign keys are switched OFF around the run and back ON after it: that is
+ * SQLite's recommended procedure for a table rebuild (0032 posts.parent_id),
+ * where renaming the old table with keys ON would rewrite the child tables'
+ * references and dropping it would cascade-delete their rows. The pragma is
+ * a no-op inside a transaction, so it has to be toggled here, outside
+ * Drizzle's BEGIN/COMMIT. Afterwards the posts parent key is checked, so a
+ * rebuild that left a dangling parent fails the boot instead of shipping.
  */
 export function runMigrations(
   db: MayoDB,
   migrationsFolder: string = DEFAULT_MIGRATIONS_FOLDER
 ): void {
-  migrate(db, { migrationsFolder });
+  const sqlite = (
+    db as unknown as {
+      $client?: {
+        pragma: (source: string) => unknown;
+        prepare: (source: string) => { all: () => Array<Record<string, unknown>> };
+      };
+    }
+  ).$client;
+  if (!sqlite) {
+    migrate(db, { migrationsFolder });
+    return;
+  }
+  sqlite.pragma('foreign_keys = OFF');
+  try {
+    migrate(db, { migrationsFolder });
+  } finally {
+    sqlite.pragma('foreign_keys = ON');
+  }
+  const parentKey = sqlite
+    .prepare("PRAGMA foreign_key_list('posts')")
+    .all()
+    .find((row) => row.from === 'parent_id');
+  if (parentKey) {
+    const violations = sqlite
+      .prepare("PRAGMA foreign_key_check('posts')")
+      .all()
+      .filter((row) => row.fkid === parentKey.id);
+    if (violations.length > 0) {
+      throw new Error(
+        `Database update left ${violations.length} post(s) pointing at a parent post that does not exist. Restore the backup taken before the update, or clear those parent links by hand, then start Mayo again.`
+      );
+    }
+  }
 }
 
 /**

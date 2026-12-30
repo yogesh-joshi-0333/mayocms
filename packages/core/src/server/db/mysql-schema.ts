@@ -19,6 +19,7 @@ import {
   primaryKey,
   uniqueIndex,
   varchar,
+  type AnyMySqlColumn,
 } from 'drizzle-orm/mysql-core';
 
 const id = (name: string) => varchar(name, { length: 255 });
@@ -189,7 +190,8 @@ export const myPosts = mysqlTable(
     seoTitle: longtext('seo_title'),
     seoDescription: longtext('seo_description'),
     ogImage: longtext('og_image'),
-    parentId: id('parent_id'),
+    /** Parent post (same type, checked in the app); FK SET NULL is the delete backstop (mysql-migrations/0018). */
+    parentId: id('parent_id').references((): AnyMySqlColumn => myPosts.id, { onDelete: 'set null' }),
     locale: str('locale').notNull().default('en'),
     translationGroupId: id('translation_group_id'),
     createdAt: createdAt(),
@@ -209,6 +211,7 @@ export const myPosts = mysqlTable(
     index('idx_posts_published_at').on(table.publishedAt),
     index('idx_posts_locale').on(table.locale),
     index('idx_posts_translation_group').on(table.translationGroupId),
+    index('idx_posts_parent').on(table.parentId),
   ]
 );
 

@@ -55,6 +55,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - **Razorpay** as a second payment gateway (hosted Payment Links, signed webhooks, refunds); plugins use the same `ctx.payments` API
 
 ### Fixed
+- A post's parent link is now enforced by the database on SQLite, PostgreSQL and MySQL: upgrading clears parent links that pointed at a post that no longer exists (or at the post itself) and keeps the posts, deleting a parent still moves children up one level, and restoring a revision whose parent or featured image was deleted since now restores those links as empty instead of failing. Importing a Mayo JSON export that lists a child before its parent also works again under the new rule
 - Password reset, invitation, email verification and email-change links are consumed with one conditional update, so two requests sent at the same moment with the same link can no longer both succeed on PostgreSQL or MySQL
 - AI tools `list_routes` and `get_audit_events` are now listed (REST, CLI `ai:tools`, Admin → AI) as needing `settings:manage`, the permission they already required; they were shown as open to any signed-in user. Access is unchanged
 - Erasing a person also takes their name out of editorial assignments, review comments and edit locks; the personal-data export lists their assignments and review comments

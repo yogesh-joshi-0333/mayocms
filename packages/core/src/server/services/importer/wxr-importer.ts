@@ -446,18 +446,39 @@ export async function importJsonExport(
         if (exists) report.skipped += 1;
         else toInsert.push({ ...p, id: newId });
       }
+      // Parent links are written in a second pass: parent_id is a foreign key,
+      // and the export may list a child before its parent. A parent that is not
+      // in the export, the post itself, or a link that would make a cycle
+      // imports as no parent instead of failing the whole import.
+      const parentLinks: Array<{ id: string; parentId: string }> = [];
       for (const { wpId: _wpId, ...p } of toInsert) {
         const row = {
           ...p,
           id: p.id!,
-          parentId: p.parentId ? postIds.get(p.parentId) ?? null : null,
+          parentId: null,
           authorId: actorUserId,
           featuredImageId: null,
         };
         await execRun(tx.insert(posts).values(row));
         imported.push(row);
+        const parentId = p.parentId ? postIds.get(p.parentId) ?? null : null;
+        if (parentId && parentId !== row.id) parentLinks.push({ id: row.id, parentId });
         if (p.postTypeSlug === 'page') report.importedPages += 1;
         else report.importedPosts += 1;
+      }
+      const linkedParent = new Map<string, string>();
+      for (const link of parentLinks) {
+        let cursor: string | undefined = link.parentId;
+        let cycle = false;
+        for (let depth = 0; cursor && depth < 50; depth++) {
+          if (cursor === link.id) { cycle = true; break; }
+          cursor = linkedParent.get(cursor);
+        }
+        if (cycle || cursor) continue;
+        linkedParent.set(link.id, link.parentId);
+        await execRun(tx.update(posts).set({ parentId: link.parentId }).where(eq(posts.id, link.id)));
+        const row = imported.find((r) => r.id === link.id);
+        if (row) row.parentId = link.parentId;
       }
     }
   });
