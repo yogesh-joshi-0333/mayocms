@@ -4514,3 +4514,20 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   (`embeds_click_to_load` drop column, asserted gone then back).
 - B4: install-crash-upgrade seeder shim for `posts.embeds_click_to_load`
   (add-then-drop, so migration 0027 still has to add it).
+
+## 2026-12-29 — DB-suite (postgres/mysql/mariadb) failures fixed
+
+- Cause was not migration 0027/0017/0013: the DB suites last ran on #547
+  (549–553 touched no `db/` path, so their PR runs skipped them), and
+  `tests/integration/generic-import.test.ts` (#553) read results through the
+  raw SQLite handle (`getDatabase(...).sqlite!`), which is undefined on
+  PostgreSQL/MySQL/MariaDB — two tests threw `TypeError: Cannot read
+  properties of undefined (reading 'prepare')` on every server engine.
+- Fix: the test now reads through `rawQuery` (`tests/helpers/dialect.ts`),
+  the dialect-neutral helper; same assertions, no weakening. Verified
+  locally on SQLite (generic-import + owner-settings + content-list-v2,
+  18 tests), typecheck clean, lint 0 errors (84 pre-existing warnings).
+- Not verified: a live PostgreSQL/MySQL/MariaDB run (no server here); the
+  mariadb job showed one more error annotation than postgres/mysql, which
+  may be a known flake (jobs-v2 timing / backup-bundle RSS) — CI re-run on
+  this commit is the proof.
