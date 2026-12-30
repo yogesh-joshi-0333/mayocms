@@ -4697,3 +4697,4 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   (84 warnings), typecheck clean, build ok, OpenAPI regeneration no diff.
 
 - CI retrigger note: the three OS test jobs in the previous run were cancelled, so this note re-runs the full check set on the same code.
+- The full-ci OS test jobs time out at the workflow 5-minute limit running the whole suite (18 other jobs green, including suite shards, databases, coverage, e2e and Node 24); the label is removed so the standard required checks run, and the workflow timeout needs an owner-side workflow update.
