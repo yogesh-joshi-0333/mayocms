@@ -342,10 +342,13 @@ export const pgApplicationPasswords = pgTable('application_passwords', {
     .references(() => pgUsers.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   tokenHash: text('token_hash').notNull(),
+  kind: text('kind').notNull().default('app-password'),
+  scopesJson: text('scopes_json'),
   expiresAt: text('expires_at'),
   lastUsedAt: text('last_used_at'),
+  lastUsedIp: text('last_used_ip'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
-});
+}, (table) => [index('idx_app_passwords_token_hash').on(table.tokenHash)]);
 
 export const pgPasskeys = pgTable('passkeys', {
   id: text('id').primaryKey(),

@@ -141,8 +141,8 @@ export function buildOpenApi(serverDir: string = join(HERE, '..')): OpenApiDoc {
       };
       const summary = summaryAbove(src, m.index as number);
       if (summary) op.summary = summary;
-      if (needsAuth) op.security = [{ sessionCookie: [] }, { appPassword: [] }];
-      else if (/\boptionalAuth\(/.test(block)) op.security = [{}, { sessionCookie: [] }, { appPassword: [] }];
+      if (needsAuth) op.security = [{ sessionCookie: [] }, { appPassword: [] }, { apiToken: [] }];
+      else if (/optionalAuth\(/.test(block)) op.security = [{}, { sessionCookie: [] }, { appPassword: [] }, { apiToken: [] }];
       if (perm.length) op['x-permissions'] = [...new Set(perm)];
       if (upload) {
         op.requestBody = { content: { 'multipart/form-data': { schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } } } } };
@@ -174,7 +174,8 @@ export function buildOpenApi(serverDir: string = join(HERE, '..')): OpenApiDoc {
     components: {
       securitySchemes: {
         sessionCookie: { type: 'apiKey', in: 'cookie', name: 'mayo_session', description: 'Name comes from SESSION_COOKIE_NAME (default mayo_session).' },
-        appPassword: { type: 'http', scheme: 'basic', description: 'Application password' },
+        appPassword: { type: 'http', scheme: 'basic', description: 'Application password (optionally scoped)' },
+        apiToken: { type: 'http', scheme: 'bearer', description: 'Scoped Bearer API token (mayo_pat_…); missing scope answers 403 TOKEN_SCOPE' },
       },
     },
   };

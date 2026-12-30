@@ -420,7 +420,7 @@ export function wpJsonRouter(): Router {
   });
 
   // Application Passwords under /wp/v2/users/me/application-passwords
-  v2.get('/users/me/application-passwords', requireAuth(), async (req: Request, res: Response) => {
+  v2.get('/users/me/application-passwords', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const items = (await listApplicationPasswords(db, req.userSession!.user.id)).slice(0, 500); // newest 500
     res.status(200).json(

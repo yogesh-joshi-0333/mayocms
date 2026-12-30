@@ -58,6 +58,8 @@ export interface UserSession {
   aiClient?: boolean;
   /** The application password used, when the caller signed in with one (per-token limits). */
   appPasswordId?: string;
+  /** Scopes of the API credential used; undefined for browser sessions and legacy unscoped credentials. */
+  credentialScopes?: string[];
 }
 
 export class AuthError extends Error {

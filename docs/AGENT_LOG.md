@@ -5006,3 +5006,43 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   MySQL and a real-browser check not run here.
 - Still open: autosave offer UI (57), review-comments UI (70), calendar
   beyond scheduled items (assignment due dates have no list endpoint).
+## 2026-12-30 — Scoped API keys / Bearer tokens (tasks 142/143)
+
+- `POST /api/v1/auth/api-tokens` creates `mayo_pat_…` Bearer tokens: shown
+  once, SHA-256 hash at rest, scopes required (subset of the owner's
+  permissions; super-admin may grant any known permission or `model:…`
+  scope), 90-day default expiry, max 365, last-used time/IP (truncated),
+  revoke, and rotate (`POST /api/v1/auth/{app-passwords,api-tokens}/:id/rotate`;
+  the old secret dies at once, an expired Bearer token gets a fresh 90 days).
+  Application passwords accept the same optional `scopes` and rotation;
+  omitted scopes keep the legacy full-owner access exactly as before.
+- Enforcement: effective permissions are owner ∩ scopes, recomputed per
+  request, so demoting the owner shrinks the credential immediately. A scoped
+  credential presents role `scoped-token`, never the owner's role — many
+  routes check `roleId === 'super-admin'` directly and would otherwise bypass
+  the scopes. Missing scope answers 403 `TOKEN_SCOPE` from
+  requirePermission/requireAnyPermission; expired/malformed expiry or
+  malformed stored scopes fail closed with 401. Dangerous scopes
+  (`users:manage`, `settings:server`, `plugins:manage`) are granted only when
+  listed explicitly, and creation/rotation already require the current
+  password again. Credential lists and management are browser-session only
+  (also on the WP-compat route); credentials are rate-limited to
+  600 requests/minute each. Audit actions added for create/rotate/revoke.
+- Storage: `application_passwords` gains `kind`, `scopes_json` (null =
+  legacy unscoped), `last_used_ip`, and a `token_hash` index (migrations
+  sqlite 0029 / postgres 0019 / mysql 0015, locked; renumber if another
+  migration lands first). Admin → My account gains scope checkboxes, expiry,
+  Bearer choice, rotate/revoke and last-use display. OpenAPI gains the
+  `apiToken` Bearer scheme (regenerated).
+- Verified locally (Node 24): new `tests/integration/scoped-api-keys.test.ts`
+  7/7 (prefix/hash-at-rest/90d, TOKEN_SCOPE on POST /content/post, super-admin
+  surface refused, unknown/empty scopes and >365d refused, expiry 401,
+  rotate kills old, scoped Basic, legacy unscoped unchanged, malformed scopes
+  fail closed, revoke, owner demotion shrinks, editor cannot grant
+  users:manage); neighbours auth-expiry + credential-reauth 9/9,
+  migrations-lock/migration-state/schema-parity/schema-for/openapi-drift
+  20/20; eslint on changed files 0 errors. Not verified: full build/typecheck
+  (OOM in this shared VM during `tsc`; dist copied from the parent branch for
+  the integration run), PostgreSQL/MySQL migration run, admin screen in a
+  browser. Service accounts as separate non-human users (task 142 wording)
+  are not built: a scoped token owned by a dedicated user covers the use.

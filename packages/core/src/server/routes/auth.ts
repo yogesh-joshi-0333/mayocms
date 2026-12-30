@@ -65,6 +65,8 @@ import {
   createApplicationPassword,
   listApplicationPasswords,
   revokeApplicationPassword,
+  rotateApplicationPassword,
+  validateScopes,
 } from '../services/auth/app-passwords.js';
 import {
   createPasskeyChallenge,
@@ -564,7 +566,7 @@ export function authRouter(): Router {
   /**
    * GET /api/v1/auth/app-passwords
    */
-  router.get('/app-passwords', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/app-passwords', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const items = (await listApplicationPasswords(db, req.userSession!.user.id)).slice(0, 500); // newest 500
     res.status(200).json({
@@ -593,6 +595,8 @@ export function authRouter(): Router {
       password: z.string().optional(),
       // Optional expiry in days (1-3650); omitted = never expires, as before.
       expiresInDays: z.number().int().min(1).max(3650).optional(),
+      // Optional scopes; omitted = full owner permissions, as before.
+      scopes: z.array(z.string().trim().min(1).max(100)).max(64).optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -608,9 +612,19 @@ export function authRouter(): Router {
       return;
     }
 
+    let scopes: string[] | undefined;
+    if (parsed.data.scopes !== undefined) {
+      const checked = validateScopes(parsed.data.scopes, req.userSession!.user);
+      if ('error' in checked) {
+        res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: checked.error, httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+        return;
+      }
+      scopes = checked.scopes;
+    }
     const { db } = getDatabase(getDbPath());
     const created = await createApplicationPassword(db, req.userSession!.user.id, parsed.data.name, {
       expiresInDays: parsed.data.expiresInDays,
+      scopes,
     });
     notifyCredentialChange(req.userSession!.user, 'app-password', parsed.data.name);
     res.status(201).json({
@@ -631,6 +645,67 @@ export function authRouter(): Router {
       data: { revoked: true },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
+  });
+
+  /** Rotate an application password or API token: old secret dies at once. */
+  const rotateCredential = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await confirmCurrentPassword(req);
+    } catch (err) {
+      fail(res, err, next);
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const rotated = await rotateApplicationPassword(db, req.userSession!.user.id, String(req.params.id));
+    if (!rotated) return fail(res, new AuthError('NOT_FOUND', 'Credential not found.', 404), next);
+    notifyCredentialChange(req.userSession!.user, 'app-password', rotated.name);
+    res.status(200).json({ success: true, data: rotated, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  };
+  router.post('/app-passwords/:id/rotate', requireAuth(), signedInOnly, totpLimiter, rotateCredential);
+  router.post('/api-tokens/:id/rotate', requireAuth(), signedInOnly, totpLimiter, rotateCredential);
+
+  /** Scoped Bearer API tokens (mayo_pat_…): scopes required, 90-day default expiry, max 365. */
+  router.get('/api-tokens', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const items = (await listApplicationPasswords(db, req.userSession!.user.id)).filter((i) => i.kind === 'bearer').slice(0, 500);
+    res.status(200).json({ success: true, data: items, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+  router.post('/api-tokens', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await confirmCurrentPassword(req);
+    } catch (err) {
+      fail(res, err, next);
+      return;
+    }
+    const schema = z.object({
+      name: z.string().trim().min(1).max(100),
+      password: z.string().min(1).max(200),
+      scopes: z.array(z.string().trim().min(1).max(100)).min(1).max(64),
+      expiresInDays: z.number().int().min(1).max(365).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'A name and at least one scope are required; expiry is 1-365 days.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const checked = validateScopes(parsed.data.scopes, req.userSession!.user);
+    if ('error' in checked) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: checked.error, httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const created = await createApplicationPassword(db, req.userSession!.user.id, parsed.data.name, {
+      kind: 'bearer',
+      scopes: checked.scopes,
+      expiresInDays: parsed.data.expiresInDays,
+    });
+    notifyCredentialChange(req.userSession!.user, 'app-password', parsed.data.name);
+    res.status(201).json({ success: true, data: created, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+  router.delete('/api-tokens/:id', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    await revokeApplicationPassword(db, req.userSession!.user.id, String(req.params.id));
+    res.status(200).json({ success: true, data: { revoked: true }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
   /**

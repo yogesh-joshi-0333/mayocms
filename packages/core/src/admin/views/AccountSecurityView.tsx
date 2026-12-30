@@ -11,7 +11,11 @@ import type { AdminUser, SiteBrandingSettings } from '../types';
 interface AppPasswordItem {
   id: string;
   name: string;
+  kind?: string;
+  scopes?: string[] | null;
+  expiresAt?: string | null;
   lastUsedAt: string | null;
+  lastUsedIp?: string | null;
   createdAt: string;
 }
 
@@ -194,6 +198,9 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
   const [appPassName, setAppPassName] = useState('');
   const [generatedToken, setGeneratedToken] = useState<string | null>(null);
   const [creatingAppPass, setCreatingAppPass] = useState(false);
+  const [appPassScopes, setAppPassScopes] = useState<string[]>([]);
+  const [appPassExpiryDays, setAppPassExpiryDays] = useState('90');
+  const [appPassBearer, setAppPassBearer] = useState(false);
   const [passkeysList, setPasskeysList] = useState<PasskeyItem[]>([]);
   const [passkeyName, setPasskeyName] = useState('');
   const [creatingPasskey, setCreatingPasskey] = useState(false);
@@ -260,10 +267,15 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
             setCreatingAppPass(true);
             setGeneratedToken(null);
             try {
-              const res = await fetch('/api/v1/auth/app-passwords', {
+              const res = await fetch(appPassBearer ? '/api/v1/auth/api-tokens' : '/api/v1/auth/app-passwords', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: appPassName.trim(), password }),
+                body: JSON.stringify({
+                  name: appPassName.trim(),
+                  password,
+                  ...(appPassScopes.length ? { scopes: appPassScopes } : {}),
+                  ...(appPassExpiryDays ? { expiresInDays: Number(appPassExpiryDays) } : {}),
+                }),
               });
               const json = (await res.json()) as {
                 success: boolean;
@@ -302,6 +314,32 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
           </button>
         </form>
 
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 text-xs text-slate-300">
+            <input type="checkbox" checked={appPassBearer} onChange={(e) => setAppPassBearer(e.target.checked)} />
+            Bearer API token (mayo_pat_…) instead of an application password — scopes required, expires in at most 365 days
+          </label>
+          <label className="flex items-center gap-2 text-xs text-slate-300">
+            Expires after
+            <input type="number" min={1} max={appPassBearer ? 365 : 3650} value={appPassExpiryDays}
+              onChange={(e) => setAppPassExpiryDays(e.target.value)} aria-label="Expiry in days"
+              className="w-20 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100" />
+            days (blank = never, application passwords only)
+          </label>
+          <fieldset>
+            <legend className="text-xs text-slate-400">Scopes — leave all unchecked for full access (application passwords only). A scoped credential can never do more than you can, and loses access if your role is reduced.</legend>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">
+              {user.permissions.map((perm) => (
+                <label key={perm} className="flex items-center gap-1.5 text-xs text-slate-300">
+                  <input type="checkbox" checked={appPassScopes.includes(perm)}
+                    onChange={(e) => setAppPassScopes((prev) => e.target.checked ? [...prev, perm] : prev.filter((s) => s !== perm))} />
+                  {perm}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+
         {generatedToken && (
           <div className="p-3.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-sm text-emerald-200 space-y-1">
             <p className="font-semibold">New Application Password (copy now — shown once):</p>
@@ -320,10 +358,30 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                   <p className="text-xs text-slate-400">
                     Created {new Date(ap.createdAt).toLocaleDateString()}
                     {ap.lastUsedAt
-                      ? ` · Last used ${new Date(ap.lastUsedAt).toLocaleDateString()}`
+                      ? ` · Last used ${new Date(ap.lastUsedAt).toLocaleDateString()}${ap.lastUsedIp ? ` from ${ap.lastUsedIp}` : ''}`
                       : ' · Never used'}
+                    {ap.expiresAt ? ` · Expires ${new Date(ap.expiresAt).toLocaleDateString()}` : ''}
+                    {ap.kind === 'bearer' ? ' · Bearer token' : ''}
+                    {ap.scopes?.length ? ` · Scopes: ${ap.scopes.join(', ')}` : ' · Full access'}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const password = await askCurrentPassword();
+                    if (!password) return;
+                    const res = await fetch(`/api/v1/auth/${ap.kind === 'bearer' ? 'api-tokens' : 'app-passwords'}/${ap.id}/rotate`, {
+                      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }),
+                    });
+                    const json = (await res.json()) as { success: boolean; data?: { token: string }; error?: { message?: string } };
+                    if (res.ok && json.success && json.data) { setGeneratedToken(json.data.token); setError(null); }
+                    else setError(json.error?.message ?? 'Could not rotate the credential.');
+                    await loadData();
+                  }}
+                  className="px-2.5 py-1 rounded text-xs text-amber-300 hover:bg-amber-500/10"
+                >
+                  Rotate
+                </button>
                 <button
                   type="button"
                   onClick={async () => {

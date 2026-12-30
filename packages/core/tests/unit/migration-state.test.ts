@@ -95,20 +95,22 @@ describe.skipIf(!onSqlite)('db:rollback only undoes a migration that ships a dow
   it('undoes the newest migration when a down file exists, and it can be applied again', async () => {
     const folder = join(dir, 'm');
     cpSync(MIGRATIONS, folder, { recursive: true });
-    // The down file must undo the newest migration (0031_media_trash);
+    // The down file must undo the newest migration (0034_scoped_api_keys);
     // update this fixture when a newer migration lands.
-    writeFileSync(join(folder, `${lastTag(folder)}.down.sql`), 'DROP INDEX `idx_media_deleted_at`;--> statement-breakpoint\nALTER TABLE `media_assets` DROP COLUMN `deleted_at`;');
+    writeFileSync(
+      join(folder, `${lastTag(folder)}.down.sql`),
+      'DROP INDEX `idx_app_passwords_token_hash`;\n--> statement-breakpoint\nALTER TABLE `application_passwords` DROP COLUMN `kind`;\n--> statement-breakpoint\nALTER TABLE `application_passwords` DROP COLUMN `scopes_json`;\n--> statement-breakpoint\nALTER TABLE `application_passwords` DROP COLUMN `last_used_ip`;'
+    );
     const conn = createDatabase(join(dir, 'b.db'));
     await runDialectMigrations(conn, { sqlite: folder });
     const undone = await rollbackLastMigration(conn, { sqlite: folder });
     expect(undone).toBe(lastTag(folder));
     const sqlite = requireSqlite(conn);
-    const hasTable = () =>
-      (sqlite.prepare("PRAGMA table_info(media_assets)").all() as Array<{ name: string }>).some((c) => c.name === 'deleted_at');
-    expect(hasTable()).toBe(false);
+    const sessionColumns = () => (sqlite.prepare('PRAGMA table_info(application_passwords)').all() as Array<{ name: string }>).map((c) => c.name);
+    expect(sessionColumns()).not.toContain('scopes_json');
     expect((sqlite.prepare('SELECT status FROM mayo_migration_state WHERE id = 1').get() as { status: string }).status).toBe('ok');
     await runDialectMigrations(conn, { sqlite: folder });
-    expect(hasTable()).toBe(true);
+    expect(sessionColumns()).toContain('scopes_json');
     conn.close();
   });
 });

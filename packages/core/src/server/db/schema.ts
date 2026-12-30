@@ -448,13 +448,16 @@ export const applicationPasswords = sqliteTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     tokenHash: text('token_hash').notNull(), // SHA-256 hex
+    kind: text('kind').notNull().default('app-password'), // 'app-password' (Basic) | 'bearer' (mayo_pat_)
+    scopesJson: text('scopes_json'), // JSON string[]; null = legacy unscoped (full owner permissions)
     expiresAt: text('expires_at'), // ISO 8601 UTC; null = never expires
     lastUsedAt: text('last_used_at'),
+    lastUsedIp: text('last_used_ip'), // truncated, as sessions store it
     createdAt: text('created_at')
       .notNull()
       .default(sql`CURRENT_TIMESTAMP`),
   },
-  (table) => [index('idx_app_passwords_user').on(table.userId)]
+  (table) => [index('idx_app_passwords_user').on(table.userId), index('idx_app_passwords_token_hash').on(table.tokenHash)]
 );
 
 // -----------------------------------------------------------------------------

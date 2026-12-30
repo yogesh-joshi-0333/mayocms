@@ -355,11 +355,14 @@ export const myApplicationPasswords = mysqlTable(
       .references(() => myUsers.id, { onDelete: 'cascade' }),
     name: longtext('name').notNull(),
     tokenHash: str('token_hash').notNull(),
+    kind: str('kind').notNull().default('app-password'),
+    scopesJson: longtext('scopes_json'),
     expiresAt: str('expires_at'),
     lastUsedAt: str('last_used_at'),
+    lastUsedIp: str('last_used_ip'),
     createdAt: createdAt(),
   },
-  (table) => [index('idx_app_passwords_user').on(table.userId)]
+  (table) => [index('idx_app_passwords_user').on(table.userId), index('idx_app_passwords_token_hash').on(table.tokenHash)]
 );
 
 export const myPasskeys = mysqlTable(

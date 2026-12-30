@@ -11,14 +11,21 @@ import { getDatabase, type MayoDB } from '../db/client.js';
 import {
   getSessionCookieName,
   resolveSession,
-  type AuthenticatedUser,
   type UserSession,
 } from '../services/auth/auth-service.js';
-import { isAiAppPasswordName, verifyBasicAuthAppPassword } from '../services/auth/app-passwords.js';
+import { isAiAppPasswordName, isBearerApiTokenHeader, verifyBasicAuthAppPassword, verifyBearerApiToken, type CredentialUser } from '../services/auth/app-passwords.js';
 import { can } from '../services/auth/policy.js';
 import { mustEnrolMfa } from '../services/auth/mfa-policy.js';
 import { getSiteDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
+import { createRateLimiter } from './rate-limit.js';
+
+/** Per-credential budget: one leaked or looping token cannot spend the whole site's capacity. */
+const credentialLimiter = createRateLimiter({
+  name: 'api-credential', max: 600, windowMs: 60_000,
+  key: (req) => `app:${req.userSession?.appPasswordId ?? 'none'}`,
+  skip: (req) => !req.userSession?.appPasswordId,
+});
 
 declare global {
   namespace Express {
@@ -35,13 +42,14 @@ function getDbPath(): string {
 
 const aiHeader = (req: Request) => /^(1|true|yes)$/i.test(String(req.headers['x-mayo-ai'] ?? '').trim());
 
-function appPasswordSession(req: Request, basicUser: AuthenticatedUser & { appPasswordName: string; appPasswordId: string }): UserSession {
-  const { appPasswordName, appPasswordId, ...user } = basicUser;
+function appPasswordSession(req: Request, basicUser: CredentialUser): UserSession {
+  const { appPasswordName, appPasswordId, credentialScopes, credentialKind: _kind, ...user } = basicUser;
   return {
     sessionId: 'app-password',
     user,
     expiresAt: new Date(Date.now() + 3600_000),
     appPasswordId,
+    ...(credentialScopes === null ? {} : { credentialScopes }),
     ...(aiHeader(req) || isAiAppPasswordName(appPasswordName) ? { aiClient: true } : {}),
   };
 }
@@ -108,11 +116,14 @@ export function optionalAuth(): RequestHandler {
         }
       }
 
-      if (req.headers.authorization?.startsWith('Basic ')) {
+      if (req.headers.authorization?.startsWith('Basic ') || isBearerApiTokenHeader(req.headers.authorization)) {
         const { db } = getDatabase(getDbPath());
-        const basicUser = await verifyBasicAuthAppPassword(db, req.headers.authorization);
+        const basicUser = req.headers.authorization?.startsWith('Basic ')
+          ? await verifyBasicAuthAppPassword(db, req.headers.authorization, req.ip)
+          : await verifyBearerApiToken(db, req.headers.authorization, req.ip);
         if (basicUser && !(await mfaEnrolmentPending(req, db, basicUser))) req.userSession = appPasswordSession(req, basicUser);
         if (refuseAiWrite(req, res)) return;
+        if (basicUser) { await credentialLimiter(req, res, next); return; }
       }
       next();
     })().catch(next);
@@ -126,9 +137,11 @@ export function requireAuth(): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {
     void (async () => {
       const authHeader = req.headers.authorization;
-      if (authHeader?.startsWith('Basic ')) {
+      if (authHeader?.startsWith('Basic ') || isBearerApiTokenHeader(authHeader)) {
         const { db } = getDatabase(getDbPath());
-        const basicUser = await verifyBasicAuthAppPassword(db, authHeader);
+        const basicUser = authHeader?.startsWith('Basic ')
+          ? await verifyBasicAuthAppPassword(db, authHeader, req.ip)
+          : await verifyBearerApiToken(db, authHeader, req.ip);
         if (basicUser) {
           if (await mfaEnrolmentPending(req, db, basicUser)) {
             refuseUntilMfa(res);
@@ -136,14 +149,14 @@ export function requireAuth(): RequestHandler {
           }
           req.userSession = appPasswordSession(req, basicUser);
           if (refuseAiWrite(req, res)) return;
-          next();
+          await credentialLimiter(req, res, next);
           return;
         }
         res.status(401).json({
           success: false,
           error: {
             code: 'AUTH_UNAUTHORIZED',
-            message: 'Invalid application password credentials.',
+            message: 'Invalid application password or API token credentials.',
             httpStatus: 401,
           },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
@@ -206,11 +219,14 @@ export function requirePermission(permission: string): RequestHandler {
       if (!session) return;
 
       if (!can(session.user, permission)) {
+        const scoped = session.credentialScopes !== undefined;
         res.status(403).json({
           success: false,
           error: {
-            code: 'AUTH_FORBIDDEN',
-            message: `Insufficient permissions. Required: ${permission}`,
+            code: scoped ? 'TOKEN_SCOPE' : 'AUTH_FORBIDDEN',
+            message: scoped
+              ? `This API credential does not have the ${permission} scope.`
+              : `Insufficient permissions. Required: ${permission}`,
             httpStatus: 403,
           },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
@@ -231,11 +247,14 @@ export function requireAnyPermission(permissions: readonly string[]): RequestHan
       const session = req.userSession;
       if (!session) return;
       if (!permissions.some((permission) => can(session.user, permission))) {
+        const scoped = session.credentialScopes !== undefined;
         res.status(403).json({
           success: false,
           error: {
-            code: 'AUTH_FORBIDDEN',
-            message: `Insufficient permissions. Required: ${permissions.join(' or ')}`,
+            code: scoped ? 'TOKEN_SCOPE' : 'AUTH_FORBIDDEN',
+            message: scoped
+              ? `This API credential does not have any of these scopes: ${permissions.join(', ')}.`
+              : `Insufficient permissions. Required: ${permissions.join(' or ')}`,
             httpStatus: 403,
           },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
