@@ -12,7 +12,7 @@
  * together with their posts and terms when the admin chooses "delete data too".
  */
 
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, like } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { schemaFor, type MayoDB } from '../../db/client.js';
@@ -209,7 +209,7 @@ export async function deletePluginContent(db: MayoDB, plugin: string): Promise<s
 /** The plugin that owns this post type, or null (admin-made types and post/page). */
 export async function postTypeOwner(db: MayoDB, slug: string): Promise<string | null> {
   const { customPostTypes, siteSettings, taxonomies } = schemaFor(db);
-  const rows = await execAll(db.select().from(siteSettings));
+  const rows = await execAll(db.select().from(siteSettings).where(like(siteSettings.key, 'plugin_content:%')));
   for (const row of rows) {
     if (!row.key.startsWith('plugin_content:')) continue;
     try {

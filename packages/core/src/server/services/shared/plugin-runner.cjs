@@ -246,6 +246,7 @@ const ctx = Object.freeze({
     // Your own orders only (no email, no provider ids).
     listProviders: () => callHostApi('payments.listProviders', {}),
     listGateways: () => callHostApi('payments.listGateways', {}),
+    listCurrencies: () => callHostApi('payments.listCurrencies', {}),
     // Needs `payments:checkout`. The number of one of your documents in your own sequence (name: a-z, 0-9, _ -, max 32).
     // The same key always gets the same number, so you can retry after a failure without losing a number.
     numberFor: (name, key) => callHostApi('payments.numberFor', { name, key }),

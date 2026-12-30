@@ -628,6 +628,8 @@ export interface MayoPluginContext {
     /** Needs `payments:checkout`. Gateways of running plugins, as "<plugin-slug>/<id>" keys with name, currencies and handlers. */
     /** Needs `payments:checkout`. Built-in providers that are configured on this site (never any secrets). */
     listProviders(): Promise<Array<{ name: 'stripe' | 'razorpay' | string; mode: 'test' | 'live' }>>;
+    /** Needs `payments:checkout`. Currency codes checkouts may use on this site, lower case (the PAYMENTS_CURRENCIES setting). */
+    listCurrencies(): Promise<string[]>;
     listGateways(): Promise<Array<{ key: string; name: string; currencies: string[]; operations: string[] }>>;
     /**
      * Needs `payments:gateway`. Makes this plugin a payment gateway, addressed as "<plugin-slug>/<id>".

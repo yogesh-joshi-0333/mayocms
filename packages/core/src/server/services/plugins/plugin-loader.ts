@@ -23,7 +23,7 @@ import { sendMail } from '../email/mailer.js';
 import { EMAIL_HTML_MAX, htmlToText, sanitizeEmailHtml } from '../email/email-html.js';
 import { createDownloadToken, deletePluginFile, listPluginFiles, putPluginFile, resolvePluginFile } from './plugin-files.js';
 import { getLocaleConfig } from '../content/i18n-service.js';
-import { cancelOrderSubscription, configuredBuiltinProviders, createCheckout, getOrder, refundOrder, type AdminOrder } from '../payments/payment-service.js';
+import { cancelOrderSubscription, configuredBuiltinProviders, createCheckout, enabledCurrencies, getOrder, refundOrder, type AdminOrder } from '../payments/payment-service.js';
 
 import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
 import { getDatabase, schemaFor } from '../../db/client.js';
@@ -922,6 +922,10 @@ export async function activatePluginRuntime(
             if (method === 'payments.listProviders') {
               requirePerm('payments:checkout');
               return configuredBuiltinProviders();
+            }
+            if (method === 'payments.listCurrencies') {
+              requirePerm('payments:checkout');
+              return enabledCurrencies();
             }
             if (method === 'payments.listGateways') {
               requirePerm('payments:checkout');

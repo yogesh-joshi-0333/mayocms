@@ -124,6 +124,7 @@ module.exports = {
 | `schedules.on(name, fn)`, `schedules.at(name, when, data)`, `schedules.cancel(id)` | — / Promise `{ id, runAt }` | `schedules`: one-off jobs, retried 5, 10, 20, 40 minutes (5 tries); `when` is at most a year ahead, `data` JSON up to 8 KB |
 | `payments.checkout(input)`, `payments.getOrder(id)` | Promise | `payments:checkout` (§1.18) |
 | `payments.listGateways()`, `payments.listProviders()` | Promise | `payments:checkout` |
+| `payments.listCurrencies()` | Promise<string[]>: currency codes checkouts may use on this site, lower case | `payments:checkout` |
 | `payments.numberFor(name, key)` | Promise<number> | `payments:checkout` |
 | `payments.refund(id, amount?)`, `payments.cancelSubscription(id)` | Promise | `payments:refund` (§1.18) |
 | `payments.gateway(info, handlers)` | — | `payments:gateway` (§1.18) |

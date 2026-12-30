@@ -9,6 +9,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Settings validation now answers 422 (was 400) with `error.details` naming the field: `PUT`/`PATCH /api/v1/settings`, `PUT /api/v1/settings/locales`, `PUT /api/v1/settings/telemetry` and server-settings saves. API clients that check for 400 on these routes must check for 422 instead
 
 ### Added
+- **Extension API:** `ctx.payments.listCurrencies()` returns the currency codes checkouts may use on this site (needs `payments:checkout`)
 - Admin content list: sorting, status/author/term/date filters, saved views in the address, bulk author and term changes with per-item results, and a trash purge: trashed content is deleted for good after 30 days by default (Admin → Settings → Writing: 7, 30, 90 days or never; trash already older than the setting is deleted on the first daily run after upgrading, so set it to never before upgrading to keep old trash)
 - Settings registry and transfer: every setting is catalogued (`docs/configuration.md`, `docs/settings.schema.json`), a banner names `mayo.config` keys changed since boot, and Super Admins can export, import (preview first; a partly invalid file changes nothing), reset and revert settings from Admin → Settings → Export & history or `mayo config:export|import|reset`. Secrets are never exported or imported, and changing the mail or storage account forgets that account's saved password
 - **Extension API:** `ctx.storage.delete(key)` removes one storage key (needs `storage`); plugin secret `hosts` in plugin.json tie a `{{secret:name}}` placeholder to exact hosts, and plugin storage/options/private files have per-plugin totals. Storage and option keys must now be 1-128 printable characters without spaces: an existing key with a space can still be read, but no longer written
@@ -38,6 +39,11 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - **Razorpay** as a second payment gateway (hosted Payment Links, signed webhooks, refunds); plugins use the same `ctx.payments` API
 
 ### Fixed
+- Erasing a person also takes their name out of editorial assignments, review comments and edit locks; the personal-data export lists their assignments and review comments
+- Public pages no longer read every stored autosave to find the site languages
+- The JSON export leaves out autosaves, edit locks, assignments and review comments, and plugins cannot read them as options
+- Background jobs: with several workers on MySQL or MariaDB, a worker that loses a job to another one takes the next job instead of stopping early
+- Admin: the Sign Out button is no longer cut off on a phone
 - Forms of signed-in visitors and the cookie notice were refused with 403 (`Referrer-Policy` is now `same-origin`)
 
 ## [0.1.0] - 2026-12-13
