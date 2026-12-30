@@ -2,7 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { z } from 'zod';
 import { getDbPath } from '../config/paths.js';
 import { getDatabase } from '../db/client.js';
-import { sendError, sendOk } from '../http/respond.js';
+import { sendError, sendOk, setPaginationLinks } from '../http/respond.js';
 import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import {
@@ -51,6 +51,7 @@ export function redirectsRouter(): Router {
     const limit = Math.min(500, Math.max(1, Number.parseInt(String(req.query.limit ?? '100'), 10) || 100));
     const total = await countRedirects(db);
     const items = await listRedirects(db, { limit, offset: (page - 1) * limit });
+    setPaginationLinks(req, res, { page, totalPages: Math.max(1, Math.ceil(total / limit)) });
     sendOk(res, { items }, 200, {
       pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
     });

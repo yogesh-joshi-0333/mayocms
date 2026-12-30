@@ -389,6 +389,8 @@ export function startPostScheduler(intervalMs: number = 60_000): () => void {
         await scheduleNextRevocationJob(db, Date.now() + 60_000);
         await scheduleNextLinkCheck(db, Date.now() + 6 * 60 * 60 * 1000);
         await scheduleNextTrashPurge(db, Date.now() + 60 * 60 * 1000);
+        const { scheduleNextWebhookPurge } = await import('../webhooks/webhook-service.js');
+        await scheduleNextWebhookPurge(db, Date.now() + 2 * 60 * 60 * 1000);
       })
       .catch((err: unknown) => {
         schedulerLogger.error({ err }, 'Failed to enqueue recurring scheduled-post job');

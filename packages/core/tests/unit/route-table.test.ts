@@ -34,6 +34,38 @@ describe('reserved paths cover the core mounts', () => {
   });
 });
 
+describe('core route serving order (middleware-order snapshot, task 148)', () => {
+  it('core mounts stay in the order app.ts serves them', () => {
+    // A deliberate reorder must update this snapshot and app.ts together:
+    // /api/* and /wp-json/* before the theme catch-alls, admin assets before /admin/*.
+    expect(CORE_ROUTES.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'POST /csp-report',
+      'GET /.well-known/security.txt',
+      'GET /favicon.svg',
+      'GET /favicon.ico',
+      'GET /healthz',
+      'GET /readyz',
+      'GET /metrics',
+      'ALL /uploads/*',
+      'GET /plugin-assets/*',
+      'ALL /__mayo/*',
+      'ALL /admin-assets/*',
+      'ALL /setup/*',
+      'ALL /api/*',
+      'ALL /wp-json/*',
+      'GET /feed.xml',
+      'GET /feed.atom',
+      'GET /feed.json',
+      'GET /robots.txt',
+      'GET /sitemap.xml',
+      'GET /sitemap-:page.xml',
+      'ALL /admin/*',
+      'ALL /_astro/*',
+      'ALL /theme-assets/*',
+    ]);
+  });
+});
+
 describe('listAllRoutes', () => {
   it('lists core, developer, no-code and plugin routes with shadowedBy', async () => {
     setDeveloperRoutePatterns([{ method: 'GET', path: '/products/:slug', name: 'products.show' }]);

@@ -32,7 +32,7 @@ describe('model API hardening (filters, ETag, batch, new field kinds)', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loosely typed API responses
     let json: any = {};
     try { json = JSON.parse(text); } catch { /* 304 has no body */ }
-    return { status: res.status, json, etag: res.headers.get('etag') };
+    return { status: res.status, json, etag: res.headers.get('etag'), link: res.headers.get('link') };
   };
   const names = async (path: string) => {
     const r = await send('GET', path);
@@ -169,6 +169,17 @@ describe('model API hardening (filters, ETag, batch, new field kinds)', () => {
     expect((await send('GET', `/api/v1/models/gadget/${ids.alpha}?fields=${encodeURIComponent('name;DROP')}`)).status).toBe(400);
   });
 
+  it('paged lists carry Link headers keeping the query (task 140)', async () => {
+    const page1 = await send('GET', '/api/v1/models/gadget?limit=2&page=1&sort=name');
+    expect(page1.status).toBe(200);
+    expect(page1.link).toContain('</api/v1/models/gadget?limit=2&page=2&sort=name>; rel="next"');
+    expect(page1.link).toContain('rel="last"');
+    expect(page1.link).not.toContain('rel="prev"');
+    const page2 = await send('GET', '/api/v1/models/gadget?limit=2&page=2&sort=name');
+    expect(page2.link).toContain('rel="prev"');
+    expect(page2.link).not.toContain('rel="next"');
+  });
+
   it('ETag/If-None-Match answer 304 and If-Match guards update and delete with 412', async () => {
     const one = await send('GET', `/api/v1/models/gadget/${ids.alpha}`);
     expect(one.etag).toBeTruthy();
@@ -199,6 +210,41 @@ describe('model API hardening (filters, ETag, batch, new field kinds)', () => {
     // The projected/related ETag is the full-record ETag, so If-None-Match still works on a plain read.
     const plain = await send('GET', `/api/v1/models/gadget/${ids.beta}`);
     expect(plain.etag).toBe(patched2.etag);
+  });
+
+  it('include is capped at one level: deeper or unknown includes are a 422 with details (task 151)', async () => {
+    const deep = await send('GET', `/api/v1/models/gadget/${ids.beta}?include=related.related`);
+    expect(deep.status).toBe(422);
+    expect(deep.json.error.details).toBeTruthy();
+    expect((await send('GET', `/api/v1/models/gadget/${ids.beta}?include=bogus`)).status).toBe(422);
+    expect((await send('GET', `/api/v1/models/gadget/${ids.beta}?include=related`)).status).toBe(200);
+    expect((await send('GET', `/api/v1/models/gadget/${ids.beta}`)).status).toBe(200);
+  });
+
+  it('injection-shaped filter, search and sort values stay values (task 151 fuzz shapes)', async () => {
+    for (const shape of ["' OR '1'='1", "'; DELETE FROM m_gadget; --", "' UNION SELECT * FROM users --", '\\"; DROP TABLE users; --', '%_']) {
+      expect(await names(`/api/v1/models/gadget?name=${encodeURIComponent(shape)}`), shape).toEqual([]);
+      expect((await send('GET', `/api/v1/models/gadget?search=${encodeURIComponent(shape)}`)).status, shape).toBe(200);
+    }
+    // The table and its rows survive every shape above.
+    expect((await names('/api/v1/models/gadget')).length).toBeGreaterThanOrEqual(3);
+    expect((await send('GET', `/api/v1/models/gadget?sort=${encodeURIComponent('(CASE WHEN 1=1 THEN name END)')}`)).status).toBe(400);
+  });
+
+  it('settings and single-post reads send ETags and answer 304 (task 141)', async () => {
+    const settings = await send('GET', '/api/v1/settings');
+    expect(settings.status).toBe(200);
+    expect(settings.etag).toBeTruthy();
+    expect((await send('GET', '/api/v1/settings', undefined, admin, { 'If-None-Match': settings.etag! })).status).toBe(304);
+    const made = await send('POST', '/api/v1/content/post', { title: 'ETag post', status: 'published', contentBlocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'hi' }] }] });
+    expect(made.status, JSON.stringify(made.json)).toBeLessThan(300);
+    const postId = made.json.data.post?.id ?? made.json.data.id;
+    expect(postId).toBeTruthy();
+    const post = await send('GET', `/api/v1/content/post/${postId}`);
+    expect(post.status, JSON.stringify(post.json)).toBe(200);
+    expect(post.etag).toBeTruthy();
+    expect((await send('GET', `/api/v1/content/post/${postId}`, undefined, admin, { 'If-None-Match': post.etag! })).status).toBe(304);
+    expect((await send('GET', `/api/v1/content/post/${postId}`, undefined, admin, { 'If-None-Match': '"stale"' })).status).toBe(200);
   });
 
   it('batch writes report per-item results, cap at 100 and check permission per operation', async () => {

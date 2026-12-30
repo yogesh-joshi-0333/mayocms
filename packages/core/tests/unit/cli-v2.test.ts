@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -136,6 +136,29 @@ describe('CLI v2 (#37)', () => {
     // themes:* flags are checked too: --out needs a value, --astro takes none.
     await expect(runCli(['themes:pack', 'some-dir', '--out'])).rejects.toMatchObject({ exitCode: 2 });
     await expect(runCli(['themes:new', 'some-theme', '--astro=true'])).rejects.toMatchObject({ exitCode: 2 });
+  });
+
+  it('routes:list lists core and developer routes, text and --json (tasks 147/148)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-cli-routes-'));
+    try {
+      mkdirSync(join(dir, 'controllers'), { recursive: true });
+      writeFileSync(join(dir, 'controllers', 'HelloController.mjs'), 'export default { index: () => "hi" };\n');
+      writeFileSync(
+        join(dir, 'routes.mjs'),
+        'export default [{ method: "GET", path: "/hello", controller: "HelloController.index", name: "hello" }];\n'
+      );
+      const opts = { baseDir: dir, dbPath: join(dir, 'data', 'mayo.db') };
+      const text = await runCli(['routes:list'], opts);
+      expect(text).toContain('ALL /api/* (core)');
+      expect(text).toContain('GET /hello (developer) hello');
+      const report = JSON.parse(await runCli(['routes:list', '--json'], opts));
+      expect(report.items).toContainEqual(expect.objectContaining({ source: 'developer', method: 'GET', path: '/hello', name: 'hello' }));
+      expect(report.items).toContainEqual(expect.objectContaining({ source: 'core', path: '/healthz' }));
+      expect(Array.isArray(report.conflicts)).toBe(true);
+      await expect(runCli(['routes:list', '--bogus'], opts)).rejects.toMatchObject({ exitCode: 2 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('db:status --json reports pending migrations and sets exit code 1', async () => {

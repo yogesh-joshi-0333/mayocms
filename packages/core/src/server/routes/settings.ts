@@ -23,6 +23,7 @@ import { siteSettings } from '../db/schema.js';
 import { optionalAuth, requirePermission, requireSuperAdminOrPermission } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { sendError, sendOk } from '../http/respond.js';
+import { answerNotModified } from '../http/etag.js';
 import { ToolError } from '../services/ai/tool-registry.js';
 import { listServerSettings, saveServerSettings, testServerSettings } from '../services/system/server-settings.js';
 import { exportSettings, importSettings, listSettingsHistory, previewSettingsImport, resetSettings, revertSettings } from '../services/system/settings-transfer.js';
@@ -68,35 +69,37 @@ export function settingsRouter(): Router {
 
     const map = await readSettingsMap(!canManage);
 
+    const data = {
+      siteTitle: map.site_title ?? 'mayo',
+      siteTagline: map.site_tagline ?? '',
+      brandName: map.brand_name ?? map.site_title ?? 'mayo',
+      primaryColor: map.primary_color ?? '#2563eb',
+      logoUrl: map.logo_url ?? '',
+      faviconUrl: map.favicon_url ?? '',
+      footerText: map.footer_text ?? '',
+      helpUrl: map.help_url ?? '',
+      fontFamily: isFontFamilyKey(map.font_family) ? map.font_family : 'system',
+      adminColor: map.admin_color ?? '#111113',
+      postsPerPage: Number.parseInt(map.posts_per_page ?? '10', 10) || 10,
+      blogPublic: (map.blog_public ?? 'true') === 'true',
+      registrationOpen: (map.registration_open ?? 'false') === 'true',
+      commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
+      commentModeration: (map.comment_moderation ?? 'true') === 'true',
+      revisionsPerPost: parseRevisionsPerPost(map.revisions_per_post),
+      aiCrawlersAllowed: (map.ai_crawlers_allowed ?? 'true') === 'true',
+      formSubmissionRetentionDays: Math.max(0, Number.parseInt(map.form_submission_retention_days ?? '0', 10) || 0),
+      trashRetentionDays: parseTrashRetentionDays(map.trash_retention_days),
+      embedsClickToLoad: parseEmbedsClickToLoad(map.embeds_click_to_load),
+      webhookAutoDisableAfter: parseWebhookAutoDisableAfter(map.webhook_auto_disable_after),
+      aiMonthlyBudgetTokens: parseAiMonthlyBudgetTokens(map.ai_monthly_budget_tokens),
+      requireAltText: (map.require_alt_text ?? 'false') === 'true',
+      timezone: map.timezone ?? 'UTC',
+      dateFormat: map.date_format ?? 'YYYY-MM-DD',
+    };
+    if (answerNotModified(req, res, data)) return;
     res.status(200).json({
       success: true,
-      data: {
-        siteTitle: map.site_title ?? 'mayo',
-        siteTagline: map.site_tagline ?? '',
-        brandName: map.brand_name ?? map.site_title ?? 'mayo',
-        primaryColor: map.primary_color ?? '#2563eb',
-        logoUrl: map.logo_url ?? '',
-        faviconUrl: map.favicon_url ?? '',
-        footerText: map.footer_text ?? '',
-        helpUrl: map.help_url ?? '',
-        fontFamily: isFontFamilyKey(map.font_family) ? map.font_family : 'system',
-        adminColor: map.admin_color ?? '#111113',
-        postsPerPage: Number.parseInt(map.posts_per_page ?? '10', 10) || 10,
-        blogPublic: (map.blog_public ?? 'true') === 'true',
-        registrationOpen: (map.registration_open ?? 'false') === 'true',
-        commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
-        commentModeration: (map.comment_moderation ?? 'true') === 'true',
-        revisionsPerPost: parseRevisionsPerPost(map.revisions_per_post),
-        aiCrawlersAllowed: (map.ai_crawlers_allowed ?? 'true') === 'true',
-        formSubmissionRetentionDays: Math.max(0, Number.parseInt(map.form_submission_retention_days ?? '0', 10) || 0),
-        trashRetentionDays: parseTrashRetentionDays(map.trash_retention_days),
-        embedsClickToLoad: parseEmbedsClickToLoad(map.embeds_click_to_load),
-        webhookAutoDisableAfter: parseWebhookAutoDisableAfter(map.webhook_auto_disable_after),
-        aiMonthlyBudgetTokens: parseAiMonthlyBudgetTokens(map.ai_monthly_budget_tokens),
-        requireAltText: (map.require_alt_text ?? 'false') === 'true',
-        timezone: map.timezone ?? 'UTC',
-        dateFormat: map.date_format ?? 'YYYY-MM-DD',
-      },
+      data,
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
