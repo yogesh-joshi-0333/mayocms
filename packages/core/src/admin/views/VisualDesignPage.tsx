@@ -239,7 +239,7 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
 
   if (!value || siteStyles === null) {
     return (
-      <div className="min-h-screen flex items-center justify-center gap-2 text-sm text-slate-400" role={status?.kind === 'error' ? 'alert' : undefined}>
+      <div className="min-h-dvh flex items-center justify-center gap-2 text-sm text-slate-400" role={status?.kind === 'error' ? 'alert' : undefined}>
         {status?.kind === 'error' ? <span className="text-red-400">{status.text}</span> : <><Loader2 className="w-4 h-4 animate-spin" /> Loading the visual editor…</>}
       </div>
     );

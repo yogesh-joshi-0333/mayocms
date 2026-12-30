@@ -139,12 +139,12 @@ function clampOffset(offset?: number): number {
 /** ThemePost objects created by toThemePost, whose html is already sanitised. */
 const mayoBuiltPosts = new WeakSet<ThemePost>();
 
-function blocksToThemeHtml(blocks: TipTapNode[]): string {
+function blocksToThemeHtml(blocks: TipTapNode[], embedsClickToLoad = true): string {
   if (!Array.isArray(blocks)) return '';
   const parts: string[] = [];
   let run: TipTapNode[] = [];
   const flush = () => {
-    if (run.length) parts.push(sanitizePluginHtml(blocksToHtml(run)));
+    if (run.length) parts.push(sanitizePluginHtml(blocksToHtml(run, { embedsClickToLoad })));
     run = [];
   };
   for (const b of blocks) {
@@ -155,7 +155,7 @@ function blocksToThemeHtml(blocks: TipTapNode[]): string {
     }
     // Images, galleries, buttons, columns...: built by the renderer from escaped text and checked URLs,
     // so they skip the strict text allowlist (which has no <img>) like designs skip it.
-    const layout = b ? renderLayoutBlockHtml(b) : null;
+    const layout = b ? renderLayoutBlockHtml(b, { embedsClickToLoad }) : null;
     if (layout !== null) {
       flush();
       parts.push(layout);
@@ -176,7 +176,7 @@ async function toThemePost(source: PublicPostDTO, isMember: boolean, withLayout 
   const html =
     typeof filtered === 'string'
       ? sanitizePluginHtml(filtered)
-      : blocksToThemeHtml((Array.isArray(filtered) ? filtered : dto.contentBlocks) as TipTapNode[]);
+      : blocksToThemeHtml((Array.isArray(filtered) ? filtered : dto.contentBlocks) as TipTapNode[], dto.embedsClickToLoad !== false);
 
   // Single-post requests: the visual layout replaces the post's article area.
   let finalHtml = html;
@@ -184,7 +184,7 @@ async function toThemePost(source: PublicPostDTO, isMember: boolean, withLayout 
   if (withLayout && !locked && typeof filtered !== 'string') {
     const layout = await resolveDesignLayout({ ...dto, contentBlocks: (Array.isArray(filtered) ? filtered : dto.contentBlocks) as Array<Record<string, unknown>> });
     if (layout) {
-      finalHtml = `${layout.before}${layout.hasContentSlot ? blocksToThemeHtml((await withFormsRendered(layout.contentBlocks)) as TipTapNode[]) : ''}${layout.after}`;
+      finalHtml = `${layout.before}${layout.hasContentSlot ? blocksToThemeHtml((await withFormsRendered(layout.contentBlocks)) as TipTapNode[], dto.embedsClickToLoad !== false) : ''}${layout.after}`;
       designLayout = true;
     }
   }
@@ -499,6 +499,8 @@ export { sanitizePluginHtml as sanitizeHtml };
 export { renderPluginForm };
 /** Cleaned HTML + scoped CSS of a visual-editor `design` block, for themes that render blocks themselves. */
 export { renderDesignBlock };
+/** The HTML of an `embed` block (click-to-load placeholder or sandboxed iframe), for themes that render blocks themselves. */
+export { renderEmbedHtml as renderEmbedBlock } from './services/content/embeds.js';
 
 /**
  * Sanitised HTML that plugins with `site:render` add to a slot ('head', 'body:start', 'body:end',

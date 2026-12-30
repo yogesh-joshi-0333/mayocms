@@ -2,6 +2,7 @@ import { renderDesignBlock, type DesignBlockAttrs } from './design-sanitizer.js'
 import { sanitizePluginHtml } from './html-sanitizer.js';
 import { renderPluginForm } from '../plugins/plugin-forms.js';
 import { mediaSrcset } from '../../../shared/media-srcset.js';
+import { renderEmbedHtml } from './embeds.js';
 
 export interface TipTapNode {
   type?: string;
@@ -180,7 +181,8 @@ function safeUrl(raw: unknown): string | null {
 function renderImageHtml(attrs: Record<string, unknown> | undefined): string {
   const src = safeUrl(attrs?.src);
   if (!src) return '';
-  const alt = typeof attrs?.alt === 'string' ? attrs.alt : '';
+  // A decorative image is skipped by screen readers: empty alt, no caption, whatever alt was stored.
+  const alt = attrs?.decorative === true ? '' : typeof attrs?.alt === 'string' ? attrs.alt : '';
   const responsive = mediaSrcset(src);
   const srcset = responsive ? ` srcset="${escapeHtml(responsive.srcset)}" sizes="${escapeHtml(responsive.sizes)}"` : '';
   const caption = alt ? `<figcaption>${escapeHtml(alt)}</figcaption>` : '';
@@ -188,12 +190,14 @@ function renderImageHtml(attrs: Record<string, unknown> | undefined): string {
 }
 
 function renderGalleryHtml(attrs: Record<string, unknown> | undefined): string {
-  const images = Array.isArray(attrs?.images) ? (attrs.images as Array<{ url?: unknown; alt?: unknown }>) : [];
+  const images = Array.isArray(attrs?.images)
+    ? (attrs.images as Array<{ url?: unknown; alt?: unknown; decorative?: unknown }>)
+    : [];
   const items = images
     .map((img) => {
       const src = safeUrl(img?.url);
       if (!src) return '';
-      const alt = typeof img.alt === 'string' ? img.alt : '';
+      const alt = img.decorative === true ? '' : typeof img.alt === 'string' ? img.alt : '';
       return `<figure><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" /></figure>`;
     })
     .join('');
@@ -218,11 +222,16 @@ export function serverRenderedBlock(html: string): TipTapNode {
   return node;
 }
 
-export function renderLayoutBlockHtml(b: TipTapNode): string | null {
-  return renderLayoutBlockAt(b, 0);
+export interface BlocksToHtmlOptions {
+  /** Embeds load only after a click (owner default ON; global setting + per-post override resolved by the caller). */
+  embedsClickToLoad?: boolean;
 }
 
-function renderLayoutBlockAt(b: TipTapNode, depth: number): string | null {
+export function renderLayoutBlockHtml(b: TipTapNode, options: BlocksToHtmlOptions = {}): string | null {
+  return renderLayoutBlockAt(b, 0, options);
+}
+
+function renderLayoutBlockAt(b: TipTapNode, depth: number, options: BlocksToHtmlOptions = {}): string | null {
   if (depth > MAX_RENDER_DEPTH) return '';
   const done = b && typeof b === 'object' ? serverRendered.get(b) : undefined;
   if (done !== undefined) return done;
@@ -262,23 +271,25 @@ function renderLayoutBlockAt(b: TipTapNode, depth: number): string | null {
       return `<pre><code>${escapeHtml(extractPlainText(b))}</code></pre>`;
     case 'horizontalRule':
       return '<hr />';
+    case 'embed':
+      return renderEmbedHtml(attrs, options.embedsClickToLoad !== false);
     default:
       return null;
   }
 }
 
 /** Renders a post's TipTap blocks (JSON string or parsed array) to safe HTML. Text is always escaped. */
-export function blocksToHtml(contentBlocks: string | TipTapNode[]): string {
+export function blocksToHtml(contentBlocks: string | TipTapNode[], options: BlocksToHtmlOptions = {}): string {
   try {
     const blocks = (typeof contentBlocks === 'string' ? JSON.parse(contentBlocks) : contentBlocks) as TipTapNode[];
     if (!Array.isArray(blocks)) return '';
-    return blocksToHtmlAt(blocks, 0);
+    return blocksToHtmlAt(blocks, 0, options);
   } catch {
     return '';
   }
 }
 
-function blocksToHtmlAt(blocks: TipTapNode[], depth: number): string {
+function blocksToHtmlAt(blocks: TipTapNode[], depth: number, options: BlocksToHtmlOptions = {}): string {
   if (depth > MAX_RENDER_DEPTH) return '';
   try {
     return blocks
@@ -294,7 +305,7 @@ function blocksToHtmlAt(blocks: TipTapNode[], depth: number): string {
           return `<blockquote>${renderInlineAt(b.content, depth + 1)}</blockquote>`;
         }
         if (b.type === 'table') return renderTableAt(b, depth + 1);
-        const layout = renderLayoutBlockAt(b, depth + 1);
+        const layout = renderLayoutBlockAt(b, depth + 1, options);
         if (layout !== null) return layout;
         if (b.type === 'design') return renderDesignBlock(b.attrs as DesignBlockAttrs);
         if (b.type === 'pluginForm') return renderPluginForm(b.attrs);

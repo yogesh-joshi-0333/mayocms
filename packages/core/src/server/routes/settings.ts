@@ -7,6 +7,9 @@
 
 import { parseRevisionsPerPost } from '../services/content/revision-service.js';
 import { parseTrashRetentionDays } from '../services/content/scheduler.js';
+import { parseEmbedsClickToLoad } from '../services/content/embeds.js';
+import { parseWebhookAutoDisableAfter } from '../services/webhooks/webhook-service.js';
+import { parseAiMonthlyBudgetTokens } from '../services/ai/ai-budget.js';
 import { resetIndexingCache } from '../services/content/search-visibility.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { recordAudit } from '../services/audit/audit-log-service.js';
@@ -20,6 +23,7 @@ import { siteSettings } from '../db/schema.js';
 import { optionalAuth, requirePermission, requireSuperAdminOrPermission } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { sendError, sendOk } from '../http/respond.js';
+import { answerNotModified } from '../http/etag.js';
 import { ToolError } from '../services/ai/tool-registry.js';
 import { listServerSettings, saveServerSettings, testServerSettings } from '../services/system/server-settings.js';
 import { exportSettings, importSettings, listSettingsHistory, previewSettingsImport, resetSettings, revertSettings } from '../services/system/settings-transfer.js';
@@ -65,31 +69,37 @@ export function settingsRouter(): Router {
 
     const map = await readSettingsMap(!canManage);
 
+    const data = {
+      siteTitle: map.site_title ?? 'mayo',
+      siteTagline: map.site_tagline ?? '',
+      brandName: map.brand_name ?? map.site_title ?? 'mayo',
+      primaryColor: map.primary_color ?? '#2563eb',
+      logoUrl: map.logo_url ?? '',
+      faviconUrl: map.favicon_url ?? '',
+      footerText: map.footer_text ?? '',
+      helpUrl: map.help_url ?? '',
+      fontFamily: isFontFamilyKey(map.font_family) ? map.font_family : 'system',
+      adminColor: map.admin_color ?? '#111113',
+      postsPerPage: Number.parseInt(map.posts_per_page ?? '10', 10) || 10,
+      blogPublic: (map.blog_public ?? 'true') === 'true',
+      registrationOpen: (map.registration_open ?? 'false') === 'true',
+      commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
+      commentModeration: (map.comment_moderation ?? 'true') === 'true',
+      revisionsPerPost: parseRevisionsPerPost(map.revisions_per_post),
+      aiCrawlersAllowed: (map.ai_crawlers_allowed ?? 'true') === 'true',
+      formSubmissionRetentionDays: Math.max(0, Number.parseInt(map.form_submission_retention_days ?? '0', 10) || 0),
+      trashRetentionDays: parseTrashRetentionDays(map.trash_retention_days),
+      embedsClickToLoad: parseEmbedsClickToLoad(map.embeds_click_to_load),
+      webhookAutoDisableAfter: parseWebhookAutoDisableAfter(map.webhook_auto_disable_after),
+      aiMonthlyBudgetTokens: parseAiMonthlyBudgetTokens(map.ai_monthly_budget_tokens),
+      requireAltText: (map.require_alt_text ?? 'false') === 'true',
+      timezone: map.timezone ?? 'UTC',
+      dateFormat: map.date_format ?? 'YYYY-MM-DD',
+    };
+    if (answerNotModified(req, res, data)) return;
     res.status(200).json({
       success: true,
-      data: {
-        siteTitle: map.site_title ?? 'mayo',
-        siteTagline: map.site_tagline ?? '',
-        brandName: map.brand_name ?? map.site_title ?? 'mayo',
-        primaryColor: map.primary_color ?? '#2563eb',
-        logoUrl: map.logo_url ?? '',
-        faviconUrl: map.favicon_url ?? '',
-        footerText: map.footer_text ?? '',
-        helpUrl: map.help_url ?? '',
-        fontFamily: isFontFamilyKey(map.font_family) ? map.font_family : 'system',
-        adminColor: map.admin_color ?? '#111113',
-        postsPerPage: Number.parseInt(map.posts_per_page ?? '10', 10) || 10,
-        blogPublic: (map.blog_public ?? 'true') === 'true',
-        registrationOpen: (map.registration_open ?? 'false') === 'true',
-        commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
-        commentModeration: (map.comment_moderation ?? 'true') === 'true',
-        revisionsPerPost: parseRevisionsPerPost(map.revisions_per_post),
-        aiCrawlersAllowed: (map.ai_crawlers_allowed ?? 'true') === 'true',
-        formSubmissionRetentionDays: Math.max(0, Number.parseInt(map.form_submission_retention_days ?? '0', 10) || 0),
-        trashRetentionDays: parseTrashRetentionDays(map.trash_retention_days),
-        timezone: map.timezone ?? 'UTC',
-        dateFormat: map.date_format ?? 'YYYY-MM-DD',
-      },
+      data,
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
@@ -157,6 +167,11 @@ export function settingsRouter(): Router {
     if (data.aiCrawlersAllowed !== undefined) pairs.push(['ai_crawlers_allowed', String(data.aiCrawlersAllowed), false]);
     if (data.formSubmissionRetentionDays !== undefined) pairs.push(['form_submission_retention_days', String(data.formSubmissionRetentionDays), false]);
     if (data.trashRetentionDays !== undefined) pairs.push(['trash_retention_days', String(data.trashRetentionDays), false]);
+    if (data.embedsClickToLoad !== undefined) pairs.push(['embeds_click_to_load', String(data.embedsClickToLoad), true]);
+    if (data.webhookAutoDisableAfter !== undefined) pairs.push(['webhook_auto_disable_after', String(data.webhookAutoDisableAfter), false]);
+    if (data.aiMonthlyBudgetTokens !== undefined) pairs.push(['ai_monthly_budget_tokens', String(data.aiMonthlyBudgetTokens), false]);
+    // Public so every editor (not only settings managers) sees whether publishing will be blocked.
+    if (data.requireAltText !== undefined) pairs.push(['require_alt_text', String(data.requireAltText), true]);
     if (data.timezone !== undefined) pairs.push(['timezone', data.timezone, true]);
     if (data.dateFormat !== undefined) pairs.push(['date_format', data.dateFormat, true]);
 

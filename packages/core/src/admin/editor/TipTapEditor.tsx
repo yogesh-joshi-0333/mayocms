@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { formDialog, promptDialog } from '../components/Dialog';
-import { getSchema, useEditor, useEditorState, EditorContent } from '@tiptap/react';
+import { getSchema, useEditor, useEditorState, EditorContent, type Editor } from '@tiptap/react';
+import { Selection } from '@tiptap/pm/state';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import ImageExtension from '@tiptap/extension-image';
@@ -32,14 +33,19 @@ import {
   Quote,
   Images,
   ClipboardList,
+  ListTree,
   Plug,
+  Plus,
 } from 'lucide-react';
+import { blockOutline, findHeadingSkips, insertedImageAlt, type InserterItem } from './editor-a11y';
+import { InserterPanel, ListViewPanel } from './EditorPanels';
 import { buildShortcode, type PluginBlockItem } from './plugin-blocks';
 import {
   ButtonBlock,
   CalloutBlock,
   ColumnsBlock,
   DesignBlock,
+  EmbedBlock,
   FormEmbedBlock,
   GalleryBlock,
   HeroBlock,
@@ -55,10 +61,34 @@ interface TipTapEditorProps {
   onChange: (blocks: Array<Record<string, unknown>>) => void;
 }
 
-export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditorProps) {
+/** Lets the surrounding screen jump to a block (for example from the missing-description list). */
+export interface TipTapEditorHandle {
+  jumpToBlock: (index: number) => void;
+}
+
+// An image can be marked decorative: it then renders alt="" and needs no description.
+const ImageBlock = ImageExtension.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      decorative: { default: false, rendered: false },
+    };
+  },
+});
+
+export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(function TipTapEditor(
+  { initialBlocks, settings, onChange },
+  ref,
+) {
   const [mediaModalMode, setMediaModalMode] = useState<'image' | 'gallery' | null>(null);
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
+  const [inserterOpen, setInserterOpen] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
+  const [docBlocks, setDocBlocks] = useState<Array<Record<string, unknown>>>(initialBlocks);
+  const editorRef = useRef<Editor | null>(null);
+  const announce = (message: string) => setAnnouncement(message);
   const tableToolsRef = useRef<HTMLDivElement>(null);
   const askLinkRef = useRef<() => void>(() => {});
   // Blocks from active plugins (each inserts one of the plugin's shortcodes).
@@ -77,25 +107,32 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
   }, []);
 
   const slashItems = [
-    { id: 'heading', label: 'Heading' },
-    { id: 'list', label: 'Bullet List' },
-    { id: 'quote', label: 'Quote' },
-    { id: 'image', label: 'Image' },
-    { id: 'hero', label: 'Hero' },
-    { id: 'callout', label: 'Callout' },
-    { id: 'gallery', label: 'Gallery' },
-    { id: 'form', label: 'Form' },
-    { id: 'columns', label: 'Columns (2 or 3)' },
-    { id: 'button', label: 'Button' },
-    { id: 'table', label: 'Table' },
+    { id: 'heading', label: 'Heading', category: 'Text', keywords: 'title h2 subtitle' },
+    { id: 'list', label: 'Bullet List', category: 'Text', keywords: 'bullets points' },
+    { id: 'quote', label: 'Quote', category: 'Text', keywords: 'blockquote citation' },
+    { id: 'image', label: 'Image', category: 'Media', keywords: 'photo picture upload' },
+    { id: 'gallery', label: 'Gallery', category: 'Media', keywords: 'photos pictures grid album' },
+    { id: 'hero', label: 'Hero', category: 'Layout', keywords: 'banner headline cover' },
+    { id: 'columns', label: 'Columns (2 or 3)', category: 'Layout', keywords: 'grid side by side' },
+    { id: 'button', label: 'Button', category: 'Layout', keywords: 'link call to action cta' },
+    { id: 'callout', label: 'Callout', category: 'Layout', keywords: 'note warning box' },
+    { id: 'table', label: 'Table', category: 'Layout', keywords: 'rows columns grid data' },
+    { id: 'embed', label: 'Embed (video / map)', category: 'Interactive', keywords: 'video map youtube vimeo' },
+    { id: 'form', label: 'Form', category: 'Interactive', keywords: 'contact signup fields' },
   ] as const;
+  const inserterItems: InserterItem[] = [
+    ...slashItems,
+    ...(pluginBlocks.length > 0
+      ? [{ id: 'plugin', label: 'Plugin block', category: 'Interactive', keywords: 'extension add-on' }]
+      : []),
+  ];
 
   const extensions = useMemo(
     () => [
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
       }),
-      ImageExtension.configure({
+      ImageBlock.configure({
         HTMLAttributes: { class: 'rounded max-w-full my-3' },
       }),
       Placeholder.configure({
@@ -105,6 +142,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
       CalloutBlock,
       GalleryBlock,
       FormEmbedBlock,
+      EmbedBlock,
       ColumnsBlock,
       ButtonBlock,
       DesignBlock,
@@ -196,12 +234,58 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
       const nodes = Array.isArray(json.content)
         ? (json.content as Array<Record<string, unknown>>)
         : [];
-      onChange(restoreBlocks(nodes));
+      const restored = restoreBlocks(nodes);
+      setDocBlocks(restored);
+      onChange(restored);
     },
   });
 
   // Re-render when the cursor enters or leaves a table, so the table tools show only there.
   const inTable = useEditorState({ editor, selector: ({ editor: e }) => e?.isActive('table') ?? false });
+  editorRef.current = editor;
+
+  const topLevelPositions = (instance: Editor) => {
+    const positions: Array<{ offset: number; size: number }> = [];
+    instance.state.doc.forEach((node, offset) => positions.push({ offset, size: node.nodeSize }));
+    return positions;
+  };
+
+  const jumpToBlock = (index: number) => {
+    const instance = editorRef.current;
+    if (!instance) return;
+    const positions = topLevelPositions(instance);
+    const target = positions[index];
+    if (!target) return;
+    const pos = Math.min(target.offset + 1, instance.state.doc.content.size);
+    const tr = instance.state.tr.setSelection(Selection.near(instance.state.doc.resolve(pos)));
+    instance.view.dispatch(tr);
+    instance.commands.focus();
+    const dom = instance.view.domAtPos(target.offset).node;
+    const element = dom instanceof HTMLElement ? dom : dom.parentElement;
+    element?.scrollIntoView({ block: 'center' });
+    announce(`Block ${index + 1} of ${positions.length}.`);
+  };
+
+  useImperativeHandle(ref, () => ({ jumpToBlock }));
+
+  /** Moves a top-level block (List View drag and Move up/down share this). */
+  const moveTopLevelBlock = (from: number, to: number) => {
+    const instance = editorRef.current;
+    if (!instance || from === to) return;
+    const positions = topLevelPositions(instance);
+    if (!positions[from] || !positions[to]) return;
+    const node = instance.state.doc.child(from);
+    const tr = instance.state.tr;
+    tr.delete(positions[from].offset, positions[from].offset + node.nodeSize);
+    const insertPos =
+      to > from
+        ? positions[to].offset + positions[to].size - node.nodeSize
+        : positions[to].offset;
+    tr.insert(insertPos, node);
+    tr.setSelection(Selection.near(tr.doc.resolve(Math.min(insertPos + 1, tr.doc.content.size))));
+    instance.view.dispatch(tr);
+    announce(`Block moved to position ${to + 1} of ${positions.length}.`);
+  };
 
   if (!editor) {
     return null;
@@ -296,7 +380,14 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     const { from } = editor.state.selection;
     editor.chain().focus().deleteRange({ from: Math.max(1, from - 1), to: from }).run();
     setSlashOpen(false);
+    runInsert(id);
+  }
 
+  /** Inserts a block by id; shared by the slash menu and the inserter panel. */
+  function runInsert(id: string) {
+    if (!editor) return;
+    const item = inserterItems.find((i) => i.id === id);
+    if (item) announce(`${item.label} block: choose where it goes, then keep writing.`);
     if (id === 'heading') editor.chain().focus().toggleHeading({ level: 2 }).run();
     else if (id === 'list') editor.chain().focus().toggleBulletList().run();
     else if (id === 'quote') editor.chain().focus().toggleBlockquote().run();
@@ -308,6 +399,8 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     else if (id === 'button') void handleInsertButton();
     else if (id === 'table') handleInsertTable();
     else if (id === 'form') void handleInsertForm();
+    else if (id === 'embed') void handleInsertEmbed();
+    else if (id === 'plugin') void handleInsertPluginBlock();
   }
 
   /** Pick one of the site's forms (Forms screen) to insert as a form block. */
@@ -328,6 +421,20 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     });
     const formSlug = answer?.slug?.trim();
     if (formSlug) editor.chain().focus().insertContent({ type: 'form', attrs: { formSlug } }).run();
+  };
+
+  const handleInsertEmbed = async () => {
+    const answer = await formDialog({
+      title: 'Insert embed',
+      message: 'Paste a YouTube, Vimeo, Google Maps or OpenStreetMap link. Visitors see a placeholder and the embed loads only after a click (Settings → Privacy can change this).',
+      fields: [
+        { name: 'url', label: 'Embed link', placeholder: 'https://www.youtube.com/watch?v=…', required: true },
+        { name: 'title', label: 'Title (what it shows)', placeholder: 'Video: …' },
+      ],
+      confirmText: 'Insert',
+    });
+    const url = answer?.url?.trim();
+    if (url) editor.chain().focus().insertContent({ type: 'embed', attrs: { url, title: answer?.title?.trim() ?? '' } }).run();
   };
 
   const handleInsertHero = async () => {
@@ -364,25 +471,62 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
       .run();
   };
 
-  const handleMediaSelect = (asset: MediaAsset) => {
+  const handleMediaSelect = async (asset: MediaAsset) => {
     const src = asset.variants.large ?? asset.url;
-    if (mediaModalMode === 'gallery') {
+    const mode = mediaModalMode;
+    setMediaModalMode(null);
+    // The file name is never a description. The author describes the image or marks it
+    // decorative; an image already marked decorative in the library skips the question.
+    const start = insertedImageAlt(asset);
+    let alt = start.alt;
+    let decorative = start.decorative;
+    if (start.needsChoice) {
+      const answer = await formDialog({
+        title: 'Describe this image',
+        message:
+          'A short description helps people using a screen reader. If the image is only there to look nice, mark it decorative instead.',
+        fields: [
+          {
+            name: 'choice',
+            label: 'This image is',
+            options: [
+              { value: 'describe', label: 'Described below' },
+              { value: 'decorative', label: 'Decorative (no description needed)' },
+            ],
+          },
+          {
+            name: 'alt',
+            label: 'Description (alt text)',
+            defaultValue: start.alt,
+            placeholder: 'e.g. A red door with a brass handle',
+          },
+        ],
+        confirmText: 'Insert image',
+      });
+      if (!answer) return;
+      decorative = answer.choice === 'decorative';
+      alt = decorative ? '' : (answer.alt ?? '').trim();
+    }
+    if (mode === 'gallery') {
       editor
         .chain()
         .focus()
-        .insertContent({
-          type: 'gallery',
-          attrs: {
-            images: [{ url: src, alt: asset.altText ?? asset.originalName }],
-          },
-        })
+        .insertContent({ type: 'gallery', attrs: { images: [{ url: src, alt, decorative }] } })
         .run();
+      announce(decorative ? 'Gallery inserted with a decorative image.' : 'Gallery inserted.');
     } else {
       editor
         .chain()
         .focus()
-        .setImage({ src, alt: asset.altText ?? asset.originalName })
+        .setImage({ src, alt, decorative } as { src: string; alt: string })
         .run();
+      announce(
+        decorative
+          ? 'Decorative image inserted.'
+          : alt
+            ? 'Image inserted with its description.'
+            : 'Image inserted with no description. You will be reminded before publishing.',
+      );
     }
   };
 
@@ -596,7 +740,58 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
             <Plug className="w-3.5 h-3.5" /> Plugin block
           </button>
         )}
+
+        <span className="w-px h-5 bg-slate-800 mx-1" />
+
+        <button
+          type="button"
+          onClick={() => setInserterOpen((open) => !open)}
+          aria-expanded={inserterOpen}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
+          title="Browse all blocks by category"
+        >
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add block
+        </button>
+        <button
+          type="button"
+          onClick={() => setListOpen((open) => !open)}
+          aria-expanded={listOpen}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
+          title="See every block in order and move them"
+        >
+          <ListTree className="w-3.5 h-3.5" aria-hidden="true" /> List view
+        </button>
       </div>
+
+      {inserterOpen && (
+        <InserterPanel
+          items={inserterItems}
+          onClose={() => setInserterOpen(false)}
+          onPick={(id) => {
+            setInserterOpen(false);
+            runInsert(id);
+          }}
+        />
+      )}
+      {listOpen && (
+        <ListViewPanel outline={blockOutline(docBlocks)} onJump={jumpToBlock} onMove={moveTopLevelBlock} />
+      )}
+      {findHeadingSkips(docBlocks).map((skip) => (
+        <div
+          key={skip.blockIndex}
+          role="status"
+          className="flex flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+        >
+          <span>{skip.message}</span>
+          <button type="button" onClick={() => jumpToBlock(skip.blockIndex)} className="underline font-medium">
+            Go to that heading
+          </button>
+        </div>
+      ))}
+      {/* Block operations are announced to screen readers without moving focus. */}
+      <p aria-live="polite" role="status" className="sr-only">
+        {announcement}
+      </p>
 
       {inTable && (
         <div
@@ -695,10 +890,9 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         open={mediaModalMode !== null}
         settings={settings}
         onClose={() => setMediaModalMode(null)}
-        onSelect={handleMediaSelect}
+        onSelect={(asset) => void handleMediaSelect(asset)}
       />
-
     </div>
   );
-}
+});
 

@@ -313,3 +313,8 @@ dialog.mv-drawer::backdrop { background: rgb(0 0 0 / 0.5); }
 :where(.mayo-form label:has(> input[type='checkbox'])) { display: flex; align-items: center; }
 :where(.mayo-form :is(input:not([type='checkbox'], [type='hidden']), select, textarea)) { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0.5rem 0.6rem; font: inherit; }
 :where(.mayo-form button) { cursor: pointer; min-height: 44px; padding: 0.6rem 1.2rem; }
+
+/* Click-to-load embeds (video/maps): placeholder until the visitor clicks. */
+.mayo-embed { margin: 1rem 0; }
+.mayo-embed iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: var(--mayo-radius, var(--radius, 8px)); }
+.mayo-embed-load { font: inherit; cursor: pointer; padding: 0.6rem 1rem; border-radius: var(--mayo-radius, var(--radius, 8px)); border: 1px solid color-mix(in srgb, currentColor 30%, transparent); background: color-mix(in srgb, currentColor 6%, transparent); color: inherit; }

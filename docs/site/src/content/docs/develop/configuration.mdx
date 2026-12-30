@@ -157,6 +157,19 @@ See [Payments](/docs/guides/payments/).
 | `MAYO_TELEMETRY` | | Anonymous statistics are off until an admin turns them on. `off` forces them off |
 | `MAYO_TELEMETRY_URL` | `https://mayo.devyogesh.com/api/telemetry` | Where they are sent |
 
+### Repository scripts
+
+These are read only by the `npm run` scripts in a clone of the repository, never by a running site.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `CI_POSTGRES_URL` | | `npm run ci:local` also runs the full suite on this PostgreSQL server |
+| `CI_MYSQL_URL` | | `npm run ci:local` also runs the full suite on this MySQL / MariaDB server |
+| `CI_E2E` | | `1` adds the Playwright browser tests to `npm run ci:local` |
+| `MAYO_PREMIUM_DIR` | | The theme source folder `npm run themes:pack` packs |
+| `MAYO_PACK_SKIP_DIST_CHECK` | | `1` lets `npm run themes:pack` run with a `packages/core/dist` older than the source |
+| `MAYO_SUPPORT_EMAIL` | | The contact address on the generated project pages. Empty leaves the legal pages out |
+
 :::danger
 Never commit `.env`. It holds secrets.
 :::

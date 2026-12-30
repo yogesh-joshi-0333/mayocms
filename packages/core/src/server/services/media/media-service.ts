@@ -20,6 +20,7 @@ import { assertFolderExists } from './media-folders.js';
 import { findMediaReferrers, findUsedMediaIds } from './media-usage.js';
 import { scanBuffer } from './av-scan.js';
 import { checkDeclaredUpload, findPdfActions, looksLikeSvg, pdfHasTrailingData } from './upload-validator.js';
+import { sanitizeSvg } from './svg-sanitizer.js';
 import { checkAudioFileName, checkDeclaredAudioType, sniffAudio, validateAudio } from './audio-validator.js';
 
 export type AllowedMimeType =
@@ -275,6 +276,57 @@ async function scanOrRefuse(buffer: Buffer): Promise<void> {
   }
 }
 
+/** Sanitized-only SVG (owner decision DP-H1): rebuilt from an allow-list, stored as .svg, no raster variants. */
+async function storeSvg(
+  db: MayoDB,
+  params: Parameters<typeof processAndStoreMedia>[1]
+): Promise<MediaAssetDTO> {
+  const mismatch = checkDeclaredUpload(params.originalName, params.declaredMime, 'image/svg+xml');
+  if (mismatch) throw new MediaError('UNSUPPORTED_MEDIA_TYPE', `Upload refused: ${mismatch}.`, 415);
+  const clean = sanitizeSvg(params.buffer);
+  if (!clean) {
+    throw new MediaError(
+      'INVALID_FILE_TYPE',
+      'This SVG could not be cleaned safely (it is damaged, too large, or carries document entities). Upload a simpler SVG, or a PNG, JPEG, WebP, GIF or AVIF picture instead.',
+      400
+    );
+  }
+  const bytes = Buffer.from(clean.svg, 'utf8');
+  await scanOrRefuse(bytes);
+  const limit = getEnvConfig().MAX_UPLOAD_SIZE_MB * 1024 * 1024;
+  if (bytes.length > limit) {
+    throw new MediaError('FILE_TOO_LARGE', `The file is larger than ${getEnvConfig().MAX_UPLOAD_SIZE_MB} MB.`, 413);
+  }
+  const now = new Date();
+  const relDir = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  const storage = params.storage ?? getStorageProvider(params.uploadsDir);
+  const id = randomUUID();
+  const nowIso = now.toISOString();
+  const fileName = `${relDir}/${id}.svg`;
+  await storage.putObject(fileName, bytes, 'image/svg+xml');
+  try {
+    await execRun(db.insert(mediaAssets).values({
+      id,
+      fileName,
+      originalName: params.originalName,
+      mimeType: 'image/svg+xml',
+      fileSize: bytes.length,
+      width: clean.width,
+      height: clean.height,
+      altText: params.altText ?? null,
+      variantsJson: JSON.stringify({ checksum: createHash('sha256').update(bytes).digest('hex') }),
+      uploadedBy: params.uploadedBy,
+      folderId: params.folderId ?? null,
+      createdAt: nowIso,
+    }));
+  } catch (err) {
+    await storage.deleteObject(fileName).catch(() => undefined);
+    throw err;
+  }
+  const row = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
+  return (await attachDuplicateOf(db, [toMediaDTO(row)]))[0]!;
+}
+
 export async function processAndStoreMedia(
   db: MayoDB,
   params: {
@@ -298,17 +350,13 @@ export async function processAndStoreMedia(
   if (!detectedMime && sniffAudio(params.buffer)) {
     return storeAudio(db, params);
   }
+  if (!detectedMime && looksLikeSvg(params.buffer)) {
+    return storeSvg(db, params);
+  }
   if (!detectedMime) {
-    if (looksLikeSvg(params.buffer)) {
-      throw new MediaError(
-        'INVALID_FILE_TYPE',
-        'SVG files are not accepted: an SVG can carry script. Upload a PNG, JPEG, WebP, GIF or AVIF picture instead.',
-        400
-      );
-    }
     throw new MediaError(
       'INVALID_FILE_TYPE',
-      'Unsupported or invalid file format. Allowed types: JPEG, PNG, WebP, GIF, AVIF, PDF, MP3, M4A.',
+      'Unsupported or invalid file format. Allowed types: JPEG, PNG, WebP, GIF, AVIF, SVG, PDF, MP3, M4A.',
       400
     );
   }

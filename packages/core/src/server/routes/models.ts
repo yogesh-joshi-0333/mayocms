@@ -6,7 +6,6 @@
  */
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { createHash } from 'node:crypto';
 import { getDatabase } from '../db/client.js';
 import { getEnvConfig } from '../config/env.js';
 import { optionalAuth } from '../middleware/auth.js';
@@ -28,20 +27,12 @@ import {
   type ModelDefinition,
 } from '../services/schema/model-service.js';
 import { API_VERSION } from '../http/api-version.js';
+import { setPaginationLinks } from '../http/respond.js';
 
 const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
 
-/** Strong ETag of a response body value (a record or a list page). */
-export const etagOf = (value: unknown): string => `"${createHash('sha256').update(JSON.stringify(value)).digest('hex')}"`;
-
-/** True when an If-Match / If-None-Match header value covers `etag` (`*` covers any existing record). */
-export function etagMatches(header: string | undefined, etag: string): boolean {
-  if (!header) return false;
-  return header.split(',').some((part) => {
-    const tag = part.trim().replace(/^W\//, '');
-    return tag === '*' || tag === etag;
-  });
-}
+export { etagMatches, etagOf } from '../http/etag.js';
+import { etagMatches, etagOf } from '../http/etag.js';
 
 const fieldsParam = (req: Request): string[] | undefined => {
   const raw = req.query.fields;
@@ -148,6 +139,7 @@ export function modelsRouter(): Router {
         items: result.items,
         pagination: { total: result.total, page: result.page, limit: result.limit, totalPages: Math.max(1, Math.ceil(result.total / result.limit)) },
       };
+      setPaginationLinks(req, res, data.pagination);
       const etag = etagOf(data);
       res.set('ETag', etag);
       if (etagMatches(req.header('if-none-match'), etag)) { res.status(304).end(); return; }
@@ -161,6 +153,21 @@ export function modelsRouter(): Router {
       const model = await authorize(req, res, 'read');
       if (!model) return;
       const fields = fieldsParam(req);
+      // Include depth is capped at one level (task 151): only `related`
+      // exists, and a deeper or unknown include is refused, not ignored.
+      if (req.query.include !== undefined && req.query.include !== 'related') {
+        res.status(422).json({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'include only accepts "related" (one level deep).',
+            details: [{ path: 'include', message: `Unknown include "${String(req.query.include).slice(0, 100)}". Use include=related, or leave it out.` }],
+            httpStatus: 422,
+          },
+          meta: meta(),
+        });
+        return;
+      }
       const withRelated = req.query.include === 'related';
       const record = await getRecord(getDatabase(), model.slug, String(req.params.id), {
         withRelated,

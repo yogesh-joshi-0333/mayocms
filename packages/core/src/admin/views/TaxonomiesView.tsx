@@ -193,7 +193,7 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
                 <tr>
                   <th className="px-5 py-3">Name</th>
                   <th className="px-5 py-3">Slug</th>
-                  <th className="px-5 py-3">Description</th>
+                  <th className="px-5 py-3 hidden sm:table-cell">Description</th>
                   <th className="px-5 py-3 text-right">Action</th>
                 </tr>
               </thead>
@@ -209,7 +209,7 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
                   <tr key={t.id} className="hover:bg-slate-800/30">
                     <td className="px-5 py-3 font-medium text-slate-100">{t.name}</td>
                     <td className="px-5 py-3 font-mono text-xs text-slate-400">{t.slug}</td>
-                    <td className="px-5 py-3 text-xs text-slate-400">{t.description || '—'}</td>
+                    <td className="px-5 py-3 text-xs text-slate-400 hidden sm:table-cell">{t.description || '—'}</td>
                     <td className="px-5 py-3 text-right">
                       <button
                         type="button"

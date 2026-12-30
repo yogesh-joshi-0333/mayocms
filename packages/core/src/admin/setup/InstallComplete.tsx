@@ -9,7 +9,7 @@ interface InstallCompleteProps {
 /** Last screen of the wizard. It says where to set the public address, which links and emails use. */
 export function InstallComplete({ redirectUrl, siteUrl }: InstallCompleteProps) {
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
+    <div className="min-h-dvh flex items-center justify-center p-4">
       <div className="max-w-md w-full rounded-3xl glass-strong border-emerald-500/30 p-8 text-center shadow-2xl">
         <CheckCircle2 className="w-14 h-14 text-emerald-400 mx-auto mb-4" />
         <h1 className="text-2xl font-bold text-slate-100">Installation Complete!</h1>

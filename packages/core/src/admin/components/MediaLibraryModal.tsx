@@ -392,7 +392,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
           ref={fileInputRef}
           type="file"
           multiple
-          accept="image/jpeg,image/png,image/webp,image/gif,image/avif,application/pdf,audio/mpeg,audio/mp4,.mp3,.m4a"
+          accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/svg+xml,.svg,application/pdf,audio/mpeg,audio/mp4,.mp3,.m4a"
           onChange={handleFileChange}
           className="hidden"
         />
@@ -483,6 +483,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
                     />
                     <button
                       type="button"
+                      aria-label={`Select ${asset.originalName}`}
                       onClick={() => {
                         setSelected(asset);
                         setAltDraft(asset.altText ?? '');
@@ -498,7 +499,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
                       {asset.mimeType.startsWith('image/') ? (
                         <img
                           src={thumbSrc}
-                          alt={asset.altText ?? asset.originalName}
+                          alt={asset.altText ?? ''}
                           className="w-full h-full object-cover"
                         />
                       ) : (
@@ -608,7 +609,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
                   >
                     <img
                       src={selected.variants.medium ?? selected.url}
-                      alt={selected.altText ?? selected.originalName}
+                      alt={selected.altText ?? ''}
                       className="w-full max-h-48 object-contain block"
                     />
                     <span
@@ -782,7 +783,7 @@ export function MediaLibraryModal({ open, settings, onClose, onSelect }: MediaLi
   // under the page's right column (U31).
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Media Library" className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="max-w-5xl w-full rounded-3xl glass-strong p-6 shadow-2xl my-8">
+      <div className="max-w-5xl w-full rounded-3xl glass-strong p-4 sm:p-6 shadow-2xl my-8">
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
           <h2 className="text-lg font-bold text-slate-100">Media Library</h2>
           <button

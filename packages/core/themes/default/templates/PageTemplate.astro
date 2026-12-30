@@ -31,7 +31,7 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
   {design ? (
     <div class="mayo-designed">
       <Fragment set:html={design.before} />
-      {design.hasContentSlot && <BlockRenderer blocks={design.contentBlocks} accentColor={settings.primaryColor} />}
+      {design.hasContentSlot && <BlockRenderer blocks={design.contentBlocks} accentColor={settings.primaryColor} embedsClickToLoad={page.embedsClickToLoad !== false} />}
       <Fragment set:html={design.after} />
     </div>
   ) : (
@@ -44,7 +44,7 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
     {isMembersLocked ? (
       <LockBox settings={settings} excerpt={page.excerpt} what="page" />
     ) : (
-      <BlockRenderer blocks={page.contentBlocks} accentColor={settings.primaryColor} />
+      <BlockRenderer blocks={page.contentBlocks} accentColor={settings.primaryColor} embedsClickToLoad={page.embedsClickToLoad !== false} />
     )}
     {afterContentHtml && <div class="mayo-slot-after-content"><Fragment set:html={afterContentHtml} /></div>}
 

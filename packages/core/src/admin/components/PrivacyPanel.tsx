@@ -6,6 +6,7 @@ import { confirmDialog } from './Dialog';
 interface PrivacySettings {
   aiCrawlersAllowed: boolean;
   formSubmissionRetentionDays: number;
+  embedsClickToLoad: boolean;
 }
 
 export function PrivacyPanelView({
@@ -37,6 +38,13 @@ export function PrivacyPanelView({
         </label>
         <p className="text-xs text-slate-400">
           Turning this off adds "stay out" rules to robots.txt. It is a request well-behaved crawlers obey, not a lock.
+        </p>
+        <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+          <input type="checkbox" name="embedsClickToLoad" defaultChecked={settings.embedsClickToLoad} />
+          Load embeds (videos, maps) only after a visitor clicks
+        </label>
+        <p className="text-xs text-slate-400">
+          On by default: no third-party request happens until the click. A single post or page can override this in its editor.
         </p>
         <div>
           <label htmlFor="privacy-retention-days" className="block text-sm font-medium text-slate-200 mb-1.5">
@@ -71,7 +79,7 @@ export function PrivacyPanelView({
 }
 
 export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?: string; isSuperAdmin?: boolean }) {
-  const [settings, setSettings] = useState<PrivacySettings>({ aiCrawlersAllowed: true, formSubmissionRetentionDays: 0 });
+  const [settings, setSettings] = useState<PrivacySettings>({ aiCrawlersAllowed: true, formSubmissionRetentionDays: 0, embedsClickToLoad: true });
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -84,6 +92,7 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
         setSettings({
           aiCrawlersAllowed: json.data.aiCrawlersAllowed ?? true,
           formSubmissionRetentionDays: json.data.formSubmissionRetentionDays ?? 0,
+          embedsClickToLoad: json.data.embedsClickToLoad ?? true,
         });
       }
     })();
@@ -147,6 +156,7 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
       onChange={(e) => {
         const t = e.target as HTMLInputElement;
         if (t.name === 'aiCrawlersAllowed') void patch({ aiCrawlersAllowed: t.checked });
+        if (t.name === 'embedsClickToLoad') void patch({ embedsClickToLoad: t.checked });
         if (t.name === 'formSubmissionRetentionDays') void patch({ formSubmissionRetentionDays: Math.max(0, Number(t.value) || 0) });
         if (t.name === 'privacyEmail') setEmail(t.value);
       }}

@@ -5,6 +5,8 @@ description: Every mayo command-line command.
 
 Run commands with `npm run cli -- <command>` from the repository, or `npx mayo <command>` in an installed site. `--help` lists them all.
 
+An unknown command or flag exits 2 and names the problem. Commands that replace data (`backup:restore`, `backup:bundle-restore`, `db:rollback`, `db:switch` (except `--dry-run`), `update`, `update:rollback`) ask in a terminal and need `--yes` without one (exit 4, nothing changed). Exit codes: 0 done, 1 failed, 2 usage mistake, 3 `doctor` failure, 4 confirmation needed.
+
 ## Server
 
 | Command | |
@@ -28,28 +30,28 @@ Run commands with `npm run cli -- <command>` from the repository, or `npx mayo <
 | Command | |
 |---|---|
 | `db:migrate` (or `migrate`) | Run Mayo's migrations, then your `migrations/*.sql` |
-| `db:status` | Show applied and pending migrations without changing the database |
-| `db:rollback` | Undo the newest database update, only if it ships a down file (a backup is taken first) |
-| `db:switch --to postgres\|mysql --url <url> [--force]` | Copy all data to PostgreSQL or MySQL and switch to it |
-| `db:switch --to sqlite [--path <file>] [--force]` | Copy all data to SQLite and switch to it |
+| `db:status [--json]` | Show applied and pending migrations without changing the database |
+| `db:rollback [--yes]` | Undo the newest database update, only if it ships a down file (a backup is taken first) |
+| `db:switch --to postgres\|mysql --url <url> [--force] [--dry-run] [--yes]` | Copy all data to PostgreSQL or MySQL and switch to it |
+| `db:switch --to sqlite [--path <file>] [--force] [--dry-run] [--yes]` | Copy all data to SQLite and switch to it |
 | `backup` (or `backup:create`) | Back up the whole database |
 | `backup:bundle <folder>` | Whole-site bundle: database backup plus `uploads`, `themes`, `plugins` and `config`, with a manifest of sizes and checksums. Set `MAYO_BACKUP_PASSPHRASE` (8+ characters) to lock every part |
 | `backup:bundle-check <folder>` | Check that a bundle is whole (nothing missing, cut or changed) |
-| `backup:bundle-restore <folder>` | Check the bundle, then put its files back and save its database backup for `backup:restore` |
+| `backup:bundle-restore <folder> [--yes]` | Check the bundle, then put its files back and save its database backup for `backup:restore` |
 | `doctor [--json]` | Check Node, writable folders, disk space, native modules, database and migrations. Exit code 3 when a check fails |
 | `--version` | Print the installed Mayo version |
-| `<command> --help` | Print the usage for one command without running it |
-| `backup:list` | List backups |
-| `backup:restore <fileName>` | Restore a backup (a safety backup is taken first) |
+| `help [<command>]`, `<command> --help` | Print the usage for one command without running it |
+| `backup:list [--json]` | List backups |
+| `backup:restore <fileName> [--yes]` | Restore a backup (a safety backup is taken first) |
 
 ## Updates
 
 | Command | |
 |---|---|
 | `update:check` | Look for a newer signed release |
-| `update` | Install the newer release (a backup is taken first) |
-| `update:status` | Show the installed version and update state |
-| `update:rollback <snapshot> [--files-only]` | Go back to an earlier version (and its database backup) |
+| `update [--yes]` | Install the newer release (a backup is taken first) |
+| `update:status [--json]` | Show the installed version and update state |
+| `update:rollback <snapshot> [--files-only] [--yes]` | Go back to an earlier version (and its database backup) |
 
 ## Generators
 
@@ -70,6 +72,7 @@ Generators never overwrite a file unless you pass `--force`.
 | `scaffold:theme <slug> [--astro]` (or `make:theme`) | A theme starter |
 | `scaffold:plugin <slug>` (or `make:plugin`) | A plugin starter |
 | `generate:types` | TypeScript types for post types and models |
+| `routes:list [--json]` | Every route in serving order (core, developer `routes.ts`, no-code), with shadowed routes flagged. Plugin pages are listed by `GET /api/v1/routes/table` on the running site |
 
 `make:model` also accepts `--plural <name>` for a post type, and `--label <name>` with `--table` or `--file`.
 
@@ -83,7 +86,7 @@ Generators never overwrite a file unless you pass `--force`.
 |---|---|
 | `theme:build <dir> [--out <file.zip>]` | Build an Astro theme into a prebuilt `astro-ssr` ZIP |
 | `theme:pack <dir> [--out <file.zip>]` | Check `theme.json`, then pack a theme folder into a ZIP you can upload in Admin → Themes; prints the ZIP's sha256 |
-| `themes:validate <dir>` | Check `theme.json` (manifest v2) and warn about a missing 404 template, a missing screenshot file or external resources |
+| `themes:validate <dir>` (or `theme:validate <dir>`) | Check `theme.json` (manifest v2) and warn about a missing 404 template, a missing screenshot file or external resources |
 | `themes:new <slug> [--astro]` | Same as `scaffold:theme` |
 | `themes:pack <dir> [--out <file.zip>]` | Same as `theme:pack` |
 

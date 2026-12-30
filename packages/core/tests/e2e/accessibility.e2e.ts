@@ -81,4 +81,20 @@ test.describe('admin', () => {
     await expect(page.locator('.ProseMirror table th')).toHaveCount(3);
     await expectAccessible(page, testInfo);
   });
+
+  test('post editor with the block inserter and list view open has no serious axe violations', async ({ page }, testInfo) => {
+    await page.goto('/admin/content/post/new');
+    await waitForAdmin(page);
+    await page.getByRole('textbox', { name: 'Content editor' }).click();
+    await page.keyboard.type('Hello world');
+    await page.getByRole('button', { name: 'Add block' }).click();
+    await expect(page.getByLabel('Add a block', { exact: false }).first()).toBeVisible();
+    await page.getByPlaceholder('Search blocks, e.g. photo').fill('photo');
+    await expect(page.getByRole('region', { name: 'Add a block' }).getByRole('button', { name: 'Image', exact: true })).toBeVisible();
+    await expectAccessible(page, testInfo);
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: 'List view' }).click();
+    await expect(page.getByRole('button', { name: /Go to block 1/ })).toBeVisible();
+    await expectAccessible(page, testInfo);
+  });
 });

@@ -49,6 +49,7 @@ For themes that build their own pages from stored blocks and Theme Builder layou
 | `getArchiveLayout(items, title)` | The Theme Builder archive layout with the posts filled in, or `null` |
 | `renderDesignBlock(attrs)` | HTML and scoped CSS of a visual-editor `design` block |
 | `renderPluginForm(attrs)` | HTML of a `pluginForm` block |
+| `renderEmbedBlock(attrs, clickToLoad)` | HTML of an `embed` block (YouTube, Vimeo, Google Maps, OpenStreetMap): a click-to-load placeholder when `clickToLoad` is true (the site default, overridable per post/page), else a sandboxed iframe. The placeholder needs `<script src="/__mayo/parts.js" defer></script>` on the page |
 | `expandShortcodes(blocks)` | The same blocks with shortcodes such as `[gallery]` turned into `rawHtml` blocks; call it when you draw the blocks yourself (async) |
 | `getFormForBlock(formSlug)` | A form from the form builder, or `null` |
 | `applyThemeFilter(name, value, context?)` | `value` after plugin filters `wp_head`, `wp_footer`, `the_title` or `the_content`, sanitised |

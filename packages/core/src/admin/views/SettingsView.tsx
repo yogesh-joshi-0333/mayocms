@@ -44,6 +44,9 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
     commentModeration: true,
     revisionsPerPost: 50,
     trashRetentionDays: 30,
+    webhookAutoDisableAfter: 10,
+    aiMonthlyBudgetTokens: 0,
+    requireAltText: false,
     timezone: 'UTC',
     dateFormat: 'YYYY-MM-DD',
     faviconUrl: '',
@@ -388,6 +391,21 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
               />
               Allow search engines to index this site
             </label>
+            <label className="flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.requireAltText ?? false}
+                onChange={(e) => setForm({ ...form, requireAltText: e.target.checked })}
+                className="mt-0.5"
+              />
+              <span>
+                Require a description for every image before publishing
+                <span className="block text-xs text-slate-400">
+                  Off: the editor warns about images with no description but still publishes. On: publishing is
+                  blocked until each image is described or marked decorative.
+                </span>
+              </span>
+            </label>
           </>
         )}
 
@@ -440,6 +458,31 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
               <option value={0}>Never delete</option>
             </select>
             <p className="mt-1 text-xs text-slate-400">Trashed content older than this is deleted for good by the daily purge.</p>
+            <label htmlFor="settings-webhook-auto-disable" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Turn a webhook off after failed deliveries
+            </label>
+            <select id="settings-webhook-auto-disable"
+              value={form.webhookAutoDisableAfter ?? 10}
+              onChange={(e) => setForm({ ...form, webhookAutoDisableAfter: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              <option value={5}>5 in a row</option>
+              <option value={10}>10 in a row</option>
+              <option value={20}>20 in a row</option>
+              <option value={0}>Never</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">When a receiver keeps failing, the webhook is turned off and admins get a notice.</p>
+            <label htmlFor="settings-ai-budget" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Monthly AI budget (tokens, 0 = no cap)
+            </label>
+            <input id="settings-ai-budget"
+              type="number"
+              min={0}
+              value={form.aiMonthlyBudgetTokens ?? 0}
+              onChange={(e) => setForm({ ...form, aiMonthlyBudgetTokens: Math.max(0, Number(e.target.value) || 0) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            />
+            <p className="mt-1 text-xs text-slate-400">Caps the built-in AI assistant per calendar month: it warns at 80% and stops at 100%.</p>
           </div>
         )}
 
@@ -450,7 +493,7 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
               Page links are <code className="font-mono text-slate-200">/&lt;slug&gt;</code>; posts and other content types use{' '}
               <code className="font-mono text-slate-200">/&lt;type&gt;/&lt;slug&gt;</code>.
             </p>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="settings-timezone" className="block text-sm font-medium text-slate-200 mb-1.5">Timezone</label>
                 <input id="settings-timezone"

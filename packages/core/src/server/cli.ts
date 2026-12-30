@@ -20,6 +20,7 @@ import { accessSync, constants as fsConstants, existsSync, mkdirSync, statfsSync
 import { isSupportedNode } from './services/shared/node-version.js';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { parsePort } from './listen.js';
 import {
   starterAstroThemeFiles,
@@ -84,6 +85,170 @@ export function parseFieldSpecs(spec: string, types: readonly string[] = FIELD_T
     }
     return { fieldKey: fieldKey!, fieldType: type as FieldSpec['fieldType'], isRequired: Boolean(required), ...(options?.length ? { options } : {}) };
   });
+}
+
+/** A CLI failure with its own exit code: 2 usage, 3 doctor failure, 4 confirmation needed. */
+export class CliError extends Error {
+  constructor(
+    public exitCode: number,
+    message: string
+  ) {
+    super(message);
+    this.name = 'CliError';
+  }
+}
+
+type FlagKind = 'boolean' | 'string';
+/**
+ * Every command and the flags it accepts (#37). Validation runs through node:util parseArgs
+ * before dispatch, so an unknown flag, a missing value or a value on a boolean flag is a
+ * usage error (exit 2) instead of being silently ignored. `destructive` commands replace
+ * data and need `--yes` (or a yes at the prompt in a terminal). `passthrough` commands
+ * hand their arguments to someone else (a plugin), so their flags are not Mayo's to check.
+ */
+export const CLI_COMMANDS: Record<string, { flags?: Record<string, FlagKind>; destructive?: boolean; passthrough?: boolean }> = {
+  start: { flags: { port: 'string' } },
+  dev: { flags: { port: 'string' } },
+  doctor: { flags: { json: 'boolean' } },
+  diagnostics: { flags: { json: 'boolean' } },
+  help: {},
+  migrate: {},
+  'db:migrate': {},
+  'db:status': { flags: { json: 'boolean' } },
+  'db:switch': { flags: { to: 'string', url: 'string', path: 'string', force: 'boolean', 'dry-run': 'boolean', yes: 'boolean' }, destructive: true },
+  'db:seed': { flags: { force: 'boolean' } },
+  'db:rollback': { flags: { yes: 'boolean' }, destructive: true },
+  'secrets:rotate': {},
+  'models:sync': { flags: { confirm: 'boolean' } },
+  'routes:list': { flags: { json: 'boolean' } },
+  'make:model': { flags: { fields: 'string', plural: 'string', label: 'string', table: 'boolean', file: 'boolean', public: 'boolean', force: 'boolean' } },
+  'make:controller': { flags: { force: 'boolean' } },
+  'make:middleware': { flags: { force: 'boolean' } },
+  'make:view': { flags: { force: 'boolean' } },
+  'make:migration': { flags: { force: 'boolean' } },
+  'make:seed': { flags: { force: 'boolean' } },
+  'make:theme': { flags: { astro: 'boolean' } },
+  'make:plugin': {},
+  'scaffold:theme': { flags: { astro: 'boolean' } },
+  'scaffold:plugin': {},
+  'theme:build': { flags: { out: 'string' } },
+  'plugin:check': { flags: { json: 'boolean' } },
+  'theme:check': { flags: { json: 'boolean' } },
+  'plugin:pack': { flags: { out: 'string' } },
+  'theme:pack': { flags: { out: 'string' } },
+  'themes:validate': {},
+  'theme:validate': {},
+  'themes:new': { flags: { astro: 'boolean' } },
+  'themes:pack': { flags: { out: 'string' } },
+  'config:export': {},
+  'config:import': { flags: { 'dry-run': 'boolean' } },
+  // config:reset and privacy:erase keep their own always-required --force / --yes
+  // gates in their handlers; they are not prompt-or---yes destructive commands.
+  'config:reset': { flags: { force: 'boolean' } },
+  'user:create': { flags: { role: 'string' } },
+  'user:reset-password': { flags: { stdin: 'boolean' } },
+  'user:reset-2fa': {},
+  'user:unlock': {},
+  'privacy:export': {},
+  'privacy:erase': { flags: { yes: 'boolean' } },
+  'generate:types': {},
+  'ai:context': {},
+  ai: { flags: { user: 'string', json: 'boolean' } },
+  'ai:tool': { flags: { json: 'string', user: 'string', ai: 'boolean' } },
+  'ai:tools': {},
+  'ai:call': { flags: { json: 'string', user: 'string', ai: 'boolean' } },
+  'ai:proposals': { flags: { status: 'string', limit: 'string', json: 'boolean' } },
+  'ai:policy': { flags: { json: 'boolean' } },
+  'ai:audit': { flags: { limit: 'string', json: 'boolean' } },
+  'plugin:run': { passthrough: true },
+  'marketplace:keygen': {},
+  'marketplace:sign': { flags: { key: 'string' } },
+  'marketplace:sign-entry': { flags: { key: 'string' } },
+  backup: {},
+  'backup:create': {},
+  'backup:list': { flags: { json: 'boolean' } },
+  'backup:restore': { flags: { yes: 'boolean' }, destructive: true },
+  'backup:bundle': {},
+  'backup:bundle-check': {},
+  'backup:bundle-restore': { flags: { yes: 'boolean' }, destructive: true },
+  'update:check': {},
+  update: { flags: { yes: 'boolean' }, destructive: true },
+  'update:status': { flags: { json: 'boolean' } },
+  'update:rollback': { flags: { 'files-only': 'boolean', yes: 'boolean' }, destructive: true },
+};
+
+/** Closest command name, for "did you mean" on a typo. */
+function closestCommand(command: string): string | null {
+  let best: string | null = null;
+  let bestScore = Infinity;
+  for (const name of Object.keys(CLI_COMMANDS)) {
+    const dp = Array.from({ length: name.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= command.length; i++) {
+      let prev = dp[0]!;
+      dp[0] = i;
+      for (let j = 1; j <= name.length; j++) {
+        const cur = dp[j]!;
+        dp[j] = Math.min(dp[j]! + 1, dp[j - 1]! + 1, prev + (command[i - 1] === name[j - 1] ? 0 : 1));
+        prev = cur;
+      }
+    }
+    if (dp[name.length]! < bestScore) {
+      bestScore = dp[name.length]!;
+      best = name;
+    }
+  }
+  return bestScore <= 3 ? best : null;
+}
+
+/** Checks a command's flags with parseArgs; a mistake is a usage error (exit 2) naming the flag. */
+function validateFlags(command: string, args: string[]): void {
+  const spec = CLI_COMMANDS[command]!;
+  if (spec.passthrough) return;
+  const options: Record<string, { type: FlagKind }> = {};
+  for (const [name, kind] of Object.entries(spec.flags ?? {})) options[name] = { type: kind };
+  try {
+    parseArgs({ args, options, strict: true, allowPositionals: true });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message.split('\n')[0]! : String(err);
+    throw new CliError(2, `${detail} (command '${command}'; run "mayo ${command} --help" for its flags)`);
+  }
+}
+
+export interface CliOptions {
+  baseDir?: string;
+  dbPath?: string;
+  readStdin?: () => Promise<string>;
+  /** Overrides terminal detection (tests, wrappers). Default: stdin and stdout are terminals. */
+  isTTY?: boolean;
+  /** Asks the destructive-command question in a terminal. Default: a [y/N] prompt. */
+  confirm?: (question: string) => Promise<boolean>;
+}
+
+/**
+ * Destructive commands need `--yes` when there is no terminal to ask in (exit 4, nothing
+ * changed), and a yes at the prompt when there is one. Called after the command's own
+ * usage checks, before anything is replaced.
+ */
+async function confirmDestructive(command: string, args: string[], options: CliOptions): Promise<void> {
+  if (args.includes('--yes')) return;
+  const isTTY = options.isTTY ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  if (!isTTY) {
+    throw new CliError(4, `'${command}' replaces data and needs confirmation, but there is no terminal to ask in. Add --yes if you mean it. Nothing was changed.`);
+  }
+  const ask =
+    options.confirm ??
+    (async (question: string) => {
+      const { createInterface } = await import('node:readline/promises');
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        return /^y(es)?$/i.test((await rl.question(question)).trim());
+      } finally {
+        rl.close();
+      }
+    });
+  if (!(await ask(`'${command}' replaces data. Continue? [y/N] `))) {
+    throw new CliError(4, `Stopped: '${command}' was not confirmed. Nothing was changed. Add --yes to skip the question.`);
+  }
 }
 
 /** Value of `--name value` or `--name=value`. */
@@ -177,9 +342,9 @@ const HELP_LINES: string[] = [
       '  start                                         Run pending migrations and start server',
       '  start [--port <n>]                            Start the server (asks for another port if it is busy)',
       '  db:migrate (or migrate)                       Run pending Mayo migrations, then the site\'s migrations/*.sql',
-      '  db:status                                     Exit 1 and list migrations when any are pending',
-      '  db:switch --to postgres|mysql --url <url> [--force] [--dry-run]  Copy all data to PostgreSQL or MySQL and switch the site to it',
-      '  db:switch --to sqlite [--path <file>] [--force] [--dry-run]  Copy all data to SQLite and switch the site to it',
+      '  db:status [--json]                            Exit 1 and list migrations when any are pending',
+      '  db:switch --to postgres|mysql --url <url> [--force] [--dry-run] [--yes]  Copy all data to PostgreSQL or MySQL and switch the site to it',
+      '  db:switch --to sqlite [--path <file>] [--force] [--dry-run] [--yes]  Copy all data to SQLite and switch the site to it',
       '  user:create <login> <email> [--role=<role>]   Create user with generated password',
       '  user:reset-password <username> [newPassword | --stdin]\n                                                Reset a user password (--stdin reads it from standard input; generated and printed when left out)',
       '  user:reset-2fa <username>                     Turn off two-factor login (lost phone)',
@@ -192,11 +357,11 @@ const HELP_LINES: string[] = [
       '  models:sync [--confirm]                       Apply models/*.ts; --confirm also applies field removals/renames (backup first)',
       '  backup (or backup:create)                     Back up the whole database (SQLite: file copy; PostgreSQL/MySQL: .json.gz)',
       '  backup:bundle <folder>                        Whole-site bundle: database + media, themes, plugins, config (passphrase: MAYO_BACKUP_PASSPHRASE)',
-      '  backup:bundle-check <folder> | backup:bundle-restore <folder>   Check a bundle / put its files back',
-      '  backup:list | backup:restore <fileName>       List backups / restore one (a safety backup is taken first)',
-      '  db:rollback                                   Undo the newest database update, only if it ships a down file (a backup is taken first)',
-      '  update:check | update | update:status         Look for a newer signed release / install it (backup first) / show state',
-      '  update:rollback <snapshot> [--files-only]     Go back to an earlier version (and its database backup)',
+      '  backup:bundle-check <folder> | backup:bundle-restore <folder> [--yes]   Check a bundle / put its files back',
+      '  backup:list [--json] | backup:restore <fileName> [--yes]   List backups / restore one (a safety backup is taken first)',
+      '  db:rollback [--yes]                           Undo the newest database update, only if it ships a down file (a backup is taken first)',
+      '  update:check | update [--yes] | update:status [--json]   Look for a newer signed release / install it (backup first) / show state',
+      '  update:rollback <snapshot> [--files-only] [--yes]   Go back to an earlier version (and its database backup)',
       '  dev [--port <n>]                              Start in development mode (hot reload of routes, controllers, views, models)',
       '  make:theme <slug> | make:plugin <slug>        Same as scaffold:theme / scaffold:plugin',
       '  make:controller <Name> [--force]              Create controllers/<Name>.ts',
@@ -212,7 +377,7 @@ const HELP_LINES: string[] = [
       '  theme:check <dir> [--json]                    Check a theme folder (manifest, entry, security scan); exit 1 on errors',
       '  plugin:pack <dir> [--out <file.zip>]          Pack a plugin folder into an uploadable ZIP (runs plugin:check first)',
       '  theme:pack <dir> [--out <file.zip>]           Pack an HTML theme folder into an uploadable ZIP (runs theme:check first)',
-      '  themes:validate <dir>                         Check theme.json and warn about a missing 404 or external resources',
+      '  themes:validate <dir> | theme:validate <dir>  Check theme.json and warn about a missing 404 or external resources',
       '  themes:new <slug> [--astro]                   Same as scaffold:theme',
       '  themes:pack <dir> [--out <file.zip>]          Same as theme:pack',
       '  secrets:rotate                                Re-encrypt stored secrets under a new MAYO_SECRET_KEY (old key in MAYO_SECRET_KEY_PREVIOUS)',
@@ -220,6 +385,7 @@ const HELP_LINES: string[] = [
       '  config:import <file> [--dry-run]              Import a settings file from config:export; --dry-run only shows what would change',
       '  config:reset --force                          Settings back to defaults (account passwords are forgotten; history keeps a way back)',
       '  generate:types                                Generate TS types for post types and models',
+  '  routes:list [--json]                          List every route in serving order (core, developer, no-code) and flag shadowed ones',
       '  ai:context                                    Write AGENTS.md (site context for AI tools) into the site folder',
       '  ai "<prompt>" [--user <login>] [--json]       Ask the AI assistant (provider set in Admin → AI Policy & Log); writes become proposals per the AI policy',
       '  ai:tool [<name> --json \'{...}\'] [--user <login>] [--ai]\n                                                List AI tools, or run one as a user (default: first super admin); --ai = as an AI client',
@@ -233,7 +399,8 @@ const HELP_LINES: string[] = [
       '  marketplace:sign <zip> --key <private-key-file> Print the SHA-256 and signature for a package',
       '  marketplace:sign-entry <entry.json> --key <private-key-file> Print the metaSignature for a catalogue entry',
   '  doctor [--json]                               Check Node, writable folders, disk space, database and migrations (exit 3 on a failure)',
-  '  diagnostics                                   Print a support bundle (versions, setting names, doctor results) with secrets scrubbed',
+  '  diagnostics [--json]                          Print a support bundle (versions, setting names, doctor results) with secrets scrubbed',
+  '  help [<command>]                              This list, or the usage for one command',
   '  --version                                     Print the installed Mayo version',
 ];
 
@@ -289,26 +456,46 @@ async function runDoctor(baseDir: string, dbPath: string): Promise<{ ok: boolean
   return { ok: !checks.some((c) => c.status === 'fail'), checks };
 }
 
-export async function runCli(
-  argv: string[],
-  options: { baseDir?: string; dbPath?: string; readStdin?: () => Promise<string> } = {}
-): Promise<string> {
+const EXIT_CODES_HELP =
+  'Exit codes: 0 done, 1 failed, 2 usage mistake (unknown command or flag), 3 doctor found a failure, 4 confirmation needed (add --yes).';
+
+export async function runCli(argv: string[], options: CliOptions = {}): Promise<string> {
   const baseDir = options.baseDir ?? getSiteDir();
   const dbPath =
     options.dbPath ?? process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
-  const [command, ...args] = argv;
+  const [command, ...rest] = argv;
+  let args = rest;
 
-  if (!command || command === '--help' || command === '-h') {
-    return ['mayo CLI', 'Commands:', ...HELP_LINES].join('\n');
+  if (!command || command === '--help' || command === '-h' || command === 'help') {
+    const topic = command === 'help' ? args.find((a) => !a.startsWith('-')) : args.find((a) => !a.startsWith('-'));
+    if (topic) return helpFor(topic) ?? `No help for '${topic}'. Run mayo --help.`;
+    return ['mayo CLI', 'Commands:', ...HELP_LINES, '', EXIT_CODES_HELP].join('\n');
   }
 
   if (command === '--version' || command === '-v') {
+    if (args.length) throw new CliError(2, `'--version' takes no arguments. Run "mayo --help" for usage.`);
     const { getMayoVersion } = await import('./config/version.js');
     return `mayo ${getMayoVersion()}`;
   }
 
   if (args.includes('--help') || args.includes('-h')) {
     return helpFor(command) ?? `No help for '${command}'. Run mayo --help.`;
+  }
+
+  if (!(command in CLI_COMMANDS)) {
+    const near = command.startsWith('-') ? null : closestCommand(command);
+    throw new CliError(
+      2,
+      command.startsWith('-')
+        ? `Unknown option '${command}'. Run "mayo --help" for usage.`
+        : `Unknown command '${command}'.${near ? ` Did you mean '${near}'?` : ''} Run "mayo --help" for usage.`
+    );
+  }
+  validateFlags(command, args);
+  // A bare '--' ends flag parsing; the rest are positional even when they start with '-'.
+  if (!CLI_COMMANDS[command]!.passthrough && args.includes('--')) {
+    args = [...args];
+    args.splice(args.indexOf('--'), 1);
   }
 
   if (command === 'doctor') {
@@ -483,11 +670,39 @@ export async function runCli(
     return `Imported settings (${result.diff.length} changed).${skipped}`;
   }
 
+  if (command === 'routes:list') {
+    // Same table as GET /api/v1/routes/table. Loading the site routes file
+    // (as server startup does) fills the developer patterns; plugin pages
+    // only exist in the running server, so they are not listed here.
+    const { loadSiteRoutes } = await import('./site-app.js');
+    await loadSiteRoutes(baseDir);
+    const { listAllRoutes } = await import('./services/routes/route-table.js');
+    let conn: DatabaseConnection | undefined;
+    if (process.env.DATABASE_URL || existsSync(dbPath)) {
+      const { getDatabase } = await database();
+      conn = getDatabase(dbPath);
+    }
+    const table = await listAllRoutes(conn ? { conn } : {});
+    if (args.includes('--json')) return JSON.stringify(table, null, 2);
+    const lines = table.items.map((r) => {
+      const name = r.name ? ` ${r.name}` : '';
+      const owner = r.owner ? ` ${r.owner}` : '';
+      const shadow = r.shadowedBy ? `  [shadowed by ${r.shadowedBy}]` : '';
+      return `${r.method} ${r.path} (${r.source})${name}${owner}${shadow}`;
+    });
+    lines.push(`${table.items.length} routes, ${table.conflicts.length} shadowed. Plugin pages: GET /api/v1/routes/table on the running site.`);
+    return lines.join('\n');
+  }
+
   if (command === 'db:status') {
     const { getDatabase } = await database();
     const { pendingMigrations } = await import('./db/migrate.js');
     const connection = getDatabase(dbPath);
     const pending = await pendingMigrations(connection);
+    if (args.includes('--json')) {
+      if (pending.length) process.exitCode = 1;
+      return JSON.stringify({ upToDate: pending.length === 0, pending, database: connection.sqlite ? dbPath : connection.dialect }, null, 2);
+    }
     if (pending.length) {
       throw new Error(`${pending.length} pending migration(s): ${pending.join(', ')}. Run "mayo db:migrate".`);
     }
@@ -525,6 +740,7 @@ export async function runCli(
         closeDatabase();
       }
     }
+    await confirmDestructive(command, args, options);
     try {
       counts = await switchDatabase(getDatabase(dbPath), target, { force });
     } finally {
@@ -1126,11 +1342,13 @@ export async function runCli(
   if (command === 'backup:list') {
     const { getBackupsDir, listDatabaseBackups } = await import('./services/db/backup-service.js');
     const items = listDatabaseBackups(getBackupsDir(baseDir));
+    if (args.includes('--json')) return JSON.stringify({ backups: items }, null, 2);
     if (items.length === 0) return 'No backups found.';
     return items.map((b) => `${b.fileName}\t${b.sizeBytes} bytes\t${b.createdAt}`).join('\n');
   }
 
   if (command === 'db:rollback') {
+    await confirmDestructive(command, args, options);
     // Undoes the newest migration, only when it ships a .down.sql. A backup is taken first.
     const { getDatabase } = await database();
     const { getBackupsDir } = await import('./services/db/backup-service.js');
@@ -1148,6 +1366,7 @@ export async function runCli(
     if (!fileName) {
       throw new Error('Usage: mayo backup:restore <fileName>');
     }
+    await confirmDestructive(command, args, options);
     const { getDatabase } = await database();
     const { getBackupsDir } = await import('./services/db/backup-service.js');
     const { restoreSiteBackup } = await import('./services/db/logical-backup.js');
@@ -1178,6 +1397,7 @@ export async function runCli(
       const r = await bundle.createBackupBundle({ siteDir: baseDir, outDir: resolve(folder), databaseBackup: join(backupsDir, made.fileName), passphrase });
       return `Bundle written to ${resolve(folder)}: database + ${r.files} files${passphrase ? ', locked' : ''}. Keep the passphrase safe.`;
     }
+    await confirmDestructive(command, args, options);
     const m = await bundle.checkBackupBundle(resolve(folder));
     const dbPart = m.parts.find((p) => p.name === bundle.BUNDLE_DATABASE_PART);
     const ext = dbPart ? extname(dbPart.file.replace(/\.enc$/, '')) : '.bak';
@@ -1204,6 +1424,9 @@ export async function runCli(
       if (command === 'update:status') {
         const state = engine.readUpdateState(baseDir);
         const snaps = engine.listSnapshots(baseDir);
+        if (args.includes('--json')) {
+          return JSON.stringify({ version: current, state, snapshots: snaps }, null, 2);
+        }
         return [
           `Mayo ${current}. Update state: ${state.status}${state.to ? ` (${state.from} -> ${state.to})` : ''}${state.message ? `: ${state.message}` : ''}`,
           snaps.length ? 'Earlier versions you can go back to:' : 'No earlier versions are kept yet.',
@@ -1217,6 +1440,7 @@ export async function runCli(
       if (command === 'update:rollback') {
         const [snapshotId] = args.filter((a) => !a.startsWith('--'));
         if (!snapshotId) throw new Error('Usage: mayo update:rollback <snapshot> [--files-only]. See: mayo update:status');
+        await confirmDestructive(command, args, options);
         const filesOnly = args.includes('--files-only');
         const t = filesOnly ? null : await dbBackupTools();
         await engine.rollbackTo({
@@ -1229,6 +1453,7 @@ export async function runCli(
         const note = after.history.at(-1)?.event === 'packages-not-restored' ? ` ${after.message}` : '';
         return `Rolled back. ${filesOnly ? 'Files only; the database was kept.' : 'The database was restored from before the update.'}${note} Restart Mayo now.`;
       }
+      await confirmDestructive(command, args, options);
       const r = await updater.runUpdate({
         currentVersion: current,
         siteDir: baseDir,
@@ -1245,7 +1470,7 @@ export async function runCli(
     }
   }
 
-  throw new Error(`Unknown command '${command}'. Run --help for usage.`);
+  throw new CliError(2, `Unknown command '${command}'. Run "mayo --help" for usage.`);
 }
 
 const resolvedArgv1 =
@@ -1271,6 +1496,6 @@ if (isDirectExecution) {
     })
     .catch((err) => {
       console.error(err instanceof Error ? err.message : String(err));
-      process.exit(1);
+      process.exit(err instanceof CliError ? err.exitCode : 1);
     });
 }

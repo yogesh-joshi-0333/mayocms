@@ -80,6 +80,8 @@ import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, chec
 import { can } from '../services/auth/policy.js';
 import { recordAudit } from '../services/audit/audit-log-service.js';
 import { API_VERSION } from '../http/api-version.js';
+import { setPaginationLinks } from '../http/respond.js';
+import { answerNotModified } from '../http/etag.js';
 import { slugifyText } from '../services/slugify.js';
 
 
@@ -129,6 +131,8 @@ const PostFieldsSchema = z.object({
     .optional()
     .nullable(),
   isSticky: z.boolean().optional(),
+  /** Embed click-to-load override for this post/page; null (default) follows the global setting. */
+  embedsClickToLoad: z.boolean().optional().nullable(),
   status: STATUS.optional(),
   visibility: z.enum(['public', 'members', 'password']).optional(),
   /** Needed when visibility is `password` and no password is set yet; `null` clears it. */
@@ -417,6 +421,7 @@ export function contentDynamicRouter(): Router {
           contentBlocks: summaryOnly ? sql<string>`'[]'` : posts.contentBlocks,
           parentId: posts.parentId,
           isSticky: posts.isSticky,
+          embedsClickToLoad: posts.embedsClickToLoad,
           status: posts.status,
           visibility: posts.visibility,
           seoTitle: posts.seoTitle,
@@ -453,6 +458,7 @@ export function contentDynamicRouter(): Router {
         contentBlocks: locked ? [] : (JSON.parse(row.contentBlocks) as unknown[]),
         parentId: row.parentId,
         isSticky: row.isSticky,
+        embedsClickToLoad: row.embedsClickToLoad ?? null,
         status: row.status,
         visibility: row.visibility,
         author: { id: row.authorId, displayName: row.authorName },
@@ -463,6 +469,7 @@ export function contentDynamicRouter(): Router {
       };
     });
 
+    setPaginationLinks(req, res, { page, totalPages });
     res.status(200).json({
       success: true,
       data: {
@@ -616,6 +623,7 @@ export function contentDynamicRouter(): Router {
           featuredImageId: input.featuredImageId ?? null,
           parentId: input.parentId ?? null,
           isSticky: input.isSticky ?? false,
+          embedsClickToLoad: input.embedsClickToLoad ?? null,
           authorId: req.userSession!.user.id,
           status: input.status,
           visibility: input.visibility ?? 'public',
@@ -676,6 +684,7 @@ export function contentDynamicRouter(): Router {
           contentBlocks: input.contentBlocks,
           parentId: input.parentId ?? null,
           isSticky: input.isSticky ?? false,
+          embedsClickToLoad: input.embedsClickToLoad ?? null,
           status: input.status,
           publishedAt,
           createdAt: nowIso,
@@ -718,6 +727,7 @@ export function contentDynamicRouter(): Router {
           contentBlocks: posts.contentBlocks,
           parentId: posts.parentId,
           isSticky: posts.isSticky,
+          embedsClickToLoad: posts.embedsClickToLoad,
           status: posts.status,
           visibility: posts.visibility,
           seoTitle: posts.seoTitle,
@@ -812,33 +822,36 @@ export function contentDynamicRouter(): Router {
       }
     }
 
+    const data = {
+      post: {
+        id: row.id,
+        postTypeSlug: row.postTypeSlug,
+        title: finalTitle,
+        slug: row.slug,
+        excerpt: finalExcerpt,
+        contentBlocks: finalContentBlocks,
+        parentId: row.parentId,
+        isSticky: row.isSticky,
+        embedsClickToLoad: row.embedsClickToLoad ?? null,
+        status: row.status,
+        visibility: row.visibility,
+        seoTitle: row.seoTitle,
+        seoDescription: row.seoDescription,
+        ogImage: row.ogImage,
+        featuredImageId: row.featuredImageId,
+        featuredImageUrl: row.featuredImageFileName ? mediaPublicUrl(row.featuredImageFileName) : null,
+        author: { id: row.authorId, displayName: row.authorName },
+        publishedAt: row.publishedAt,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        customFields: isMembersLocked ? {} : customFields,
+        terms: postTermsRows,
+      },
+    };
+    if (answerNotModified(req, res, data)) return;
     res.status(200).json({
       success: true,
-      data: {
-        post: {
-          id: row.id,
-          postTypeSlug: row.postTypeSlug,
-          title: finalTitle,
-          slug: row.slug,
-          excerpt: finalExcerpt,
-          contentBlocks: finalContentBlocks,
-          parentId: row.parentId,
-          isSticky: row.isSticky,
-          status: row.status,
-          visibility: row.visibility,
-          seoTitle: row.seoTitle,
-          seoDescription: row.seoDescription,
-          ogImage: row.ogImage,
-          featuredImageId: row.featuredImageId,
-          featuredImageUrl: row.featuredImageFileName ? mediaPublicUrl(row.featuredImageFileName) : null,
-          author: { id: row.authorId, displayName: row.authorName },
-          publishedAt: row.publishedAt,
-          createdAt: row.createdAt,
-          updatedAt: row.updatedAt,
-          customFields: isMembersLocked ? {} : customFields,
-          terms: postTermsRows,
-        },
-      },
+      data,
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
@@ -1022,6 +1035,7 @@ export function contentDynamicRouter(): Router {
     if (input.featuredImageId !== undefined) updateValues.featuredImageId = input.featuredImageId;
     if (input.parentId !== undefined) updateValues.parentId = input.parentId;
     if (input.isSticky !== undefined) updateValues.isSticky = input.isSticky;
+    if (input.embedsClickToLoad !== undefined) updateValues.embedsClickToLoad = input.embedsClickToLoad;
     if (input.publishedAt !== undefined) updateValues.publishedAt = input.publishedAt;
     if (input.seoTitle !== undefined) updateValues.seoTitle = input.seoTitle;
     if (input.seoDescription !== undefined) updateValues.seoDescription = input.seoDescription;
@@ -1686,6 +1700,7 @@ export function contentDynamicRouter(): Router {
     const limit = Math.min(500, Math.max(1, Number.parseInt(String(req.query.limit ?? '100'), 10) || 100));
     const total = await countPostRevisions(db, id);
     const items = await listPostRevisions(db, id, { limit, offset: (page - 1) * limit });
+    setPaginationLinks(req, res, { page, totalPages: Math.max(1, Math.ceil(total / limit)) });
     res.status(200).json({
       success: true,
       data: { items },

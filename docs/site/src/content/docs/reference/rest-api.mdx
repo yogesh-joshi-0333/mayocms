@@ -141,6 +141,22 @@ All under `/api/v1/webhooks` with `settings:manage`. Events must come from the `
 | `POST` | `/api/v1/webhooks/:id/deliveries/:deliveryId/redeliver` | Queues a fresh copy of that delivery (same event and payload); answers `202`. While the webhook is turned off it answers `409` (`WEBHOOK_DISABLED`) and queues nothing — turn the webhook on first. |
 | `POST` | `/api/v1/webhooks/:id/test` | Queues one `webhook:test` delivery; works while the webhook is turned off. |
 
+**Events** (the registry; `*` subscribes to all of them): `save_post`, `transition_post_status`, `deleted_post`, `record_created`, `record_updated`, `record_deleted`, `wp_login`, `user_register`, `add_attachment`, `activated_plugin`, `deactivated_plugin`, `comment_post`, `form_submitted`, `webhook:test`. The body is `{ id, event, timestamp, data }`; `id` is the delivery id (also the `X-Mayo-Delivery` header), stable across retries of that delivery, so receivers can de-duplicate. `form_submitted` carries only `{ form, submissionId }` — what visitors typed stays on the site. Finished deliveries are kept in the log for 30 days, then purged by a daily job.
+
+**Verifying a delivery** (Node.js): check the signature over the raw body before trusting it, and reject old timestamps.
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+function verify(secret, headers, rawBody) {
+  const timestamp = headers['x-mayo-timestamp'];
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
+  const expected = 'sha256=' + createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
+  const given = headers['x-mayo-signature-256'] ?? '';
+  return given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+}
+```
+
 A delivery retries up to 6 attempts. Queued deliveries are not sent while the webhook is turned off (they are logged as skipped), and a webhook turns itself off after 5 deliveries in a row have used up every attempt; turn it back on in the admin once the receiver is fixed.
 
 ## Errors

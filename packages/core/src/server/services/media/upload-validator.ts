@@ -11,6 +11,7 @@ const EXTENSIONS: Record<string, string[]> = {
   'image/gif': ['gif'],
   'image/avif': ['avif'],
   'application/pdf': ['pdf'],
+  'image/svg+xml': ['svg'],
 };
 
 const DECLARED: Record<string, string[]> = {
@@ -20,6 +21,7 @@ const DECLARED: Record<string, string[]> = {
   'image/gif': ['image/gif'],
   'image/avif': ['image/avif'],
   'application/pdf': ['application/pdf', 'application/x-pdf'],
+  'image/svg+xml': ['image/svg+xml'],
 };
 
 // Inner extensions that must never hide inside an upload name (`shell.php.jpg`), mirroring the audio check.
@@ -34,7 +36,8 @@ export function checkDeclaredUpload(name: string, declared: string | undefined, 
   const types = DECLARED[mime];
   if (!exts || !types) return null;
   // Audio claims (W13) are policed by the audio pipeline; an image sent under an audio name is stored as the image it is.
-  if (/\.(mp3|m4a|mp4)$/i.test(name) || (declared ?? '').toLowerCase().startsWith('audio/')) return null;
+  // SVG is scriptable XML, so it never gets that exemption: it must arrive as .svg / image/svg+xml.
+  if (mime !== 'image/svg+xml' && (/\.(mp3|m4a|mp4)$/i.test(name) || (declared ?? '').toLowerCase().startsWith('audio/'))) return null;
   const base = name.split(/[/\\]/).pop() ?? '';
   const parts = base.toLowerCase().split('.');
   for (const inner of parts.slice(1, -1)) {
@@ -77,8 +80,8 @@ export function pdfHasTrailingData(buffer: Buffer): boolean {
 
 /**
  * True when the content is an SVG document (optional BOM, XML prolog, comments, doctype).
- * SVG is scriptable XML, so Mayo does not accept it as an upload at all; this only gives
- * the refusal a clear reason instead of the generic unsupported-format message.
+ * SVG is scriptable XML, so it is accepted sanitized-only (svg-sanitizer.ts rebuilds it
+ * from an allow-list); this sniff routes it there and keeps it out of every other path.
  */
 export function looksLikeSvg(buffer: Buffer): boolean {
   let text = buffer.subarray(0, 4096).toString('utf8').replace(/^\uFEFF/, '');

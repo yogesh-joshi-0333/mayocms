@@ -10,6 +10,7 @@ import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 import { eq } from 'drizzle-orm';
 import { webhookDeliveries, webhooks } from '../../src/server/db/schema.js';
+import { pluginEngine } from '../../src/server/services/plugins/plugin-engine.js';
 import { rotateSecrets } from '../../src/server/services/ai/secret-rotation.js';
 import {
   createWebhook,
@@ -17,6 +18,7 @@ import {
   dispatchWebhookEvent,
   listWebhookDeliveries,
   listWebhooks,
+  purgeOldWebhookDeliveries,
   signWebhookPayload,
 } from '../../src/server/services/webhooks/webhook-service.js';
 
@@ -412,7 +414,11 @@ describe('Feature 3: Webhooks and Event-Driven Integrations', () => {
     expect(body.data.delivery).toMatchObject({ status: 'pending', event: 'save_post' });
     const deliveries = await listWebhookDeliveries(db, webhook.id);
     expect(deliveries).toHaveLength(2);
-    expect(deliveries.find((d) => d.id === body.data.delivery.id)?.payload).toEqual(deliveries.find((d) => d.id === deliveryId)?.payload);
+    // Same payload, except `id` names the new delivery (task 146).
+    const replayed = deliveries.find((d) => d.id === body.data.delivery.id)?.payload as Record<string, unknown>;
+    const original = deliveries.find((d) => d.id === deliveryId)?.payload as Record<string, unknown>;
+    expect(replayed.id).toBe(body.data.delivery.id);
+    expect({ ...replayed, id: original.id }).toEqual(original);
 
     expect((await fetch(`${baseUrl}/api/v1/webhooks/${other.id}/deliveries/${deliveryId}/redeliver`, { method: 'POST', headers: { Cookie: adminCookie } })).status).toBe(404);
     expect((await fetch(`${baseUrl}/api/v1/webhooks/${webhook.id}/deliveries/nope/redeliver`, { method: 'POST', headers: { Cookie: adminCookie } })).status).toBe(404);
@@ -488,6 +494,53 @@ describe('Feature 3: Webhooks and Event-Driven Integrations', () => {
     expect(sent.status).toBe('success');
   });
 
+  it('bridges comment_post and form_submitted (without form fields), payload id is the delivery id (tasks 145/146)', async () => {
+    const { db } = getDatabase(dbPath);
+    const { webhook } = await createWebhook(db, {
+      name: 'Comments and forms',
+      url: 'https://example.com/comments-forms',
+      events: ['comment_post', 'form_submitted'],
+    });
+    await pluginEngine.hooks.emit('comment_post', { commentId: 'c1', postId: 'p1', status: 'approved', authorName: 'Ada', userId: null, parentId: null, content: 'Nice post' });
+    await pluginEngine.hooks.emit('form_submitted', { form: 'contact', submissionId: 's1', fields: { email: 'ada@example.com', message: 'secret words' } });
+    let deliveries: Awaited<ReturnType<typeof listWebhookDeliveries>> = [];
+    await vi.waitFor(async () => {
+      deliveries = await listWebhookDeliveries(db, webhook.id);
+      expect(deliveries.length).toBe(2);
+    }, { timeout: 3000, interval: 50 });
+    const byEvent = Object.fromEntries(deliveries.map((d) => [d.event, d]));
+    const commentPayload = byEvent.comment_post!.payload as { id: string; event: string; data: Record<string, unknown> };
+    expect(commentPayload.id).toBe(byEvent.comment_post!.id);
+    expect(commentPayload.data.commentId).toBe('c1');
+    const formPayload = byEvent.form_submitted!.payload as { id: string; data: Record<string, unknown> };
+    expect(formPayload.id).toBe(byEvent.form_submitted!.id);
+    // What visitors typed stays on the site; receivers get the ids only.
+    expect(formPayload.data).toEqual({ form: 'contact', submissionId: 's1' });
+    expect(JSON.stringify(formPayload)).not.toContain('secret words');
+  });
+
+  it('purges finished deliveries older than 30 days, keeps pending and recent ones (task 146)', async () => {
+    const { db } = getDatabase(dbPath);
+    const { webhook } = await createWebhook(db, { name: 'Purge', url: 'https://example.com/purge', events: ['save_post'] });
+    const now = Date.UTC(2026, 5, 1);
+    const seed = async (id: string, status: string, ageDays: number) => {
+      await db.insert(webhookDeliveries).values({
+        id, webhookId: webhook.id, event: 'save_post', payloadJson: '{}', status,
+        attempts: 1, createdAt: new Date(now - ageDays * 24 * 60 * 60 * 1000).toISOString(),
+      });
+    };
+    await seed('purge-old-success', 'success', 31);
+    await seed('purge-old-failed', 'failed', 40);
+    await seed('purge-old-pending', 'pending', 40);
+    await seed('purge-recent', 'success', 2);
+    expect(await purgeOldWebhookDeliveries(db, now)).toBe(2);
+    const left = (await listWebhookDeliveries(db, webhook.id)).map((d) => d.id).sort();
+    expect(left).toEqual(['purge-old-pending', 'purge-recent']);
+    // A busy site can owe more than one batch: one purge run clears them all.
+    for (let i = 0; i < 1005; i++) await seed(`purge-bulk-${i}`, 'success', 31);
+    expect(await purgeOldWebhookDeliveries(db, now)).toBe(1005);
+  });
+
   it('turns itself off after repeated exhausted failures, but not after a success in between', async () => {
     const { db } = getDatabase(dbPath);
     const seed = async (webhookId: string, status: 'failed' | 'success', attempts: number, minute: number) => {
@@ -504,18 +557,19 @@ describe('Feature 3: Webhooks and Event-Driven Integrations', () => {
       return id;
     };
 
+    // Owner default (2026-12-29): auto-disable after 10 consecutive exhausted failures.
     const { webhook } = await createWebhook(db, { name: 'Dead endpoint', url: 'https://example.com/dead', events: ['save_post'] });
-    for (let m = 1; m <= 4; m++) await seed(webhook.id, 'failed', 6, m);
-    const current = await seed(webhook.id, 'failed', 5, 5);
+    for (let m = 1; m <= 9; m++) await seed(webhook.id, 'failed', 6, m);
+    const current = await seed(webhook.id, 'failed', 5, 10);
     await expect(
       deliverWebhookJob(db, current, { allowPrivate: true, fetchFn: async () => new Response('gone', { status: 500 }) })
     ).rejects.toThrow('HTTP 500');
     expect((await listWebhooks(db)).find((w) => w.id === webhook.id)?.isActive).toBe(false);
 
     const { webhook: alive } = await createWebhook(db, { name: 'Flaky', url: 'https://example.com/flaky', events: ['save_post'] });
-    for (let m = 1; m <= 4; m++) await seed(alive.id, 'failed', 6, m);
-    await seed(alive.id, 'success', 1, 5);
-    const current2 = await seed(alive.id, 'failed', 5, 6);
+    for (let m = 1; m <= 9; m++) await seed(alive.id, 'failed', 6, m);
+    await seed(alive.id, 'success', 1, 10);
+    const current2 = await seed(alive.id, 'failed', 5, 11);
     await expect(
       deliverWebhookJob(db, current2, { allowPrivate: true, fetchFn: async () => new Response('gone', { status: 500 }) })
     ).rejects.toThrow('HTTP 500');

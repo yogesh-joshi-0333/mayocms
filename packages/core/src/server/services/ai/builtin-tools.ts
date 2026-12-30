@@ -657,7 +657,7 @@ const listRoutes = defineTool({
   name: 'list_routes',
   description: 'List URL redirects (from path, target, status code).',
   kind: 'read',
-  permission: null,
+  permission: 'settings:manage',
   deny: (ctx) => (userHas(ctx.user, 'settings:manage') ? null : 'Forbidden: settings:manage required.'),
   input: z.object({ limit: z.coerce.number().default(100) }),
   inputSchema: { type: 'object', properties: { limit: { type: 'number', default: 100 } } },
@@ -729,7 +729,7 @@ const getAuditEvents = defineTool({
   description: 'Read the AI action audit log (requires settings:manage).',
   kind: 'read',
   siteContent: true, // it holds text that users and visitors wrote (tool inputs): the answer carries the data notice
-  permission: null,
+  permission: 'settings:manage',
   deny: (ctx) => (userHas(ctx.user, 'settings:manage') ? null : 'Forbidden: settings:manage required.'),
   input: z.object({ tool: z.string().optional(), outcome: z.string().optional(), limit: z.coerce.number().default(50) }),
   inputSchema: {

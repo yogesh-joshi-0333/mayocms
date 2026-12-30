@@ -16,6 +16,7 @@ import { getAiPolicy, invokeTool, listAudit, POLICY_MODES, recordAudit, setAiPol
 import { approveProposal, getProposal, listProposals, rejectProposal, undoProposal } from '../services/ai/proposals.js';
 import { execAll } from '../db/async-adapter.js';
 import { getAssistantSettings, setAssistantSettings } from '../services/ai/assistant-config.js';
+import { getAiBudgetStatus } from '../services/ai/ai-budget.js';
 import { runAssistant } from '../services/ai/assistant.js';
 import { roles } from '../db/schema.js';
 import '../services/ai/builtin-tools.js';
@@ -140,7 +141,8 @@ export function aiRouter(): Router {
 
   /** Built-in assistant settings (bring your own key; the key is never sent back, only its last 4 characters). */
   router.get('/assistant/settings', requirePermission('settings:manage'), handle(async (_req, res) => {
-    res.json({ success: true, data: await getAssistantSettings(conn()), meta: meta() });
+    const c = conn();
+    res.json({ success: true, data: { ...(await getAssistantSettings(c)), budget: await getAiBudgetStatus(c) }, meta: meta() });
   }));
   router.put('/assistant/settings', requirePermission('settings:manage'), handle(async (req, res) => {
     res.json({ success: true, data: await setAssistantSettings(conn(), req.body), meta: meta() });

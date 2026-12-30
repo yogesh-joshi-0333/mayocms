@@ -5,6 +5,9 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Breaking
+- A third-party plugin whose slug is a core API path (`auth`, `users`, `settings`, `plugins`, `media`, `jobs`, … the full list is in `plugin-reserved.ts`) can no longer be installed or switched on (`RESERVED_PLUGIN_SLUG`, 400); before, its API answered the requests the core did not handle under that path. Rename the plugin's slug
+- CLI: destructive commands need `--yes` when run non-interactively (exit 4, nothing changed), and unknown flags now exit 2; scripts must add `--yes`
+- Model single reads with an unknown or deeper-than-one-level `?include=` (only `include=related` exists) now answer 422 with `error.details` instead of ignoring it
 - Model list requests with more than 10 filters (or more than 100 values in one `in`/`nin` list) now answer 400 instead of running
 - Settings validation now answers 422 (was 400) with `error.details` naming the field: `PUT`/`PATCH /api/v1/settings`, `PUT /api/v1/settings/locales`, `PUT /api/v1/settings/telemetry` and server-settings saves. API clients that check for 400 on these routes must check for 422 instead
 
@@ -12,6 +15,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Plugin pages: the picture for shared links is no longer printed as a cover by the theme, and cart and checkout fit a narrow theme column
 - **Extension API:** `res.file(name, text)` answers a plugin route with a text file (export or feed), the `download` component links to it, a form shows the `message` of its route, and `mayo plugin:check` warns about Node globals that plugin code does not have
 - **Extension API:** `ctx.payments.listCurrencies()` returns the currency codes checkouts may use on this site (needs `payments:checkout`)
+- `mayo routes:list [--json]` lists every route in serving order and flags shadowed ones; paged API lists send `Link` headers (`first`/`prev`/`next`/`last`); settings and single-post reads send `ETag`s and answer 304 to `If-None-Match`; webhooks gain `comment_post` and `form_submitted` events (form fields are never sent, only the form and submission ids), a stable delivery `id` in the payload for de-duplication, and a 30-day delivery-log purge
 - Admin content list: sorting, status/author/term/date filters, saved views in the address, bulk author and term changes with per-item results, and a trash purge: trashed content is deleted for good after 30 days by default (Admin → Settings → Writing: 7, 30, 90 days or never; trash already older than the setting is deleted on the first daily run after upgrading, so set it to never before upgrading to keep old trash)
 - Settings registry and transfer: every setting is catalogued (`docs/configuration.md`, `docs/settings.schema.json`), a banner names `mayo.config` keys changed since boot, and Super Admins can export, import (preview first; a partly invalid file changes nothing), reset and revert settings from Admin → Settings → Export & history or `mayo config:export|import|reset`. Secrets are never exported or imported, and changing the mail or storage account forgets that account's saved password
 - **Extension API:** `ctx.storage.delete(key)` removes one storage key (needs `storage`); plugin secret `hosts` in plugin.json tie a `{{secret:name}}` placeholder to exact hosts, and plugin storage/options/private files have per-plugin totals. Storage and option keys must now be 1-128 printable characters without spaces: an existing key with a space can still be read, but no longer written
@@ -41,6 +45,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - **Razorpay** as a second payment gateway (hosted Payment Links, signed webhooks, refunds); plugins use the same `ctx.payments` API
 
 ### Fixed
+- Password reset, invitation, email verification and email-change links are consumed with one conditional update, so two requests sent at the same moment with the same link can no longer both succeed on PostgreSQL or MySQL
+- AI tools `list_routes` and `get_audit_events` are now listed (REST, CLI `ai:tools`, Admin → AI) as needing `settings:manage`, the permission they already required; they were shown as open to any signed-in user. Access is unchanged
 - Erasing a person also takes their name out of editorial assignments, review comments and edit locks; the personal-data export lists their assignments and review comments
 - Public pages no longer read every stored autosave to find the site languages
 - The JSON export leaves out autosaves, edit locks, assignments and review comments, and plugins cannot read them as options

@@ -36,9 +36,10 @@ If you need something that is not in this table, ask for it in Mayo. Do not buil
 2. **Show plugin pages.** Mayo's generated router does this. A router of your own must handle `route.redirect` and `route.pluginPage`.
 3. **Expand shortcodes.** `renderContent(post)` does it for you. If you draw the blocks yourself, call `expandShortcodes(blocks)` first, and print `rawHtml` blocks with `sanitizeHtml(html, { images: true })`, or gallery pictures disappear.
 4. **Show plugin forms.** Print `pluginForm` blocks with `renderPluginForm(block.attrs)`.
-5. **Survive without the plugin.** `getPluginData()` answers `null` and `getPluginPart()` answers `''` when a plugin is off. Hide that section. Never show an empty box, an error or a broken link.
-6. **Never read a plugin's tables or files**, and never write in the theme that a plugin must be installed.
-7. **Print plugin data as text** (`{item.title}`), never with `set:html`.
+5. **Load the parts script for embeds.** `renderContent(post)` prints video/map embeds as click-to-load placeholders by default (Settings → Privacy, overridable per post/page); include `<script src="/__mayo/parts.js" defer></script>` so a click swaps in the player. Without it the placeholder link still works.
+6. **Survive without the plugin.** `getPluginData()` answers `null` and `getPluginPart()` answers `''` when a plugin is off. Hide that section. Never show an empty box, an error or a broken link.
+7. **Never read a plugin's tables or files**, and never write in the theme that a plugin must be installed.
+8. **Print plugin data as text** (`{item.title}`), never with `set:html`.
 
 ### Must style what plugins print
 

@@ -4444,6 +4444,93 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Tests: unit mapping for public/members/paid/tiers/missing and an
   integration check of the stored `visibility` for public/members/paid Ghost
   posts, both written fail-first.
+## 2026-12-29 — Owner settings defaults (embeds, webhooks, AI budget, SVG)
+
+- Owner-approved defaults implemented as site settings (registry + schema +
+  API + admin, catalogue docs regenerated): `embeds_click_to_load` ON
+  (Settings → Privacy) with a per-post/page override (`posts.embeds_click_to_load`,
+  migrations 0027/0017/0013, editor select, `embedsClickToLoad` in the content
+  API); `webhook_auto_disable_after` 10 (options 5/10/20/0=never, Writing tab);
+  `ai_monthly_budget_tokens` 0 = no cap (Writing tab).
+- New `embed` block (editor slash menu, validator, renderer): YouTube/Vimeo/
+  Google Maps/OpenStreetMap https URLs only, watch/share URLs normalised to
+  privacy embed URLs, CSP `frame-src` lists the same hosts. Click-to-load
+  ships a placeholder (button + link, `parts.js` swaps in the sandboxed
+  iframe); off renders the sandboxed lazy iframe directly. Default theme,
+  HTML themes and `renderContent()` all honour the resolved setting
+  (single-post and list DTOs alike);
+  `renderEmbedBlock` is exported for themes that render blocks themselves.
+- Webhook auto-disable now reads the setting (was hardcoded 5), and on the
+  active→off transition posts an admin notice (settings:manage) and writes a
+  `webhook.auto_disabled` audit entry. Already-off webhooks get no repeat notice.
+- AI budget: assistant usage is tracked per calendar month in
+  `mayo_ai_settings` (`usage:YYYY-MM`, provider-reported tokens, text estimate
+  when a provider reports none). With a cap set, the chat result and
+  `GET /ai/assistant/settings` report `aiBudget`/`budget` (warn at 80%), and a
+  used-up month refuses before the provider call (429 `AI_BUDGET_EXCEEDED`).
+- SVG uploads are accepted sanitized-only (DP-H1): rebuilt from an
+  element/attribute allow-list (`svg-sanitizer.ts`; script, foreignObject,
+  animation, handlers, external refs and unsafe styles stripped; links
+  unwrapped; DOCTYPE entities and >512 KB refused), stored as `.svg` with
+  width/height, served nosniff + sandbox CSP. An SVG under a raster name is
+  still refused (415).
+- Deleted post = 404 verified (trash and permanent delete both 404, never
+  410; 410 remains only for an explicit redirect rule).
+- Review fixes: CSP `frame-src` keeps `'self'` ahead of the embed hosts (the
+  Customise preview frames this same site; it previously came from
+  `default-src`), and the SVG sanitizer keeps `xmlns:xlink` in canonical form
+  whenever it keeps an `xlink:href`, declaring it on the root when the upload
+  omitted it (an undeclared prefix is invalid XML). Both covered by
+  fail-first tests.
+- Tests: `tests/unit/owner-settings.test.ts` (13) and
+  `tests/integration/owner-settings.test.ts` (7) new; media-safety and
+  webhooks suites updated to the new defaults. Build, lint (0 errors) and
+  typecheck green; settings catalogue regenerated; OpenAPI regenerated with
+  no diff (settings fields are not enumerated there).
+- Not verified: real-browser click behaviour of the placeholder, PostgreSQL/
+  MySQL migration runs (SQL mirrors the post-passwords pattern), S3-served SVG
+  headers (storage provider's job, as with other images).
+
+## 2026-12-29 — Rebase onto #553 + AI usage atomicity (N1)
+
+- `batch/owner-settings` rebased onto main `dc9e76e3` (#553); only conflict
+  was this log (both sides kept). Migration numbers 0027/0017/0013 are still
+  next in sequence.
+- N1: `recordAiUsage` read + delete + insert now runs inside
+  `inTransaction`, so concurrent calls cannot interleave (lost increments /
+  UNIQUE-constraint failures) and a crash mid-write cannot wipe the month.
+  New unit test records 100+50+25 concurrently and expects 175 (failed
+  before the fix with a UNIQUE-constraint error).
+
+## 2026-12-29 — CI suite (1)(2)(4) blockers fixed
+
+- B1: default theme emits `/__mayo/parts.js` only when the rendered page
+  contains a click-to-load embed placeholder (zero-JS contract restored;
+  owner-settings test asserts script present with placeholder, absent with
+  direct iframe).
+- B2: SVG no longer gets the audio-name exemption in `checkDeclaredUpload`;
+  `evil.mp3`/`audio/mpeg` and `.svg` + `audio/mpeg` are refused again.
+- B3: migration-state rollback fixture now undoes 0027
+  (`embeds_click_to_load` drop column, asserted gone then back).
+- B4: install-crash-upgrade seeder shim for `posts.embeds_click_to_load`
+  (add-then-drop, so migration 0027 still has to add it).
+
+## 2026-12-29 — DB-suite (postgres/mysql/mariadb) failures fixed
+
+- Cause was not migration 0027/0017/0013: the DB suites last ran on #547
+  (549–553 touched no `db/` path, so their PR runs skipped them), and
+  `tests/integration/generic-import.test.ts` (#553) read results through the
+  raw SQLite handle (`getDatabase(...).sqlite!`), which is undefined on
+  PostgreSQL/MySQL/MariaDB — two tests threw `TypeError: Cannot read
+  properties of undefined (reading 'prepare')` on every server engine.
+- Fix: the test now reads through `rawQuery` (`tests/helpers/dialect.ts`),
+  the dialect-neutral helper; same assertions, no weakening. Verified
+  locally on SQLite (generic-import + owner-settings + content-list-v2,
+  18 tests), typecheck clean, lint 0 errors (84 pre-existing warnings).
+- Not verified: a live PostgreSQL/MySQL/MariaDB run (no server here); the
+  mariadb job showed one more error annotation than postgres/mysql, which
+  may be a known flake (jobs-v2 timing / backup-bundle RSS) — CI re-run on
+  this commit is the proof.
 
 ## 2026-12-30: privacy erase, settings reads, export and job queue fixes
 
@@ -4470,6 +4557,195 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   not run on MySQL or MariaDB here: the database jobs in CI cover it.
 - Open: plugin admin forms always answer "Saved." and plugin pages cannot
   offer a file download.
+
+## 2026-12-28: editor accessibility and image descriptions
+
+- Inserting an image or gallery picture no longer uses the file name as its
+  description. The author is asked to describe the image or mark it
+  decorative (an image already marked decorative in the media library skips
+  the question); decorative images store a `decorative` flag, render
+  `alt=""` with no caption, and are validated as a boolean. Media library
+  previews follow the same rule.
+- Before publishing, images with no description are listed beside the
+  editor with links that jump to each block, and publishing asks first.
+  Publishing is never blocked by default; the new Settings → Reading option
+  "Require a description for every image before publishing"
+  (`requireAltText`, off by default) makes it block.
+- The editor gained an "Add block" inserter panel (categories and search),
+  a List View outline (jump to a block, drag to reorder, Move up/down
+  buttons for keyboard-only reorder), a heading-order notice when a level
+  is skipped, and screen-reader announcements for block operations.
+- Block validation rejects a non-boolean `decorative` flag on image and
+  gallery blocks. The `requireAltText` check runs in the editor only;
+  publishing through other routes is not blocked by it.
+- Tests: `tests/unit/editor-a11y.test.ts`,
+  `tests/unit/editor-panels-a11y.test.tsx`, a `requireAltText` case in
+  `tests/integration/branding-and-setup.test.ts`, and an axe case with the
+  inserter and List View open in `tests/e2e/accessibility.e2e.ts`.
+  Dragging, focus movement and screen-reader announcements were not
+  checked in a real browser.
+
+## 2026-12-28: CLI framework v2 finished (#37 / task 185)
+
+- One registry (`CLI_COMMANDS` in `server/cli.ts`) names every command and
+  its flags; validation runs through `node:util` parseArgs before dispatch.
+  Unknown command (with a did-you-mean), unknown flag, missing flag value
+  and a value on a boolean flag exit 2 naming the problem; `plugin:run`
+  arguments pass through unchecked (they belong to the plugin).
+- Destructive commands (`backup:restore`, `backup:bundle-restore`,
+  `db:rollback`, `db:switch` without `--dry-run`, `update`,
+  `update:rollback`) ask `[y/N]` in a terminal and need `--yes` without
+  one (exit 4, nothing changed). Scripts that called them must add `--yes`.
+- `mayo help [<command>]`, exit-code list in `--help`, and `--json` for
+  `db:status` (exit 1 while migrations are pending), `backup:list` and
+  `update:status`. Every registered command must have a help line (test).
+- Tests: `tests/unit/cli-v2.test.ts` (18, fail-first: 13 failed before);
+  existing destructive-command tests now pass `--yes`. Build, lint
+  (0 errors, 84 pre-existing warnings) and typecheck pass; built CLI
+  smoke-checked for exit codes 2/4/0. Docs: developer-guide §3 and the
+  site CLI reference. The registry also covers the commands merged since
+  (`privacy:*`, `config:*`, `plugin:check`, `theme:check`,
+  `ai:tools/call/proposals/policy/audit`); `config:reset` (`--force`) and
+  `privacy:erase` (`--yes`) keep their own handler gates. Re-verified
+  2026-12-29 on current main (content lifecycle, #551, added no CLI
+  commands): build, lint (0 errors, 84 warnings), typecheck and OpenAPI
+  regeneration (no diff) pass; targeted suites 60 passed, 2 skipped
+  (`db-switch` needs throwaway PostgreSQL/MySQL URLs, CI matrix covers it).
+- Left: task 194 generators (`make:job/policy/test/block/command`) still
+  open — there are no site-folder loaders for jobs/policies/blocks/
+  commands yet, so generators alone would create files nothing runs.
+
+## 2026-12-29: admin on a phone, first slice (task 78)
+
+- Scouted the admin at phone width: the drawer, responsive grids and most
+  table scroll wrappers already existed. Gaps fixed here: iOS zoomed on
+  every field under 16px, many row/icon buttons were 28-36px tall, the
+  webhook delivery table had no sideways-scroll wrapper, the top bar
+  overflowed at 360px, the drawer had no Escape/scroll-lock and was a fixed
+  256px, and heights used `100vh` (mobile browser chrome pushed content
+  off-screen) with no safe-area insets.
+- Fix is CSS-first (`styles/index.css`, unlayered phone block: 16px fields
+  under 768px, 44px targets on coarse pointers, tighter table cells,
+  safe-area padding) plus small class changes: `dvh` heights everywhere in
+  the admin, `viewport-fit=cover`, icon-only Sign Out and tighter header
+  gaps on phones, secondary list columns hidden (content Author/Updated,
+  taxonomy Description), Settings date/time fields stack, dialog actions
+  wrap, media modal padding shrinks.
+- Verified: new `tests/unit/admin-phone.test.ts` (5 tests) plus
+  admin-a11y-landmarks and admin-nav pass, and the built CSS carries the
+  phone rules. Re-verified 2026-12-29 on current main (content lifecycle,
+  #551): full build, lint (0 errors, 84 warnings), typecheck and OpenAPI
+  regeneration (no diff) pass; targeted suites 48 passed (admin-phone,
+  a11y landmarks, nav, command palette, dialog a11y, post-editor publish,
+  content lifecycle). Not verified: a real phone (iOS Safari
+  zoom, notch insets, drawer feel) and the desktop-grade screens (visual /
+  theme builder, schema builder, theme file editor), which still need a
+  wider screen; tables still scroll sideways rather than becoming cards,
+  and there is no sticky save bar in the post editor on a phone.
+
+## 2026-12-29: S3 presigned links and HEAD (tasks 74/75 foundation, partly)
+
+- `StorageProvider` gains optional `presignGet` / `presignPut` / `headObject`;
+  only the S3 provider implements them, local and Vercel Blob are unchanged
+  and nothing calls the new methods yet, so behaviour does not change.
+  Callers must check for the method and never fall back to a public link
+  for a private file.
+- SigV4 query-string signing in `storage-provider.ts`: path-style address
+  and key prefix honoured, expiry validated (1 second to 7 days, the SigV4
+  limit), a GET may carry a signed `response-cache-control` (for
+  `private, no-store`), a PUT is bound to one signed content type and
+  returns the exact headers the browser must send. A presigned PUT cannot
+  bind the file size; the server must check the real bytes after a direct
+  upload before the file becomes a media asset.
+- `headObject` is a signed HEAD reporting size, content type and etag, or
+  null when the object is not there, for checking a direct upload.
+- Tests: `tests/unit/s3-presign.test.ts` (known-answer signatures computed
+  independently from the SigV4 spec, expiry refusal, HEAD with a fake
+  fetch), neighbours object-storage and vercel-blob-storage. Re-verified
+  2026-12-29 on current main (content lifecycle, #551): full build, lint
+  (0 errors, 84 warnings), typecheck and OpenAPI regeneration (no diff)
+  pass; targeted suites 28 passed (s3-presign, object-storage,
+  vercel-blob-storage, s3-media-urls, content lifecycle). Not done here: private
+  visibility, the authorised serving route, `media:migrate`, direct-upload
+  routes and admin flow, Blob private/client uploads, and any live
+  S3/R2/MinIO check (no credentials used).
+
+## 2026-12-30: SVG sanitizer linear scan
+
+- Malformed SVG no longer rescans quadratically: the tag scan uses a sticky
+  regex at the current position and refuses the file when no tag matches there
+  (malformed markup is invalid XML). Root xmlns is forced to the SVG
+  namespace. New unit tests: 300 KB malformed input refused under 1 s, foreign
+  root xmlns canonicalised; owner-settings 16/16 and media-safety 5/5 pass,
+  build, lint (0 errors) and typecheck pass. Attribute scan anchored at start/whitespace so a long attribute name without `=` is linear too (160 KB timing test).
+
+## 2026-12-30: CLI registry — themes:validate/new/pack reachable again
+
+- The flag registry (`CLI_COMMANDS`) had no entries for `themes:validate`,
+  `themes:new` or `themes:pack`, so all three answered "Unknown command"
+  (exit 2) even though their handlers and help lines existed; the
+  `theme:validate` alias was unreachable the same way. All four are now
+  registered with their flags (`--astro` for `themes:new`, `--out` for
+  `themes:pack`), and the validate help line names both spellings.
+- Verified: `tests/unit/theme-manifest-v2.test.ts` failed first (3 tests,
+  unknown command), then passes; `tests/unit/cli-v2.test.ts` now covers the
+  four names (unknown flag, missing `--out` value and `--astro=true` all
+  exit 2). Group re-verified on current main: targeted unit suites 60 passed
+  (cli-v2, theme-manifest-v2, editor-a11y, editor-panels-a11y, admin-phone,
+  s3-presign), targeted integration suites 30 passed (branding-and-setup,
+  make-generators, update-cli, scaffold-pack-install), lint 0 errors
+  (84 warnings), typecheck clean, build ok, OpenAPI regeneration no diff.
+
+- CI retrigger note: the three OS test jobs in the previous run were cancelled, so this note re-runs the full check set on the same code.
+- The full-ci OS test jobs time out at the workflow 5-minute limit running the whole suite (18 other jobs green, including suite shards, databases, coverage, e2e and Node 24); the label is removed so the standard required checks run, and the workflow timeout needs an owner-side workflow update.
+
+## 2026-12-30: Phase 8 partly leftovers — routes:list, Link headers, ETags, include cap, webhook events (tasks 140/141/145/146/147/148/151, partly)
+
+- `mayo routes:list [--json]` reads the unified route table (core, developer
+  `routes.ts` loaded as at startup, no-code from the database when one
+  exists), flags shadowed routes, and notes plugin pages live on
+  `GET /api/v1/routes/table`. A snapshot test pins the core mount serving
+  order (147/148).
+- Paged list answers (content, models, redirects, schema changes, taxonomy
+  terms, webhooks and their deliveries) send an RFC 8288 `Link` header
+  (`first`/`prev`/`next`/`last`, caller's filters kept) next to
+  `meta.pagination` (140).
+- `GET /api/v1/settings` and `GET /api/v1/content/:postType/:id` send a
+  strong `ETag` of the exact data sent and answer 304 to `If-None-Match`;
+  the ETag helpers moved to `http/etag.ts` (models re-export them) (141).
+- Model single reads refuse an unknown or deeper-than-one-level `include`
+  with 422 + `error.details` instead of ignoring it; injection-shaped
+  filter/search/sort values are covered as values (151).
+- Webhooks bridge `comment_post` and `form_submitted` (form fields stay on
+  the site: receivers get `{ form, submissionId }` only), the payload body
+  carries `id` = the delivery id (stable across retries; a redelivery gets
+  its own), finished deliveries purge after 30 days via the daily
+  `webhook:purge-deliveries` job, and the REST docs list the event registry
+  with a signature-verification snippet (145/146).
+- Tests first (each new case failed before its change): cli-v2, route-table,
+  respond-links (new), model-api-hardening, webhooks. Verified: build,
+  lint 0 errors (84 pre-existing warnings), typecheck clean, OpenAPI regen
+  no diff, targeted+neighbour 96/96 in 11 files. Full suite and
+  PostgreSQL/MySQL not run locally.
+- Still open: 140 cursor pagination + shared list contract on the remaining
+  lists; 141 Idempotency-Key table (migration); 145 admin delivery-log
+  paging; 146 dual-signature window on secret rotation (needs a
+  previous-secret column, migration) — auto-disable threshold/notice landed
+  with the owner-settings batch (#557); 147/148 theme paths still allowed for
+  developer/no-code routes; 150 option labels/repeater/per-field access;
+  151 per-relation `onDelete`. All seven tasks stay partly.
+
+## 2026-12-30: one-time auth links consumed atomically
+
+- `confirmPasswordReset` and `verifyEmailToken` (including the email-change
+  branch) mark the link used with one conditional `UPDATE ... WHERE used_at IS
+  NULL` inside the transaction that applies the change, so of two parallel
+  requests with the same link only one succeeds. Before, the email-change
+  branch read the token and changed the address without consuming it first.
+- Verified: new parallel email-change test failed first (both opens
+  succeeded), then passes; password-reset 10/10, email-change 4/4,
+  forms-and-invites 4/4, register-enumeration 2/2 on SQLite; typecheck and
+  lint clean. Not run here: PostgreSQL/MySQL, build, e2e.
 
 ## 2026-12-30: plugin pages: file answers, download link, form messages
 
