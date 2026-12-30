@@ -38,7 +38,7 @@ For scripts, apps and other tools, create an **application password** under **My
 curl -u "admin:abcd efgh ijkl mnop" https://example.com/wp-json/wp/v2/posts?status=draft
 ```
 
-An application password acts with your permissions. An application password whose name starts with **"AI"** marks the caller as an AI client, so the [AI policy](/docs/ai/) applies to it.
+An application password acts with your permissions. It can be given an expiry when it is created (`expiresInDays`, 1–3650, in `POST /api/v1/auth/app-passwords`); without one it never expires, and an expired one is refused like a wrong password. An application password whose name starts with **"AI"** marks the caller as an AI client, so the [AI policy](/docs/ai/) applies to it.
 
 ## Create users from the CLI
 

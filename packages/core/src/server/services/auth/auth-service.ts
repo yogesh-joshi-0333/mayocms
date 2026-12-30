@@ -23,6 +23,20 @@ export function getSessionTtlMs(): number {
   return getEnvConfig().SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
 }
 
+/** Idle limit in ms (SESSION_IDLE_TIMEOUT_HOURS); 0 = off, only the TTL ends a session. */
+export function getSessionIdleTimeoutMs(): number {
+  return getEnvConfig().SESSION_IDLE_TIMEOUT_HOURS * 60 * 60 * 1000;
+}
+
+/** last_seen_at is refreshed at most this often, so resolving a session is not a write every request. */
+const LAST_SEEN_REFRESH_MS = 5 * 60 * 1000;
+
+/** Stored timestamps are ISO 8601 UTC, except legacy CURRENT_TIMESTAMP defaults ("YYYY-MM-DD HH:MM:SS", UTC). */
+function parseStoredTime(value: string | null): number {
+  if (!value) return Number.NaN;
+  return Date.parse(value.includes('T') ? value : `${value.replace(' ', 'T')}Z`);
+}
+
 export const SESSION_COOKIE_NAME = 'mayo_session';
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days (default fallback)
 
@@ -137,6 +151,7 @@ export async function createUserSession(
       ipAddress: params.ipAddress ?? null,
       userAgent: params.userAgent ?? null,
       expiresAt: expiresAt.toISOString(),
+      lastSeenAt: now.toISOString(),
       createdAt: now.toISOString(),
     })
   );
@@ -173,6 +188,8 @@ export async function resolveSession(db: MayoDB, sessionId: string | undefined):
       .select({
         sessionId: sessions.id,
         expiresAt: sessions.expiresAt,
+        lastSeenAt: sessions.lastSeenAt,
+        createdAt: sessions.createdAt,
         userId: users.id,
         username: users.username,
         email: users.email,
@@ -199,6 +216,22 @@ export async function resolveSession(db: MayoDB, sessionId: string | undefined):
 
   if (row.status !== 'active') {
     return null;
+  }
+
+  // Idle timeout: a session unused for longer than the limit ends now, inside its TTL.
+  // Rows from before last_seen_at existed count from their creation time.
+  const lastSeenMs = parseStoredTime(row.lastSeenAt ?? row.createdAt);
+  const idleMs = getSessionIdleTimeoutMs();
+  // With the idle limit on, an unreadable last-seen/creation time fails closed
+  // (like a malformed expiresAt above) instead of being refreshed as fresh.
+  if (idleMs > 0 && (!Number.isFinite(lastSeenMs) || lastSeenMs + idleMs <= Date.now())) {
+    await execRun(db.delete(sessions).where(eq(sessions.id, sessionIdHash)));
+    return null;
+  }
+  if (!Number.isFinite(lastSeenMs) || Date.now() - lastSeenMs >= LAST_SEEN_REFRESH_MS) {
+    await execRun(
+      db.update(sessions).set({ lastSeenAt: new Date().toISOString() }).where(eq(sessions.id, sessionIdHash))
+    );
   }
 
   const perms = await getPermissionsForRole(db, row.roleId);
@@ -232,6 +265,11 @@ export async function revokeSession(db: MayoDB, sessionId: string): Promise<void
 export async function cleanupExpiredSessions(db: MayoDB): Promise<void> {
   const { sessions } = schemaFor(db);
   await execRun(db.delete(sessions).where(lt(sessions.expiresAt, new Date().toISOString())));
+  const idleMs = getSessionIdleTimeoutMs();
+  if (idleMs > 0) {
+    const cutoff = new Date(Date.now() - idleMs).toISOString();
+    await execRun(db.delete(sessions).where(lt(sessions.lastSeenAt, cutoff)));
+  }
 }
 
 /** Sweeps expired sessions now and then every `intervalMs` (default 6 h). Returns a stop function. */
@@ -274,9 +312,9 @@ async function enforceSessionCap(db: MayoDB, userId: string): Promise<void> {
 export async function listUserSessions(db: MayoDB, userId: string, currentToken: string) {
   const { sessions } = schemaFor(db);
   const currentHash = currentToken ? hashSessionToken(currentToken) : '';
-  const rows = await execAll<{ id: string; ipAddress: string | null; userAgent: string | null; createdAt: string; expiresAt: string }>(
+  const rows = await execAll<{ id: string; ipAddress: string | null; userAgent: string | null; createdAt: string; expiresAt: string; lastSeenAt: string | null }>(
     db
-      .select({ id: sessions.id, ipAddress: sessions.ipAddress, userAgent: sessions.userAgent, createdAt: sessions.createdAt, expiresAt: sessions.expiresAt })
+      .select({ id: sessions.id, ipAddress: sessions.ipAddress, userAgent: sessions.userAgent, createdAt: sessions.createdAt, expiresAt: sessions.expiresAt, lastSeenAt: sessions.lastSeenAt })
       .from(sessions)
       .where(eq(sessions.userId, userId))
       .orderBy(desc(sessions.createdAt))
@@ -291,6 +329,7 @@ export async function listUserSessions(db: MayoDB, userId: string, currentToken:
       ip: truncateIp(r.ipAddress),
       createdAt: r.createdAt,
       expiresAt: r.expiresAt,
+      lastSeenAt: r.lastSeenAt,
     }));
 }
 

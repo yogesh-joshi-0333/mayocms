@@ -12,5 +12,6 @@
   "0010_post_passwords.sql": "5c7a064ae92dbdb565a02875ff4d55f5d6f04f7322bbb3599166b5fcc3efe027",
   "0011_media_folders.sql": "acc6a65372c7025abee5d6b9d9bf05a8d8ff83b1d99c404ab81eb18a96441298",
   "0012_not_found_log.sql": "b1dbb49fb737ea5d7d79f934831d38eed3ba14f0220189cc47ffe898e0b1e5d7",
-  "0013_embeds_click_to_load.sql": "d2ab2fd82bd273e2306fb525016aedecbeec479d3ecb4331cdb84f658acc1f24"
+  "0013_embeds_click_to_load.sql": "d2ab2fd82bd273e2306fb525016aedecbeec479d3ecb4331cdb84f658acc1f24",
+  "0014_auth_expiry.sql": "31e878f3c2557459d3435344ad6072bdaed8ef076fb785ae51e28cc7f605f8ce"
 }

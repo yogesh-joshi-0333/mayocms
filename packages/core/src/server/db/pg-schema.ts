@@ -79,6 +79,7 @@ export const pgSessions = pgTable(
       .notNull()
       .references(() => pgUsers.id, { onDelete: 'cascade' }),
     expiresAt: text('expires_at').notNull(),
+    lastSeenAt: text('last_seen_at'),
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
     createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -339,6 +340,7 @@ export const pgApplicationPasswords = pgTable('application_passwords', {
     .references(() => pgUsers.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   tokenHash: text('token_hash').notNull(),
+  expiresAt: text('expires_at'),
   lastUsedAt: text('last_used_at'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
