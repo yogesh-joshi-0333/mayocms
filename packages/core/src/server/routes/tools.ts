@@ -49,6 +49,11 @@ import {
   retryJob,
   type JobStatus,
 } from '../services/jobs/job-queue.js';
+import {
+  listScheduledTasks,
+  runScheduledTaskNow,
+  setScheduledTaskEnabled,
+} from '../services/jobs/scheduler-registry.js';
 import { getSiteDir } from '../config/paths.js';
 import { getEnvConfig } from '../config/env.js';
 import { isEmailConfigured } from '../services/email/mailer.js';
@@ -834,6 +839,79 @@ export function toolsRouter(): Router {
     const { db } = getDatabase(getDbPath());
     const purged = await pruneCompletedJobs(db, new Date(Date.now() - days * 86_400_000).toISOString());
     res.status(200).json({ success: true, data: { purged }, meta });
+  });
+
+
+  /**
+   * GET /api/v1/tools/jobs/scheduled  (scheduler registry: cron in the site time zone)
+   */
+  router.get('/jobs/scheduled', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const items = await listScheduledTasks(db);
+    res.status(200).json({
+      success: true,
+      data: { items },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * POST /api/v1/tools/jobs/scheduled/:id/run  (queue a manual run; schedule unchanged)
+   */
+  router.post('/jobs/scheduled/:id/run', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const jobId = await runScheduledTaskNow(db, String(req.params.id ?? ''));
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    if (!jobId) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'SCHEDULED_TASK_NOT_FOUND', message: 'Scheduled task not found.', httpStatus: 404 },
+        meta,
+      });
+      return;
+    }
+    await recordAudit(db, {
+      actorId: req.userSession!.user.id,
+      action: 'jobs.scheduled_run_now',
+      targetType: 'scheduled_task',
+      targetId: String(req.params.id),
+      details: { jobId },
+    }).catch(() => undefined);
+    res.status(200).json({ success: true, data: { jobId }, meta });
+  });
+
+  /**
+   * POST /api/v1/tools/jobs/scheduled/:id/enable  ({ enabled: boolean })
+   */
+  router.post('/jobs/scheduled/:id/enable', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const enabled = (req.body as { enabled?: unknown } | undefined)?.enabled;
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    if (typeof enabled !== 'boolean') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'enabled must be true or false.', httpStatus: 400 },
+        meta,
+      });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const task = await setScheduledTaskEnabled(db, String(req.params.id ?? ''), enabled);
+    if (!task) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'SCHEDULED_TASK_NOT_FOUND', message: 'Scheduled task not found.', httpStatus: 404 },
+        meta,
+      });
+      return;
+    }
+    await recordAudit(db, {
+      actorId: req.userSession!.user.id,
+      action: enabled ? 'jobs.scheduled_enabled' : 'jobs.scheduled_disabled',
+      targetType: 'scheduled_task',
+      targetId: task.id,
+      details: {},
+    }).catch(() => undefined);
+    res.status(200).json({ success: true, data: { task }, meta });
   });
 
   /**

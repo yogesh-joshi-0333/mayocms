@@ -10,18 +10,15 @@ import { createPrivateKey, sign, verify } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
-import { backgroundJobs, plugins, siteSettings } from '../../db/schema.js';
+import { plugins, siteSettings } from '../../db/schema.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { getEnvConfig } from '../../config/env.js';
 import { deactivatePluginRuntime } from '../plugins/plugin-loader.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { announcePackageChange } from '../shared/kept-folders.js';
 import { stripAllTags } from '../content/html-sanitizer.js';
-import { enqueueJob } from '../jobs/job-queue.js';
 import { fetchCatalogDocument } from './marketplace-service.js';
 import { catalogEntryBytes, getTrustedMarketplaceKeys } from './package-signing.js';
-
-export const REVOCATION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 export const RevocationSchema = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
@@ -162,11 +159,3 @@ export async function runRevocationCheck(db: MayoDB, options: { registryUrl?: st
   return applyRevocations(db, revocations, issuedAt);
 }
 
-export async function scheduleNextRevocationJob(db: MayoDB, runAtMs: number = Date.now() + REVOCATION_INTERVAL_MS): Promise<void> {
-  const pending = await execGet(
-    db.select({ id: backgroundJobs.id }).from(backgroundJobs)
-      .where(and(eq(backgroundJobs.type, 'marketplace:revocations'), eq(backgroundJobs.status, 'pending'))),
-  );
-  if (pending) return;
-  await enqueueJob(db, { type: 'marketplace:revocations', uniqueKey: 'marketplace:revocations', runAt: new Date(runAtMs).toISOString() });
-}

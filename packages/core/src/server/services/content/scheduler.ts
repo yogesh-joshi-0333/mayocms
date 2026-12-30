@@ -11,8 +11,7 @@ import { backgroundJobs, posts, siteSettings } from '../../db/schema.js';
 import { execAll, execGet, execRun, execUpdateReturning } from '../../db/async-adapter.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
-import { scheduleNextLinkCheck } from './link-checker.js';
-import { scheduleNextRevocationJob } from '../marketplace/revocations.js';
+import { ensureScheduledTasks } from '../jobs/scheduler-registry.js';
 import { enqueueJob, notifyDeadJob } from '../jobs/job-queue.js';
 import { deletePostFromFts, syncPostToFts } from './search-service.js';
 import { clearScheduledChange, dueScheduledChanges, type ScheduledChange } from './content-lifecycle.js';
@@ -351,16 +350,6 @@ export async function purgeExpiredTrash(db: MayoDB, nowMs: number = Date.now()):
   return purged;
 }
 
-/** Queues the daily trash purge unless one is already waiting. */
-export async function scheduleNextTrashPurge(db: MayoDB, runAtMs: number = Date.now() + 24 * 60 * 60 * 1000): Promise<void> {
-  const existing = await execGet(
-    db.select({ id: backgroundJobs.id }).from(backgroundJobs)
-      .where(and(eq(backgroundJobs.type, 'content:trash-purge'), eq(backgroundJobs.status, 'pending')))
-  );
-  if (existing) return;
-  await enqueueJob(db, { type: 'content:trash-purge', uniqueKey: 'content:trash-purge', runAt: new Date(runAtMs).toISOString() });
-}
-
 export async function scheduleNextPublishJob(
   db: MayoDB,
   intervalMs: number = 60_000,
@@ -391,11 +380,10 @@ export function startPostScheduler(intervalMs: number = 60_000): () => void {
       .then(async (leader) => {
         if (!leader) return;
         await scheduleNextPublishJob(db, intervalMs, Date.now());
-        await scheduleNextRevocationJob(db, Date.now() + 60_000);
-        await scheduleNextLinkCheck(db, Date.now() + 6 * 60 * 60 * 1000);
-        await scheduleNextTrashPurge(db, Date.now() + 60 * 60 * 1000);
-        const { scheduleNextWebhookPurge } = await import('../webhooks/webhook-service.js');
-        await scheduleNextWebhookPurge(db, Date.now() + 2 * 60 * 60 * 1000);
+        // Wall-clock tasks (trash purge, webhook purge, AI expiry,
+        // revocations, weekly link check) run on the scheduler registry
+        // in the site time zone, with one catch-up run after downtime.
+        await ensureScheduledTasks(db);
       })
       .catch((err: unknown) => {
         schedulerLogger.error({ err }, 'Failed to enqueue recurring scheduled-post job');

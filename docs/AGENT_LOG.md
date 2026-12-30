@@ -5006,3 +5006,45 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   MySQL and a real-browser check not run here.
 - Still open: autosave offer UI (57), review-comments UI (70), calendar
   beyond scheduled items (assignment due dates have no list endpoint).
+## 2026-12-30 — Scheduler registry with site-timezone cron (task 162)
+
+- New `services/jobs/scheduler-registry.ts`: the five wall-clock recurring
+  tasks (trash purge daily 02:30, webhook delivery purge 03:00, AI
+  proposal expiry 03:30, marketplace revocations 04:00, external link
+  check Mondays 03:30) are registered with 5-field cron expressions read
+  in the site time zone (Settings → Reading `timezone`, unknown = UTC).
+  The old "every N hours from server start" re-queue helpers
+  (`scheduleNextTrashPurge`, `scheduleNextWebhookPurge`,
+  `scheduleNextRevocationJob`, `scheduleNextLinkCheck`,
+  `scheduleProposalExpiry`) are deleted; handlers finish through
+  `completeScheduledTask`, startup through `ensureScheduledTasks`.
+- DST rules: a nonexistent spring-forward time (02:30 Europe/Berlin)
+  runs once that day shifted forward by the gap (03:30); a repeated
+  fall-back time runs once at its first occurrence. After downtime a
+  missed task runs once (latest missed occurrence), never once per
+  missed day. One waiting scheduled job per task (`uniqueKey` = task
+  id); state (enabled, last scheduled occurrence, last run) in
+  site_settings `scheduler_task:<id>`, no migration, no new env var.
+- API/UI: `GET /api/v1/tools/jobs/scheduled`,
+  `POST …/scheduled/:id/run` (manual job, schedule unchanged) and
+  `POST …/scheduled/:id/enable` (`settings:manage`, audited; disabling
+  cancels the waiting job, re-enabling queues the next future run with
+  no catch-up for the disabled period). Tools → Background jobs lists
+  each task with cron, time zone, next/last run, Run now and
+  Enable/Disable. OpenAPI regenerated; access-matrix fixture updated
+  (all three routes deny anonymous/subscriber/custom-role probes).
+- Changing the site time zone re-queues a future waiting job at the new
+  wall-clock time on the next ensure (startup). A waiting job queued by
+  the old interval code is left to run once, then the registry takes
+  over. The every-minute `post:publish-due` chain and the interval
+  backup scheduler are not wall-clock tasks and are unchanged.
+- Tests fail-first (unit suite red: registry module missing), then
+  green: unit scheduler-cron 6/6 (Berlin spring/fall DST, Kolkata,
+  steps/ranges/lists, bad expressions, unknown zone) and integration
+  scheduler-registry 5/5 (queue once at site-zone time, catch-up once,
+  completion vs manual, API run-now/disable/enable/404/400/anon,
+  time-zone change re-queue). Neighbours jobs-v2, scheduler-job-chain,
+  jobs-exactly-once, background-jobs, schedule-reliability 33/33.
+  Build ok, lint 0 errors (86 pre-existing warnings, none in touched
+  files), typecheck clean. Admin UI not browser click-tested; full
+  suite and PostgreSQL/MySQL suites not run locally.

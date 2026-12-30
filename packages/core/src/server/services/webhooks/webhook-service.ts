@@ -10,7 +10,7 @@ import net from 'node:net';
 import { and, count, desc, eq, inArray, lt } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
-import { backgroundJobs, siteSettings, webhookDeliveries, webhooks } from '../../db/schema.js';
+import { siteSettings, webhookDeliveries, webhooks } from '../../db/schema.js';
 import { recordAudit } from '../audit/audit-log-service.js';
 import { setPluginNotice } from '../plugins/plugin-notices.js';
 import { enqueueJob, redactPayload } from '../jobs/job-queue.js';
@@ -619,15 +619,6 @@ export async function purgeOldWebhookDeliveries(db: MayoDB, nowMs: number = Date
   }
 }
 
-/** Queues the daily delivery purge once (the handler re-queues itself). */
-export async function scheduleNextWebhookPurge(db: MayoDB, runAtMs: number = Date.now() + 24 * 60 * 60 * 1000): Promise<void> {
-  const existing = await execGet(
-    db.select({ id: backgroundJobs.id }).from(backgroundJobs)
-      .where(and(eq(backgroundJobs.type, 'webhook:purge-deliveries'), eq(backgroundJobs.status, 'pending')))
-  );
-  if (existing) return;
-  await enqueueJob(db, { type: 'webhook:purge-deliveries', uniqueKey: 'webhook:purge-deliveries', runAt: new Date(runAtMs).toISOString() });
-}
 
 let bridgeRegistered = false;
 

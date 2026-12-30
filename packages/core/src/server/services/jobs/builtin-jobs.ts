@@ -11,16 +11,17 @@ import sharp from 'sharp';
 import { mediaAssets } from '../../db/schema.js';
 import { execGet, execRun } from '../../db/async-adapter.js';
 import { getUploadsDir } from '../../config/paths.js';
-import { publishDueScheduledPosts, purgeExpiredTrash, readTrashRetentionDays, scheduleNextPublishJob, scheduleNextTrashPurge } from '../content/scheduler.js';
+import { publishDueScheduledPosts, purgeExpiredTrash, readTrashRetentionDays, scheduleNextPublishJob } from '../content/scheduler.js';
 import { purgeExpiredMediaTrash } from '../media/media-service.js';
 import { fireHook } from '../plugins/core-hooks.js';
-import { deliverWebhookJob, purgeOldWebhookDeliveries, scheduleNextWebhookPurge } from '../webhooks/webhook-service.js';
-import { runRevocationCheck, scheduleNextRevocationJob } from '../marketplace/revocations.js';
-import { runExternalLinkCheck, scheduleNextLinkCheck } from '../content/link-checker.js';
+import { deliverWebhookJob, purgeOldWebhookDeliveries } from '../webhooks/webhook-service.js';
+import { runRevocationCheck } from '../marketplace/revocations.js';
+import { runExternalLinkCheck } from '../content/link-checker.js';
 import { registerJobHandler, setJobRetryPolicy } from './job-queue.js';
 import { getDatabase } from '../../db/client.js';
 import { getSiteDir } from '../../config/paths.js';
-import { expireProposals, scheduleProposalExpiry } from '../ai/proposals.js';
+import { expireProposals } from '../ai/proposals.js';
+import { completeScheduledTask } from './scheduler-registry.js';
 
 /** Webhook delivery retry delays: 1m, 5m, 30m, 2h, 12h (6 attempts total). */
 export const WEBHOOK_RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 43_200_000];
@@ -40,33 +41,33 @@ export function registerBuiltinJobHandlers(): void {
     }
   });
 
-  registerJobHandler('marketplace:revocations', async (_payload, db) => {
+  registerJobHandler('marketplace:revocations', async (payload, db) => {
     try {
       await runRevocationCheck(db);
     } finally {
-      await scheduleNextRevocationJob(db);
+      await completeScheduledTask(db, 'marketplace:revocations', payload);
     }
   });
 
-  registerJobHandler('links:check', async (_payload, db) => {
+  registerJobHandler('links:check', async (payload, db) => {
     try {
       await runExternalLinkCheck(db);
     } finally {
-      await scheduleNextLinkCheck(db);
+      await completeScheduledTask(db, 'links:check', payload);
     }
   });
 
-  registerJobHandler('ai:expire-proposals', async (_payload, db) => {
+  registerJobHandler('ai:expire-proposals', async (payload, db) => {
     try {
       const conn = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
       await expireProposals(conn);
     } finally {
       // Daily sweep; lazy expiry on read covers a missed run.
-      await scheduleProposalExpiry(db);
+      await completeScheduledTask(db, 'ai:expire-proposals', payload);
     }
   });
 
-  registerJobHandler('content:trash-purge', async (_payload, db) => {
+  registerJobHandler('content:trash-purge', async (payload, db) => {
     try {
       await purgeExpiredTrash(db);
       // Media trash shares the same retention setting and daily run.
@@ -75,15 +76,15 @@ export function registerBuiltinJobHandlers(): void {
         onPurged: (mediaId) => fireHook('delete_attachment', { mediaId }),
       });
     } finally {
-      await scheduleNextTrashPurge(db);
+      await completeScheduledTask(db, 'content:trash-purge', payload);
     }
   });
 
-  registerJobHandler('webhook:purge-deliveries', async (_payload, db) => {
+  registerJobHandler('webhook:purge-deliveries', async (payload, db) => {
     try {
       await purgeOldWebhookDeliveries(db);
     } finally {
-      await scheduleNextWebhookPurge(db);
+      await completeScheduledTask(db, 'webhook:purge-deliveries', payload);
     }
   });
 

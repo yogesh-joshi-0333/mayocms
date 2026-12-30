@@ -14,7 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { schemaFor, type DatabaseConnection, type MayoDB } from '../../db/client.js';
 import { isEmailConfigured, sendMail } from '../email/mailer.js';
-import { enqueueJob } from '../jobs/job-queue.js';
+import { ensureScheduledTask } from '../jobs/scheduler-registry.js';
 import { execAll, execGet, execTransaction } from '../../db/async-adapter.js';
 import type { AuthenticatedUser } from '../auth/auth-service.js';
 import { getBackupsDir } from '../db/backup-service.js';
@@ -113,15 +113,6 @@ export async function expireProposals(conn: DatabaseConnection, now: Date = new 
   return rows.length;
 }
 
-/** Queues the daily expiry sweep if none is waiting (best effort; lazy expiry also runs on read). */
-export async function scheduleProposalExpiry(db: MayoDB, runAtMs: number = Date.now() + 24 * 60 * 60_000): Promise<void> {
-  const { backgroundJobs } = schemaFor(db);
-  const pending = await execGet(
-    db.select({ id: backgroundJobs.id }).from(backgroundJobs).where(and(eq(backgroundJobs.type, 'ai:expire-proposals'), eq(backgroundJobs.status, 'pending')))
-  );
-  if (pending) return;
-  await enqueueJob(db, { type: 'ai:expire-proposals', uniqueKey: 'ai:expire-proposals', runAt: new Date(runAtMs).toISOString() });
-}
 
 /**
  * Emails the people who may approve proposals (active super-admins and holders of
@@ -184,7 +175,7 @@ export async function createProposal(ctx: ToolContext, tool: AiTool, input: unkn
   );
   const proposal = (await getProposal(ctx.conn, id))!;
   void notifyApprovers(ctx.conn, proposal);
-  void scheduleProposalExpiry(ctx.db).catch(() => undefined);
+  void ensureScheduledTask(ctx.db, 'ai:expire-proposals').catch(() => undefined);
   return proposal;
 }
 
