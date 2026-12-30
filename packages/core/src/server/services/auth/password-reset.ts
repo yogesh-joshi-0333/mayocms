@@ -232,17 +232,41 @@ export async function sendEmailVerification(
 
 /** Sets the address and drops links that were mailed to the old one. The caller has checked who is asking. */
 export async function changeEmail(db: MayoDB, userId: string, newEmail: string, now: Date = new Date()): Promise<void> {
+  await applyEmailChange(db, userId, newEmail, now);
+}
+
+/** Consumes the given link first (one conditional UPDATE), so of two parallel opens only one changes the address. */
+async function applyEmailChange(db: MayoDB, userId: string, newEmail: string, now: Date, consumeTokenId?: string): Promise<void> {
   const email = newEmail.toLowerCase();
   const user = await execGet(db.select().from(users).where(eq(users.id, userId)));
-  if (!user || user.email === email) return;
+  if (!user) return;
+  if (!consumeTokenId && user.email === email) return;
   await execTransaction(db, async (tx) => {
+    if (consumeTokenId && !(await consumeToken(tx, consumeTokenId, now))) {
+      throw new AuthError('INVALID_VERIFICATION_TOKEN', 'This verification link is invalid or has expired.', 400);
+    }
+    if (user.email === email) return;
     if (await execGet(tx.select({ id: users.id }).from(users).where(and(eq(users.email, email), ne(users.id, userId))))) {
       throw new AuthError('EMAIL_TAKEN', 'Another account already uses this email address.', 409);
     }
     await execRun(tx.update(users).set({ email, updatedAt: now.toISOString() }).where(eq(users.id, userId)));
     await execRun(tx.delete(passwordResetTokens).where(and(eq(passwordResetTokens.userId, userId), isNull(passwordResetTokens.usedAt))));
   });
-  notifyCredentialChange(user, 'email');
+  if (user.email !== email) notifyCredentialChange(user, 'email');
+}
+
+/** Marks a token used only if it is still unused; true when this call won. */
+async function consumeToken(tx: MayoDB, id: string, now: Date): Promise<boolean> {
+  const usedAt = now.toISOString();
+  const consumed = await execUpdateReturning(
+    tx.update(passwordResetTokens).set({ usedAt }).where(and(eq(passwordResetTokens.id, id), isNull(passwordResetTokens.usedAt))),
+    () =>
+      tx
+        .select({ id: passwordResetTokens.id })
+        .from(passwordResetTokens)
+        .where(and(eq(passwordResetTokens.id, id), eq(passwordResetTokens.usedAt, usedAt)))
+  );
+  return Boolean(consumed);
 }
 
 /** Mails a link to the new address; the account changes only when it is opened. The token carries the address, its hash protects both. */
@@ -301,7 +325,7 @@ export async function verifyEmailToken(
   const encodedEmail = token.split('.')[1];
   if (encodedEmail) {
     const newEmail = Buffer.from(encodedEmail, 'base64url').toString();
-    await changeEmail(db, row.userId, newEmail, now); // also removes this token
+    await applyEmailChange(db, row.userId, newEmail, now, row.id); // consumes this link atomically
     return { userId: row.userId, newEmail };
   }
 
