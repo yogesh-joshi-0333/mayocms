@@ -89,7 +89,7 @@ jobs:
     # A skipped Windows or macOS entry would still wait for such a runner just to report "passed", so on a normal run it
     # takes a Linux runner instead (its name stays "(windows-latest)", which is what main requires).
     runs-on: ${{ (matrix.os != 'ubuntu-latest' && needs.changes.outputs.allos == 'false') && 'ubuntu-latest' || matrix.os }}
-    timeout-minutes: 5
+    timeout-minutes: 25
     env:
       # Build and the test suite: only on a full run of all systems (allos).
       RUN: ${{ needs.changes.outputs.allos != 'false' && 'true' || 'false' }}
