@@ -24,6 +24,7 @@ import { redirectsRouter } from './redirects.js';
 import { dynamicPluginApiDispatcher, pluginsRouter } from './plugins.js';
 import { schemaRouter } from './schema.js';
 import { optionalAuth } from '../middleware/auth.js';
+import { idempotencyMiddleware } from '../middleware/idempotency.js';
 import { searchRouter } from './search.js';
 import { settingsRouter } from './settings.js';
 import { setupRouter } from './setup.js';
@@ -58,6 +59,9 @@ export function apiRouter(): Router {
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
+
+  // Idempotency-Key stored answers for signed-in writes (task 141); no-op without the header.
+  router.use(idempotencyMiddleware());
 
   // Setup wizard endpoints (Phase 1)
   router.use('/setup', setupRouter());

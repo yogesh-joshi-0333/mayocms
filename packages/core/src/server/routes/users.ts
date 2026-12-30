@@ -556,6 +556,9 @@ export function usersRouter(): Router {
    * Creates a pending account and emails a "set your password" link (valid 7 days).
    */
   router.post('/invite', requirePermission('users:manage'), async (req: Request, res: Response) => {
+    // When email is not configured the answer carries the invite link (a
+    // plain set-your-password token): never store it.
+    res.setHeader('Cache-Control', 'private, no-store');
     const parsed = InviteUserSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({

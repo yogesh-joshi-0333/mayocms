@@ -5,8 +5,8 @@ description: How Mayo numbers its releases, what counts as a breaking change, wh
 
 This page says which Mayo versions get fixes, for how long, and what may change between versions. It applies to Mayo core (`mayocms`) and the site creator (`create-mayo`), which are always released together with the same version number.
 
-:::caution[Proposed numbers]
-Mayo has no published release yet. Times on this page marked **Proposed** are the project's planned defaults. They are not promises until the maintainer confirms them, and this page will say so when they are confirmed.
+:::note[Confirmed numbers]
+Mayo has no published release yet. The support times on this page were confirmed by the maintainer on 2026-12-29. They take effect with the first release. Changing them later needs an RFC (see [GOVERNANCE.md](https://github.com/yogesh-joshi-0333/mayocms/blob/main/GOVERNANCE.md)), and a shorter window never applies to versions that are already released.
 :::
 
 ## Where Mayo is today
@@ -50,14 +50,14 @@ How a breaking change is announced, and how long the old form keeps working, is 
 | `main` (0.1.x) | Yes | Yes |
 | Anything older | No | No |
 
-### After the first release (Proposed)
+### After the first release
 
 | Version | Bug fixes | Security fixes |
 |---|---|---|
 | Newest 0.x minor | Yes | Yes |
-| Previous 0.x minor | No | **Proposed:** for 3 months after the next minor is released |
+| Previous 0.x minor | No | For 3 months after the next minor is released |
 | Older 0.x minors | No | No |
-| From 1.0: long-term support (LTS) lines | Critical fixes | **Proposed:** 18 months from the release of that line |
+| From 1.0: long-term support (LTS) lines | Critical fixes | 18 months from the release of that line |
 
 Fixes are released as a new patch version of the supported line. There are no backports to unsupported versions.
 
@@ -73,7 +73,7 @@ A version is **end of life (EOL)** when it no longer gets any fixes, including s
 
 Mayo runs on the two Node.js long-term support lines: **Node 24.11+** and **Node 26.13+** (the `engines` field of `mayocms`). CI builds and tests on both. `mayo doctor` checks the Node version.
 
-**Proposed:** when a Node.js line reaches its upstream end of life, the next Mayo minor release stops supporting it, and the changelog lists it under **Breaking**. A new Node.js LTS line is added in a minor release once CI passes on it.
+When a Node.js line reaches its upstream end of life, the next Mayo minor release stops supporting it, and the changelog lists it under **Breaking**. A new Node.js LTS line is added in a minor release once CI passes on it.
 
 ## Databases
 

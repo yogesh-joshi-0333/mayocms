@@ -184,6 +184,7 @@ const PG_SCHEMA_MAP = {
   licences: pgSchema.pgLicences,
   redirects: pgSchema.pgRedirects,
   notFoundLog: pgSchema.pgNotFoundLog,
+  idempotencyKeys: pgSchema.pgIdempotencyKeys,
   sharedState: pgSchema.pgSharedState,
 } as unknown as typeof schema;
 
@@ -222,6 +223,7 @@ const MYSQL_SCHEMA_MAP = {
   licences: mysqlSchema.myLicences,
   redirects: mysqlSchema.myRedirects,
   notFoundLog: mysqlSchema.myNotFoundLog,
+  idempotencyKeys: mysqlSchema.myIdempotencyKeys,
   sharedState: mysqlSchema.mySharedState,
 } as unknown as typeof schema;
 

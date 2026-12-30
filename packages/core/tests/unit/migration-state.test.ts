@@ -95,22 +95,20 @@ describe.skipIf(!onSqlite)('db:rollback only undoes a migration that ships a dow
   it('undoes the newest migration when a down file exists, and it can be applied again', async () => {
     const folder = join(dir, 'm');
     cpSync(MIGRATIONS, folder, { recursive: true });
-    // The down file must undo the newest migration (0028_auth_expiry);
+    // The down file must undo the newest migration (0030_idempotency_keys);
     // update this fixture when a newer migration lands.
-    writeFileSync(
-      join(folder, `${lastTag(folder)}.down.sql`),
-      'ALTER TABLE `application_passwords` DROP COLUMN `expires_at`;\n--> statement-breakpoint\nALTER TABLE `sessions` DROP COLUMN `last_seen_at`;'
-    );
+    writeFileSync(join(folder, `${lastTag(folder)}.down.sql`), 'DROP TABLE `idempotency_keys`;');
     const conn = createDatabase(join(dir, 'b.db'));
     await runDialectMigrations(conn, { sqlite: folder });
     const undone = await rollbackLastMigration(conn, { sqlite: folder });
     expect(undone).toBe(lastTag(folder));
     const sqlite = requireSqlite(conn);
-    const sessionColumns = () => (sqlite.prepare('PRAGMA table_info(sessions)').all() as Array<{ name: string }>).map((c) => c.name);
-    expect(sessionColumns()).not.toContain('last_seen_at');
+    const hasTable = () =>
+      sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'idempotency_keys'").get() !== undefined;
+    expect(hasTable()).toBe(false);
     expect((sqlite.prepare('SELECT status FROM mayo_migration_state WHERE id = 1').get() as { status: string }).status).toBe('ok');
     await runDialectMigrations(conn, { sqlite: folder });
-    expect(sessionColumns()).toContain('last_seen_at');
+    expect(hasTable()).toBe(true);
     conn.close();
   });
 });
