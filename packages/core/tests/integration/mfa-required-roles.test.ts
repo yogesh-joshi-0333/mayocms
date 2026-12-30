@@ -11,7 +11,8 @@ import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { getDatabase } from '../../src/server/db/client.js';
 import { schemaFor } from '../../src/server/db/client.js';
-import { execRun } from '../../src/server/db/async-adapter.js';
+import { eq } from 'drizzle-orm';
+import { execGet, execRun } from '../../src/server/db/async-adapter.js';
 import { resetMfaPolicyCache } from '../../src/server/services/auth/mfa-policy.js';
 
 describe('mfa_required_roles gate', () => {
@@ -90,5 +91,46 @@ describe('mfa_required_roles gate', () => {
   it('does not block a role that is not listed (comma list form)', async () => {
     await setRoles('editor, author');
     expect((await as('GET', '/api/v1/users')).status).not.toBe(403);
+  });
+
+  describe('application passwords', () => {
+    let basic = '';
+    const withBasic = (path: string) => fetch(`${baseUrl}${path}`, { headers: { Authorization: basic } });
+    const create = () => send('POST', '/api/v1/auth/app-passwords', { name: 'Sync tool', password: 'SuperSecret123!' });
+
+    it('work while the role is not listed', async () => {
+      await setRoles('');
+      const res = await create();
+      expect(res.status).toBe(201);
+      const { data } = (await res.json()) as { data: { token: string } };
+      basic = `Basic ${Buffer.from(`admin:${data.token}`).toString('base64')}`;
+      expect((await withBasic('/api/v1/users')).status).toBe(200);
+      expect((await withBasic('/api/v1/content/post?status=draft')).status).toBe(200);
+      expect((await withBasic('/wp-json/wp/v2/users/me')).status).toBe(200);
+    });
+
+    it('follow the same rule as a sign-in once the role is listed', async () => {
+      await setRoles('super-admin');
+      const res = await withBasic('/api/v1/users');
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe('MFA_ENROLMENT_REQUIRED');
+      expect((await withBasic('/api/v1/content/post?status=draft')).status).toBe(403);
+      expect((await withBasic('/wp-json/wp/v2/users/me')).status).toBe(403);
+    });
+
+    it('cannot be created before two-factor is set up', async () => {
+      await setRoles('super-admin');
+      const res = await create();
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe('MFA_ENROLMENT_REQUIRED');
+    });
+
+    it('work again once the person has two-factor', async () => {
+      const { db } = getDatabase(process.env.DATABASE_PATH!);
+      const { users, userTotp } = schemaFor(db);
+      const admin = (await execGet(db.select({ id: users.id }).from(users).where(eq(users.username, 'admin'))))!;
+      await execRun(db.insert(userTotp).values({ userId: admin.id, secret: 'x', enabled: true }));
+      expect((await withBasic('/api/v1/users')).status).toBe(200);
+    });
   });
 });

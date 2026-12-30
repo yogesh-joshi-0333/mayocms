@@ -7,7 +7,7 @@
 
 import { join } from 'node:path';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import { getDatabase } from '../db/client.js';
+import { getDatabase, type MayoDB } from '../db/client.js';
 import {
   getSessionCookieName,
   resolveSession,
@@ -62,6 +62,23 @@ function refuseAiWrite(req: Request, res: Response): boolean {
   return true;
 }
 
+/** mfa_required_roles: until they enrol, a listed role may only use the auth endpoints (enrolment, /me, logout). */
+async function mfaEnrolmentPending(req: Request, db: MayoDB, user: AuthenticatedUser): Promise<boolean> {
+  return !req.originalUrl.startsWith('/api/v1/auth/') && (await mustEnrolMfa(db, user));
+}
+
+export function refuseUntilMfa(res: Response): void {
+  res.status(403).json({
+    success: false,
+    error: {
+      code: 'MFA_ENROLMENT_REQUIRED',
+      message: 'Your role requires two-factor authentication. Set it up under Account > Security to continue.',
+      httpStatus: 403,
+    },
+    meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+  });
+}
+
 function extractSessionCookie(req: Request): string | undefined {
   const cookies = req.cookies as Record<string, string | undefined> | undefined;
   return cookies?.[getSessionCookieName()];
@@ -78,7 +95,7 @@ export function optionalAuth(): RequestHandler {
         const { db } = getDatabase(getDbPath());
         const session = await resolveSession(db, token);
         // Somebody who must still set up two-factor is a visitor here, as they are for the routes that require a sign-in.
-        if (session && !req.originalUrl.startsWith('/api/v1/auth/') && (await mustEnrolMfa(db, session.user))) {
+        if (session && (await mfaEnrolmentPending(req, db, session.user))) {
           next();
           return;
         }
@@ -94,7 +111,7 @@ export function optionalAuth(): RequestHandler {
       if (req.headers.authorization?.startsWith('Basic ')) {
         const { db } = getDatabase(getDbPath());
         const basicUser = await verifyBasicAuthAppPassword(db, req.headers.authorization);
-        if (basicUser) req.userSession = appPasswordSession(req, basicUser);
+        if (basicUser && !(await mfaEnrolmentPending(req, db, basicUser))) req.userSession = appPasswordSession(req, basicUser);
         if (refuseAiWrite(req, res)) return;
       }
       next();
@@ -113,6 +130,10 @@ export function requireAuth(): RequestHandler {
         const { db } = getDatabase(getDbPath());
         const basicUser = await verifyBasicAuthAppPassword(db, authHeader);
         if (basicUser) {
+          if (await mfaEnrolmentPending(req, db, basicUser)) {
+            refuseUntilMfa(res);
+            return;
+          }
           req.userSession = appPasswordSession(req, basicUser);
           if (refuseAiWrite(req, res)) return;
           next();
@@ -160,17 +181,8 @@ export function requireAuth(): RequestHandler {
         return;
       }
 
-      // mfa_required_roles: until they enrol, a listed role may only use the auth endpoints (enrolment, /me, logout).
-      if (!req.originalUrl.startsWith('/api/v1/auth/') && (await mustEnrolMfa(db, session.user))) {
-        res.status(403).json({
-          success: false,
-          error: {
-            code: 'MFA_ENROLMENT_REQUIRED',
-            message: 'Your role requires two-factor authentication. Set it up under Account > Security to continue.',
-            httpStatus: 403,
-          },
-          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
-        });
+      if (await mfaEnrolmentPending(req, db, session.user)) {
+        refuseUntilMfa(res);
         return;
       }
 
