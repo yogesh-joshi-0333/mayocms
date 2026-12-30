@@ -20,7 +20,7 @@ export function InserterPanel({
   const [query, setQuery] = useState('');
   const groups = groupInserterItems(items, query);
   return (
-    <div aria-label="Add a block" className="border-b border-slate-800 bg-slate-900 px-3 py-3 space-y-3">
+    <div role="region" aria-label="Add a block" className="border-b border-slate-800 bg-slate-900 px-3 py-3 space-y-3">
       <div className="flex items-center gap-2">
         <label htmlFor="editor-inserter-search" className="text-xs font-medium text-slate-300">
           Add a block
@@ -85,7 +85,7 @@ export function ListViewPanel({
 }) {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   return (
-    <div aria-label="List view" className="border-b border-slate-800 bg-slate-900 px-3 py-3">
+    <div role="region" aria-label="List view" className="border-b border-slate-800 bg-slate-900 px-3 py-3">
       <h3 className="text-xs font-medium text-slate-300 mb-1">List view</h3>
       <p className="text-[11px] text-slate-400 mb-2">
         Every block in order. Drag a block to move it, or use its Move up and Move down buttons.

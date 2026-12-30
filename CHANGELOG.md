@@ -5,6 +5,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Breaking
+- CLI: destructive commands need `--yes` when run non-interactively (exit 4, nothing changed), and unknown flags now exit 2; scripts must add `--yes`
 - Model list requests with more than 10 filters (or more than 100 values in one `in`/`nin` list) now answer 400 instead of running
 - Settings validation now answers 422 (was 400) with `error.details` naming the field: `PUT`/`PATCH /api/v1/settings`, `PUT /api/v1/settings/locales`, `PUT /api/v1/settings/telemetry` and server-settings saves. API clients that check for 400 on these routes must check for 422 instead
 
