@@ -465,8 +465,8 @@ export function ContentListView({
                 )}
                 <th className="px-5 py-3.5">Title</th>
                 <th className="px-5 py-3.5">Status</th>
-                <th className="px-5 py-3.5">Author</th>
-                <th className="px-5 py-3.5">Updated</th>
+                <th className="px-5 py-3.5 hidden md:table-cell">Author</th>
+                <th className="px-5 py-3.5 hidden md:table-cell">Updated</th>
                 <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
@@ -508,8 +508,8 @@ export function ContentListView({
                       {item.status}
                     </span>
                   </td>
-                  <td className="px-5 py-3.5 text-slate-300">{item.author.displayName}</td>
-                  <td className="px-5 py-3.5 text-slate-400 text-xs">
+                  <td className="px-5 py-3.5 text-slate-300 hidden md:table-cell">{item.author.displayName}</td>
+                  <td className="px-5 py-3.5 text-slate-400 text-xs hidden md:table-cell">
                     {formatSiteDate(item.updatedAt, settings)}
                   </td>
                   <td className="px-5 py-3.5 text-right">

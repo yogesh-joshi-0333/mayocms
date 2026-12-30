@@ -184,7 +184,7 @@ describe.each(targets)('F11: mayo db:switch SQLite -> %s -> SQLite', (_name, cli
     expect(failed).toMatch(/Dry run: cannot reach the target database/);
     expect(failed).not.toContain('127.0.0.1:1');
 
-    const toServer = await runCli(['db:switch', '--to', client, '--url', serverUrl], { baseDir: siteDir, dbPath });
+    const toServer = await runCli(['db:switch', '--to', client, '--url', serverUrl, '--yes'], { baseDir: siteDir, dbPath });
     expect(toServer).toMatch(/row counts match/);
     const env = readFileSync(join(siteDir, '.env'), 'utf8');
     expect(env).toContain(`DATABASE_CLIENT=${client}\n`);
@@ -198,13 +198,13 @@ describe.each(targets)('F11: mayo db:switch SQLite -> %s -> SQLite', (_name, cli
     const role = await target.query(serverUrl, "SELECT is_system FROM roles WHERE id = 'super-admin'");
     expect(Boolean(role[0]?.is_system)).toBe(true);
 
-    await expect(runCli(['db:switch', '--to', client, '--url', serverUrl], { baseDir: siteDir, dbPath })).rejects.toThrow(/already has Mayo data. Use --force/);
+    await expect(runCli(['db:switch', '--to', client, '--url', serverUrl, '--yes'], { baseDir: siteDir, dbPath })).rejects.toThrow(/already has Mayo data. Use --force/);
 
     // Back to SQLite, now running on the server database.
     process.env.DATABASE_CLIENT = client;
     process.env.DATABASE_URL = serverUrl;
     const backPath = join(siteDir, 'data', 'back.db');
-    const toSqlite = await runCli(['db:switch', '--to', 'sqlite', '--path', 'data/back.db'], { baseDir: siteDir, dbPath });
+    const toSqlite = await runCli(['db:switch', '--to', 'sqlite', '--path', 'data/back.db', '--yes'], { baseDir: siteDir, dbPath });
     expect(toSqlite).toMatch(/row counts match/);
     const envBack = readFileSync(join(siteDir, '.env'), 'utf8');
     expect(envBack).toContain('DATABASE_CLIENT=sqlite\n');
@@ -235,6 +235,6 @@ describe.each(targets)('F11: mayo db:switch SQLite -> %s -> SQLite', (_name, cli
     db.close();
 
     // The original SQLite file is a non-empty target now: refused without --force.
-    await expect(runCli(['db:switch', '--to', 'sqlite'], { baseDir: siteDir, dbPath })).rejects.toThrow(/already has Mayo data. Use --force/);
+    await expect(runCli(['db:switch', '--to', 'sqlite', '--yes'], { baseDir: siteDir, dbPath })).rejects.toThrow(/already has Mayo data. Use --force/);
   });
 });

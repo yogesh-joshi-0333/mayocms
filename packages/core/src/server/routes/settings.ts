@@ -93,6 +93,7 @@ export function settingsRouter(): Router {
         embedsClickToLoad: parseEmbedsClickToLoad(map.embeds_click_to_load),
         webhookAutoDisableAfter: parseWebhookAutoDisableAfter(map.webhook_auto_disable_after),
         aiMonthlyBudgetTokens: parseAiMonthlyBudgetTokens(map.ai_monthly_budget_tokens),
+        requireAltText: (map.require_alt_text ?? 'false') === 'true',
         timezone: map.timezone ?? 'UTC',
         dateFormat: map.date_format ?? 'YYYY-MM-DD',
       },
@@ -166,6 +167,8 @@ export function settingsRouter(): Router {
     if (data.embedsClickToLoad !== undefined) pairs.push(['embeds_click_to_load', String(data.embedsClickToLoad), true]);
     if (data.webhookAutoDisableAfter !== undefined) pairs.push(['webhook_auto_disable_after', String(data.webhookAutoDisableAfter), false]);
     if (data.aiMonthlyBudgetTokens !== undefined) pairs.push(['ai_monthly_budget_tokens', String(data.aiMonthlyBudgetTokens), false]);
+    // Public so every editor (not only settings managers) sees whether publishing will be blocked.
+    if (data.requireAltText !== undefined) pairs.push(['require_alt_text', String(data.requireAltText), true]);
     if (data.timezone !== undefined) pairs.push(['timezone', data.timezone, true]);
     if (data.dateFormat !== undefined) pairs.push(['date_format', data.dateFormat, true]);
 
