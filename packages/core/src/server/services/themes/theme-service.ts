@@ -1151,7 +1151,7 @@ export async function handleCustomThemeRequest(
           ? 'archive.html'
           : 'index.html';
         pageTitle = archive.pluralName;
-        const items = await getPublishedPosts(archive.slug, 50);
+        const items = await getPublishedPosts(archive.slug, 50, 0, { locale: await getDefaultLocale() });
         contentHtml = items
           .map(
             (p) =>

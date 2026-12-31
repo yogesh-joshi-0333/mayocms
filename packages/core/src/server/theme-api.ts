@@ -16,6 +16,7 @@ import {
   getPublicNavigation,
   getPublicSiteSettings,
   getPublishedPostBySlug,
+  getPageLocale,
   getPublishedPosts,
   getPublishedPostsByTerm,
   getPublicTerms,
@@ -316,12 +317,13 @@ export async function getPosts(q?: GetPostsQuery): Promise<ThemePost[]> {
   const convert = async (list: PublicPostDTO[]) =>
     Promise.all((await lockPostsForViewer(list, q?.viewer)).map((dto) => toThemePost(dto, member)));
 
+  const locale = await getPageLocale();
   if (q?.term) {
-    const res = await getPublishedPostsByTerm(q.term.taxonomy, q.term.slug, { limit, offset, type: q.type });
+    const res = await getPublishedPostsByTerm(q.term.taxonomy, q.term.slug, { limit, offset, type: q.type, locale });
     return convert(res.items);
   }
 
-  const items = await getPublishedPosts(q?.type, offset + limit);
+  const items = await getPublishedPosts(q?.type, offset + limit, 0, { locale });
   return convert(items.slice(offset, offset + limit));
 }
 
@@ -334,7 +336,7 @@ export async function getPost(type: string, slug: string, viewer?: ThemeViewer):
 
 export async function search(query: string, limit?: number, viewer?: ThemeViewer): Promise<ThemePost[]> {
   const capped = clampLimit(limit, 20);
-  const items = await searchPublishedPosts(query, { limit: capped });
+  const items = await searchPublishedPosts(query, { limit: capped, locale: await getPageLocale() });
   const member = await isMemberViewer(viewer);
   const locked = await lockPostsForViewer(items.slice(0, capped), viewer);
   return Promise.all(locked.map((dto) => toThemePost(dto, member)));

@@ -798,6 +798,11 @@ async function localeCondition(locale: string | undefined): Promise<SQL | undefi
   return notInArray(posts.locale, supportedLocales.filter((l) => l !== defaultLocale));
 }
 
+/** The language of the page being shown (`/fr/…` is French), for lists on it such as the latest posts. */
+export async function getPageLocale(): Promise<string> {
+  return splitLocale(currentPublicPath(), await getLocaleConfig(getDatabase(getDbPath()).db)).locale;
+}
+
 /** The site's default language (Settings → Languages), for pages without a language prefix. */
 export async function getDefaultLocale(): Promise<string> {
   return (await getLocaleConfig(getDatabase(getDbPath()).db)).defaultLocale;

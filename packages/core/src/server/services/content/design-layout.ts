@@ -29,6 +29,7 @@ import {
   getPublicNavigation,
   getPublicSiteSettings,
   getPublicTerms,
+  getPageLocale,
   getPublishedPosts,
   type PublicPostDTO,
 } from './public-content-service.js';
@@ -165,10 +166,11 @@ export interface WidgetContext {
 }
 
 export async function buildWidgetContext(post: PublicPostDTO): Promise<WidgetContext> {
+  const locale = await getPageLocale();
   const [settings, menu, recent, categories, tags] = await Promise.all([
     getPublicSiteSettings(),
     getPublicNavigation('header').catch(() => []),
-    getPublishedPosts('post', 6).catch(() => []),
+    getPublishedPosts('post', 6, 0, { locale }).catch(() => []),
     getPublicTerms('category', post.id).catch(() => []),
     getPublicTerms('post_tag', post.id).catch(() => []),
   ]);
