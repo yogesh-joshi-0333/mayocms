@@ -32,6 +32,7 @@ import {
   getPageLocale,
   getPublishedPosts,
   type PublicPostDTO,
+  type PublicNavLink,
 } from './public-content-service.js';
 
 export interface DesignTemplate {
@@ -161,7 +162,7 @@ export interface WidgetContext {
   site: { title: string; tagline: string; logoUrl: string; timezone?: string; dateFormat?: string };
   categories: Array<{ name: string; slug: string }>;
   tags: Array<{ name: string; slug: string }>;
-  menu: Array<{ label: string; href: string }>;
+  menu: PublicNavLink[];
   recent: Array<{ title: string; url: string }>;
 }
 
@@ -185,7 +186,7 @@ export async function buildWidgetContext(post: PublicPostDTO): Promise<WidgetCon
     },
     categories: categories.map((t) => ({ name: t.name, slug: t.slug })),
     tags: tags.map((t) => ({ name: t.name, slug: t.slug })),
-    menu: menu.map((m) => ({ label: m.label, href: m.href })),
+    menu,
     recent: recent.filter((p) => p.id !== post.id).slice(0, 5).map((p) => ({ title: p.title, url: postUrl(p) })),
   };
 }
@@ -331,7 +332,14 @@ export function widgetHtml(name: string, ctx: WidgetContext): string {
     case 'site-logo':
       return ctx.site.logoUrl ? `<img src="${safeHref(ctx.site.logoUrl)}" alt="${esc(ctx.site.title)}">` : esc(ctx.site.title);
     case 'site-menu':
-      return ctx.menu.map((m) => `<a href="${safeHref(m.href)}">${esc(m.label)}</a>`).join(' ');
+      return ctx.menu
+        .map((m) => {
+          const link = (l: { href: string; label: string }) => `<a href="${safeHref(l.href)}">${esc(l.label)}</a>`;
+          if (!m.children?.length) return link(m);
+          // Opens in place, by click, tap or keyboard, so it never leaves the screen wherever the menu stands.
+          return `<details class="mayo-submenu"><summary>${esc(m.label)}</summary>${m.href && m.href !== '#' ? link(m) : ''}${m.children.map(link).join('')}</details>`;
+        })
+        .join(' ');
     case 'recent-posts':
       return `<ul>${ctx.recent.map((r) => `<li><a href="${safeHref(r.url)}">${esc(r.title)}</a></li>`).join('')}</ul>`;
     case 'cart':
@@ -353,6 +361,16 @@ export function widgetHtml(name: string, ctx: WidgetContext): string {
       return '';
   }
 }
+
+/**
+ * Look of the markup widgets print. The editor's export only holds styles for elements placed in the design,
+ * so these come from here. `:where` has no weight: any style in the design or the theme wins.
+ */
+const WIDGET_CSS =
+  '<style>:where(.mayo-card){border:1px solid #e4e4e7;border-radius:14px;overflow:hidden;background:#fff;color:#111113;padding-bottom:16px}' +
+  ':where(.mayo-card-date){color:#71717a;font-size:13px}' +
+  ':where(.mayo-submenu){display:inline-block;vertical-align:top;margin-right:16px}:where(.mayo-submenu summary){cursor:pointer}' +
+  ':where(.mayo-submenu a){display:block;padding:6px 0}</style>';
 
 /** Fills the (already sanitised) design HTML's widget elements with real values. */
 export function fillWidgets(html: string, ctx: WidgetContext): string {
@@ -384,7 +402,7 @@ export function fillWidgets(html: string, ctx: WidgetContext): string {
     const rest = attrs.replace(/\s(src|alt)="[^"]*"/gi, '');
     return `<img${rest} src="${safeHref(src)}" alt="${esc(ctx.post.title)}" />`;
   });
-  return out;
+  return /class="mayo-(card|submenu)"/.test(out) ? WIDGET_CSS + out : out;
 }
 
 export interface ResolvedLayout {

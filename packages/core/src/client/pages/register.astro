@@ -34,6 +34,8 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
             id="reg-username"
             name="username"
             type="text"
+            autocomplete="username"
+            autocapitalize="none"
             required
             minlength={3}
             maxlength={30}
@@ -48,6 +50,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
             id="reg-display"
             name="displayName"
             type="text"
+            autocomplete="name"
             required
             maxlength={100}
             style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
@@ -61,6 +64,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
             id="reg-email"
             name="email"
             type="email"
+            autocomplete="email"
             required
             style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
           />
@@ -73,10 +77,15 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
             id="reg-password"
             name="password"
             type="password"
+            autocomplete="new-password"
+            aria-describedby="reg-password-help"
             required
             minlength={8}
             style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
           />
+          <p id="reg-password-help" style="font-size: 0.8rem; color: #64748b; margin-top: 0.25rem;">
+            At least 8 characters, with an uppercase letter, a lowercase letter and a number.
+          </p>
         </div>
         <button
           type="submit"
@@ -98,23 +107,31 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
       const statusEl = document.querySelector<HTMLElement>('[data-mayo-register-status]');
       form?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const data = Object.fromEntries(new FormData(form).entries());
-        const res = await fetch('/api/v1/auth/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data),
-        });
-        const json = await res.json();
-        if (statusEl) {
+        const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+        const show = (ok: boolean, text: string) => {
+          if (!statusEl) return;
           statusEl.style.display = 'block';
+          statusEl.style.color = ok ? '#059669' : '#dc2626';
+          statusEl.textContent = text;
+        };
+        if (button) button.disabled = true;
+        try {
+          const res = await fetch('/api/v1/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(Object.fromEntries(new FormData(form).entries())),
+          });
+          const json = await res.json();
           if (res.ok && json.success) {
-            statusEl.style.color = '#059669';
-            statusEl.textContent = json.data.message;
+            show(true, json.data.message);
             form.reset();
           } else {
-            statusEl.style.color = '#dc2626';
-            statusEl.textContent = json.error?.message || 'Registration failed.';
+            show(false, json.error?.message || 'Registration failed.');
           }
+        } catch {
+          show(false, 'Could not create the account. Check your connection and try again.');
+        } finally {
+          if (button) button.disabled = false;
         }
       });
     </script>

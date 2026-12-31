@@ -8,6 +8,7 @@ import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { getDesignLayout } from '../../src/server/theme-api.js';
+import { widgetHtml } from '../../src/server/services/content/design-layout.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 
 // Visual editor Theme Builder: one design for all posts of a type, a post's own design overrides it,
@@ -139,9 +140,17 @@ describe('visual design layouts (Theme Builder)', () => {
     expect(home).toContain('<p data-mayo-widget="site-title">Design</p>');
     const archive = await page('/post');
     expect(archive).toContain('class="mayo-card"');
+    // The cards exist only on the live page, so their look cannot come from the editor's export.
+    expect(archive).toContain(':where(.mayo-card)');
     expect(archive).toContain('Title second-post');
     for (const key of ['_header', '_footer', '_archive']) expect((await put(key, '', false)).status).toBe(200);
     expect(await page('/')).not.toContain('HDR-DESIGN');
+  });
+
+  it('the designed menu shows sub-pages, closed until opened', () => {
+    const ctx = { menu: [{ label: 'About <us>', href: '/about', children: [{ label: 'Team', href: '/team' }] }, { label: 'Blog', href: '/post' }] };
+    const html = widgetHtml('site-menu', ctx as unknown as Parameters<typeof widgetHtml>[1]);
+    expect(html).toBe('<details class="mayo-submenu"><summary>About &lt;us&gt;</summary><a href="/about">About &lt;us&gt;</a><a href="/team">Team</a></details> <a href="/post">Blog</a>');
   });
 
   it('widget areas: a sidebar and a band below a post show when on, and leave no gap when off', async () => {

@@ -99,6 +99,10 @@ describe('B4: members registration, email verification, profile, and members-onl
 
     // Public /register and /login pages render 200
     expect((await fetch(`${baseUrl}/register`)).status).toBe(200);
+    const login = await (await fetch(`${baseUrl}/login`)).text();
+    expect(login).toContain('href="/admin/reset-password"');
+    // A recovery code is 14 characters with its dashes; the box must take it.
+    expect(Number(/id="login-code"[^>]*maxlength="(\d+)"/.exec(login)?.[1])).toBeGreaterThanOrEqual(14);
     expect((await fetch(`${baseUrl}/login`)).status).toBe(200);
 
     // Weak password rejected

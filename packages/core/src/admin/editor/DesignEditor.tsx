@@ -99,8 +99,8 @@ export const BLOCKS: BlockDef[] = [
   { id: 'w-menu', label: 'Menu', category: 'Site', media: I.list, content: '<nav class="m-menu" data-mayo-widget="site-menu"></nav>' },
   { id: 'w-recent', label: 'Recent posts', category: 'Site', media: I.list, content: '<div class="m-recent" data-mayo-widget="recent-posts"></div>' },
   { id: 'w-cart', label: 'Cart link', category: 'Site', media: I.list, content: '<div class="m-cart" data-mayo-widget="cart"></div>' },
-  { id: 'w-header', label: 'Header bar', category: 'Site', media: I.section, content: '<header class="m-header"><div data-mayo-widget="site-logo"></div><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>' },
-  { id: 'w-footer', label: 'Footer bar', category: 'Site', media: I.section, content: '<footer class="m-footer"><p data-mayo-widget="site-title"></p><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© Your company. All rights reserved.</p></footer>' },
+  { id: 'w-header', label: 'Header bar', category: 'Site', media: I.section, content: '<header class="m-header"><a class="m-brand" href="/" data-mayo-widget="site-logo"></a><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>' },
+  { id: 'w-footer', label: 'Footer bar', category: 'Site', media: I.section, content: '<footer class="m-footer"><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© <span data-mayo-widget="site-title"></span>. All rights reserved.</p></footer>' },
   { id: 'w-form', label: 'Form', category: 'Basic', media: I.list, content: '<div class="m-form" data-mayo-widget="form" data-mayo-form=""></div>' },
   { id: 'w-shortcode', label: 'Shortcode', category: 'Basic', media: I.list, content: '<div class="m-shortcode" data-mayo-widget="shortcode" data-mayo-shortcode=""></div>' },
   { id: 'w-section', label: 'Saved section', category: 'Basic', media: I.section, content: '<div class="m-saved-section" data-mayo-widget="section" data-mayo-section=""></div>' },
@@ -132,10 +132,13 @@ export const BLOCK_CSS = `
 .m-faq{border:1px solid #e4e4e7;border-radius:10px;padding:14px 18px;margin:10px 0}
 .m-faq summary{font-weight:600;cursor:pointer}
 .m-meta{color:#71717a;font-size:14px}
-.m-menu a{margin-right:16px;text-decoration:none}
+.m-menu a{margin-right:16px;text-decoration:none;color:inherit}
+.m-brand{font-weight:700;font-size:18px;text-decoration:none;color:inherit}
 .m-recent ul{padding-left:18px;line-height:1.9}
+.m-recent a{color:inherit}
+.m-side h2{font-size:18px;margin:24px 0 8px}
 img{max-width:100%;height:auto}
-.m-header{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:18px 32px;border-bottom:1px solid #e4e4e7;background:#fff}
+.m-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;padding:18px 32px;border-bottom:1px solid #e4e4e7;background:#fff}
 .m-header img{max-height:44px;width:auto}
 .m-footer{padding:40px 32px;text-align:center;background:#111113;color:#e4e4e7}
 .m-footer a{color:#e4e4e7}
@@ -149,10 +152,10 @@ img{max-width:100%;height:auto}
 
 /** Starting layouts for the site-wide Theme Builder parts. */
 export const PART_STARTERS: Record<string, string> = {
-  _header: '<header class="m-header"><div data-mayo-widget="site-logo"></div><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>',
-  _footer: '<footer class="m-footer"><p data-mayo-widget="site-title"></p><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© Your company. All rights reserved.</p></footer>',
-  _sidebar: '<aside class="m-section"><h2>About</h2><p data-mayo-widget="site-tagline"></p><h2>Recent posts</h2><div data-mayo-widget="recent-posts"></div></aside>',
-  '_after-post': '<section class="m-section"><h2>Keep reading</h2><div data-mayo-widget="recent-posts"></div></section>',
+  _header: '<header class="m-header"><a class="m-brand" href="/" data-mayo-widget="site-logo"></a><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>',
+  _footer: '<footer class="m-footer"><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© <span data-mayo-widget="site-title"></span>. All rights reserved.</p></footer>',
+  _sidebar: '<aside class="m-side"><h2>About</h2><p data-mayo-widget="site-tagline"></p><h2>Recent posts</h2><div class="m-recent" data-mayo-widget="recent-posts"></div></aside>',
+  '_after-post': '<section class="m-section"><h2>Keep reading</h2><div class="m-recent" data-mayo-widget="recent-posts"></div></section>',
   _archive: '<section class="m-section"><h1 data-mayo-widget="archive-title"></h1><div class="m-grid" data-mayo-widget="posts-grid"></div></section>',
   // Plugin pages: the page title and the plugin's own part (the post-content widget), no author or date.
   '_view-product': '<section class="m-section"><h1 data-mayo-widget="post-title"></h1><div data-mayo-widget="post-content"></div></section>',
@@ -172,6 +175,7 @@ const WIDGET_LABELS = new Map(BLOCKS.flatMap((b) => {
 }));
 
 const CANVAS_CSS = `
+.mayo-submenu{display:inline-block;vertical-align:top;margin-right:16px}
 [data-mayo-widget]{outline:1px dashed rgba(139,92,246,.6);outline-offset:2px;min-height:18px}
 [data-mayo-widget]:empty::before{content:attr(data-mayo-label);color:#8b5cf6;font:500 12px system-ui;opacity:.8}
 img[data-mayo-widget]:not([src]),img[data-mayo-widget][src=""]{display:block;min-height:160px;background:#f5f3ff}
