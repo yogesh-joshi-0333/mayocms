@@ -181,21 +181,34 @@ export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_
       const start = i * size;
       const end = start + size;
       const dates: string[] = [];
-      for (const a of archives.slice(start, end)) if (a.lastmod) dates.push(a.lastmod);
+      // Normalised ISO for every entry, so the sort below compares like with like
+      // (a raw `YYYY-MM-DD HH:MM:SS` stamp would sort and print as invalid lastmod).
+      for (const a of archives.slice(start, end)) {
+        const at = sitemapLastmod(a.lastmod);
+        if (at) dates.push(at);
+      }
       const postOffset = Math.max(0, start - archives.length);
       const postLimit = Math.max(0, Math.min(size - archives.slice(start, end).length, postTotal - postOffset));
       if (postLimit > 0) {
-        const slice = db
-          .select({ id: posts.id })
-          .from(posts)
-          .where(listed)
-          .orderBy(asc(posts.createdAt), asc(posts.id))
-          .limit(postLimit)
-          .offset(postOffset);
-        const [newest] = await execAll(
-          db.select({ newest: sql<string | null>`max(${posts.updatedAt})` }).from(posts).where(inArray(posts.id, slice))
+        // MariaDB/MySQL reject LIMIT inside an IN subquery ("This version of MariaDB
+        // doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'"), so read this
+        // file's dates (one short column, at most `size` rows) and take the newest
+        // here instead of max(updated_at) over an IN (SELECT ... LIMIT ...) slice.
+        const slice = await execAll(
+          db
+            .select({ updatedAt: posts.updatedAt })
+            .from(posts)
+            .where(listed)
+            .orderBy(asc(posts.createdAt), asc(posts.id))
+            .limit(postLimit)
+            .offset(postOffset)
         );
-        if (newest?.newest) dates.push(newest.newest);
+        let newest: string | null = null;
+        for (const row of slice) {
+          const at = sitemapLastmod(row.updatedAt);
+          if (at && (!newest || at > newest)) newest = at;
+        }
+        if (newest) dates.push(newest);
       }
       const extraOffset = archives.length + postTotal;
       for (const e of extra.slice(Math.max(0, start - extraOffset), Math.max(0, end - extraOffset))) {

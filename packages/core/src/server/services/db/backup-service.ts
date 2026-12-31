@@ -807,15 +807,28 @@ async function verifyNewestOncePerDay(backupsDir: string): Promise<void> {
   }
 }
 
+/**
+ * One scheduled-backup check/backup at a time in this process, across every
+ * scheduler instance. The guard is taken synchronously, before any await:
+ * it used to be set only after the settings read, so on PostgreSQL/MariaDB
+ * (where that read is a network round trip) the next tick started a second
+ * check, both saw no recent backup, the singleton lease is held by this same
+ * process either way, and two backups were made.
+ */
+let backupCheckRunning = false;
+
 export function startBackupScheduler(
   intervalMs: number = 24 * 60 * 60 * 1000,
   maxRetained: number = 10,
   checkEveryMs: number = Math.min(intervalMs, 60 * 60 * 1000)
 ): () => void {
-  let running = false;
   const check = (): void => {
-    if (running) return;
+    if (backupCheckRunning) return;
+    backupCheckRunning = true;
     void (async () => {
+    // Held until the backup chain finishes; released by the finally below on
+    // every path that does not hand off to that chain.
+    let handedOff = false;
     try {
       const baseDir = getSiteDir();
       if (!existsSync(join(baseDir, 'data', 'installed.lock'))) return;
@@ -836,11 +849,14 @@ export function startBackupScheduler(
         });
         return;
       }
-      running = true;
+      handedOff = true;
       // With several servers only the lease holder backs up.
       void holdsSingletonLease()
         .then(async (leader) => {
           if (!leader) return;
+          // A backup may have landed while the lease/settings reads were in
+          // flight (manual backup, another scheduler): never make a second one.
+          if (hasRecentBackup(backupsDir, effectiveIntervalMs, Date.now())) return;
           const { createSiteBackup } = await import('./logical-backup.js');
           const { verifyLatestBackup } = await import('./logical-backup.js');
           // No maxRetained here: that prunes to the newest N inside
@@ -880,10 +896,12 @@ export function startBackupScheduler(
           }
         })
         .finally(() => {
-          running = false;
+          backupCheckRunning = false;
         });
     } catch {
       // Ignore if DB is not yet initialized
+    } finally {
+      if (!handedOff) backupCheckRunning = false;
     }
     })();
   };

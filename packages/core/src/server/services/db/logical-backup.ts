@@ -185,11 +185,18 @@ export async function createLogicalBackup(
 const corrupt = (message: string) => new BackupError('BACKUP_CORRUPT', message, 400);
 const notABackup = () => new BackupError('BACKUP_INVALID_SCHEMA', 'File is not a Mayo logical backup.', 400);
 
-/** Every core table must be listed with the number of rows found. Table names are the same on every engine. */
+/**
+ * Every core table must be listed with the number of rows found. Table names are the same on every
+ * engine. A core table missing from the manifest entirely is one the backup predates (it joined
+ * TABLE_KEYS after the backup was made, e.g. mayo_model_snapshots): it restores as empty, like a
+ * runtime table an older backup lacks. Rows found for an unlisted table are still corrupt.
+ */
 function checkCounts(manifest: LogicalBackupManifest, found: Map<string, number>): void {
   for (const key of TABLE_KEYS) {
     const name = getTableName(sqliteSchema[key] as Parameters<typeof getTableName>[0]);
-    if (manifest.tables?.[name] !== (found.get(`core:${key}`) ?? 0)) throw corrupt(`Row count of ${key} does not match the manifest.`);
+    const listed = manifest.tables?.[name];
+    if (listed === undefined && (found.get(`core:${key}`) ?? 0) === 0) continue;
+    if (listed !== (found.get(`core:${key}`) ?? 0)) throw corrupt(`Row count of ${key} does not match the manifest.`);
   }
   const coreNames = new Set(TABLE_KEYS.map((k) => getTableName(sqliteSchema[k] as Parameters<typeof getTableName>[0])));
   for (const [table, expected] of Object.entries(manifest.tables)) {
