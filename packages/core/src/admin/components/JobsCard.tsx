@@ -311,7 +311,7 @@ export function JobsCard() {
         <p className="text-sm text-slate-400">Longest running job has run for {ageText(stats.oldestRunningAgeSeconds)}.</p>
       )}
       {stats?.byType && stats.byType.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Background jobs by type">
           <table className="w-full text-sm">
             <caption className="text-left text-slate-400 text-xs pb-2">Jobs by type</caption>
             <thead>

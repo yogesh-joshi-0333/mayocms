@@ -214,7 +214,7 @@ export function AiProposalsView({ settings }: { settings: SiteBrandingSettings }
             </p>
             {open.note && <p className="text-sm text-slate-300">Note: {open.note}</p>}
 
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Changes">
               <table className="w-full text-sm">
                 <caption className="text-left text-slate-300 font-semibold pb-2">Changes (site content is shown as data)</caption>
                 <thead>

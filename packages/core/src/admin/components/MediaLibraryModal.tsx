@@ -694,7 +694,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
                           e.target.checked ? [...prev, asset.id] : prev.filter((id) => id !== asset.id)
                         );
                       }}
-                      className="absolute top-2 left-2 z-10 h-4 w-4 rounded border-slate-600 bg-slate-900"
+                      className="absolute top-2 left-2 z-10 h-6 w-6 rounded border-slate-600 bg-slate-900"
                     />
                     <button
                       type="button"

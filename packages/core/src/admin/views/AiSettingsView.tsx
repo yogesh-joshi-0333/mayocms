@@ -197,7 +197,7 @@ export function AiSettingsView({ settings }: { settings: SiteBrandingSettings })
 
       <details className="rounded-3xl glass p-6">
         <summary className="cursor-pointer text-base font-bold text-slate-100">AI tools ({tools.length})</summary>
-        <div className="overflow-x-auto mt-4">
+        <div className="overflow-x-auto mt-4" tabIndex={0} role="region" aria-label="Tools">
           <table className="w-full text-sm">
             <caption className="sr-only">AI tools</caption>
             <thead>
@@ -263,7 +263,7 @@ export function AiSettingsView({ settings }: { settings: SiteBrandingSettings })
         ) : audit.items.length === 0 ? (
           <p className="text-sm text-slate-400">No AI activity recorded.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Tool call log">
             <table className="w-full text-sm">
               <caption className="sr-only">AI audit log, newest first</caption>
               <thead>
