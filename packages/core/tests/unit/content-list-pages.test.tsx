@@ -97,6 +97,13 @@ describe('admin content list sort, URL state and bulk bar', () => {
     expect(bulkRequestBody('publish', ['a'])).toEqual({ action: 'publish', ids: ['a'] });
     expect(bulkActionsFor({ canEdit: false, canDelete: true }).map((a) => a.value)).toEqual(['trash', 'delete']);
     expect(bulkActionsFor({ canEdit: false, canDelete: false })).toEqual([]);
+    // Only what changes at least one selected row.
+    const all = { canEdit: true, canDelete: true };
+    const values = (statuses: string[]) => bulkActionsFor(all, statuses).map((a) => a.value);
+    expect(values(['trash', 'trash'])).toEqual(['restore', 'delete']);
+    expect(values(['published'])).toContain('unpublish');
+    for (const useless of ['publish', 'unarchive', 'restore']) expect(values(['published'])).not.toContain(useless);
+    expect(values(['published', 'draft'])).toEqual(expect.arrayContaining(['publish', 'unpublish']));
   });
 
   it('toggles row selection without duplicates', () => {

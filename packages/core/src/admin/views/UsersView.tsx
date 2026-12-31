@@ -26,6 +26,14 @@ interface UsersViewProps {
   settings: SiteBrandingSettings;
 }
 
+/** What happened to one line of a people import. */
+export function importRowText(row: { status: string; username?: string; message?: string; inviteLink?: string }): string {
+  const as = row.username ? ` as @${row.username}` : '';
+  if (row.status === 'would-create') return `will be invited${as}`;
+  if (row.status === 'created') return row.inviteLink ? `added${as}, but no email was sent. Share this link:` : `invited${as}`;
+  return `${row.status === 'skipped' ? 'skipped' : 'not added'}: ${row.message ?? 'no reason given'}`;
+}
+
 /** "Two-factor on · 1 passkey · 2 sessions": only what the person has. */
 export function signInSummary(u: { twoFactorEnabled?: boolean; passkeyCount?: number; appPasswordCount?: number; sessionCount?: number }): string {
   const count = (n: number | undefined, word: string) => (n ? [`${n} ${word}${n === 1 ? '' : 's'}`] : []);
@@ -843,14 +851,12 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               <div role="status" className="mt-3 space-y-2 text-sm text-slate-200">
                 <p>
                   {importResult.dryRun ? 'Check only — nobody was invited. ' : ''}
-                  {importResult.created} {importResult.dryRun ? 'would be invited' : 'invited'}, {importResult.skipped} skipped, {importResult.errors} with errors.
+                  {importResult.created} {importResult.dryRun ? 'would be invited' : 'added'}, {importResult.skipped} skipped, {importResult.errors} with errors.
                 </p>
                 <ul className="space-y-1 text-xs max-h-48 overflow-y-auto">
                   {importResult.rows.map((row, i) => (
                     <li key={`${row.email}-${i}`} className="text-slate-300">
-                      {row.email || '(no email)'} — {row.status}
-                      {row.username ? ` as @${row.username}` : ''}
-                      {row.message ? `: ${row.message}` : ''}
+                      {row.email || '(no email)'} — {importRowText(row)}
                       {row.inviteLink ? (
                         <input readOnly aria-label={`Invitation link for ${row.email}`} value={row.inviteLink} onFocus={(e) => e.currentTarget.select()} className="mt-1 w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs" />
                       ) : null}

@@ -173,8 +173,9 @@ export function CommentsView() {
     { value: 'delete', label: 'Delete for good' },
   ];
   const runBulk = async () => {
-    const action = bulkAction || bulkActions[0]!.value;
-    const label = bulkActions.find((a) => a.value === action)?.label ?? action;
+    const chosen = bulkActions.find((a) => a.value === bulkAction);
+    if (!chosen) return;
+    const { value: action, label } = chosen;
     const sure = await confirmDialog({
       title: `${label}: ${selected.size} comment${selected.size === 1 ? '' : 's'}?`,
       message: action === 'delete' ? 'They cannot be restored after this.' : undefined,
@@ -189,8 +190,9 @@ export function CommentsView() {
     });
     if (!res.ok) { setError(await failureMessage(res, 'Bulk action failed.')); return; }
     const json = (await res.json()) as { data: { results: Array<{ id: string; ok: boolean; error?: string }> } };
-    setBulkResult(bulkResultSummary(json.data.results));
+    setBulkResult(`${label}: ${bulkResultSummary(json.data.results)}`);
     setSelected(new Set());
+    setBulkAction('');
     await loadComments();
   };
 
