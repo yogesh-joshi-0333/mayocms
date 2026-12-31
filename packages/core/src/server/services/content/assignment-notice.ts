@@ -8,7 +8,6 @@
 import { getEnvConfig } from '../../config/env.js';
 import { isEmailConfigured, sendMail } from '../email/mailer.js';
 import type { PostAssignment } from './content-lifecycle.js';
-import { getPublicSiteSettings } from './public-content-service.js';
 
 export type AssignmentNotification = 'queued' | 'skipped-self' | 'skipped-unchanged' | 'skipped-inactive' | 'not-configured';
 
@@ -37,7 +36,11 @@ export function assignmentNotificationDecision(input: {
 
 /**
  * Emails the assignee in the background (mail never delays or fails the save)
- * and answers what happened, for the editor to show honestly.
+ * and answers what happened, for the editor to show honestly. The mail is
+ * dispatched synchronously — no database lookup in between — so it cannot
+ * drift in after later work on a slower database (MariaDB/PostgreSQL) and
+ * be mistaken for that work's mail; the caller passes the site name it
+ * already read while saving.
  */
 export function notifyAssignee(input: {
   previous: PostAssignment | null;
@@ -45,6 +48,7 @@ export function notifyAssignee(input: {
   actor: { id: string; displayName: string };
   assignee: { email: string; displayName: string; status?: string };
   post: { id: string; title: string; postTypeSlug: string };
+  siteName?: string;
 }): AssignmentNotification {
   const decision = assignmentNotificationDecision({
     previous: input.previous,
@@ -54,23 +58,20 @@ export function notifyAssignee(input: {
     assigneeActive: input.assignee.status === undefined || input.assignee.status === 'active',
   });
   if (decision !== 'queued') return decision;
-  void (async () => {
-    const settings = await getPublicSiteSettings().catch(() => null);
-    const site = settings?.siteTitle || 'Mayo';
-    const base = getEnvConfig().SITE_URL.replace(/\/+$/, '');
-    const lines = [
-      `Hi ${input.assignee.displayName},`,
-      '',
-      `${input.actor.displayName} assigned "${input.post.title}" to you on ${site}.`,
-    ];
-    if (input.next.note) lines.push('', `Note: ${input.next.note}`);
-    if (input.next.dueAt) lines.push('', `Due: ${new Date(input.next.dueAt).toUTCString()}`);
-    lines.push('', `Open it in the editor: ${base}/admin/content/${input.post.postTypeSlug}/edit/${input.post.id}`);
-    await sendMail({
-      to: input.assignee.email,
-      subject: `Assigned to you: "${input.post.title}"`,
-      text: lines.join('\n'),
-    });
-  })().catch(() => undefined); // sendMail never throws; this only guards the settings lookup
+  const site = input.siteName?.trim() || 'Mayo';
+  const base = getEnvConfig().SITE_URL.replace(/\/+$/, '');
+  const lines = [
+    `Hi ${input.assignee.displayName},`,
+    '',
+    `${input.actor.displayName} assigned "${input.post.title}" to you on ${site}.`,
+  ];
+  if (input.next.note) lines.push('', `Note: ${input.next.note}`);
+  if (input.next.dueAt) lines.push('', `Due: ${new Date(input.next.dueAt).toUTCString()}`);
+  lines.push('', `Open it in the editor: ${base}/admin/content/${input.post.postTypeSlug}/edit/${input.post.id}`);
+  void sendMail({
+    to: input.assignee.email,
+    subject: `Assigned to you: "${input.post.title}"`,
+    text: lines.join('\n'),
+  }).catch(() => undefined); // sendMail never throws; this only guards the transport
   return decision;
 }

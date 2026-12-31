@@ -1971,7 +1971,7 @@ export function contentDynamicRouter(): Router {
       dueAt: z.string().datetime().optional().nullable(),
     }).safeParse(req.body ?? {});
     if (!parsed.success) return badRequest(res, 'Choose who this is assigned to.');
-    const { users } = schemaFor(found.db);
+    const { users, siteSettings } = schemaFor(found.db);
     const assignee = await execGet(
       found.db.select({ id: users.id, displayName: users.displayName, email: users.email, status: users.status }).from(users).where(eq(users.id, parsed.data.assigneeId))
     );
@@ -1986,12 +1986,16 @@ export function contentDynamicRouter(): Router {
     };
     const previous = await getAssignment(found.db, found.row.id);
     await setAssignment(found.db, found.row.id, assignment);
+    const siteName = (await execGet(
+      found.db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'site_title'))
+    ).catch(() => undefined))?.value;
     const notification = notifyAssignee({
       previous,
       next: assignment,
       actor: { id: req.userSession!.user.id, displayName: req.userSession!.user.displayName },
       assignee,
       post: { id: found.row.id, title: found.row.title, postTypeSlug: found.row.postTypeSlug },
+      siteName,
     });
     res.status(200).json({ success: true, data: { assignment, notification }, meta: lifecycleMeta() });
   });
@@ -2040,7 +2044,7 @@ export function contentDynamicRouter(): Router {
     const notification = await notifyReviewComment(
       found.db,
       { id: found.row.id, title: found.row.title, authorId: found.row.authorId, postTypeSlug: found.row.postTypeSlug },
-      { id: user.id, displayName: user.displayName },
+      { id: user.id, displayName: user.displayName, email: user.email },
       parsed.data.body
     ).catch(() => 'not-configured' as const);
     res.status(201).json({ success: true, data: { comment, notification }, meta: lifecycleMeta() });

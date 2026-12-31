@@ -112,7 +112,7 @@ import { answerNotModified } from '../http/etag.js';
 import { refuseUnexpectedInput } from '../http/strict-input.js';
 
 import { listScheduledTasks, runScheduledTaskNow, setScheduledTaskEnabled } from '../services/jobs/scheduler-registry.js';
-import { measureStorageUsage } from '../services/system/storage-usage.js';
+import { measureStorageUsage, measureStorageUsageWithDatabase } from '../services/system/storage-usage.js';
 import { readOpsSettings } from '../services/system/ops-settings.js';
 const importUpload = multer({
   storage: multer.memoryStorage(),
@@ -822,8 +822,10 @@ export function toolsRouter(): Router {
   });
 
   /** GET /api/v1/tools/storage: disk used by uploads/backups/database/themes/plugins (counts only). */
-  router.get('/storage', requirePermission('settings:manage'), (_req: Request, res: Response) => {
-    const usage = measureStorageUsage(getBaseDir(), { uploadsDir: getUploadsDir(getBaseDir()) });
+  router.get('/storage', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    // WithDatabase: on PostgreSQL/MySQL the database has no local file, so its
+    // server-reported size is what keeps the database section from reading 0.
+    const usage = await measureStorageUsageWithDatabase(getBaseDir(), getDatabase(getDbPath()), { uploadsDir: getUploadsDir(getBaseDir()) });
     res.status(200).json({
       success: true,
       data: { usage },

@@ -273,7 +273,7 @@ export async function publishDueScheduledPosts(
   await expireDuePosts(db, nowIso).catch((err: unknown) => schedulerLogger.error({ err }, 'Post expiry sweep failed'));
   await applyDueScheduledChanges(db, nowIso).catch((err: unknown) => schedulerLogger.error({ err }, 'Scheduled change sweep failed'));
   const due = await execAll(db
-    .select({ id: posts.id })
+    .select({ id: posts.id, publishedAt: posts.publishedAt })
     .from(posts)
     .where(and(eq(posts.status, 'scheduled'), lte(posts.publishedAt, nowIso)))
     .orderBy(asc(posts.publishedAt))
@@ -288,10 +288,17 @@ export async function publishDueScheduledPosts(
   for (const item of due) {
     const failure = await getScheduleFailure(db, item.id);
     if (failure && (failure.needsAttention || (failure.nextAttemptAt !== null && failure.nextAttemptAt > nowIso))) continue;
+    // A published post must not keep a future published_at: every public surface
+    // (search on all engines included) hides published_at > now, so a post
+    // published by a clock ahead of the database/search clock would be
+    // "published" yet invisible. Keep the scheduled date when it is in the
+    // past (catch-up after downtime); cap it at the real publication moment.
+    const realNowIso = new Date().toISOString();
+    const publishedAt = item.publishedAt && item.publishedAt <= realNowIso ? item.publishedAt : realNowIso;
     // The status guard skips posts someone changed since the select (e.g. back to draft).
     const row = await execUpdateReturning(
       db.update(posts)
-        .set({ status: 'published', updatedAt: nowIso })
+        .set({ status: 'published', publishedAt, updatedAt: nowIso })
         .where(and(eq(posts.id, item.id), eq(posts.status, 'scheduled'))),
       () => db.select().from(posts).where(eq(posts.id, item.id))
     );
@@ -299,7 +306,7 @@ export async function publishDueScheduledPosts(
     const author = await execGet(db.select({ status: users.status }).from(users).where(eq(users.id, row.authorId)));
     if (!author || author.status !== 'active') {
       await execRun(
-        db.update(posts).set({ status: 'scheduled', updatedAt: nowIso })
+        db.update(posts).set({ status: 'scheduled', publishedAt: item.publishedAt, updatedAt: nowIso })
           .where(and(eq(posts.id, item.id), eq(posts.status, 'published')))
       );
       await recordScheduleFailure(db, item.id, row.title, new Error('The author account is no longer active, so this was not published.'), nowMs);
@@ -346,7 +353,7 @@ export async function publishDueScheduledPosts(
     } catch (err) {
       // Keep the post scheduled (with a visible error) so the next tick can retry it.
       await execRun(
-        db.update(posts).set({ status: 'scheduled', updatedAt: nowIso })
+        db.update(posts).set({ status: 'scheduled', publishedAt: item.publishedAt, updatedAt: nowIso })
           .where(and(eq(posts.id, item.id), eq(posts.status, 'published')))
       );
       await recordScheduleFailure(db, item.id, row.title, err, nowMs);

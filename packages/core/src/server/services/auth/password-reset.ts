@@ -108,7 +108,11 @@ export async function requestPasswordReset(
 export async function createInvite(
   db: MayoDB,
   user: { id: string; email: string; displayName: string },
-  options: { siteUrl: string; siteName?: string; invitedBy?: string; now?: Date; signup?: boolean }
+  options: {
+    siteUrl: string; siteName?: string; invitedBy?: string; now?: Date; signup?: boolean;
+    /** Write the token row before returning, but send the mail in the background (`emailed` is then false = unknown). */
+    backgroundMail?: boolean;
+  }
 ): Promise<{ emailed: boolean; link: string }> {
   const now = options.now ?? new Date();
   const token = randomBytes(32).toString('base64url');
@@ -140,7 +144,7 @@ export async function createInvite(
   });
   const link = `${options.siteUrl.replace(/\/+$/, '')}/admin/reset-password?token=${encodeURIComponent(token)}&invite=1`;
   const site = options.siteName ?? 'Mayo';
-  const result = await sendMail({
+  const mail = sendMail({
     to: user.email,
     subject: options.signup ? `Finish your sign-up on ${site}` : `You're invited to ${site}`,
     text: [
@@ -154,6 +158,11 @@ export async function createInvite(
       link,
     ].join('\n'),
   }).catch(() => ({ sent: false }));
+  if (options.backgroundMail) {
+    void mail;
+    return { emailed: false, link };
+  }
+  const result = await mail;
   return { emailed: result.sent, link };
 }
 
@@ -232,7 +241,11 @@ export async function confirmPasswordReset(
 export async function sendEmailVerification(
   db: MayoDB,
   user: { id: string; email: string; displayName: string },
-  options: { siteUrl: string; siteName?: string; now?: Date }
+  options: {
+    siteUrl: string; siteName?: string; now?: Date;
+    /** Write the token row before returning, but send the mail in the background (`emailed` is then false = unknown). */
+    backgroundMail?: boolean;
+  }
 ): Promise<{ emailed: boolean; link: string }> {
   const now = options.now ?? new Date();
   const token = randomBytes(32).toString('base64url');
@@ -255,7 +268,7 @@ export async function sendEmailVerification(
 
   const link = `${options.siteUrl.replace(/\/+$/, '')}/login?verify=1&token=${encodeURIComponent(token)}`;
   const site = options.siteName ?? 'Mayo';
-  const result = await sendMail({
+  const mail = sendMail({
     to: user.email,
     subject: `Verify your email for ${site}`,
     text: [
@@ -267,6 +280,11 @@ export async function sendEmailVerification(
       link,
     ].join('\n'),
   }).catch(() => ({ sent: false }));
+  if (options.backgroundMail) {
+    void mail;
+    return { emailed: false, link };
+  }
+  const result = await mail;
   return { emailed: result.sent, link };
 }
 

@@ -23,20 +23,40 @@ export type ReviewCommentNotice = 'queued' | 'skipped-self' | 'skipped-inactive'
 export async function notifyReviewComment(
   db: MayoDB,
   post: { id: string; title: string; authorId: string; postTypeSlug: string },
-  writer: { id: string; displayName: string },
+  writer: { id: string; displayName: string; email?: string },
   body: string
 ): Promise<ReviewCommentNotice> {
   const assignment = await getAssignment(db, post.id).catch(() => null);
-  const recipientIds = [...new Set([post.authorId, assignment?.assigneeId].filter((id): id is string => Boolean(id)))]
-    .filter((id) => id !== writer.id);
+  // The writer is never emailed about their own comment, whether they are
+  // the post's author, its assignee, or both. Compare ids trimmed and
+  // case-insensitively: MariaDB/MySQL varchar ids come back exactly as
+  // stored, but the assignment JSON and the session may not agree on case.
+  const writerId = writer.id.trim().toLowerCase();
+  const recipientIds = [...new Set(
+    [post.authorId, assignment?.assigneeId]
+      .filter((id): id is string => Boolean(id?.trim()))
+      .map((id) => id.trim())
+  )].filter((id) => id.toLowerCase() !== writerId);
   if (recipientIds.length === 0) return 'skipped-self';
   if (!isEmailConfigured()) return 'not-configured';
 
   const { users } = schemaFor(db);
   const recipients = await execAll(
-    db.select({ email: users.email, status: users.status }).from(users).where(inArray(users.id, recipientIds))
+    db.select({ id: users.id, email: users.email, status: users.status }).from(users).where(inArray(users.id, recipientIds))
   ).catch(() => []);
-  const active = recipients.filter((r) => r.status === 'active' && r.email);
+  // Belt and braces: drop the writer again by id and by email, and mail
+  // each address once even if author and assignee rows share one.
+  const writerEmail = writer.email?.trim().toLowerCase();
+  const seen = new Set<string>();
+  const active = recipients.filter((r) => {
+    if (r.status !== 'active' || !r.email) return false;
+    if (String(r.id).trim().toLowerCase() === writerId) return false;
+    const email = r.email.trim().toLowerCase();
+    if (writerEmail && email === writerEmail) return false;
+    if (seen.has(email)) return false;
+    seen.add(email);
+    return true;
+  });
   if (active.length === 0) return 'skipped-inactive';
 
   const text = [
