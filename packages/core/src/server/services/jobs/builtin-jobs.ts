@@ -18,6 +18,7 @@ import { deliverWebhookJob, purgeOldWebhookDeliveries } from '../webhooks/webhoo
 import { runRevocationCheck } from '../marketplace/revocations.js';
 import { runExternalLinkCheck } from '../content/link-checker.js';
 import { registerJobHandler, setJobRetryPolicy } from './job-queue.js';
+import { sendNotificationDigests } from '../notifications/notification-service.js';
 import { getDatabase } from '../../db/client.js';
 import { getSiteDir } from '../../config/paths.js';
 import { expireProposals } from '../ai/proposals.js';
@@ -94,6 +95,14 @@ export function registerBuiltinJobHandlers(): void {
       throw new Error('webhook:deliver requires deliveryId');
     }
     await deliverWebhookJob(db, data.deliveryId);
+  });
+
+  registerJobHandler('notifications:digest', async (payload, db) => {
+    try {
+      await sendNotificationDigests(db);
+    } finally {
+      await completeScheduledTask(db, 'notifications:digest', payload);
+    }
   });
 
   registerJobHandler('media:generate-variants', async (payload, db) => {

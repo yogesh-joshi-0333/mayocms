@@ -27,7 +27,7 @@
  * scheduler are not wall-clock tasks and stay as they are.
  */
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { backgroundJobs, siteSettings } from '../../db/schema.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
@@ -67,6 +67,12 @@ export const SCHEDULED_TASKS: ScheduledTaskDefinition[] = [
     label: 'Check plugin revocations',
     description: 'Fetches the signed revocation list for installed plugins and themes.',
     cron: '0 4 * * *',
+  },
+  {
+    id: 'notifications:digest',
+    label: 'Send notification digests',
+    description: 'Emails each person their waiting notification digest.',
+    cron: '0 8 * * *',
   },
   {
     id: 'links:check',
@@ -282,7 +288,11 @@ export async function ensureScheduledTask(db: MayoDB, id: string, nowMs: number 
 
 async function ensureOne(db: MayoDB, def: ScheduledTaskDefinition, timeZone: string, nowMs: number): Promise<void> {
   const state = await readState(db, def.id);
-  if (state && !state.enabled) return;
+  if (state && !state.enabled) {
+    const waiting = await waitingJob(db, def.id);
+    if (waiting) await execRun(db.delete(backgroundJobs).where(eq(backgroundJobs.id, waiting.id)));
+    return;
+  }
   const prev = previousCronRun(def.cron, timeZone, nowMs);
   const next = nextCronRun(def.cron, timeZone, nowMs);
   const waiting = await waitingJob(db, def.id);
@@ -387,7 +397,7 @@ export async function listScheduledTasks(db: MayoDB, nowMs: number = Date.now())
   const timeZone = await getSiteTimeZone(db);
   const waiting = await execAll(
     db.select({ uniqueKey: backgroundJobs.uniqueKey, runAt: backgroundJobs.runAt }).from(backgroundJobs)
-      .where(eq(backgroundJobs.status, 'pending'))
+      .where(and(eq(backgroundJobs.status, 'pending'), inArray(backgroundJobs.uniqueKey, SCHEDULED_TASKS.map((t) => t.id))))
   );
   const queued = new Map(waiting.filter((w) => w.uniqueKey).map((w) => [w.uniqueKey!, w.runAt]));
   const out: ScheduledTaskStatus[] = [];

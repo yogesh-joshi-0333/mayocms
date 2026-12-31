@@ -5048,3 +5048,14 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   Build ok, lint 0 errors (86 pre-existing warnings, none in touched
   files), typecheck clean. Admin UI not browser click-tested; full
   suite and PostgreSQL/MySQL suites not run locally.
+
+## 2026-12-31 — PR572 fix: notification digest on the scheduler registry
+- QA over PRs 569-576 merged together found the notification digest (571)
+  never ran once the registry (572) replaced the old schedule-next chain:
+  it was not a registry task. `notifications:digest` is now registered
+  (daily 08:00 site time), its handler completes through
+  `completeScheduledTask`, and the old `scheduleNextNotificationDigest`
+  chain is removed. Ensuring the schedule also cancels a stray waiting
+  job for a disabled task, so a disabled task cannot still run.
+- Test: scheduler-registry integration test gains the digest registration,
+  its 08:00 site-zone queueing, and the disabled-task cancellation.

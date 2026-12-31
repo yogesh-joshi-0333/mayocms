@@ -213,4 +213,27 @@ describe('scheduler registry (task 162): site-timezone cron, catch-up, run-now/e
     );
     expect(rows).toHaveLength(1);
   });
+
+  it('the notification digest is a registry task, and disabling cancels a stray waiting job', async () => {
+    // The digest used the old schedule-next chain; on the registry it must
+    // be listed and queued like every other wall-clock task (daily 08:00
+    // site time), or it never runs.
+    expect(SCHEDULED_TASKS.find((t) => t.id === 'notifications:digest')).toMatchObject({ cron: '0 8 * * *' });
+    await execRun(db().delete(backgroundJobs).where(eq(backgroundJobs.type, 'notifications:digest')));
+    await execRun(db().delete(siteSettings).where(eq(siteSettings.key, 'scheduler_task:notifications:digest')));
+    const now = Date.parse('2026-04-01T00:00:00Z'); // 02:00 Berlin
+    await ensureScheduledTasks(db(), now);
+    const queued = await waiting('notifications:digest');
+    expect(queued).toHaveLength(1);
+    expect(queued[0]!.runAt).toBe('2026-04-01T06:00:00.000Z'); // 08:00 CEST
+    // A waiting job left behind for a disabled task must not still run:
+    // ensuring the schedule cancels it.
+    const off = JSON.stringify({ enabled: false, lastScheduledFor: queued[0]!.runAt, lastRunAt: null });
+    await execRun(
+      db().insert(siteSettings).values({ key: 'scheduler_task:notifications:digest', value: off, isPublic: false })
+        .onConflictDoUpdate({ target: siteSettings.key, set: { value: off } })
+    );
+    await ensureScheduledTasks(db(), now);
+    expect(await waiting('notifications:digest')).toHaveLength(0);
+  });
 });
