@@ -8365,3 +8365,14 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Checked: 30 admin screens at 1440 (with axe), 390 and 720x450 px, 5 public pages at 4 widths, 22 browser behaviour checks, all screens with failing API; 73 admin test files (359 tests), typecheck, lint 0 errors.
 - Still open: axe `landmark-unique` (moderate) on Customise; no page size on Media, Audit and model records; no sort on Comments, Categories and Tags; date format and page width differ between some screens. Not checked: dark theme, screen readers, Firefox and Safari.
 - Verified by: local browser suites flows, accessibility, editor-phone, editor-text-styles and setup-wizard (55 passed), admin unit tests, typecheck and lint.
+
+## 2027-01-01 — admin UI quality, second round
+- Lists: sorting is in the column titles on Posts, Pages, Users, Categories, Tags, Redirects and Comments (`SortButton`, `SortableHeader`; a third press returns to the list's own order). The separate sort menus are gone; Media keeps its menu because a grid has no titles.
+- Repaired controls that were on screen but not connected: role filter and page size on Users, search on Comments and Categories/Tags, Edit on Categories/Tags, webhook log pages, scheduled tasks list, "Select all matching" on content lists. `noUnusedLocals` is now on for the admin, so an unconnected value fails the typecheck.
+- `GET /api/v1/comments` takes `sort=oldest` (page walk only).
+- One date format and the site time zone in the whole admin (`admin-dates.ts`); page size on Media, Audit and model records; same width for list screens.
+- Dialogs: a refused request is explained inside the dialog (`ModalKeys` `error`), and the backdrop covers the whole window.
+- Fields: `PasswordInput` with a show button; a star at every required field (one CSS rule).
+- Checked: 30 admin screens at 1440, 1366, 768 and 390 px and in the 3 admin views, axe, 73 browser behaviour checks, editor/author/subscriber on 11 screens, loading speed on 7 pages.
+- Verified by: admin unit tests (57 files, 294 tests), 165 related unit and integration files, browser suites flows, accessibility, editor-phone, editor-text-styles and setup-wizard, typecheck, lint 0 errors. Two plugin test files need the right to create symlinks and fail on a Windows account without it.
+- Still open: server errors are shown at the top of a form, not beside the field; Tools asks for some data twice (support bundle card). Not checked: Firefox, Safari, a real screen reader, memory over a long session.
