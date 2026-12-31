@@ -56,6 +56,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - **Razorpay** as a second payment gateway (hosted Payment Links, signed webhooks, refunds); plugins use the same `ctx.payments` API
 
 ### Fixed
+- A scoped API credential can no longer read or change the owner's notification bell or notification preferences (403 `TOKEN_SCOPE`); those routes need no permission, so any scoped token could use them before. Rotating an already-expired credential no longer hands back a dead secret: a Bearer token gets a fresh 90 days and an expired application password loses its expiry
 - Password reset, invitation, email verification and email-change links are consumed with one conditional update, so two requests sent at the same moment with the same link can no longer both succeed on PostgreSQL or MySQL
 - AI tools `list_routes` and `get_audit_events` are now listed (REST, CLI `ai:tools`, Admin → AI) as needing `settings:manage`, the permission they already required; they were shown as open to any signed-in user. Access is unchanged
 - Erasing a person also takes their name out of editorial assignments, review comments and edit locks; the personal-data export lists their assignments and review comments

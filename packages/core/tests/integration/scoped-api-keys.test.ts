@@ -142,4 +142,20 @@ describe('scoped API keys and Bearer tokens (tasks 142/143)', () => {
     const grant = await post('/api/v1/auth/api-tokens', { name: 'esc', password: 'Password123!', scopes: ['users:manage'] }, { Cookie: edCookie });
     expect(grant.status).toBe(400);
   });
+
+  it('rotating an expired credential does not hand back a dead secret', async () => {
+    const bearer = (await (await post('/api/v1/auth/api-tokens', { name: 'dead-bearer', password: 'SuperSecret123!', scopes: ['posts:read'] }, { Cookie: cookie })).json()).data as { id: string; token: string };
+    await rawQuery('UPDATE application_passwords SET expires_at = ? WHERE id = ?', ['2000-01-01T00:00:00.000Z', bearer.id]);
+    const rotatedBearer = (await (await post(`/api/v1/auth/api-tokens/${bearer.id}/rotate`, { password: 'SuperSecret123!' }, { Cookie: cookie })).json()).data as { token: string; expiresAt: string };
+    const days = (Date.parse(rotatedBearer.expiresAt) - Date.now()) / 86400_000;
+    expect(days).toBeGreaterThan(89); expect(days).toBeLessThan(91);
+    expect((await me({ Authorization: `Bearer ${rotatedBearer.token}` })).status).toBe(200);
+
+    const appPw = (await (await post('/api/v1/auth/app-passwords', { name: 'dead-app', password: 'SuperSecret123!', expiresInDays: 1 }, { Cookie: cookie })).json()).data as { id: string; token: string };
+    await rawQuery('UPDATE application_passwords SET expires_at = ? WHERE id = ?', ['2000-01-01T00:00:00.000Z', appPw.id]);
+    expect((await me({ Authorization: basic('admin', appPw.token) })).status).toBe(401);
+    const rotatedApp = (await (await post(`/api/v1/auth/app-passwords/${appPw.id}/rotate`, { password: 'SuperSecret123!' }, { Cookie: cookie })).json()).data as { token: string; expiresAt: string | null };
+    expect(rotatedApp.expiresAt).toBeNull();
+    expect((await me({ Authorization: basic('admin', rotatedApp.token) })).status).toBe(200);
+  });
 });

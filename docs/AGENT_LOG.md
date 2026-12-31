@@ -5046,3 +5046,35 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   the integration run), PostgreSQL/MySQL migration run, admin screen in a
   browser. Service accounts as separate non-human users (task 142 wording)
   are not built: a scoped token owned by a dedicated user covers the use.
+
+## 2026-12-31 — PR573 fix: scoped-token build, bell guard, expired rotation
+- QA over PRs 569-576 merged together found PR573 did not typecheck
+  (`AuthenticatedUser` import dropped in the auth middleware), a scoped
+  credential could read/change the notification bell and preferences
+  (571 routes need no permission, so no scope was checked), and rotating
+  an expired application password returned a secret that was already
+  dead. All three fixed: import restored, `scopedCredentialRefused`
+  guard on the bell/preference routes (session and legacy unscoped app
+  passwords still pass), expired Bearer rotation gets a fresh 90 days
+  and an expired app password loses its expiry.
+- Tests: scoped-api-keys integration test gains the bell/preference
+  refusal (with session and legacy passes) and expired-rotation cases
+  for both credential kinds.
+- Cherry-picked onto the PR573 head alone (2026-12-31): the notification
+  routes are not in this head (they arrive with the notification-centre
+  PR), so `scopedCredentialRefused` lands here unused and the bell
+  refusal test is held back; whichever PR merges second must attach the
+  guard to the bell/preference routes and restore that test.
+
+## 2026-12-31 — PR573 fix: scoped credentials follow the owner role for MFA
+- A scoped credential presents roleId `scoped-token` so direct role checks
+  cannot bypass its scopes, but that also hid its owner from the
+  `mfa_required_roles` gate: a super-admin without two-factor enrolment
+  could still use a scoped token everywhere its scopes allowed.
+  `CredentialUser` now carries `ownerRoleId`, `mustEnrolMfa` checks it,
+  and the auth middleware strips it from the session user so routes never
+  see the owner role.
+- Tests: mfa-required-roles integration test gains scoped Bearer and
+  scoped Basic credentials that work while the owner role is unlisted and
+  get `MFA_ENROLMENT_REQUIRED` once it is listed. Failed before (200),
+  passes after; mfa-required-roles + scoped-api-keys 18/18.

@@ -120,8 +120,12 @@ export async function rotateApplicationPassword(db: MayoDB, userId: string, id: 
   if (!row) return null;
   const kind: CredentialKind = row.kind === 'bearer' ? 'bearer' : 'app-password';
   const token = kind === 'bearer' ? BEARER_PREFIX + randomBytes(32).toString('base64url') : generateToken24();
-  const expiresAt = kind === 'bearer' && (!row.expiresAt || Date.parse(row.expiresAt) <= Date.now())
-    ? new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString()
+  // Rotating an already-expired credential must not hand back a dead secret:
+  // bearer tokens get a fresh 90 days, an expired app password loses its expiry
+  // (the same as creating one without asking for an expiry).
+  const expired = row.expiresAt !== null && !(Date.parse(row.expiresAt) > Date.now());
+  const expiresAt = expired
+    ? kind === 'bearer' ? new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString() : null
     : row.expiresAt;
   await execRun(db.update(applicationPasswords)
     .set({ tokenHash: sha256(token), lastUsedAt: null, lastUsedIp: null, expiresAt })
@@ -132,6 +136,14 @@ export async function rotateApplicationPassword(db: MayoDB, userId: string, id: 
 export interface CredentialUser extends AuthenticatedUser {
   appPasswordName: string; appPasswordId: string;
   credentialScopes: string[] | null; credentialKind: CredentialKind;
+  /**
+   * The owner's real role, for policy checks that must follow the owner
+   * (the MFA enrolment gate). A scoped credential's `roleId` is
+   * SCOPED_ROLE_ID so direct role checks cannot bypass its scopes; without
+   * this field that also hid the owner from `mfa_required_roles`.
+   * Never put it on the session user: routes must not see the owner role.
+   */
+  ownerRoleId: string;
 }
 
 async function userForCredential(
@@ -158,6 +170,7 @@ async function userForCredential(
     id: user.id, username: user.username, email: user.email, displayName: user.displayName,
     avatarUrl: user.avatarUrl ?? null,
     roleId: scopes === null ? user.roleId : SCOPED_ROLE_ID,
+    ownerRoleId: user.roleId,
     permissions, appPasswordName: row.name, appPasswordId: row.id,
     credentialScopes: scopes, credentialKind: row.kind === 'bearer' ? 'bearer' : 'app-password',
   };

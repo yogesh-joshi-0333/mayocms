@@ -44,3 +44,22 @@ export async function confirmCurrentPassword(req: Request): Promise<void> {
     throw err;
   }
 }
+
+/**
+ * A scoped API credential may only use its scopes. Routes that need no
+ * permission (the signed-in person's own bell, preferences) would otherwise
+ * be open to every scoped token, whatever its scopes say, so they refuse
+ * scoped credentials outright. A browser session and a legacy unscoped app
+ * password (full owner permissions, as before) pass.
+ */
+export function scopedCredentialRefused(req: Request, res: Response, next: NextFunction): void {
+  if (req.userSession?.credentialScopes === undefined) {
+    next();
+    return;
+  }
+  res.status(403).json({
+    success: false,
+    error: { code: 'TOKEN_SCOPE', message: 'This API credential does not have a scope for this.', httpStatus: 403 },
+    meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+  });
+}

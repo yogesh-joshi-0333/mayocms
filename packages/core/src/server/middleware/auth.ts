@@ -11,6 +11,7 @@ import { getDatabase, type MayoDB } from '../db/client.js';
 import {
   getSessionCookieName,
   resolveSession,
+  type AuthenticatedUser,
   type UserSession,
 } from '../services/auth/auth-service.js';
 import { isAiAppPasswordName, isBearerApiTokenHeader, verifyBasicAuthAppPassword, verifyBearerApiToken, type CredentialUser } from '../services/auth/app-passwords.js';
@@ -43,7 +44,7 @@ function getDbPath(): string {
 const aiHeader = (req: Request) => /^(1|true|yes)$/i.test(String(req.headers['x-mayo-ai'] ?? '').trim());
 
 function appPasswordSession(req: Request, basicUser: CredentialUser): UserSession {
-  const { appPasswordName, appPasswordId, credentialScopes, credentialKind: _kind, ...user } = basicUser;
+  const { appPasswordName, appPasswordId, credentialScopes, credentialKind: _kind, ownerRoleId: _ownerRoleId, ...user } = basicUser;
   return {
     sessionId: 'app-password',
     user,

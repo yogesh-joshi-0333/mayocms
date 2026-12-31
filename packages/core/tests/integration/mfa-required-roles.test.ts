@@ -109,6 +109,36 @@ describe('mfa_required_roles gate', () => {
       expect((await withBasic('/wp-json/wp/v2/users/me')).status).toBe(200);
     });
 
+    it('scoped credentials follow the owner role, not the scoped-token role', async () => {
+      await setRoles('');
+      const bearerRes = await send('POST', '/api/v1/auth/api-tokens', {
+        name: 'scoped reader', password: 'SuperSecret123!', scopes: ['posts:read'],
+      });
+      expect(bearerRes.status).toBe(201);
+      const { data: bearer } = (await bearerRes.json()) as { data: { token: string } };
+      const basicRes = await send('POST', '/api/v1/auth/app-passwords', {
+        name: 'scoped basic', password: 'SuperSecret123!', scopes: ['posts:read'],
+      });
+      expect(basicRes.status).toBe(201);
+      const { data: scopedBasic } = (await basicRes.json()) as { data: { token: string } };
+      const headers = [
+        { Authorization: `Bearer ${bearer.token}` },
+        { Authorization: `Basic ${Buffer.from(`admin:${scopedBasic.token}`).toString('base64')}` },
+      ];
+      for (const h of headers) {
+        expect((await fetch(`${baseUrl}/api/v1/tools/dashboard-stats`, { headers: h })).status).toBe(200);
+      }
+      // The owner is a super-admin without 2FA: listing that role must gate
+      // the scoped credentials too, even though they present roleId
+      // 'scoped-token' so direct role checks cannot bypass their scopes.
+      await setRoles('super-admin');
+      for (const h of headers) {
+        const res = await fetch(`${baseUrl}/api/v1/tools/dashboard-stats`, { headers: h });
+        expect(res.status).toBe(403);
+        expect(((await res.json()) as { error: { code: string } }).error.code).toBe('MFA_ENROLMENT_REQUIRED');
+      }
+    });
+
     it('follow the same rule as a sign-in once the role is listed', async () => {
       await setRoles('super-admin');
       const res = await withBasic('/api/v1/users');
