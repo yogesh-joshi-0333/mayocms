@@ -5067,3 +5067,36 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   MySQL/MariaDB/PostgreSQL proof is CI. Still to land with later PRs:
   digest on the scheduler registry (572) and scoped-credential bell
   guard (573).
+## 2026-12-30 — posts.parent_id foreign key (task 61, partly)
+
+- Migrations sqlite 0032 / pg 0022 / mysql 0018: `posts.parent_id` FK
+  `ON DELETE SET NULL` + `idx_posts_parent`, orphan/self parents cleared
+  first. SET NULL is only the backstop; app re-parenting on single/bulk
+  delete is unchanged. SQLite rebuilds the table, so `runMigrations` now
+  switches `foreign_keys` OFF around the migrator (pragma is a no-op inside
+  Drizzle's transaction; with keys ON the rename rewrites child-table
+  references and the drop cascade-deletes `post_terms` etc.), back ON after,
+  and checks the parent key. Schemas, journals and locks updated.
+- Revision restore: a snapshot featured image or parent that no longer
+  exists, is another post type, or would make a cycle restores as null
+  (checked inside the restore transaction), like deleted terms already did.
+- JSON import writes parent links in a second pass (child-before-parent
+  exports, self/cycle links import as no parent); WXR XML import never sets
+  a parent. Other post writers already validate or write null.
+- Tests: `tests/unit/posts-parent-fk.test.ts` (orphan/self cleanup, terms
+  kept through the rebuild, dangling insert refused, raw delete SET NULL)
+  and `tests/integration/posts-parent-fk.test.ts` (delete re-parents,
+  restore with deleted parent/featured image, restore cycle parent);
+  migration-state fixture moved to 0032. PG/MySQL proof is the database CI
+  jobs (no local servers).
+- Still open in task 61: drag reorder / taxonomy UI. Other parent columns
+  without FKs (`terms.parent_id`, `comments.parent_id`,
+  `media_folders.parent_id`, `media_assets.folder_id`) were not touched:
+  each delete path needs verifying first, so they stay a named leftover.
+- CI fix: suite/postgres/mariadb failed only the raw-sqlite ratchets (the
+  parent-key check added two `.prepare().all()` calls in `db/migrate.ts`);
+  it now reads the rows from `pragma()` instead, so no count grows. The
+  WordPress API parent now runs the same reference check as the content API
+  (unknown, cross-type, self or cycle parent is a 400, not stored).
+
+- 2026-12-31 morning: re-running checks for the parent-post database link (MySQL job was cancelled, not failed).

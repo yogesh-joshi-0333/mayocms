@@ -176,7 +176,7 @@ function getDbPath(): string {
  * dangling (parent) or failed the write with a 500 (term/featured image FK).
  * Returns the refusal to send, or null when every reference is sound.
  */
-async function checkPostReferences(
+export async function checkPostReferences(
   db: ReturnType<typeof getDatabase>['db'],
   postTypeSlug: string,
   input: { parentId?: string | null; featuredImageId?: string | null; termIds?: string[] },
@@ -184,6 +184,7 @@ async function checkPostReferences(
 ): Promise<{ code: string; message: string } | null> {
   const { posts, terms, mediaAssets } = schemaFor(db);
   if (input.parentId) {
+    if (selfId && input.parentId === selfId) return { code: 'PARENT_CYCLE', message: 'A post cannot be its own ancestor.' };
     const parent = await execGet(
       db.select({ id: posts.id, parentId: posts.parentId }).from(posts)
         .where(and(eq(posts.id, input.parentId), eq(posts.postTypeSlug, postTypeSlug)))
@@ -1871,7 +1872,7 @@ export function contentDynamicRouter(): Router {
         );
         if (!taken || taken.id === id) restoreSlug = snap.slug;
       }
-      const { postTerms, postCustomFields, terms } = schemaFor(db);
+      const { postTerms, postCustomFields, terms, mediaAssets } = schemaFor(db);
       const cpt = await getPostTypeBySlug(db, postTypeSlug);
       await execTransaction(db, async (tx) => {
         await archivePostRevision(tx as unknown as typeof db, {
@@ -1888,12 +1889,36 @@ export function contentDynamicRouter(): Router {
         if (snap) {
           values.excerpt = snap.excerpt;
           values.slug = restoreSlug;
-          values.featuredImageId = snap.featuredImageId;
+          // A featured image or parent deleted since the snapshot (or a parent
+          // that would now make a cycle) restores as null, like a deleted term
+          // below: both are foreign keys, so writing the stale id would fail
+          // the whole restore instead of just losing that one link.
+          values.featuredImageId =
+            snap.featuredImageId &&
+            (await execGet(tx.select({ id: mediaAssets.id }).from(mediaAssets).where(eq(mediaAssets.id, snap.featuredImageId))))
+              ? snap.featuredImageId
+              : null;
           values.isSticky = snap.isSticky;
           values.seoTitle = snap.seoTitle;
           values.seoDescription = snap.seoDescription;
           values.ogImage = snap.ogImage;
-          values.parentId = snap.parentId === id ? null : snap.parentId;
+          values.parentId = null;
+          if (snap.parentId && snap.parentId !== id) {
+            const parent = await execGet(
+              tx.select({ id: posts.id, parentId: posts.parentId }).from(posts)
+                .where(and(eq(posts.id, snap.parentId), eq(posts.postTypeSlug, postTypeSlug)))
+            );
+            if (parent) {
+              let cursor: string | null = parent.parentId;
+              let cycle = false;
+              for (let depth = 0; cursor && depth < 50; depth++) {
+                if (cursor === id) { cycle = true; break; }
+                const row = await execGet(tx.select({ parentId: posts.parentId }).from(posts).where(eq(posts.id, cursor)));
+                cursor = row?.parentId ?? null;
+              }
+              if (!cycle && !cursor) values.parentId = snap.parentId;
+            }
+          }
           values.locale = snap.locale;
           // Never restore password visibility without a stored password.
           if (snap.visibility !== 'password' || existing.postPasswordHash) {

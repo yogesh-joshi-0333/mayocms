@@ -16,6 +16,7 @@ import {
   primaryKey,
   text,
   uniqueIndex,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 export const pgRoles = pgTable('roles', {
@@ -191,7 +192,8 @@ export const pgPosts = pgTable(
     seoTitle: text('seo_title'),
     seoDescription: text('seo_description'),
     ogImage: text('og_image'),
-    parentId: text('parent_id'),
+    /** Parent post (same type, checked in the app); FK SET NULL is the delete backstop (pg-migrations/0022). */
+    parentId: text('parent_id').references((): AnyPgColumn => pgPosts.id, { onDelete: 'set null' }),
     locale: text('locale').notNull().default('en'),
     translationGroupId: text('translation_group_id'),
     createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -206,6 +208,7 @@ export const pgPosts = pgTable(
     index('idx_posts_status_order').on(table.status, table.isSticky, table.publishedAt, table.createdAt),
     index('idx_posts_type_status_order').on(table.postTypeSlug, table.status, table.isSticky, table.publishedAt, table.createdAt),
     index('idx_pg_posts_locale').on(table.locale),
+    index('idx_posts_parent').on(table.parentId),
   ]
 );
 
