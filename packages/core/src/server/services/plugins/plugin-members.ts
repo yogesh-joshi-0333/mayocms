@@ -36,15 +36,31 @@ type Stored = Record<string, Omit<MemberLevel, 'level'>>;
 const settingKey = (userId: string) => `member_levels:${userId}`;
 
 function checkUserId(userId: unknown): string {
-  const id = String(userId ?? '');
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('members: "userId" is not a valid user id.');
-  return id;
+  if (typeof userId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(userId)) {
+    throw new Error('members: "userId" is not a valid user id.');
+  }
+  return userId;
 }
 
 function checkLevel(level: unknown): string {
-  const name = String(level ?? '');
-  if (!LEVEL_NAME.test(name)) throw new Error('members: level must be 1-64 characters: a-z, 0-9, "-" or "_".');
-  return name;
+  if (typeof level !== 'string' || !LEVEL_NAME.test(level)) {
+    throw new Error('members: level must be 1-64 characters: a-z, 0-9, "-" or "_".');
+  }
+  return level;
+}
+
+/** An ISO date (2027-01-31, read as UTC midnight) or date-time with Z/offset; null when not one. */
+function parseIsoExpiry(raw: unknown): number | null {
+  if (typeof raw !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2}))?$/.exec(raw);
+  if (!m) return null;
+  const [, y, mo, d, hh = '0', mm = '0', ss = '0'] = m;
+  // Reject rolled-over calendar dates (2027-02-30) that Date.parse would move.
+  const probe = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+  if (probe.getUTCFullYear() !== Number(y) || probe.getUTCMonth() !== Number(mo) - 1 || probe.getUTCDate() !== Number(d)) return null;
+  if (Number(hh) > 23 || Number(mm) > 59 || Number(ss) > 60) return null;
+  const t = Date.parse(m[4] === undefined ? `${raw}T00:00:00.000Z` : raw);
+  return Number.isFinite(t) ? t : null;
 }
 
 async function readStored(userId: string): Promise<Stored> {
@@ -54,7 +70,19 @@ async function readStored(userId: string): Promise<Stored> {
   if (!row) return {};
   try {
     const parsed = JSON.parse(row.value) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Stored) : {};
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    // Keep only well-formed entries: a damaged record must not crash listing
+    // or hand a plugin a level with a made-up owner/expiry.
+    const out: Stored = {};
+    for (const [level, e] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!LEVEL_NAME.test(level) || !e || typeof e !== 'object' || Array.isArray(e)) continue;
+      const entry = e as Partial<MemberLevel>;
+      if (typeof entry.plugin !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(entry.plugin)) continue;
+      if (typeof entry.grantedAt !== 'string' || !Number.isFinite(Date.parse(entry.grantedAt))) continue;
+      if (entry.expiresAt !== null && (typeof entry.expiresAt !== 'string' || !Number.isFinite(Date.parse(entry.expiresAt)))) continue;
+      out[level] = { plugin: entry.plugin, grantedAt: entry.grantedAt, expiresAt: entry.expiresAt };
+    }
+    return out;
   } catch {
     return {};
   }
@@ -81,11 +109,18 @@ const isLive = (e: { expiresAt: string | null }, now: number) => e.expiresAt ===
 export async function grantLevel(plugin: string, userId: unknown, level: unknown, options?: unknown): Promise<MemberLevel> {
   const id = checkUserId(userId);
   const name = checkLevel(level);
-  const rawExpiry = options && typeof options === 'object' ? (options as { expiresAt?: unknown }).expiresAt : undefined;
+  if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+    throw new Error('members.grant: "options" must be an object such as { expiresAt: "2027-01-31T00:00:00Z" }.');
+  }
+  const unknownKeys = options ? Object.keys(options).filter((k) => k !== 'expiresAt') : [];
+  if (unknownKeys.length > 0) {
+    throw new Error(`members.grant: unknown option "${unknownKeys[0]}" (only "expiresAt" is supported).`);
+  }
+  const rawExpiry = options ? (options as { expiresAt?: unknown }).expiresAt : undefined;
   let expiresAt: string | null = null;
   if (rawExpiry !== undefined && rawExpiry !== null) {
-    const t = typeof rawExpiry === 'string' ? Date.parse(rawExpiry) : NaN;
-    if (!Number.isFinite(t)) throw new Error('members.grant: "expiresAt" must be an ISO date/time.');
+    const t = parseIsoExpiry(rawExpiry);
+    if (t === null) throw new Error('members.grant: "expiresAt" must be an ISO date/time such as "2027-01-31T00:00:00Z".');
     if (t <= Date.now()) throw new Error('members.grant: "expiresAt" must be in the future.');
     expiresAt = new Date(t).toISOString();
   }
@@ -152,20 +187,27 @@ interface Restriction {
   levels: string[];
 }
 
-function parseRestriction(value: string): Restriction | null {
+function parseRestriction(value: string): Restriction {
   try {
     const r = JSON.parse(value) as Partial<Restriction>;
-    if (typeof r?.plugin !== 'string' || !Array.isArray(r.levels)) return null;
-    const levels = r.levels.filter((l): l is string => typeof l === 'string' && LEVEL_NAME.test(l));
-    return levels.length ? { plugin: r.plugin, levels } : null;
+    const plugin = typeof r?.plugin === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(r.plugin) ? r.plugin : '';
+    const levels = Array.isArray(r?.levels)
+      ? [...new Set(r.levels.filter((l): l is string => typeof l === 'string' && LEVEL_NAME.test(l)))].slice(0, MAX_LEVELS_PER_POST)
+      : [];
+    // A restriction row exists but cannot be read: fail closed (no level opens
+    // the post, no plugin may overwrite it) instead of unlocking members' content.
+    return { plugin, levels };
   } catch {
-    return null;
+    return { plugin: '', levels: [] };
   }
 }
 
 /** The levels a post needs (any one of them), or null when it needs none. */
 export async function postRestriction(postId: unknown): Promise<Restriction | null> {
-  const id = checkUserId(postId);
+  if (typeof postId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(postId)) {
+    throw new Error('members.restrict: "postId" is not a valid post id.');
+  }
+  const id = postId;
   const { db } = getDatabase();
   const { siteSettings } = schemaFor(db);
   const row = await execGet<{ value: string }>(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, restrictKey(id))));
@@ -177,9 +219,12 @@ export async function postRestriction(postId: unknown): Promise<Restriction | nu
  * post's visibility is "members". Refused when another plugin restricted the post.
  */
 export async function restrictPost(plugin: string, postId: unknown, levels: unknown): Promise<string[]> {
-  const id = String(postId ?? '');
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('members.restrict: "postId" is not a valid post id.');
+  if (typeof postId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(postId)) {
+    throw new Error('members.restrict: "postId" is not a valid post id.');
+  }
+  const id = postId;
   if (!Array.isArray(levels)) throw new Error('members.restrict: "levels" must be an array of level names.');
+  if (levels.length > MAX_LEVELS_PER_POST * 5) throw new Error(`members.restrict: at most ${MAX_LEVELS_PER_POST} levels per post.`);
   const names = [...new Set(levels.map(checkLevel))];
   if (names.length > MAX_LEVELS_PER_POST) throw new Error(`members.restrict: at most ${MAX_LEVELS_PER_POST} levels per post.`);
   const { db } = getDatabase();
@@ -218,14 +263,22 @@ export async function levelLockedPostIds(
   if (ids.length === 0 || (user && can({ roleId: user.roleId ?? '', permissions: user.permissions ?? [] }, 'posts:edit-others'))) return locked;
   const { db } = getDatabase();
   const { siteSettings } = schemaFor(db);
-  const rows = await execAll<{ key: string; value: string }>(
-    db.select({ key: siteSettings.key, value: siteSettings.value }).from(siteSettings).where(inArray(siteSettings.key, ids.map(restrictKey)))
-  );
+  const rows: Array<{ key: string; value: string }> = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    rows.push(
+      ...(await execAll<{ key: string; value: string }>(
+        db
+          .select({ key: siteSettings.key, value: siteSettings.value })
+          .from(siteSettings)
+          .where(inArray(siteSettings.key, ids.slice(i, i + 200).map(restrictKey)))
+      ))
+    );
+  }
   if (rows.length === 0) return locked;
   const held = new Set(user?.id ? (await listLevels(user.id)).map((l) => l.level) : []);
   for (const row of rows) {
     const r = parseRestriction(row.value);
-    if (r && !r.levels.some((l) => held.has(l))) locked.add(row.key.slice('member_restrict:'.length));
+    if (!r.levels.some((l) => held.has(l))) locked.add(row.key.slice('member_restrict:'.length));
   }
   return locked;
 }

@@ -24,7 +24,14 @@ function problem(req: Requirement, plugins: readonly Plugin[]): string | null {
 
 /** A sentence for the admin when `plugin` cannot be switched on yet, or null when its requirements are met. */
 export function missingRequirements(plugin: Pick<DiscoveredPlugin, 'manifest'>, plugins: readonly Plugin[]): string | null {
-  const problems = (plugin.manifest.requires ?? []).map((r) => problem(r, plugins)).filter((p): p is string => p !== null);
+  const requires = plugin.manifest.requires ?? [];
+  // Requiring itself can never be satisfied (it is off while being switched
+  // on); name that plainly instead of "needs itself, which is switched off".
+  if (requires.some((r) => r.slug === plugin.manifest.slug)) {
+    return `${plugin.manifest.name} requires itself in plugin.json. Remove that requirement, then switch it on.`;
+  }
+  const unique = [...new Map(requires.map((r) => [`${r.slug}\u0000${r.version ?? ''}`, r])).values()];
+  const problems = unique.map((r) => problem(r, plugins)).filter((p): p is string => p !== null);
   return problems.length ? `${plugin.manifest.name} needs ${problems.join('; ')}. Install and switch that on first.` : null;
 }
 

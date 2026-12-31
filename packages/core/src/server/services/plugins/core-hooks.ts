@@ -22,6 +22,7 @@ export const HOOK_SCHEMAS: Record<string, z.ZodType> = {
   comment_post: z.object({ commentId: id, postId: id, status: z.string(), authorName: z.string(), userId: nullableId, parentId: nullableId, content: z.string() }),
   transition_comment_status: z.object({ commentId: id, postId: id, oldStatus: z.string(), newStatus: z.string() }),
   delete_comment: z.object({ commentId: id, postId: id }),
+  edit_comment: z.object({ commentId: id, postId: id, status: z.string(), authorName: z.string(), content: z.string() }),
   profile_update: z.object({ userId: id, username: z.string(), displayName: z.string(), roleId: id, status: z.string() }),
   set_user_role: z.object({ userId: id, oldRole: z.string(), newRole: z.string() }),
   delete_user: z.object({ userId: id, roleId: id }),
@@ -33,6 +34,7 @@ export const HOOK_SCHEMAS: Record<string, z.ZodType> = {
   job_failed: z.object({ jobId: id, type: z.string(), attempts: z.number(), dead: z.boolean(), error: z.string() }),
   wp_mail_failed: z.object({ subject: z.string(), error: z.string() }),
   privacy_erase: z.object({ email: z.string(), userId: nullableId }),
+  consent_changed: z.object({ choice: z.enum(['accepted', 'declined', 'reset', 'custom']) }),
 };
 
 /** Schema checks run only under tests (NODE_ENV=test / vitest) so production never pays or throws. */

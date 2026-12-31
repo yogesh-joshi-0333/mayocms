@@ -10,7 +10,7 @@ import { pluginModelSlug } from './plugin-models.js';
 import { pluginRoleId } from './plugin-roles.js';
 
 export interface PluginDeclaration {
-  kind: 'admin' | 'models' | 'capabilities' | 'roles' | 'blocks' | 'assets' | 'content' | 'hooks' | 'services' | 'secrets';
+  kind: 'api' | 'admin' | 'models' | 'capabilities' | 'roles' | 'blocks' | 'assets' | 'content' | 'hooks' | 'services' | 'secrets' | 'migrations' | 'jobs' | 'widgets';
   title: string;
   items: string[];
 }
@@ -102,6 +102,17 @@ export function describePluginDeclarations(manifest: PluginManifest): PluginDecl
       items: services.map((s) => `${slug}/${s.name}: ${s.description}`),
     });
   }
+  const apiRoutes = manifest.api?.routes ?? [];
+  if (apiRoutes.length > 0) {
+    out.push({
+      kind: 'api',
+      title: 'REST routes it adds (published in the API description)',
+      items: apiRoutes.map(
+        (r) =>
+          `${r.method} /api/v1/${slug}${r.path === '/' ? '' : r.path} (${r.permission ? `needs ${r.permission}` : r.access === 'public' ? 'public' : 'signed-in users'}): ${r.summary}`
+      ),
+    });
+  }
   const secrets = manifest.secrets ?? [];
   if (secrets.length > 0) {
     out.push({
@@ -119,6 +130,32 @@ export function describePluginDeclarations(manifest: PluginManifest): PluginDecl
           : '';
         return `${x.name} (${x.label})${x.description ? `: ${x.description}` : ''}${hosts}`;
       }),
+    });
+  }
+  const migrations = manifest.migrations ?? [];
+  if (migrations.length > 0) {
+    out.push({
+      kind: 'migrations',
+      title: 'Data updates it runs once, in order, when switched on',
+      items: migrations.map(
+        (m) => `${m.id}${m.description ? `: ${m.description}` : ''}${m.destructive ? ' — can delete or rewrite existing data; needs your confirm' : ''}`
+      ),
+    });
+  }
+  const jobs = manifest.jobs ?? [];
+  if (jobs.length > 0) {
+    out.push({
+      kind: 'jobs',
+      title: 'Background jobs it may queue',
+      items: jobs.map((j) => `${j.name}${j.description ? `: ${j.description}` : ''}`),
+    });
+  }
+  const widgets = manifest.dashboardWidgets ?? [];
+  if (widgets.length > 0) {
+    out.push({
+      kind: 'widgets',
+      title: 'Dashboard widgets it adds',
+      items: widgets.map((w) => `${w.title}${w.description ? `: ${w.description}` : ''}${w.permission ? ` (visible to users with ${w.permission})` : ''}`),
     });
   }
   return out;

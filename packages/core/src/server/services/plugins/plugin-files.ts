@@ -8,8 +8,8 @@
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { and, eq, like } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { siteSettings } from '../../db/schema.js';
@@ -26,10 +26,38 @@ export const DOWNLOAD_MAX_USES = 1000;
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SLUG_RE = /^[a-z0-9-]+$/;
+/** Names Windows reserves as devices, with or without an extension (CON.txt is still CON). */
+const WINDOWS_RESERVED = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
 
 /** One flat file name: letters, digits, dot, dash, underscore; no folders, no '..'. */
 export function isValidPluginFileName(name: unknown): name is string {
-  return typeof name === 'string' && NAME_RE.test(name) && !name.includes('..');
+  return (
+    typeof name === 'string' &&
+    NAME_RE.test(name) &&
+    !name.includes('..') &&
+    !name.endsWith('.') &&
+    !WINDOWS_RESERVED.test(name)
+  );
+}
+
+/**
+ * The plugin's private folder, refusing a symlinked folder: files must stay
+ * under <site>/data/private-files/<slug>, never wherever a link points.
+ */
+function privateDir(slug: string, siteDir?: string): string {
+  const dir = pluginFilesDir(slug, siteDir);
+  if (existsSync(dir) && lstatSync(dir).isSymbolicLink()) {
+    throw new Error(`files: the private folder of plugin "${slug}" is a symbolic link; refusing to use it.`);
+  }
+  return dir;
+}
+
+function isSymlink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
 }
 
 export function pluginFilesDir(slug: string, siteDir: string = getSiteDir()): string {
@@ -58,30 +86,42 @@ export function putPluginFile(
   limits: { maxTotalBytes?: number; maxFiles?: number } = {}
 ): { name: string; size: number } {
   const path = filePath(slug, name, siteDir);
-  if (typeof base64 !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) {
+  // Strict base64 with correct padding, length-capped before decoding so a
+  // huge string is refused without allocating its decoded copy first.
+  const maxEncoded = Math.ceil(PLUGIN_FILE_MAX_BYTES / 3) * 4;
+  if (
+    typeof base64 !== 'string' ||
+    base64.length > maxEncoded ||
+    base64.length % 4 !== 0 ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64)
+  ) {
     throw new Error('files.put: content must be a base64 string.');
   }
   const bytes = Buffer.from(base64, 'base64');
+  if (bytes.toString('base64') !== base64) throw new Error('files.put: content must be a base64 string.');
   if (bytes.length > PLUGIN_FILE_MAX_BYTES) throw new Error('files.put: file is larger than 10 MB.');
   const maxTotalBytes = limits.maxTotalBytes ?? pluginFilesMaxBytes();
   const maxFiles = limits.maxFiles ?? PLUGIN_FILES_MAX_COUNT;
+  if (isSymlink(path)) throw new Error('files.put: that name is a symbolic link; refusing to write through it.');
   const existing = listPluginFiles(slug, siteDir);
-  const old = existing.find((f) => f.name === name);
+  // Windows/macOS file systems are case-insensitive: Book.pdf replaces book.pdf.
+  const old = existing.find((f) => f.name.toLowerCase() === (name as string).toLowerCase());
   if (!old && existing.length >= maxFiles) {
     throw new Error(`files.put: private-files limit reached (${maxFiles} files per plugin). Delete a file first.`);
   }
   const totalAfter = existing.reduce((sum, f) => sum + f.size, 0) - (old?.size ?? 0) + bytes.length;
   if (totalAfter > maxTotalBytes && bytes.length > (old?.size ?? 0)) {
     throw new Error(
-      `files.put: private-files limit reached (${Math.round(maxTotalBytes / (1024 * 1024))} MB per plugin; raise MAYO_PLUGIN_FILES_MAX_MB if the host has room).`
+      `files.put: private-files limit reached (${Math.round(maxTotalBytes / (1024 * 1024))} MB per plugin; raise it under Settings → Plugins (MAYO_PLUGIN_FILES_MAX_MB) if the host has room).`
     );
   }
-  mkdirSync(pluginFilesDir(slug, siteDir), { recursive: true });
+  mkdirSync(privateDir(slug, siteDir), { recursive: true });
   writeFileSync(path, bytes);
   return { name: name as string, size: bytes.length };
 }
 
 export function deletePluginFile(slug: string, name: unknown, siteDir?: string): boolean {
+  privateDir(slug, siteDir);
   const path = filePath(slug, name, siteDir);
   if (!existsSync(path)) return false;
   rmSync(path, { force: true });
@@ -89,31 +129,53 @@ export function deletePluginFile(slug: string, name: unknown, siteDir?: string):
 }
 
 export function listPluginFiles(slug: string, siteDir?: string): { name: string; size: number }[] {
-  const dir = pluginFilesDir(slug, siteDir);
+  const dir = privateDir(slug, siteDir);
   if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((n) => isValidPluginFileName(n))
-    .map((n) => ({ name: n, size: statSync(join(dir, n)).size }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const out: { name: string; size: number }[] = [];
+  for (const n of readdirSync(dir)) {
+    if (!isValidPluginFileName(n)) continue;
+    try {
+      const stat = lstatSync(join(dir, n));
+      // Only real files count: a symlink, folder or vanished entry is not a
+      // stored private file and must not crash or inflate the totals.
+      if (stat.isFile()) out.push({ name: n, size: stat.size });
+    } catch {
+      // Vanished between listing and stat: not a stored file.
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Full path of an existing private file, else null. */
 export function resolvePluginFile(slug: string, name: unknown, siteDir?: string): string | null {
   if (!SLUG_RE.test(slug) || !isValidPluginFileName(name)) return null;
-  const path = join(pluginFilesDir(slug, siteDir), name);
-  return existsSync(path) && statSync(path).isFile() ? path : null;
+  try {
+    const dir = privateDir(slug, siteDir);
+    const path = join(dir, name);
+    if (!existsSync(path) || isSymlink(path) || !lstatSync(path).isFile()) return null;
+    const real = realpathSync(path);
+    return real.startsWith(realpathSync(dir) + sep) ? real : null;
+  } catch {
+    return null;
+  }
 }
 
 async function getDownloadSecret(db: MayoDB): Promise<string> {
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'download_secret')));
-  if (row?.value) return row.value;
+  // A short stored value (damaged or imported) is a guessable signing key:
+  // replace it. Links signed with it stop working, which is the point.
+  if (row?.value && row.value.length >= 32) return row.value;
   const secret = randomBytes(32).toString('hex');
+  if (row) {
+    await execRun(db.update(siteSettings).set({ value: secret, isPublic: false }).where(eq(siteSettings.key, 'download_secret')));
+    return secret;
+  }
   await execRun(
     db.insert(siteSettings).values({ key: 'download_secret', value: secret, isPublic: false }).onConflictDoNothing()
   );
   // Another request may have won the insert race; re-read so both use the same key.
   const stored = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'download_secret')));
-  return stored?.value ?? secret;
+  return stored?.value && stored.value.length >= 32 ? stored.value : secret;
 }
 
 function sign(secret: string, payload: string): string {
@@ -204,7 +266,7 @@ export async function verifyDownloadToken(db: MayoDB, token: string, now: number
   }
   if (typeof data.p !== 'string' || !SLUG_RE.test(data.p)) return null;
   if (!isValidPluginFileName(data.f) || !isValidPluginFileName(data.n)) return null;
-  if (typeof data.e !== 'number' || !Number.isFinite(data.e) || data.e <= now) return null;
+  if (typeof data.e !== 'number' || !Number.isInteger(data.e) || data.e <= now) return null;
   const limited = data.j !== undefined || data.m !== undefined;
   if (limited && (typeof data.j !== 'string' || !/^[a-f0-9]{32}$/.test(data.j))) return null;
   if (limited && (typeof data.m !== 'number' || !Number.isInteger(data.m) || data.m < 1 || data.m > DOWNLOAD_MAX_USES)) return null;
@@ -218,11 +280,14 @@ export async function verifyDownloadToken(db: MayoDB, token: string, now: number
   };
 }
 
-const readUses = (value: string | null | undefined): number => {
+const readUses = (value: string | null | undefined): number | null => {
   try {
-    return Number((JSON.parse(value ?? '{}') as { u?: unknown }).u) || 0;
+    const u = (JSON.parse(value ?? '{}') as { u?: unknown }).u;
+    // A damaged counter (negative, fractional, text) fails closed: it must
+    // never grant more downloads than the link allows.
+    return typeof u === 'number' && Number.isInteger(u) && u >= 0 ? u : null;
   } catch {
-    return 0;
+    return null;
   }
 };
 
@@ -235,7 +300,8 @@ export async function hasDownloadUse(db: MayoDB, grant: DownloadGrant): Promise<
   if (grant.maxUses === null || !grant.tokenId) return true;
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, usesKey(grant.tokenId))));
   if (!row) return false; // No counter: the link was not made here, or its count was pruned.
-  return readUses(row.value) < grant.maxUses;
+  const uses = readUses(row.value);
+  return uses !== null && uses < grant.maxUses;
 }
 
 /**
@@ -251,7 +317,7 @@ export async function claimDownloadUse(db: MayoDB, grant: DownloadGrant, now: nu
     const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key)));
     if (!row) return false; // No counter: the link was not made here, or its count was pruned.
     const uses = readUses(row.value);
-    if (uses >= grant.maxUses) return false;
+    if (uses === null || uses >= grant.maxUses) return false;
     const next = JSON.stringify({ u: uses + 1, e: grant.expiresAt });
     const changed = await execUpdateReturning(
       db.update(siteSettings).set({ value: next, updatedAt: new Date(now).toISOString() }).where(and(eq(siteSettings.key, key), eq(siteSettings.value, row.value))),

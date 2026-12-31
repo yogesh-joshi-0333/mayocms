@@ -13,6 +13,7 @@ import {
   getPostsPerPage,
   getPublishedPosts,
   getPublishedPostsByAuthor,
+  getPublishedPostsByDate,
   getPublishedPostsByTerm,
   searchPublishedPosts,
   type PublicPostDTO,
@@ -20,9 +21,11 @@ import {
 import { checkPreviewToken } from '../content/preview-service.js';
 import { getLocaleConfig, getPostTranslations, publicSlug, translationPath } from '../content/i18n-service.js';
 import { getSessionCookieName, resolveSession } from '../auth/auth-service.js';
+import { mustEnrolMfa } from '../auth/mfa-policy.js';
 import type { TemplateRouteKind } from './template-hierarchy.js';
 import { resolvePluginPage, type PluginPageViewer } from '../plugins/plugin-pages.js';
 import { levelLockedPostIds } from '../plugins/plugin-members.js';
+import { dateArchiveOf, type DateArchive } from '../../../shared/seo.js';
 
 export type ThemeRoute = {
   kind: TemplateRouteKind;
@@ -36,6 +39,10 @@ export type ThemeRoute = {
   hasNextPage?: boolean;
   archive?: { slug: string; pluralName: string; description: string | null };
   term?: { taxonomy: string; slug: string; name: string };
+  /** Author archive only: who it is (public fields only, never an email). */
+  author?: { username: string; name: string; avatarUrl: string | null };
+  /** A date archive (`/2026/12`): the period it lists. */
+  dateArchive?: DateArchive;
   query?: string;
   preview?: boolean;
   /** A plugin public page (P1-8): never cache the response. */
@@ -46,6 +53,8 @@ export type ThemeRoute = {
   pluginView?: unknown;
   /** Go here instead (same-site path): a plugin page asked for it, or the post has its address in another language. */
   redirect?: string;
+  /** 301 for a canonical-address move (the page lives at the other address), 302 otherwise. */
+  redirectStatus?: 301 | 302;
 };
 
 /** Who is looking. `isMember` wins; otherwise a valid session in the raw `cookie` header counts. Default: anonymous. */
@@ -71,7 +80,13 @@ async function viewerSession(viewer: ThemeViewer) {
     // keep the raw value
   }
   const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
-  return resolveSession(getDatabase(dbPath).db, token);
+  const db = getDatabase(dbPath).db;
+  const session = await resolveSession(db, token);
+  // Until a required second factor is enrolled, the session counts as a visitor
+  // everywhere except /api/v1/auth/* (same rule as the auth middleware):
+  // no members-only text, no plugin-page identity, no model permissions.
+  if (session && (await mustEnrolMfa(db, session.user))) return null;
+  return session;
 }
 
 export async function isMemberViewer(viewer: ThemeViewer = {}): Promise<boolean> {
@@ -178,7 +193,19 @@ export function pluginViewOf(post: PublicPostDTO): { type: string; view: unknown
 }
 
 export async function resolveRoute(url: URL, viewer: ThemeViewer = {}): Promise<ThemeRoute> {
-  const route = await resolveRouteData(url, viewer);
+  let route = await resolveRouteData(url, viewer);
+  // Slugs, usernames and locales are lowercase: an address that only differs by case
+  // (`/POST/Hello-World`) is the same page, so send it to the canonical lowercase
+  // address — but only when core content really lives there, never shadowing a
+  // case-sensitive plugin or developer page.
+  if (route.kind === '404' && !route.preview && /[A-Z]/.test(url.pathname)) {
+    const lower = new URL(url.href);
+    lower.pathname = url.pathname.toLowerCase();
+    const found = await resolveRouteData(lower, viewer);
+    if (found.kind !== '404' && !found.redirect) {
+      route = { ...found, redirect: lower.pathname + url.search, redirectStatus: 301 };
+    }
+  }
   // Nothing of the site's own here: a plugin public page may answer (real content always wins).
   if (route.kind === '404' && !route.preview) {
     const page = await resolvePluginPage(url, await pluginPageUser(viewer), viewer.cookie ?? undefined);
@@ -196,7 +223,18 @@ export async function resolveRoute(url: URL, viewer: ThemeViewer = {}): Promise<
 }
 
 async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<ThemeRoute> {
-  const rawSegments = url.pathname.split('/').filter(Boolean);
+  // Addresses arrive percent-encoded; slugs are stored decoded (a Gujarati slug
+  // must find its post). A malformed escape stays raw and simply matches nothing.
+  const rawSegments = url.pathname
+    .split('/')
+    .filter(Boolean)
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    });
   const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
   const { db } = getDatabase(dbPath);
   const localeConfig = await getLocaleConfig(db);
@@ -213,6 +251,32 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
   }
 
   if (segments.length === 0) {
+    // Shortlinks (`/?p=<id>`, `/?page_id=<id>`, as WordPress prints them): one
+    // permanent move to the post's real address. Public and already-live only,
+    // so a shortlink never reveals a members, password or future-dated slug.
+    const shortlinkId = url.searchParams.get('p') ?? url.searchParams.get('page_id');
+    if (shortlinkId) {
+      const { posts: postsTable } = schemaFor(db);
+      const target = await execGet(
+        db
+          .select({
+            slug: postsTable.slug,
+            postTypeSlug: postsTable.postTypeSlug,
+            locale: postsTable.locale,
+            publishedAt: postsTable.publishedAt,
+            visibility: postsTable.visibility,
+            status: postsTable.status,
+          })
+          .from(postsTable)
+          .where(eq(postsTable.id, shortlinkId))
+      );
+      const live = target && (!target.publishedAt || target.publishedAt <= new Date().toISOString());
+      if (target && live && target.status === 'published' && target.visibility === 'public') {
+        const prefix = target.locale && target.locale !== localeConfig.defaultLocale && localeConfig.supportedLocales.includes(target.locale) ? `/${target.locale}` : '';
+        const path = target.postTypeSlug === 'page' ? `${prefix}/${target.slug}` : `${prefix}/${target.postTypeSlug}/${target.slug}`;
+        return { kind: 'page', status: 200, locale: activeLocale, redirect: encodeURI(path), redirectStatus: 301 };
+      }
+    }
     const { posts, page, hasNextPage } = await getHomeFeedPage(url.searchParams.get('page'), activeLocale);
     return {
       kind: 'index',
@@ -260,21 +324,48 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
     };
   }
 
+  const perPage = await getPostsPerPage();
+  const page = Math.min(Math.max(Math.floor(Number(url.searchParams.get('page')) || 1), 1), 10_000);
+  const offset = (page - 1) * perPage;
+
   if (segments.length === 1 && segments[0] === 'search') {
-    const query = url.searchParams.get('q') ?? '';
-    const posts = await searchPublishedPosts(query, { locale: activeLocale });
+    // `?s=` is the WordPress-shaped spelling other tools still link to; `q` wins when both are given.
+    const query = url.searchParams.get('q') ?? url.searchParams.get('s') ?? '';
+    const found = await searchPublishedPosts(query, { locale: activeLocale, limit: perPage + 1, offset });
     return {
       kind: 'search',
       status: 200,
       locale: activeLocale,
       query,
-      posts,
+      posts: found.slice(0, perPage),
+      page,
+      hasNextPage: found.length > perPage,
     };
   }
 
-  const perPage = await getPostsPerPage();
-  const page = Math.min(Math.max(Math.floor(Number(url.searchParams.get('page')) || 1), 1), 10_000);
-  const offset = (page - 1) * perPage;
+  // Date archives (`/2026`, `/2026/12`, `/2026/12/31`). A period with no posts falls through,
+  // so a page actually named "2026" (or the 404) still answers instead of an empty archive.
+  const dateArchive = dateArchiveOf(segments);
+  if (dateArchive) {
+    const found = await getPublishedPostsByDate(dateArchive, { limit: perPage + 1, offset, locale: activeLocale });
+    if (found.length > 0 || page > 1) {
+      return {
+        kind: 'date',
+        slugOrType: dateArchive.path.slice(1).replaceAll('/', '-'),
+        status: 200,
+        locale: activeLocale,
+        dateArchive,
+        archive: {
+          slug: 'date',
+          pluralName: dateArchive.label,
+          description: null,
+        },
+        posts: found.slice(0, perPage),
+        page,
+        hasNextPage: found.length > perPage,
+      };
+    }
+  }
 
   /**
    * The post at this address, in the language of the address. `/gu/<English slug>` leads to the translation,
@@ -295,7 +386,8 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
     }
     return { post: target === own ? post : await getPublishedPostBySlug(target.postTypeSlug, target.slug) };
   };
-  const moved = (redirect: string): ThemeRoute => ({ kind: 'page', status: 200, locale: activeLocale, redirect });
+  const moved = (redirect: string): ThemeRoute => ({ kind: 'page', status: 200, locale: activeLocale, redirect, redirectStatus: 301 });
+  const localePrefix = activeLocale === localeConfig.defaultLocale ? '' : `/${activeLocale}`;
 
   if (segments.length === 1) {
     const seg = segments[0]!;
@@ -313,13 +405,9 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
     const { post: postItem, redirect: postRedirect } = await findPost('post', seg);
     if (postRedirect) return moved(postRedirect);
     if (postItem) {
-      return {
-        kind: 'single',
-        slugOrType: postItem.postTypeSlug,
-        status: 200,
-        locale: activeLocale,
-        post: postItem,
-      };
+      // A post's one address is /post/<slug> (as feeds, sitemap and menus link it);
+      // the bare /<slug> form is a duplicate copy, so it moves there permanently.
+      return moved(`${localePrefix}/post/${encodeURIComponent(postItem.slug)}${url.search}`);
     }
     const archiveInfo = await getArchivePostType(seg);
     if (archiveInfo) {
@@ -372,8 +460,9 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
         archive: {
           slug: 'author',
           pluralName: `Author: ${res.author.name}`,
-          description: null,
+          description: `Posts by ${res.author.name}`,
         },
+        author: res.author,
         posts: res.items.slice(0, perPage),
         page,
         hasNextPage: res.items.length > perPage,
@@ -383,6 +472,10 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
     const [postTypeSlug, itemSlug] = segments;
     const { post: singlePost, redirect } = await findPost(postTypeSlug!, itemSlug!);
     if (redirect) return moved(redirect);
+    if (singlePost && postTypeSlug === 'page') {
+      // A page's one address is /<slug>; /page/<slug> is a duplicate copy.
+      return moved(`${localePrefix}/${encodeURIComponent(singlePost.slug)}${url.search}`);
+    }
     if (singlePost) {
       return {
         kind: singlePost.postTypeSlug === 'page' ? 'page' : 'single',

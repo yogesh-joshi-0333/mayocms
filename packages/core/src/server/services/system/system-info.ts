@@ -17,7 +17,7 @@ export interface HealthReport {
   nodeVersion: string;
   uptimeSeconds: number;
   database: 'ok' | 'error';
-  jobs: { pending: number; failed: number; dead: number } | null;
+  jobs: { pending: number; running: number; failed: number; dead: number } | null;
 }
 
 export async function getHealthReport(db: MayoDB): Promise<HealthReport> {
@@ -25,9 +25,9 @@ export async function getHealthReport(db: MayoDB): Promise<HealthReport> {
   let database: HealthReport['database'] = 'ok';
   let jobs: HealthReport['jobs'] = null;
   try {
-    const countStatus = async (status: 'pending' | 'failed' | 'dead') =>
+    const countStatus = async (status: 'pending' | 'running' | 'failed' | 'dead') =>
       Number((await execGet(db.select({ c: count() }).from(backgroundJobs).where(eq(backgroundJobs.status, status))))?.c ?? 0);
-    jobs = { pending: await countStatus('pending'), failed: await countStatus('failed'), dead: await countStatus('dead') };
+    jobs = { pending: await countStatus('pending'), running: await countStatus('running'), failed: await countStatus('failed'), dead: await countStatus('dead') };
   } catch {
     database = 'error';
   }

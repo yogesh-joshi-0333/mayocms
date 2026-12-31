@@ -8,14 +8,20 @@
 
 import { z } from 'zod';
 
-export const NoticeSchema = z.object({
-  text: z.string().trim().min(1).max(300),
+export const NoticeSchema = z.strictObject({
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .refine((t) => !/[\u0000-\u001f\u007f-\u009f]/.test(t), 'Notice text must be plain text without control characters.'),
   tone: z.enum(['info', 'success', 'warning', 'error']).optional().default('info'),
   /** Who sees it: 'user' or a permission (default settings:manage). */
   capability: z
     .string()
     .regex(/^(?:user|[a-z0-9_-]+(?::[a-z0-9_./-]+)+)$/i)
     .max(100)
+    .transform((c) => c.toLowerCase())
     .optional()
     .default('settings:manage'),
 });
@@ -45,11 +51,13 @@ export function setPluginNotice(plugin: string, id: unknown, input: unknown): Pl
   }
   const notice: PluginNotice = { plugin, id, ...parsed.data };
   notices.set(key, notice);
-  return notice;
+  // A copy: the caller mutating its result must not rewrite the stored notice.
+  return { ...notice };
 }
 
 export function clearPluginNotice(plugin: string, id: unknown): boolean {
-  return notices.delete(`${plugin}/${String(id)}`);
+  if (typeof id !== 'string' || !NOTICE_ID.test(id)) return false;
+  return notices.delete(`${plugin}/${id}`);
 }
 
 export function clearPluginNotices(plugin: string): void {
@@ -58,7 +66,7 @@ export function clearPluginNotices(plugin: string): void {
 
 /** Notices this viewer may see. */
 export function noticesFor(viewer: { roleId: string; permissions: string[] }): PluginNotice[] {
-  return [...notices.values()].filter(
-    (n) => n.capability === 'user' || viewer.roleId === 'super-admin' || viewer.permissions.includes(n.capability)
-  );
+  return [...notices.values()]
+    .filter((n) => n.capability === 'user' || viewer.roleId === 'super-admin' || viewer.permissions.includes(n.capability))
+    .map((n) => ({ ...n }));
 }

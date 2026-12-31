@@ -54,7 +54,15 @@ export function parseShortcode(text: string): { name: string; attrs: Record<stri
   let a: RegExpExecArray | null;
   let count = 0;
   while ((a = re.exec(m[2] ?? '')) && count < MAX_ATTRS) {
-    attrs[a[1]!] = (a[2] ?? a[3] ?? a[4] ?? 'true').slice(0, MAX_ATTR_VALUE);
+    // defineProperty, not assignment: an attribute literally named __proto__
+    // (or constructor/prototype) must be plain data for the plugin, never a
+    // prototype write on the object handed across.
+    Object.defineProperty(attrs, a[1]!, {
+      value: (a[2] ?? a[3] ?? a[4] ?? 'true').slice(0, MAX_ATTR_VALUE),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
     count += 1;
   }
   return { name: m[1]!, attrs };
@@ -137,7 +145,15 @@ const BlockFieldSchema = z
     default: z.string().max(200).regex(/^[^"\]]*$/).optional(),
     required: z.boolean().optional(),
   })
-  .refine((f) => f.type !== 'select' || (f.options?.length ?? 0) > 0, 'Select fields need options.');
+  .refine((f) => f.type !== 'select' || (f.options?.length ?? 0) > 0, 'Select fields need options.')
+  .refine((f) => f.type === 'select' || !f.options?.length, 'Only select fields have options.')
+  .refine((f) => new Set(f.options ?? []).size === (f.options ?? []).length, 'Field options must be unique.')
+  .refine(
+    (f) => f.type !== 'select' || f.default === undefined || (f.options ?? []).includes(f.default),
+    'A select field default must be one of its options.'
+  )
+  .refine((f) => f.type !== 'number' || f.default === undefined || /^-?\d+(\.\d+)?$/.test(f.default), 'A number field default must be a number.')
+  .refine((f) => f.type !== 'boolean' || f.default === undefined || ['true', 'false'].includes(f.default), 'A boolean field default must be "true" or "false".');
 
 export const PluginBlocksSchema = z
   .array(
@@ -146,7 +162,12 @@ export const PluginBlocksSchema = z
       label: z.string().trim().min(1).max(60),
       description: z.string().trim().max(200).optional(),
       shortcode: z.string().regex(SHORTCODE_NAME),
-      fields: z.array(BlockFieldSchema).max(20).optional().default([]),
+      fields: z
+        .array(BlockFieldSchema)
+        .max(20)
+        .optional()
+        .default([])
+        .refine((f) => new Set(f.map((x) => x.key)).size === f.length, 'Block field keys must be unique.'),
     })
   )
   .max(20)

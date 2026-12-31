@@ -20,7 +20,7 @@ const VOWEL: Record<string, string> = {
 const MATRA: Record<string, string> = {
   'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ': 'ri', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ॅ': 'e',
 };
-const SIGN: Record<string, string> = { 'ं': 'n', 'ँ': 'n', 'ः': 'h' };
+const SIGN: Record<string, string> = { 'ं': 'n', 'ँ': 'n', 'ः': 'h', 'ॐ': 'om' };
 const VIRAMA = '्';
 const NUKTA = '़';
 
@@ -52,7 +52,7 @@ function romanizeIndic(input: string): string {
     else if (MATRA[ch] !== undefined) out += MATRA[ch];
     else if (SIGN[ch] !== undefined) out += SIGN[ch];
     else if (ch >= '०' && ch <= '९') out += String(ch.charCodeAt(0) - 0x0966);
-    else if (ch === VIRAMA || ch === NUKTA || ch === 'ऽ') continue;
+    else if (ch === VIRAMA || ch === NUKTA || ch === 'ऽ' || ch === '\u200c' || ch === '\u200d') continue;
     else out += ch;
   }
   return out;
@@ -66,4 +66,33 @@ export function slugifyText(text: string, maxLength = 120): string {
     .replace(/ß/g, 'ss')
     .toLowerCase();
   return latin.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, maxLength).replace(/-+$/, '');
+}
+
+/**
+ * A slug as another system stored it: WordPress keeps a Gujarati address
+ * percent-encoded (`%e0%aa%a4...`) in `wp:post_name` and term nicenames, and
+ * some exports carry the raw script or a whole permalink. Decode first, keep
+ * only the last path segment of a URL, then slugify; when nothing readable is
+ * left, slugify the fallback text (the title or term name) instead. Returns
+ * '' only when both are unreadable, so the caller picks its own fallback.
+ */
+export function slugifyImportedSlug(raw: string | null | undefined, fallbackText = ''): string {
+  let text = String(raw ?? '').trim();
+  if (/^https?:\/\//i.test(text)) {
+    try {
+      const segments = new URL(text).pathname.split('/').filter(Boolean);
+      text = segments[segments.length - 1] ?? '';
+    } catch {
+      // not really a URL; slugify what is there
+    }
+  }
+  if (text.includes('%')) {
+    try {
+      text = decodeURIComponent(text);
+    } catch {
+      // Broken encoding: the hex fragments are not a readable address, use the fallback.
+      text = '';
+    }
+  }
+  return slugifyText(text, 200) || slugifyText(fallbackText, 200);
 }

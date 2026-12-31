@@ -8,6 +8,7 @@ export function isSecretSettingKey(rawKey: string): boolean {
   const key = rawKey.toLowerCase();
   return (
     key === 'preview_secret' ||
+    key === 'import_progress' ||
     /(^|_)(secret|token|password|api_?key|private_?key)(_|$)/i.test(key) ||
     // Unpublished drafts and editors' notes (content-lifecycle.ts).
     /^post_(autosave|lock|scheduled_change|assignment|review):/.test(key) ||

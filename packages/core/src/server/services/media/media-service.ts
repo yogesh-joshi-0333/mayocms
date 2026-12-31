@@ -18,10 +18,11 @@ import { mediaAssets, siteSettings } from '../../db/schema.js';
 import { getStorageProvider, mediaPublicUrl, type StorageProvider } from './storage-provider.js';
 import { assertFolderExists } from './media-folders.js';
 import { findMediaReferrers, findUsedMediaIds } from './media-usage.js';
-import { scanBuffer } from './av-scan.js';
-import { checkDeclaredUpload, findPdfActions, looksLikeSvg, pdfHasTrailingData } from './upload-validator.js';
+import { scanBuffer, requireAvScanner } from './av-scan.js';
+import { checkDeclaredUpload, looksLikeSvg, pdfHasTrailingData, scanPdfActiveContent, findPdfActions } from './upload-validator.js';
 import { sanitizeSvg } from './svg-sanitizer.js';
 import { checkAudioFileName, checkDeclaredAudioType, sniffAudio, validateAudio } from './audio-validator.js';
+import { checkDeclaredVideoType, checkVideoFileName, sniffVideo, validateVideo } from './video-validator.js';
 
 export type AllowedMimeType =
   | 'image/jpeg'
@@ -51,6 +52,8 @@ export interface MediaAssetVariants {
   description?: string | null;
   /** sha256 of the uploaded bytes, for duplicate detection. Older files have none. */
   checksum?: string;
+  /** 'stored' when the checksum was backfilled from the stored file (task 63), not the upload. */
+  checksumSource?: 'stored';
 }
 
 export interface MediaAssetDTO {
@@ -270,12 +273,12 @@ async function withoutMetadata(buffer: Buffer, mime: string, opts: { limitInputP
 /**
  * Processes an uploaded file buffer, generates WebP variants for images, and persists metadata.
  */
-/** Runs the antivirus check; with MEDIA_REQUIRE_AV=1 an unavailable or failing scanner refuses the upload (503). */
+/** Runs the antivirus check; when a scan is required (Settings → Upload limits, or MEDIA_REQUIRE_AV=1) an unavailable or failing scanner refuses the upload (503). */
 async function scanOrRefuse(buffer: Buffer): Promise<void> {
   const result = await scanBuffer(buffer);
   if (result === 'infected') throw new MediaError('INFECTED_FILE', 'The antivirus scanner on this server flagged the file.', 400);
-  if (result === 'skipped' && process.env['MEDIA_REQUIRE_AV'] === '1') {
-    throw new MediaError('AV_UNAVAILABLE', 'Uploads are refused because MEDIA_REQUIRE_AV is on and no working antivirus scanner is available.', 503);
+  if (result === 'skipped' && (getEnvConfig().MEDIA_REQUIRE_AV === 'true' || requireAvScanner())) {
+    throw new MediaError('AV_UNAVAILABLE', 'Uploads are refused because an antivirus scan is required (Settings → Upload limits) and no working scanner is available on this server.', 503);
   }
 }
 
@@ -350,6 +353,16 @@ export async function processAndStoreMedia(
   if (!params.skipQuotaCheck) await assertWithinQuota(db, params.buffer.length);
   if (params.folderId) await assertFolderExists(db, params.folderId);
   const detectedMime = detectMimeFromMagicBytes(params.buffer);
+  if (!detectedMime && sniffVideo(params.buffer)) {
+    // An MP4 with a video track is video; an audio-only MP4/M4A falls through to audio.
+    // A WebM never sniffs as audio, so a failed check there is a refused video, not audio.
+    const video = validateVideo(params.buffer);
+    const namedVideo = /\.(mp4|m4v|webm)$/i.test(params.originalName)
+      || (params.declaredMime ?? '').toLowerCase().startsWith('video/');
+    if (video.ok && namedVideo) return storeVideo(db, params);
+    if (sniffVideo(params.buffer) === 'video/webm') return storeVideo(db, params);
+    if (video.ok && !sniffAudio(params.buffer)) return storeVideo(db, params);
+  }
   if (!detectedMime && sniffAudio(params.buffer)) {
     return storeAudio(db, params);
   }
@@ -359,16 +372,19 @@ export async function processAndStoreMedia(
   if (!detectedMime) {
     throw new MediaError(
       'INVALID_FILE_TYPE',
-      'Unsupported or invalid file format. Allowed types: JPEG, PNG, WebP, GIF, AVIF, SVG, PDF, MP3, M4A.',
+      'Unsupported or invalid file format. Allowed types: JPEG, PNG, WebP, GIF, AVIF, SVG, PDF, MP3, M4A, MP4, WebM.',
       400
     );
   }
   const mismatch = checkDeclaredUpload(params.originalName, params.declaredMime, detectedMime);
   if (mismatch) throw new MediaError('UNSUPPORTED_MEDIA_TYPE', `Upload refused: ${mismatch}.`, 415);
   if (detectedMime === 'application/pdf' && process.env['MAYO_ALLOW_PDF_ACTIONS'] !== '1') {
-    const actions = findPdfActions(params.buffer);
+    const { actions, unscannable } = scanPdfActiveContent(params.buffer);
     if (actions.length) {
       throw new MediaError('INVALID_FILE_TYPE', `PDF refused: it contains active content (${actions.map((a) => '/' + a).join(', ')}).`, 400);
+    }
+    if (unscannable) {
+      throw new MediaError('INVALID_FILE_TYPE', `PDF refused: it cannot be fully checked for active content (${unscannable}).`, 400);
     }
     if (pdfHasTrailingData(params.buffer)) {
       throw new MediaError('INVALID_FILE_TYPE', 'PDF refused: it has data after its end marker (%%EOF) or no end marker.', 400);
@@ -556,6 +572,107 @@ async function storeAudio(
   return (await attachDuplicateOf(db, [toMediaDTO(row)]))[0]!;
 }
 
+
+/**
+ * Task 72: an MP4 or WebM video file, stored as is (no transcoding, no poster frame)
+ * under a random server-made name after a full content check (see video-validator.ts).
+ */
+async function storeVideo(
+  db: MayoDB,
+  params: { buffer: Buffer; originalName: string; altText?: string; uploadedBy: string; uploadsDir: string; storage?: StorageProvider; declaredMime?: string; folderId?: string | null; skipQuotaCheck?: boolean }
+): Promise<MediaAssetDTO> {
+  const limitMb = getEnvConfig().MAX_VIDEO_UPLOAD_SIZE_MB;
+  if (params.buffer.length > limitMb * 1024 * 1024) {
+    throw new MediaError('FILE_TOO_LARGE', `The video file is larger than ${limitMb} MB.`, 413);
+  }
+  const check = validateVideo(params.buffer);
+  if (!check.ok) throw new MediaError('INVALID_VIDEO', `Not a valid MP4 or WebM video file: ${check.reason}.`, 400);
+  const nameProblem = checkVideoFileName(params.originalName, check.mime) ?? checkDeclaredVideoType(params.declaredMime, check.mime);
+  if (nameProblem) throw new MediaError('INVALID_VIDEO', `Video upload refused: ${nameProblem}.`, 400);
+  await scanOrRefuse(params.buffer);
+
+  const now = new Date();
+  const relDir = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  const storage = params.storage ?? getStorageProvider(params.uploadsDir);
+  const id = randomUUID();
+  const fileName = `${relDir}/${id}.${check.ext}`;
+  await storage.putObject(fileName, params.buffer, check.mime);
+  try {
+    await execRun(db.insert(mediaAssets).values({
+      id,
+      fileName,
+      originalName: params.originalName,
+      mimeType: check.mime,
+      fileSize: params.buffer.length,
+      width: null,
+      height: null,
+      altText: params.altText ?? null,
+      variantsJson: JSON.stringify({ checksum: createHash('sha256').update(params.buffer).digest('hex') }),
+      uploadedBy: params.uploadedBy,
+      folderId: params.folderId ?? null,
+      createdAt: now.toISOString(),
+    }));
+  } catch (err) {
+    await storage.deleteObject(fileName).catch(() => undefined);
+    throw err;
+  }
+  const row = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
+  return (await attachDuplicateOf(db, [toMediaDTO(row)]))[0]!;
+}
+
+export interface ChecksumBackfillReport {
+  /** Rows with no checksum that were looked at. */
+  scanned: number;
+  /** Rows that got (or, dry-run, would get) a checksum. */
+  filled: number;
+  /** Rows whose stored file could not be read. */
+  missing: number;
+  dryRun: boolean;
+}
+
+/**
+ * Task 63: fills the sha256 checksum for files uploaded before checksums were kept,
+ * hashing the stored main file. That is not the uploaded bytes for pictures (the main
+ * file is the processed WebP), so the row is marked `checksumSource: 'stored'`:
+ * old files still match each other for duplicate detection, and never falsely match
+ * a new upload. Trashed files are included; their bytes still count toward quota.
+ */
+export async function backfillMediaChecksums(
+  db: MayoDB,
+  storage: StorageProvider,
+  options: { dryRun?: boolean; limit?: number } = {}
+): Promise<ChecksumBackfillReport> {
+  if (!storage.getObject) {
+    throw new MediaError('STORAGE_UNSUPPORTED', 'Storage provider does not support reading objects for checksum backfill.', 501);
+  }
+  const limit = Math.min(10_000, Math.max(1, options.limit ?? 1000));
+  const rows = await execAll(db.select().from(mediaAssets).orderBy(asc(mediaAssets.createdAt), asc(mediaAssets.id)));
+  const report: ChecksumBackfillReport = { scanned: 0, filled: 0, missing: 0, dryRun: Boolean(options.dryRun) };
+  for (const row of rows) {
+    if (report.scanned >= limit) break;
+    const variants = parseVariants(row);
+    if (variants.checksum) continue;
+    report.scanned += 1;
+    let bytes: Buffer;
+    try {
+      bytes = await storage.getObject(row.fileName);
+    } catch {
+      report.missing += 1;
+      continue;
+    }
+    report.filled += 1;
+    if (!options.dryRun) {
+      const next: MediaAssetVariants = {
+        ...variants,
+        checksum: createHash('sha256').update(bytes).digest('hex'),
+        checksumSource: 'stored',
+      };
+      await execRun(db.update(mediaAssets).set({ variantsJson: JSON.stringify(next) }).where(eq(mediaAssets.id, row.id)));
+    }
+  }
+  return report;
+}
+
 /** Pictures not marked decorative (the flag lives in variants_json, so no migration is needed). */
 const NOT_DECORATIVE = sql`coalesce(${mediaAssets.variantsJson}, '') NOT LIKE '%"decorative":true%'`;
 
@@ -565,7 +682,7 @@ export async function listMediaAssets(
     search?: string;
     page?: number;
     limit?: number;
-    /** image | pdf | audio, or an exact mime type. */
+    /** image | pdf | audio | video, or an exact mime type. */
     type?: string;
     uploadedBy?: string;
     /** ISO date (inclusive). */
@@ -603,7 +720,7 @@ export async function listMediaAssets(
   }
   if (options.type) {
     const t = options.type.toLowerCase();
-    const cond = ['image', 'audio', 'pdf'].includes(t)
+    const cond = ['image', 'audio', 'video', 'pdf'].includes(t)
       ? t === 'pdf' ? eq(mediaAssets.mimeType, 'application/pdf') : like(mediaAssets.mimeType, `${t}/%`)
       : eq(mediaAssets.mimeType, t);
     conditions.push(cond);
@@ -676,11 +793,12 @@ export async function listMediaAssets(
   };
 }
 
+
 /** Counts and bytes per kind, plus how many images still lack alt text (GET /media/stats). */
 export async function getMediaStats(db: MayoDB): Promise<{
   total: number;
   totalBytes: number;
-  byType: Record<'image' | 'pdf' | 'audio' | 'other', { count: number; bytes: number }>;
+  byType: Record<'image' | 'pdf' | 'audio' | 'video' | 'other', { count: number; bytes: number }>;
   missingAlt: number;
   /** Files in the trash (not counted in total; their bytes still count toward the quota). */
   trashed: number;
@@ -700,12 +818,13 @@ export async function getMediaStats(db: MayoDB): Promise<{
     image: { count: 0, bytes: 0 },
     pdf: { count: 0, bytes: 0 },
     audio: { count: 0, bytes: 0 },
+    video: { count: 0, bytes: 0 },
     other: { count: 0, bytes: 0 },
   };
   let total = 0;
   let totalBytes = 0;
   for (const r of rows) {
-    const kind = r.mime.startsWith('image/') ? 'image' : r.mime === 'application/pdf' ? 'pdf' : r.mime.startsWith('audio/') ? 'audio' : 'other';
+    const kind = r.mime.startsWith('image/') ? 'image' : r.mime === 'application/pdf' ? 'pdf' : r.mime.startsWith('audio/') ? 'audio' : r.mime.startsWith('video/') ? 'video' : 'other';
     byType[kind].count += Number(r.count);
     byType[kind].bytes += Number(r.bytes);
     total += Number(r.count);
@@ -793,6 +912,13 @@ export async function updateMediaMetadata(
 }
 
 /** Where one asset is used (GET /media/:id/usage); 404 when the asset does not exist. */
+/** One asset by id (the library list was the only read before). Trashed rows are returned; the route gates them. */
+export async function getMediaAsset(db: MayoDB, id: string): Promise<MediaAssetDTO> {
+  const row = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
+  if (!row) throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
+  return (await attachDuplicateOf(db, [toMediaDTO(row)]))[0]!;
+}
+
 export async function getMediaUsage(db: MayoDB, id: string): Promise<{ id: string; inUse: boolean; referrers: Awaited<ReturnType<typeof findMediaReferrers>> }> {
   const existing = await execGet(db.select({ id: mediaAssets.id }).from(mediaAssets).where(eq(mediaAssets.id, id)));
   if (!existing) throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
@@ -891,9 +1017,33 @@ export async function replaceMediaAsset(
       });
     }
     // Read every new file before writing any existing key, so a failed read
-    // leaves the old files untouched.
+    // leaves the old files untouched. The old bytes of every key about to be
+    // overwritten are read too (task 63 follow-up): if a write fails part-way,
+    // the keys already overwritten are put back and any brand-new variant key
+    // is removed, so the asset never serves a half-replaced set of files.
     const copies = await Promise.all(plan.map(async (step) => ({ ...step, bytes: await storage.getObject!(step.from) })));
-    for (const copy of copies) await storage.putObject(copy.to, copy.bytes, copy.contentType);
+    const backups = new Map<string, { bytes: Buffer; contentType: string } | null>();
+    for (const copy of copies) {
+      if (backups.has(copy.to)) continue;
+      const old = oldKeys.includes(copy.to)
+        ? await storage.getObject!(copy.to).catch(() => null)
+        : null;
+      backups.set(copy.to, old ? { bytes: old, contentType: copy.contentType } : null);
+    }
+    const written: string[] = [];
+    try {
+      for (const copy of copies) {
+        await storage.putObject(copy.to, copy.bytes, copy.contentType);
+        written.push(copy.to);
+      }
+    } catch (writeErr) {
+      for (const key of written) {
+        const backup = backups.get(key);
+        if (backup) await storage.putObject(key, backup.bytes, backup.contentType).catch(() => undefined);
+        else await storage.deleteObject(key).catch(() => undefined);
+      }
+      throw writeErr;
+    }
     newKeys = copies.map((c) => c.to);
 
     const variants: MediaAssetVariants = {
@@ -988,6 +1138,70 @@ export async function cropMediaAsset(
   return processAndStoreMedia(db, {
     buffer: cropped,
     originalName: `${baseName}-crop.webp`,
+    altText: existing.altText ?? undefined,
+    uploadedBy,
+    uploadsDir,
+    storage,
+  });
+}
+
+export interface MediaTransform {
+  /** Clockwise degrees: 0, 90, 180 or 270. */
+  rotate?: number;
+  flipHorizontal?: boolean;
+  flipVertical?: boolean;
+}
+
+/**
+ * Rotates and/or flips an image into a NEW asset, like crop: the original file,
+ * its address and every post using it are left exactly as they were.
+ */
+export async function transformMediaAsset(
+  db: MayoDB,
+  id: string,
+  transform: MediaTransform,
+  uploadedBy: string,
+  uploadsDir: string,
+  storage: StorageProvider = getStorageProvider(uploadsDir)
+): Promise<MediaAssetDTO> {
+  const rotate = transform.rotate ?? 0;
+  if (![0, 90, 180, 270].includes(rotate) || (rotate === 0 && !transform.flipHorizontal && !transform.flipVertical)) {
+    throw new MediaError('INVALID_TRANSFORM', 'Choose a turn of 90, 180 or 270 degrees, or a flip.', 400);
+  }
+  const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
+  if (!existing) {
+    throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
+  }
+  if (existing.deletedAt) {
+    throw new MediaError('MEDIA_TRASHED', 'This file is in the trash. Restore it before turning it.', 409);
+  }
+  if (!existing.mimeType.startsWith('image/')) {
+    throw new MediaError('INVALID_MEDIA_TYPE', 'Only image assets can be turned or flipped.', 400);
+  }
+  if (!storage.getObject) {
+    throw new MediaError('STORAGE_UNSUPPORTED', 'Storage provider does not support reading objects for editing.', 501);
+  }
+  const variants = existing.variantsJson ? (JSON.parse(existing.variantsJson) as MediaAssetVariants) : {};
+  const dir = posix.dirname(existing.fileName);
+  const sourceKey = variants.original
+    ? `${dir}/${posix.basename(new URL(variants.original, 'http://local').pathname)}`
+    : existing.fileName;
+  const sourceBuffer = await storage.getObject(sourceKey);
+  // First bake in the camera orientation, then turn/flip the upright picture.
+  const upright = await sharp(sourceBuffer, { limitInputPixels: 40_000_000 }).rotate().webp({ quality: 95 }).toBuffer();
+  let edit = sharp(upright, { limitInputPixels: 40_000_000 });
+  if (rotate !== 0) edit = edit.rotate(rotate);
+  if (transform.flipHorizontal) edit = edit.flop();
+  if (transform.flipVertical) edit = edit.flip();
+  const edited = await edit.webp({ quality: 95 }).toBuffer();
+  if (edited.length > getEnvConfig().MAX_UPLOAD_SIZE_MB * 1024 * 1024) {
+    throw new MediaError('FILE_TOO_LARGE', 'Edited image exceeds the maximum upload size.', 413);
+  }
+  const baseName = existing.originalName.replace(/\.[^.]+$/, '') || 'image';
+  const suffix = rotate !== 0 ? `turned-${rotate}` : transform.flipHorizontal ? 'flipped' : 'flipped-vertical';
+  return processAndStoreMedia(db, {
+    buffer: edited,
+    originalName: `${baseName}-${suffix}.webp`,
     altText: existing.altText ?? undefined,
     uploadedBy,
     uploadsDir,

@@ -29,9 +29,19 @@ export const MODEL_FIELD_TYPES = [
   'belongsTo',
   'manyToMany',
   'computed',
+  'repeater',
 ] as const;
 export type ModelFieldType = (typeof MODEL_FIELD_TYPES)[number];
 
+export type ModelOnDelete = 'set-null' | 'cascade' | 'restrict';
+export interface ModelSubField {
+  name: string;
+  label: string;
+  type: 'text' | 'number' | 'boolean' | 'date' | 'select' | 'url' | 'email';
+  required?: boolean;
+  options?: string[];
+  optionLabels?: Record<string, string>;
+}
 export interface ModelField {
   id: string;
   name: string;
@@ -44,8 +54,16 @@ export interface ModelField {
   max?: number;
   pattern?: string;
   options?: string[];
+  /** Display label per option value (select/multiselect); values stay stored as-is. */
+  optionLabels?: Record<string, string>;
   /** Target model slug of a relation. */
   target?: string;
+  /** belongsTo only: what happens to this record when the target is deleted (default set-null). */
+  onDelete?: ModelOnDelete;
+  /** 'private' fields are only seen/written by holders of model:<slug>:update (task 150). */
+  access?: 'public' | 'private';
+  /** Repeater rows: the shape of each row (stored as JSON, max 100 rows). */
+  subFields?: ModelSubField[];
   /** Computed fields: the expression (model-expression.ts), evaluated on read, never stored. */
   expression?: string;
   /** Value a new record gets when the field is left out (scalar fields only; checked against the field). */
@@ -105,9 +123,9 @@ const identifier = z
   .refine((n) => !RESERVED.has(n), 'This name is reserved.');
 
 const TEXT_LIKE = new Set<ModelFieldType>(['text', 'richtext', 'slug', 'email', 'url']);
-const NO_UNIQUE = new Set<ModelFieldType>(['richtext', 'json', 'boolean', 'manyToMany', 'multiselect', 'computed']);
-const NO_INDEX = new Set<ModelFieldType>(['richtext', 'json', 'manyToMany', 'multiselect', 'computed']);
-const NO_DEFAULT = new Set<ModelFieldType>(['json', 'media', 'belongsTo', 'manyToMany', 'computed']);
+const NO_UNIQUE = new Set<ModelFieldType>(['richtext', 'json', 'boolean', 'manyToMany', 'multiselect', 'computed', 'repeater']);
+const NO_INDEX = new Set<ModelFieldType>(['richtext', 'json', 'manyToMany', 'multiselect', 'computed', 'repeater']);
+const NO_DEFAULT = new Set<ModelFieldType>(['json', 'media', 'belongsTo', 'manyToMany', 'computed', 'repeater']);
 
 function validDefault(f: { type: ModelFieldType; options?: string[]; default?: unknown; min?: number; max?: number }): boolean {
   const v = f.default;
@@ -138,7 +156,18 @@ const FieldInputSchema = z
     max: z.number().finite().optional(),
     pattern: z.string().min(1).max(200).optional(),
     options: z.array(z.string().trim().min(1).max(100)).min(1).max(100).optional(),
+    optionLabels: z.record(z.string().min(1).max(100), z.string().trim().min(1).max(100)).optional(),
     target: identifier.optional(),
+    onDelete: z.enum(['set-null', 'cascade', 'restrict']).optional(),
+    access: z.enum(['public', 'private']).optional(),
+    subFields: z.array(z.object({
+      name: identifier,
+      label: z.string().trim().min(1).max(80),
+      type: z.enum(['text', 'number', 'boolean', 'date', 'select', 'url', 'email']),
+      required: z.boolean().optional(),
+      options: z.array(z.string().trim().min(1).max(100)).min(1).max(100).optional(),
+      optionLabels: z.record(z.string().min(1).max(100), z.string().trim().min(1).max(100)).optional(),
+    }).strict()).min(1).max(20).optional(),
     default: z.unknown().optional(),
     help: z.string().trim().max(300).optional(),
     index: z.boolean().optional(),
@@ -149,12 +178,28 @@ const FieldInputSchema = z
     const issue = (message: string) => ctx.addIssue({ code: 'custom', message, path: [f.name] });
     if (f.type === 'computed') {
       if (!f.expression?.trim()) issue(`Computed field "${f.name}" needs an expression.`);
-      const extra = (['required', 'unique', 'min', 'max', 'pattern', 'options', 'target', 'default', 'index'] as const).filter((k) => f[k] !== undefined && f[k] !== false);
+      const extra = (['required', 'unique', 'min', 'max', 'pattern', 'options', 'optionLabels', 'target', 'onDelete', 'default', 'index', 'subFields'] as const).filter((k) => f[k] !== undefined && f[k] !== false);
       if (extra.length > 0) issue(`Computed field "${f.name}" cannot have ${extra.join(', ')}.`);
       return;
     }
     if (f.expression !== undefined) issue(`Only computed fields have an expression ("${f.name}").`);
     if ((f.type === 'select' || f.type === 'multiselect') && !f.options?.length) issue(`Field "${f.name}" needs options.`);
+    if (f.optionLabels) {
+      if (f.type !== 'select' && f.type !== 'multiselect') issue(`Only select fields can have option labels ("${f.name}").`);
+      else for (const k of Object.keys(f.optionLabels)) if (!f.options?.includes(k)) issue(`Option label "${k}" is not an option of "${f.name}".`);
+    }
+    if (f.onDelete !== undefined && f.type !== 'belongsTo') issue(`Only belongsTo fields can have onDelete ("${f.name}").`);
+    if (f.type === 'repeater') {
+      if (!f.subFields?.length) issue(`Repeater "${f.name}" needs subFields.`);
+      else {
+        const names = f.subFields.map((x) => x.name);
+        if (new Set(names).size !== names.length) issue(`Repeater "${f.name}": sub-field names must be unique.`);
+        for (const sub of f.subFields) {
+          if (sub.type === 'select' && !sub.options?.length) issue(`Repeater "${f.name}" sub-field "${sub.name}" needs options.`);
+          if (sub.optionLabels) for (const k of Object.keys(sub.optionLabels)) if (!sub.options?.includes(k)) issue(`Option label "${k}" is not an option of "${f.name}.${sub.name}".`);
+        }
+      }
+    } else if (f.subFields !== undefined) issue(`Only repeater fields have subFields ("${f.name}").`);
     if (f.index && NO_INDEX.has(f.type)) issue(`Field "${f.name}" (${f.type}) cannot be indexed.`);
     if (f.index && f.unique) issue(`Field "${f.name}" is already indexed by being unique; drop one of index/unique.`);
     if (f.default !== undefined) {
@@ -327,16 +372,18 @@ function columnType(field: ModelField, dialect: DatabaseDialect): string {
 }
 
 /** MySQL ignores inline REFERENCES, so its foreign keys are separate, named clauses. */
+const onDeleteSql = (f: ModelField): string =>
+  f.onDelete === 'cascade' ? 'CASCADE' : f.onDelete === 'restrict' ? 'RESTRICT' : 'SET NULL';
 function mysqlForeignKey(slug: string, field: ModelField): string {
   const { quote } = dialectDdl('mysql');
-  return `CONSTRAINT ${quote(mysqlFkName(slug, field))} FOREIGN KEY (${quote(field.name)}) REFERENCES ${quote(tableName(field.target!))}(${quote('id')}) ON DELETE SET NULL`;
+  return `CONSTRAINT ${quote(mysqlFkName(slug, field))} FOREIGN KEY (${quote(field.name)}) REFERENCES ${quote(tableName(field.target!))}(${quote('id')}) ON DELETE ${onDeleteSql(field)}`;
 }
 
 function columnDef(field: ModelField, dialect: DatabaseDialect): string {
   const d = dialectDdl(dialect);
   const col = `${d.quote(field.name)} ${columnType(field, dialect)}`;
   if (field.type === 'belongsTo' && dialect !== 'mysql') {
-    return `${col} REFERENCES ${d.quote(tableName(field.target!))}(${d.quote('id')}) ON DELETE SET NULL`;
+    return `${col} REFERENCES ${d.quote(tableName(field.target!))}(${d.quote('id')}) ON DELETE ${onDeleteSql(field)}`;
   }
   return col;
 }
@@ -375,12 +422,29 @@ const dropPlainIndex = (slug: string, field: string, dialect: DatabaseDialect) =
   dialectDdl(dialect).dropIndex(tableName(slug), plainIndexName(slug, field));
 
 export interface DestructiveChange {
-  kind: 'removeField' | 'renameField' | 'renameModel' | 'removeModel';
+  kind: 'removeField' | 'renameField' | 'renameModel' | 'removeModel' | 'typeChange';
   description: string;
   /** Table whose rows are affected and the column (or join table) that holds the data. */
   table: string;
   column?: string;
   joinTable?: string;
+}
+
+/** Text-stored types: changing between them rewrites no bytes, only validation. */
+const TEXT_STORED = new Set<ModelFieldType>(['text', 'richtext', 'slug', 'email', 'url', 'select', 'date', 'datetime']);
+/**
+ * Guided safe conversions (task 149): text-stored <-> text-stored, number <-> decimal,
+ * and text-stored <-> number/decimal/boolean (existing rows are checked first in the
+ * service; incompatible rows refuse the change with their ids). Relations, media,
+ * json, multiselect and computed never convert in place.
+ */
+export function isSafeTypeConversion(from: ModelFieldType, to: ModelFieldType): boolean {
+  if (from === to) return true;
+  if (TEXT_STORED.has(from) && TEXT_STORED.has(to)) return true;
+  if ((from === 'number' && to === 'decimal') || (from === 'decimal' && to === 'number')) return true;
+  if (TEXT_STORED.has(from) && (to === 'number' || to === 'decimal' || to === 'boolean')) return true;
+  if ((from === 'number' || from === 'decimal' || from === 'boolean') && TEXT_STORED.has(to)) return true;
+  return false;
 }
 
 export interface ChangePlan {
@@ -437,7 +501,7 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
 
   for (const f of prev.fields) {
     const n = nextById.get(f.id);
-    if (n && n.type !== f.type) {
+    if (n && n.type !== f.type && !isSafeTypeConversion(f.type, n.type)) {
       throw new Error(`Field "${f.name}" cannot change type (${f.type} → ${n.type}). Remove it and add a new field.`);
     }
     if (n && (n.target ?? null) !== (f.target ?? null) && !(renamedModel && f.target === prev.slug && n.target === next.slug)) {
@@ -506,6 +570,35 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
       description: `Rename field "${f.name}" to "${n.name}"`,
       table: tableName(prev.slug),
       ...(f.type === 'manyToMany' ? { joinTable: joinTableName(prev.slug, f.name) } : { column: f.name }),
+    });
+  }
+
+  // 4b. Safe type conversions (task 149). Destructive: confirm + backup + snapshot first.
+  for (const f of prev.fields) {
+    const n = nextById.get(f.id);
+    if (!n || n.type === f.type) continue;
+    const col = d.quote(n.name);
+    const fromText = TEXT_STORED.has(f.type);
+    const toText = TEXT_STORED.has(n.type);
+    if (dialect === 'postgres') {
+      const target = toText ? d.types.long : columnType(n, dialect);
+      const cast = toText ? `${col}::text` : n.type === 'boolean' ? `(${col} IN ('1', 'true', 't', 'yes'))` : `NULLIF(${col}, '')::${target}`;
+      statements.push(`ALTER TABLE ${table} ALTER COLUMN ${col} TYPE ${target} USING ${cast}`);
+    } else if (dialect === 'mysql') {
+      if (n.type === 'boolean') statements.push(`UPDATE ${table} SET ${col} = CASE WHEN ${col} IN ('1', 'true', 't', 'yes') THEN 1 WHEN ${col} IS NULL OR ${col} = '' THEN NULL ELSE 0 END`);
+      else if (!fromText && toText) statements.push(`UPDATE ${table} SET ${col} = CAST(${col} AS CHAR)`);
+      else if (fromText && !toText) statements.push(`UPDATE ${table} SET ${col} = NULLIF(${col}, '')`);
+      statements.push(`ALTER TABLE ${table} MODIFY COLUMN ${col} ${toText ? (n.unique || n.index ? d.types.key : d.types.long) : columnType(n, dialect)}`);
+    } else if (!fromText || !toText) {
+      // SQLite type affinity: rewrite the values in the new shape.
+      const cast = toText ? `CAST(${col} AS TEXT)` : n.type === 'boolean' ? `CASE WHEN ${col} IN ('1', 'true', 't', 'yes', 1) THEN 1 WHEN ${col} IS NULL OR ${col} = '' THEN NULL ELSE 0 END` : `CAST(NULLIF(${col}, '') AS ${n.type === 'number' ? 'REAL' : 'NUMERIC'})`;
+      statements.push(`UPDATE ${table} SET ${col} = ${cast} WHERE ${col} IS NOT NULL`);
+    }
+    destructive.push({
+      kind: 'typeChange',
+      description: `Change field "${n.name}" type (${f.type} → ${n.type})`,
+      table: tableName(prev.slug),
+      column: f.name,
     });
   }
 

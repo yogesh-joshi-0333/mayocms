@@ -12,8 +12,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
-import type { DatabaseConnection } from '../../db/client.js';
-import { getDatabase } from '../../db/client.js';
+import { DatabaseConnection, getDatabase } from '../../db/client.js';
+
 import { getSiteDir } from '../../config/paths.js';
 import { optionalAuth } from '../../middleware/auth.js';
 import { createRateLimiter } from '../../middleware/rate-limit.js';
@@ -22,6 +22,7 @@ import { formatSiteDate, formatSiteDateTime, type SiteDateSettings } from '../..
 import { renderView } from '../../site-app.js';
 import { getDeveloperRoutePatterns, patternsOverlap, routeShapeKey } from './developer-patterns.js';
 import { listPluginPages } from '../plugins/plugin-pages.js';
+import { setNoCodeGetPaths } from './no-code-shapes.js';
 
 export { patternsOverlap };
 import { createLogger } from '../../logger.js';
@@ -163,12 +164,15 @@ export const ensureRoutesTable = table;
 
 export async function listNoCodeRoutes(conn: DatabaseConnection): Promise<NoCodeRoute[]> {
   const rows = await (await table(conn)).all('SELECT id, definition, created_at, updated_at FROM mayo_routes ORDER BY created_at, id');
-  return rows.map((r) => ({
+  const routes = rows.map((r) => ({
     ...(JSON.parse(String(r.definition)) as z.output<typeof RouteInputSchema>),
     id: String(r.id),
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
   }));
+  // Keep the leaf registry plugin pages check at claim time in step with the saved routes.
+  setNoCodeGetPaths(routes.filter((r) => methodsOf(r).includes('GET')).map((r) => r.path));
+  return routes;
 }
 
 const fail = (message: string, code = 'VALIDATION_ERROR', status = 400): never => {

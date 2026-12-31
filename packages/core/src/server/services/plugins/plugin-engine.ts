@@ -78,6 +78,18 @@ export class PluginEngine {
       return running ? 'unheard' : 'offline';
     },
 
+    /** Like emit, but reports which plugins threw (privacy erase must not claim silent success). */
+    emitReporting: async <T = unknown>(action: string, payload: T): Promise<Array<{ plugin: string; error: string }>> => {
+      const failures: Array<{ plugin: string; error: string }> = [];
+      for (const listener of this.actionListeners.get(action) ?? []) {
+        try { await listener.fn(payload); } catch (err) {
+          failures.push({ plugin: listener.pluginSlug, error: err instanceof Error ? err.message : String(err) });
+          this.logger.error({ err, action, pluginSlug: listener.pluginSlug }, `Plugin action '${action}' threw an error in '${listener.pluginSlug}' (isolated)`);
+        }
+      }
+      return failures;
+    },
+
     emit: async <T = unknown>(action: string, payload: T): Promise<void> => {
       const list = this.actionListeners.get(action) ?? [];
       for (const listener of list) {
@@ -109,6 +121,21 @@ export class PluginEngine {
       list.push({ pluginSlug, priority, fn: fn as FilterHandler });
       list.sort((a, b) => a.priority - b.priority);
       this.filterListeners.set(filterName, list);
+    },
+
+    /** Like apply, but reports which plugins threw (privacy export must not silently omit data). */
+    applyReporting: async <T = unknown, C = unknown>(
+      filterName: string, initialValue: T, context?: C,
+    ): Promise<{ value: T; failures: Array<{ plugin: string; error: string }> }> => {
+      const failures: Array<{ plugin: string; error: string }> = [];
+      let currentValue = initialValue;
+      for (const listener of this.filterListeners.get(filterName) ?? []) {
+        try { currentValue = (await listener.fn(currentValue, context)) as T; } catch (err) {
+          failures.push({ plugin: listener.pluginSlug, error: err instanceof Error ? err.message : String(err) });
+          this.logger.error({ err, filterName, pluginSlug: listener.pluginSlug }, `Plugin filter '${filterName}' threw an error in '${listener.pluginSlug}' (isolated)`);
+        }
+      }
+      return { value: currentValue, failures };
     },
 
     apply: async <T = unknown, C = unknown>(

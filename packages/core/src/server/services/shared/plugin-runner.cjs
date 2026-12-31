@@ -466,7 +466,7 @@ process.on('uncaughtException', reportInitCrash);
       await mod.register(ctx);
     }
     // Lifecycle: activate({ version, previousVersion }) after approval or an update; deactivate() before stopping.
-    for (const ev of ['activate', 'deactivate']) {
+    for (const ev of ['activate', 'deactivate', 'migrate']) {
       if (mod && typeof mod[ev] === 'function') {
         setBridge('lifecycle:' + ev, async (_v, c) => { await mod[ev](ctx, c || {}); return true; });
         send({ type: 'register_lifecycle', event: ev });

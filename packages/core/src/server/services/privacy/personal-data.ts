@@ -11,13 +11,17 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { getSiteDir } from '../../config/paths.js';
 import { and, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
-import type { MayoDB } from '../../db/client.js';
+import { MayoDB, schemaFor } from '../../db/client.js';
 import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import {
   applicationPasswords, comments, formSubmissions, forms, mediaAssets, passkeys,
-  passwordResetTokens, posts, sessions, siteSettings, userTotp, users,
+  passwordResetTokens, plugins as pluginsTable, posts, sessions, siteSettings, userTotp, users,
 } from '../../db/schema.js';
+
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { recordAudit } from '../audit/audit-log-service.js';
 import { anonymiseLifecycleUser, lifecycleDataOfUser } from '../content/content-lifecycle.js';
@@ -95,8 +99,64 @@ export interface PersonalDataExport {
   twoFactorEnabled: boolean;
   assignments: Array<Record<string, unknown>>;
   reviewComments: Array<Record<string, unknown>>;
+  /** Revisions this person wrote (which post, its title then, when — the words are in the post). */
+  revisions: Array<Record<string, unknown>>;
+  /** Audit entries this person caused (action and target only; details can name other people). */
+  auditEntries: Array<Record<string, unknown>>;
+  /** How many of each kind, so the reader can check nothing was silently cut. */
+  counts: Record<string, number>;
+  /** Data core keeps in the visitor's own browser (never sent to the server); named so an export is complete. */
+  browserData: Array<{ key: string; where: string; purpose: string }>;
   plugins: Record<string, unknown>;
+  /** Plugins whose export handler threw; their data may be missing above. */
+  pluginFailures: Array<{ plugin: string; error: string }>;
+  /** Installed but switched-off plugins that declare privacy hooks: their held
+   * data is NOT in this export, because a switched-off plugin cannot answer. */
+  inactivePluginsWithPrivacyHooks: Array<{ slug: string; name: string }>;
 }
+
+/**
+ * Installed plugins that are switched off yet declare privacy hooks
+ * (`hooks:privacy_export_data` / `hooks:privacy_erase`). Their data cannot be
+ * exported or erased while they are off, so export/erase must say so instead
+ * of silently claiming completeness (tasks 126/127). Manifests are read from
+ * the site plugins folder; a malformed one is skipped, never an error.
+ */
+export async function inactivePluginsWithPrivacyHooks(
+  db: MayoDB,
+  pluginsDir: string = join(getSiteDir(), 'plugins')
+): Promise<Array<{ slug: string; name: string }>> {
+  const rows = await execAll(db.select({ slug: pluginsTable.slug, isActive: pluginsTable.isActive }).from(pluginsTable));
+  const active = new Set(rows.filter((r) => r.isActive).map((r) => r.slug));
+  const out: Array<{ slug: string; name: string }> = [];
+  if (!existsSync(pluginsDir)) return out;
+  for (const entry of readdirSync(pluginsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || out.length >= 100) continue;
+    try {
+      const manifest = JSON.parse(readFileSync(join(pluginsDir, entry.name, 'plugin.json'), 'utf8')) as {
+        slug?: unknown; name?: unknown; permissions?: unknown;
+      };
+      const slug = typeof manifest.slug === 'string' ? manifest.slug : entry.name;
+      const perms = Array.isArray(manifest.permissions) ? manifest.permissions : [];
+      const declares = perms.some((x) => x === 'hooks:privacy_export_data' || x === 'hooks:privacy_erase');
+      if (declares && !active.has(slug)) {
+        out.push({ slug, name: typeof manifest.name === 'string' ? manifest.name : slug });
+      }
+    } catch {
+      // A broken manifest holds no answerable data either; skip it.
+    }
+  }
+  return out.sort((a, b) => a.slug.localeCompare(b.slug));
+}
+
+/** Cookies and browser storage core itself uses; themes/plugins may add their own. */
+export const BROWSER_DATA_INVENTORY = [
+  { key: 'mayo_consent', where: 'cookie', purpose: 'The visitor cookie-consent choice (accepted/declined), about six months.' },
+  { key: 'mayo_session', where: 'cookie', purpose: 'Sign-in session for signed-in users (httpOnly).' },
+  { key: 'mayo.sidebar', where: 'localStorage', purpose: 'Admin sidebar open/collapsed preference.' },
+  { key: 'mayo.hiddenNotices', where: 'sessionStorage', purpose: 'Admin notices dismissed for this browser session.' },
+  { key: 'mayo:saved-message', where: 'sessionStorage', purpose: 'One-line "saved" message shown after returning to the editor.' },
+];
 
 export async function exportPersonalData(db: MayoDB, email: string, actorId: string | null = null): Promise<PersonalDataExport> {
   const user = await findUser(db, email);
@@ -123,10 +183,23 @@ export async function exportPersonalData(db: MayoDB, email: string, actorId: str
   const totp = userId ? await execGet(db.select({ enabled: userTotp.enabled }).from(userTotp).where(eq(userTotp.userId, userId))) : undefined;
 
   const editorial = userId ? await lifecycleDataOfUser(db, userId) : { assignments: [], reviewComments: [] };
+  const { postRevisions, auditLog } = schemaFor(db);
+  const revisionRows = userId
+    ? await execAll(
+        db.select({ id: postRevisions.id, postId: postRevisions.postId, title: postRevisions.title, createdAt: postRevisions.createdAt })
+          .from(postRevisions).where(eq(postRevisions.authorId, userId))
+      )
+    : [];
+  const auditRows = userId
+    ? await execAll(
+        db.select({ at: auditLog.at, action: auditLog.action, targetType: auditLog.targetType, targetId: auditLog.targetId })
+          .from(auditLog).where(eq(auditLog.actorId, userId))
+      )
+    : [];
 
-  const pluginData = await pluginEngine.filters.apply<Record<string, unknown>>(
+  const { value: pluginData, failures: pluginFailures } = await pluginEngine.filters.applyReporting<Record<string, unknown>>(
     'privacy_export_data', {}, { email: norm(email), userId },
-  ).catch(() => ({}));
+  );
 
   const result: PersonalDataExport = {
     generatedAt: new Date().toISOString(),
@@ -143,19 +216,37 @@ export async function exportPersonalData(db: MayoDB, email: string, actorId: str
     passkeys: passkeyRows as Array<Record<string, unknown>>,
     twoFactorEnabled: Boolean(totp?.enabled),
     ...editorial,
+    revisions: revisionRows as Array<Record<string, unknown>>,
+    auditEntries: auditRows as Array<Record<string, unknown>>,
+    counts: {
+      comments: commentRows.length,
+      formSubmissions: submissions.length,
+      posts: postRows.length,
+      media: mediaRows.length,
+      sessions: sessionRows.length,
+      revisions: revisionRows.length,
+      auditEntries: auditRows.length,
+    },
+    browserData: BROWSER_DATA_INVENTORY,
     plugins: pluginData && typeof pluginData === 'object' ? (pluginData as Record<string, unknown>) : {},
+    pluginFailures,
+    inactivePluginsWithPrivacyHooks: await inactivePluginsWithPrivacyHooks(db),
   };
-  await recordAudit(db, { actorId, action: 'privacy.exported', targetType: 'user', targetId: userId, details: { comments: result.comments.length, formSubmissions: submissions.length } });
+  await recordAudit(db, { actorId, action: 'privacy.exported', targetType: 'user', targetId: userId, details: { comments: result.comments.length, formSubmissions: submissions.length, pluginFailures: pluginFailures.map((f) => f.plugin) } });
   return result;
 }
 
 export interface EraseResult {
+  /** Switched-off plugins with privacy hooks: their data was NOT erased. */
+  inactivePluginsWithPrivacyHooks: Array<{ slug: string; name: string }>;
   email: string;
   userId: string | null;
   userAnonymised: boolean;
   commentsAnonymised: number;
   formSubmissionsDeleted: number;
   sessionsRevoked: number;
+  /** Plugins whose erase handler threw; they may still hold data. Core erasure still happened. */
+  pluginFailures: Array<{ plugin: string; error: string }>;
 }
 
 export async function erasePersonalData(
@@ -216,18 +307,20 @@ export async function erasePersonalData(
   });
 
   // Plugins erase what they hold; awaited so the answer means it is done.
-  await pluginEngine.hooks.emit('privacy_erase', { email: norm(email), userId });
+  const pluginFailures = await pluginEngine.hooks.emitReporting('privacy_erase', { email: norm(email), userId });
   const result: EraseResult = {
+    inactivePluginsWithPrivacyHooks: await inactivePluginsWithPrivacyHooks(db),
     email: norm(email),
     userId,
     userAnonymised: Boolean(userId),
     commentsAnonymised: commentRows.length,
     formSubmissionsDeleted: submissions.length,
     sessionsRevoked: sessionRows.length,
+    pluginFailures,
   };
   await recordAudit(db, {
     actorId: options.actorId ?? null, action: 'privacy.erased', targetType: 'user', targetId: userId,
-    details: { comments: result.commentsAnonymised, formSubmissions: result.formSubmissionsDeleted },
+    details: { comments: result.commentsAnonymised, formSubmissions: result.formSubmissionsDeleted, pluginFailures: pluginFailures.map((f) => f.plugin) },
   });
   return result;
 }
@@ -242,13 +335,39 @@ export async function purgeOldFormSubmissions(db: MayoDB, days: number, now: Dat
   return old.length;
 }
 
-/** Daily sweep applying the form_submission_retention_days setting. Returns a stop function. */
+/** Clears comment IP addresses older than `days` (0 keeps forever); comments stay. Returns rows cleared. */
+export async function anonymiseOldCommentIps(db: MayoDB, days: number, now: Date = new Date()): Promise<number> {
+  if (!Number.isFinite(days) || days <= 0) return 0;
+  const cutoff = new Date(now.getTime() - Math.floor(days) * 86_400_000).toISOString();
+  const old = await execAll(db.select({ id: comments.id }).from(comments)
+    .where(and(lt(comments.createdAt, cutoff), sql`${comments.ipAddress} IS NOT NULL`)));
+  if (!old.length) return 0;
+  await execRun(db.update(comments).set({ ipAddress: null }).where(inArray(comments.id, old.map((r) => r.id))));
+  return old.length;
+}
+
+/** Deletes spam/trash comments older than `days` (0 keeps forever). Approved/pending are never touched. */
+export async function purgeOldSpamComments(db: MayoDB, days: number, now: Date = new Date()): Promise<number> {
+  if (!Number.isFinite(days) || days <= 0) return 0;
+  const cutoff = new Date(now.getTime() - Math.floor(days) * 86_400_000).toISOString();
+  const old = await execAll(db.select({ id: comments.id }).from(comments)
+    .where(and(lt(comments.createdAt, cutoff), inArray(comments.status, ['spam', 'trash']))));
+  if (!old.length) return 0;
+  await execRun(db.delete(comments).where(inArray(comments.id, old.map((r) => r.id))));
+  return old.length;
+}
+
+/** Daily sweep applying the retention settings. Returns a stop function. */
 export function startPrivacyRetention(getDb: () => MayoDB, intervalMs: number = 24 * 60 * 60 * 1000): () => void {
   const sweep = () => {
     void (async () => {
       const db = getDb();
-      const row = await execGet(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'form_submission_retention_days')));
-      await purgeOldFormSubmissions(db, Number(row?.value ?? 0));
+      const readDays = async (key: string) => Number(
+        (await execGet(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, key))))?.value ?? 0,
+      );
+      await purgeOldFormSubmissions(db, await readDays('form_submission_retention_days'));
+      await anonymiseOldCommentIps(db, await readDays('comment_ip_retention_days'));
+      await purgeOldSpamComments(db, await readDays('comment_spam_retention_days'));
     })().catch((err) => console.error('[privacy] retention failed:', err instanceof Error ? err.message : err));
   };
   const first = setTimeout(sweep, 90_000);

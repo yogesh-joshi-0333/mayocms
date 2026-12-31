@@ -21,7 +21,12 @@ export const PluginRoleSchema = z.object({
   name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'Role names use lowercase letters, numbers and -.'),
   label: z.string().trim().min(1).max(60),
   description: z.string().trim().max(200).optional(),
-  capabilities: z.array(z.string().max(100)).max(50).optional().default([]),
+  capabilities: z
+    .array(z.string().regex(/^[a-z0-9][a-z0-9_:.\/-]{0,99}$/i, 'Capability names are permission names such as "shop:manage".'))
+    .max(50)
+    .optional()
+    .default([])
+    .refine((c) => new Set(c).size === c.length, 'Capabilities must be unique.'),
 });
 export type PluginRole = z.infer<typeof PluginRoleSchema>;
 
@@ -46,19 +51,34 @@ export class PluginRoleError extends Error {
   }
 }
 
+const ROLE_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+/** Built-in roles a plugin can never own, whatever a damaged record says. */
+const SYSTEM_ROLES = new Set(['super-admin', 'admin', 'editor', 'author', 'contributor', 'subscriber']);
+
 export async function ownedPluginRoles(db: MayoDB, pluginSlug: string): Promise<string[]> {
-  const { rolePermissions, roles, siteSettings, users } = schemaFor(db);
+  const { siteSettings } = schemaFor(db);
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, ownershipKey(pluginSlug))));
   try {
     const list = JSON.parse(row?.value ?? '[]') as unknown;
-    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
+    if (!Array.isArray(list)) return [];
+    // Only this plugin's own role ids are trusted: a damaged or imported record
+    // naming "admin" must not make uninstall move its users and delete the role.
+    const prefix = `${pluginSlug}-`;
+    return [
+      ...new Set(
+        list.filter(
+          (x): x is string =>
+            typeof x === 'string' && !SYSTEM_ROLES.has(x) && x.startsWith(prefix) && ROLE_NAME.test(x.slice(prefix.length))
+        )
+      ),
+    ];
   } catch {
     return [];
   }
 }
 
 async function saveOwned(db: MayoDB, pluginSlug: string, ids: string[]): Promise<void> {
-  const { rolePermissions, roles, siteSettings, users } = schemaFor(db);
+  const { siteSettings } = schemaFor(db);
   const key = ownershipKey(pluginSlug);
   if (ids.length === 0) {
     await execRun(db.delete(siteSettings).where(eq(siteSettings.key, key)));
@@ -72,14 +92,13 @@ async function saveOwned(db: MayoDB, pluginSlug: string, ids: string[]): Promise
 }
 
 async function subscriberPermissions(db: MayoDB): Promise<Set<string>> {
-  const { rolePermissions, roles, siteSettings, users } = schemaFor(db);
+  const { rolePermissions } = schemaFor(db);
   const rows = await execAll(db.select({ id: rolePermissions.permissionId }).from(rolePermissions).where(eq(rolePermissions.roleId, FALLBACK_ROLE)));
   return new Set(rows.map((r) => r.id));
 }
 
 /** Capabilities a plugin role may hold: the plugin's own (`<slug>:…`) and the subscriber's. */
 async function allowedFor(db: MayoDB, pluginSlug: string): Promise<(perm: string) => boolean> {
-  const { rolePermissions, roles, siteSettings, users } = schemaFor(db);
   const base = await subscriberPermissions(db);
   // Only capabilities this plugin actually created: the slug prefix alone is not enough, or a plugin
   // named "payments" could put the core permission payments:manage into its own role.
@@ -89,7 +108,7 @@ async function allowedFor(db: MayoDB, pluginSlug: string): Promise<(perm: string
 
 /** Moves users out of the given roles (to subscriber), then deletes the roles. */
 async function removeRoles(db: MayoDB, ids: string[]): Promise<void> {
-  const { rolePermissions, roles, siteSettings, users } = schemaFor(db);
+  const { rolePermissions, roles, users } = schemaFor(db);
   if (ids.length === 0) return;
   await execRun(db.update(users).set({ roleId: FALLBACK_ROLE }).where(inArray(users.roleId, ids)));
   await execRun(db.delete(rolePermissions).where(inArray(rolePermissions.roleId, ids)));
@@ -123,6 +142,9 @@ export async function syncPluginRoles(db: MayoDB, pluginSlug: string, declared: 
 
   const existingIds = new Set(existing.map((r) => r.id));
   const created: string[] = [];
+  // Record each new role as soon as it exists, so a failure part-way does not
+  // leave a role the retry then refuses as belonging to someone else.
+  const recorded = new Set(mine);
   for (const role of wanted) {
     if (existingIds.has(role.id)) {
       await execRun(db.update(roles).set({ name: role.label, description: role.description ?? '' }).where(eq(roles.id, role.id)));
@@ -133,6 +155,8 @@ export async function syncPluginRoles(db: MayoDB, pluginSlug: string, declared: 
       continue;
     }
     await execRun(db.insert(roles).values({ id: role.id, name: role.label, description: role.description ?? '', isSystem: false }));
+    recorded.add(role.id);
+    await saveOwned(db, pluginSlug, [...recorded]);
     for (const cap of new Set(role.capabilities)) await execRun(db.insert(rolePermissions).values({ roleId: role.id, permissionId: cap }));
     created.push(role.id);
   }
@@ -144,7 +168,6 @@ export async function syncPluginRoles(db: MayoDB, pluginSlug: string, declared: 
 
 /** On uninstall: users of the plugin's roles become subscribers and the roles are deleted. */
 export async function removePluginRoles(db: MayoDB, pluginSlug: string): Promise<string[]> {
-  const { rolePermissions, roles, siteSettings, users } = schemaFor(db);
   const ids = await ownedPluginRoles(db, pluginSlug);
   await removeRoles(db, ids);
   await saveOwned(db, pluginSlug, []);
@@ -157,7 +180,7 @@ export async function removePluginRoles(db: MayoDB, pluginSlug: string): Promise
  */
 export async function setUserPluginRole(db: MayoDB, pluginSlug: string, userId: unknown, role: unknown): Promise<{ id: string; roleId: string }> {
   const { users } = schemaFor(db);
-  if (typeof userId !== 'string' || userId.length > 100) throw new PluginRoleError('ROLE_CHANGE_FORBIDDEN', 'A user id is required.', 400);
+  if (typeof userId !== 'string' || userId.trim().length === 0 || userId.length > 100) throw new PluginRoleError('ROLE_CHANGE_FORBIDDEN', 'A user id is required.', 400);
   const mine = new Set(await ownedPluginRoles(db, pluginSlug));
   const next = role === FALLBACK_ROLE ? FALLBACK_ROLE : typeof role === 'string' ? pluginRoleId(pluginSlug, role) : '';
   if (next !== FALLBACK_ROLE && !mine.has(next)) throw new PluginRoleError('ROLE_CHANGE_FORBIDDEN', `Unknown role "${String(role)}": declare it in plugin.json "roles".`, 400);

@@ -53,6 +53,16 @@ const RESERVED_SLUGS = new Set([
 
 const BUILTIN_POST_TYPES = new Set(['post', 'page']);
 
+/** Options a select field can actually offer: trimmed, non-empty, unique, bounded. Anything else makes the field unusable. */
+function checkedOptions(options: string[] | undefined): string[] | undefined {
+  if (options === undefined) return undefined;
+  const trimmed = Array.isArray(options) ? options.map((o) => (typeof o === 'string' ? o.trim() : '')) : [];
+  if (!Array.isArray(options) || trimmed.length === 0 || trimmed.length > 500 || trimmed.some((o) => o === '' || o.length > 500) || new Set(trimmed).size !== trimmed.length) {
+    throw new SchemaError('VALIDATION_ERROR', 'Field options must be 1-500 different non-empty values.', 400);
+  }
+  return trimmed;
+}
+
 export async function listPostTypes(db: MayoDB): Promise<CustomPostTypeWithFields[]> {
   const { customFieldDefinitions, customPostTypes, posts } = schemaFor(db);
   const types = await execAll(
@@ -209,7 +219,16 @@ export async function addCustomField(
       .where(eq(customFieldDefinitions.postTypeId, postTypeId))
   );
 
-  if (existingFields.some((f) => f.fieldKey === input.fieldKey)) {
+  const fieldKey = typeof input.fieldKey === 'string' ? input.fieldKey.trim() : '';
+  const fieldLabel = typeof input.fieldLabel === 'string' ? input.fieldLabel.trim() : '';
+  if (!/^[a-zA-Z][a-zA-Z0-9_]{0,59}$/.test(fieldKey) || fieldLabel === '' || fieldLabel.length > 80) {
+    throw new SchemaError('VALIDATION_ERROR', 'A field needs a valid key and a label.', 400);
+  }
+  if (input.sortOrder !== undefined && (!Number.isInteger(input.sortOrder) || input.sortOrder < 0)) {
+    throw new SchemaError('VALIDATION_ERROR', 'Field order must be a whole number from 0.', 400);
+  }
+  const options = checkedOptions(input.options);
+  if (existingFields.some((f) => f.fieldKey === fieldKey)) {
     throw new SchemaError(
       'FIELD_KEY_ALREADY_EXISTS',
       `Field key '${input.fieldKey}' already exists on this post type.`,
@@ -219,17 +238,14 @@ export async function addCustomField(
 
   const id = randomUUID();
   const optionsJson =
-    ['select', 'multiselect', 'relation', 'repeater'].includes(input.fieldType) &&
-    input.options
-      ? JSON.stringify(input.options)
-      : null;
+    ['select', 'multiselect', 'relation', 'repeater'].includes(input.fieldType) && options ? JSON.stringify(options) : null;
 
   await execRun(
     db.insert(customFieldDefinitions).values({
       id,
       postTypeId,
-      fieldKey: input.fieldKey.trim(),
-      fieldLabel: input.fieldLabel.trim(),
+      fieldKey,
+      fieldLabel,
       fieldType: input.fieldType,
       isRequired: input.isRequired ?? false,
       optionsJson,
@@ -292,7 +308,12 @@ export async function updateCustomField(
   if (!existing) throw new SchemaError('FIELD_NOT_FOUND', 'Custom field definition not found.', 404);
   const { options, ...rest } = patch;
   const set: Partial<CustomFieldDefinitionRow> = { ...rest };
-  if (options) set.optionsJson = JSON.stringify(options);
+  if (rest.fieldLabel !== undefined) {
+    const fieldLabel = typeof rest.fieldLabel === 'string' ? rest.fieldLabel.trim() : '';
+    if (fieldLabel === '' || fieldLabel.length > 80) throw new SchemaError('VALIDATION_ERROR', 'A field needs a label.', 400);
+    set.fieldLabel = fieldLabel;
+  }
+  if (options !== undefined) set.optionsJson = JSON.stringify(checkedOptions(options));
   if (Object.keys(set).length > 0) {
     await execRun(db.update(customFieldDefinitions).set(set).where(eq(customFieldDefinitions.id, fieldId)));
   }

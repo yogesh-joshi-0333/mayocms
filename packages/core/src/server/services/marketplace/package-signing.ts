@@ -24,7 +24,7 @@ export function isOfficialMarketplace(registryUrl: string): boolean {
   try {
     const a = new URL(registryUrl);
     const b = new URL(OFFICIAL_MARKETPLACE_URL);
-    return a.protocol === b.protocol && a.host === b.host && a.pathname === b.pathname;
+    return a.protocol === b.protocol && a.host === b.host && a.pathname === b.pathname && !a.username && !a.password && !a.hash;
   } catch {
     return false;
   }
@@ -32,8 +32,17 @@ export function isOfficialMarketplace(registryUrl: string): boolean {
 
 const KEY_ID = /^[A-Za-z0-9._-]{1,64}$/;
 
+/** Strict padded base64: Node's decoder silently skips bad characters and missing padding, so check the round trip. */
+function strictBase64(value: unknown, maxLength: number): Buffer | null {
+  if (typeof value !== 'string' || value.length === 0 || value.length > maxLength || value.length % 4 !== 0) return null;
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return null;
+  const bytes = Buffer.from(value, 'base64');
+  return bytes.toString('base64') === value ? bytes : null;
+}
+
 function ed25519PublicKey(base64: string): KeyObject {
-  const der = Buffer.from(base64, 'base64');
+  const der = strictBase64(base64, 128);
+  if (!der) throw new Error('not strict base64');
   const key =
     der.length === 32
       ? createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: der.toString('base64url') }, format: 'jwk' })
@@ -48,7 +57,8 @@ export function parseMarketplaceKeys(raw: string): Map<string, KeyObject> {
   for (const entry of raw.split(',').map((s) => s.trim()).filter(Boolean)) {
     const idx = entry.indexOf(':');
     const keyId = entry.slice(0, idx);
-    if (idx < 1 || !KEY_ID.test(keyId)) throw new Error(`"${entry}" must look like keyId:base64PublicKey`);
+    // Never echo the whole entry back: it can carry control characters into a log or an error page.
+    if (idx < 1 || !KEY_ID.test(keyId)) throw new Error('A marketplace key must look like keyId:base64PublicKey.');
     if (keys.has(keyId)) throw new Error(`duplicate key id "${keyId}"`);
     try {
       keys.set(keyId, ed25519PublicKey(entry.slice(idx + 1)));
@@ -69,11 +79,17 @@ export function getTrustedMarketplaceKeys(configured: string, registryUrl: strin
 }
 
 export function verifyPackageSignature(pkg: Buffer, signatureBase64: string, key: KeyObject): boolean {
-  const sig = Buffer.from(signatureBase64, 'base64');
-  return sig.length === 64 && verify(null, pkg, key, sig);
+  const sig = strictBase64(signatureBase64, 88);
+  if (!sig || sig.length !== 64 || !Buffer.isBuffer(pkg)) return false;
+  try {
+    return verify(null, pkg, key, sig);
+  } catch {
+    return false;
+  }
 }
 
 export function generateMarketplaceKeypair(keyId?: string): { keyId: string; publicKey: string; privateKeyPem: string } {
+  if (keyId !== undefined && !KEY_ID.test(keyId)) throw new Error('The key id needs 1-64 letters, digits, dots, dashes or underscores.');
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const raw = Buffer.from(publicKey.export({ format: 'jwk' }).x!, 'base64url');
   return {
@@ -96,20 +112,32 @@ export function signMarketplacePackage(pkg: Buffer, privateKeyPem: string): { sh
  * name, description, permissions and the download address.
  */
 export function catalogEntryBytes(entry: Record<string, unknown>): Buffer {
-  const sortKeys = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(sortKeys);
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('A catalogue entry must be a plain JSON object.');
+  // Plain JSON only: JSON.stringify would turn NaN into null, a Date into its text, and a function
+  // into nothing, so two different entries could share one signature. Depth is capped so a damaged
+  // catalogue cannot overflow the stack here.
+  const sortKeys = (value: unknown, depth: number): unknown => {
+    if (depth > 32) throw new Error('A catalogue entry is nested too deeply to sign.');
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) throw new Error('A catalogue entry must be plain JSON: a number is not finite.');
+      return value;
+    }
+    if (Array.isArray(value)) return value.map((v) => sortKeys(v, depth + 1));
     if (value && typeof value === 'object') {
+      const proto = Object.getPrototypeOf(value) as unknown;
+      if (proto !== Object.prototype && proto !== null) throw new Error('A catalogue entry must be plain JSON.');
       return Object.fromEntries(
         Object.entries(value as Record<string, unknown>)
           .filter(([, v]) => v !== undefined)
           .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-          .map(([k, v]) => [k, sortKeys(v)]),
+          .map(([k, v]) => [k, sortKeys(v, depth + 1)]),
       );
     }
-    return value;
+    throw new Error('A catalogue entry must be plain JSON.');
   };
   const { signature: _signature, metaSignature: _metaSignature, ...rest } = entry;
-  return Buffer.from(JSON.stringify(sortKeys(rest)), 'utf8');
+  return Buffer.from(JSON.stringify(sortKeys(rest, 0)), 'utf8');
 }
 
 export function signCatalogEntry(entry: Record<string, unknown>, privateKeyPem: string): string {
@@ -119,6 +147,11 @@ export function signCatalogEntry(entry: Record<string, unknown>, privateKeyPem: 
 }
 
 export function verifyCatalogEntry(entry: Record<string, unknown>, signatureBase64: string, key: KeyObject): boolean {
-  const sig = Buffer.from(signatureBase64, 'base64');
-  return sig.length === 64 && verify(null, catalogEntryBytes(entry), key, sig);
+  const sig = strictBase64(signatureBase64, 88);
+  if (!sig || sig.length !== 64) return false;
+  try {
+    return verify(null, catalogEntryBytes(entry), key, sig);
+  } catch {
+    return false; // a damaged entry is a failed signature, never a crash
+  }
 }

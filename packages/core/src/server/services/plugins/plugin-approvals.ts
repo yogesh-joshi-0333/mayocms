@@ -9,8 +9,8 @@
  */
 
 import { eq } from 'drizzle-orm';
-import type { MayoDB } from '../../db/client.js';
-import { schemaFor } from '../../db/client.js';
+import { MayoDB, schemaFor } from '../../db/client.js';
+
 import { execGet, execRun } from '../../db/async-adapter.js';
 
 const approvedKey = (slug: string) => `plugin_approved_permissions:${slug}`;
@@ -34,15 +34,28 @@ async function deleteSetting(db: MayoDB, key: string): Promise<void> {
   await execRun(db.delete(siteSettings).where(eq(siteSettings.key, key)));
 }
 
-export async function getApprovedPermissions(db: MayoDB, slug: string): Promise<string[] | null> {
+type ApprovalRecord = { state: 'missing' } | { state: 'damaged' } | { state: 'ok'; permissions: string[] };
+
+async function readApprovalRecord(db: MayoDB, slug: string): Promise<ApprovalRecord> {
   const raw = await readSetting(db, approvedKey(slug));
-  if (raw === null) return null;
+  if (raw === null) return { state: 'missing' };
   try {
     const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.map(String) : null;
+    // A record that exists but is not a list of permission names is damaged, not
+    // "no record": adopting the current permissions for it would let a changed
+    // plugin.json widen its own rights (fail closed instead, below).
+    if (!Array.isArray(parsed) || parsed.some((p) => typeof p !== 'string' || p.length === 0 || p.length > 200)) {
+      return { state: 'damaged' };
+    }
+    return { state: 'ok', permissions: [...new Set(parsed as string[])] };
   } catch {
-    return null;
+    return { state: 'damaged' };
   }
+}
+
+export async function getApprovedPermissions(db: MayoDB, slug: string): Promise<string[] | null> {
+  const record = await readApprovalRecord(db, slug);
+  return record.state === 'ok' ? record.permissions : null;
 }
 
 /** Called when an administrator switches a plugin on with the permission screen. Clears an old notice. */
@@ -71,13 +84,21 @@ export async function checkApprovedPermissions(
 ): Promise<{ ok: boolean; extra: string[] }> {
   if (plugin.isBuiltin) return { ok: true, extra: [] };
   const slug = plugin.manifest.slug;
-  const requested = plugin.manifest.permissions ?? [];
-  const approved = await getApprovedPermissions(db, slug);
-  if (approved === null) {
-    await writeSetting(db, approvedKey(slug), JSON.stringify([...new Set(requested)].sort()));
+  const requested = [...new Set(plugin.manifest.permissions ?? [])];
+  const record = await readApprovalRecord(db, slug);
+  if (record.state === 'missing') {
+    await writeSetting(db, approvedKey(slug), JSON.stringify([...requested].sort()));
     return { ok: true, extra: [] };
   }
-  const allowed = new Set(approved);
+  if (record.state === 'damaged') {
+    await writeSetting(
+      db,
+      noticeKey(slug),
+      `The record of approved permissions for this plugin is damaged, so it was switched off. Open it in Plugins and approve its permissions (${requested.join(', ') || 'none'}) to switch it on.`
+    );
+    return { ok: false, extra: requested };
+  }
+  const allowed = new Set(record.permissions);
   const extra = requested.filter((p) => !allowed.has(p));
   if (extra.length === 0) return { ok: true, extra: [] };
   await writeSetting(

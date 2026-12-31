@@ -2,7 +2,7 @@ export function routerPageSource(opts: { defaultTemplatesDir: string }): string 
   const defaultDir = opts.defaultTemplatesDir.replaceAll('\\', '/').replace(/\/+$/, '');
 
   return `---
-import { getAlternates, getRouteSeo, getSite, resolveRoute } from 'mayocms/theme';
+import { getAlternates, getMissingPageSuggestions, getRouteSeo, getSite, resolveRoute } from 'mayocms/theme';
 import HomeTemplate from '${defaultDir}/HomeTemplate.astro';
 import SinglePostTemplate from '${defaultDir}/SinglePostTemplate.astro';
 import PageTemplate from '${defaultDir}/PageTemplate.astro';
@@ -26,6 +26,8 @@ function getCandidates(kind: string, slugOrType?: string): string[] {
       return slugOrType ? [\`tag-\${slugOrType}\`, 'tag', 'archive'] : ['tag', 'archive'];
     case 'author':
       return slugOrType ? [\`author-\${slugOrType}\`, 'author', 'archive'] : ['author', 'archive'];
+    case 'date':
+      return ['date', 'archive'];
     case 'search':
       return ['search', 'archive'];
     case '404':
@@ -36,7 +38,7 @@ function getCandidates(kind: string, slugOrType?: string): string[] {
 
 // Members-only posts come back locked (no body, no fields) unless the cookie holds a valid session.
 const route = await resolveRoute(Astro.url, { cookie: Astro.request.headers.get('cookie') });
-if (route.redirect) return Astro.redirect(route.redirect, 302);
+if (route.redirect) return Astro.redirect(route.redirect, route.redirectStatus ?? 302);
 const site = await getSite();
 Astro.response.status = route.status;
 // Plugin public pages (and members-only posts) differ per viewer: never cached.
@@ -61,10 +63,26 @@ if (route.post) {
     Astro.locals.mayoAlternates = alternates;
     Astro.response.headers.set('Link', alternates.map((a) => \`<\${a.href}>; rel="alternate"; hreflang="\${a.locale}"\`).join(', '));
   }
-  Astro.response.headers.set('Content-Language', route.locale);
 }
+Astro.response.headers.set('Content-Language', route.locale);
 // Breadcrumb JSON-LD and rel=prev/next, printed by <MayoHead />.
 Object.assign(Astro.locals, await getRouteSeo(route, Astro.url));
+if (Astro.locals.mayoRobots && !Astro.response.headers.has('X-Robots-Tag')) {
+  Astro.response.headers.set('X-Robots-Tag', Astro.locals.mayoRobots);
+}
+// Search and missing pages: noindex header beside the meta getRouteSeo set.
+if (route.kind === 'search' || route.status === 404 || route.status === 410) {
+  Astro.response.headers.set('X-Robots-Tag', 'noindex, follow');
+}
+// Similar public pages for the 404 template ("did you mean…?").
+const suggestions =
+  route.status === 404 || route.status === 410
+    ? await getMissingPageSuggestions(Astro.url.pathname, route.locale)
+    : [];
+Astro.locals.mayoSuggestions = suggestions;
+if (Astro.locals.mayoAlternates && !Astro.response.headers.has('Link')) {
+  Astro.response.headers.set('Link', Astro.locals.mayoAlternates.map((h) => \`<\${h.href}>; rel="alternate"; hreflang="\${h.locale}"\`).join(', '));
+}
 
 const templateModules = import.meta.glob('../templates/*.astro');
 // A plugin page with a view first looks for the theme's own template plugin-<type>.astro; without one, Mayo's part is printed.
@@ -93,7 +111,7 @@ const fallbackName =
         ? 'PageTemplate'
         : route.kind === 'single'
           ? 'SinglePostTemplate'
-          : route.kind === 'archive' || route.kind === 'category' || route.kind === 'tag' || route.kind === 'author'
+          : route.kind === 'archive' || route.kind === 'category' || route.kind === 'tag' || route.kind === 'author' || route.kind === 'date'
             ? 'ArchiveTemplate'
             : 'NotFoundTemplate';
 
@@ -124,19 +142,20 @@ const fallbackSettings = {
       term={route.term}
       query={route.query ?? ''}
       view={route.pluginView}
+      suggestions={suggestions}
     />
   ) : route.kind === 'index' ? (
     <HomeTemplate settings={fallbackSettings} recentPosts={route.posts ?? []} page={route.page} hasNextPage={route.hasNextPage} />
   ) : route.kind === 'search' ? (
-    <SearchTemplate query={route.query ?? ''} items={route.posts ?? []} settings={fallbackSettings} />
+    <SearchTemplate query={route.query ?? ''} items={route.posts ?? []} settings={fallbackSettings} page={route.page} hasNextPage={route.hasNextPage} />
   ) : route.kind === 'page' && route.post ? (
     <PageTemplate page={route.post} settings={fallbackSettings} isMembersLocked={isMembersLocked} />
   ) : route.kind === 'single' && route.post ? (
     <SinglePostTemplate post={route.post} settings={fallbackSettings} isMembersLocked={isMembersLocked} />
   ) : route.archive ? (
-    <ArchiveTemplate archive={route.archive} items={route.posts ?? []} settings={fallbackSettings} />
+    <ArchiveTemplate archive={route.archive} items={route.posts ?? []} settings={fallbackSettings} page={route.page} hasNextPage={route.hasNextPage} />
   ) : (
-    <NotFoundTemplate settings={fallbackSettings} />
+    <NotFoundTemplate settings={fallbackSettings} suggestions={suggestions} status={route.status} />
   )
 }
 `;
