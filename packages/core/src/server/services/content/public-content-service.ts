@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { and, asc, count, desc, eq, inArray, like, ne, notInArray, or, sql, type SQL, isNull, lte } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
-import { searchPublished } from './search-service.js';
+import { feedSummary, searchPublished } from './search-service.js';
 import { currentPublicPath, getLocaleConfig, localizePath, splitLocale } from './i18n-service.js';
 import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
@@ -134,6 +134,15 @@ export interface PublicPostDTO {
   /** Alternative text and size of the featured image, for the `<img>` that shows it. */
   featuredImage?: { alt: string; width: number | null; height: number | null } | null;
   customFields: Record<string, unknown>;
+}
+
+/**
+ * Short text for a list: the author's excerpt, or the start of the post. Never the body of a members-only or
+ * password post, and not on the post itself (`loadPostDTO`), where the whole text follows.
+ */
+function listExcerpt(r: { excerpt: string | null; contentBlocks: string; visibility?: string | null }): string | null {
+  if (toVisibility(r.visibility ?? null) !== 'public') return r.excerpt;
+  return feedSummary(r.excerpt, r.contentBlocks, 160) || null;
 }
 
 function featuredImageOf(r: { featuredImageFileName: string | null; featuredImageAlt: string | null; featuredImageWidth: number | null; featuredImageHeight: number | null }): Pick<PublicPostDTO, 'featuredImageUrl' | 'featuredImage'> {
@@ -439,7 +448,7 @@ export async function getPublishedPostsByTerm(
       postTypeSlug: r.postTypeSlug,
       title: r.title,
       slug: r.slug,
-      excerpt: r.excerpt,
+      excerpt: listExcerpt(r),
       contentBlocks: parseBlocks(r.contentBlocks),
       authorName: r.authorName,
       publishedAt: r.publishedAt,
@@ -524,7 +533,7 @@ export async function getPublishedPostsByAuthor(
     postTypeSlug: r.postTypeSlug,
     title: r.title,
     slug: r.slug,
-    excerpt: r.excerpt,
+    excerpt: listExcerpt(r),
     contentBlocks: parseBlocks(r.contentBlocks),
     authorName: r.authorName,
     publishedAt: r.publishedAt,
@@ -620,7 +629,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         postTypeSlug: r.postTypeSlug,
         title: r.title,
         slug: r.slug,
-        excerpt: r.excerpt,
+        excerpt: listExcerpt(r),
         contentBlocks: parseBlocks(r.contentBlocks),
         authorName: r.authorName,
         publishedAt: r.publishedAt,
@@ -686,7 +695,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
       postTypeSlug: r.postTypeSlug,
       title: r.title,
       slug: r.slug,
-      excerpt: r.excerpt,
+      excerpt: listExcerpt(r),
       contentBlocks: parseBlocks(r.contentBlocks),
       authorName: r.authorName,
       publishedAt: r.publishedAt,
@@ -883,7 +892,7 @@ export async function getPublishedPosts(
       postTypeSlug: r.postTypeSlug,
       title: r.title,
       slug: r.slug,
-      excerpt: r.excerpt,
+      excerpt: listExcerpt(r),
       contentBlocks: parseBlocks(r.contentBlocks),
       authorName: r.authorName,
       publishedAt: r.publishedAt,
@@ -1022,7 +1031,7 @@ async function mapPostRows(db: ReturnType<typeof getDatabase>['db'], rows: PostR
     postTypeSlug: r.postTypeSlug,
     title: r.title,
     slug: r.slug,
-    excerpt: r.excerpt,
+    excerpt: listExcerpt(r),
     contentBlocks: parseBlocks(r.contentBlocks),
     authorName: r.authorName,
     publishedAt: r.publishedAt,

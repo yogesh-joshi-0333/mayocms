@@ -188,6 +188,10 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
     expect(page2.text).toContain('Red Cup');
     expect(page2.text).toContain('Page 2 of 2');
     expect((await get('/shop?name.like=red')).text).not.toContain('Blue');
+    // A link from a newsletter or an advert opens the page like any other.
+    const tracked = await get('/shop?utm_source=news&fbclid=1');
+    expect(tracked.status).toBe(200);
+    expect(tracked.text).toContain('Red Cup');
     expect((await get('/shop?price.gt=10')).status).toBe(400);
     expect((await get('/shop?sort=-price')).status).toBe(400);
     expect((await get('/shop?price.gt=10', member)).status).toBe(200);

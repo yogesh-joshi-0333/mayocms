@@ -583,8 +583,12 @@ function rulesFor(r: NoCodeRoute): RequestHandler[] {
 function listQuery(req: Request, r: NoCodeRoute, model: ModelDefinition, hidden: Set<string>) {
   const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
   const filters: Record<string, string> = {};
+  const known = new Set([...model.fields.map((f) => f.name), 'id', 'created_at', 'updated_at', 'status', 'owner_id']);
   for (const [key, value] of Object.entries(req.query)) {
-    if (!RESERVED_QUERY.has(key) && typeof value === 'string') filters[key] = value;
+    if (RESERVED_QUERY.has(key) || typeof value !== 'string') continue;
+    // Visitors arrive with other parameters too (?utm_source=…, ?fbclid=…): only an API reader is told about unknown ones.
+    if (r.action === 'list' && !known.has(key.split('.')[0]!)) continue;
+    filters[key] = value;
   }
   const sort = str(req.query.sort) ?? r.sort;
   // Filtering, sorting or searching on a hidden field would leak its value to visitors.
