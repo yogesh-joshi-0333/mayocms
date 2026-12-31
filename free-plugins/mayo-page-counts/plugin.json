@@ -28,7 +28,7 @@
     },
     {
       "key": "goals",
-      "label": "Goals, one per line like: Signed up = /thank-you (views of that page, and pages under it, are counted as the goal)",
+      "label": "Goals, one per line like: Signed up = /thank-you (that page and pages under it count)",
       "type": "textarea",
       "default": ""
     }
