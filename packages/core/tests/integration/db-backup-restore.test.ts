@@ -183,13 +183,22 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     expect(slugs).toContain('before-backup');
     expect(slugs).not.toContain('after-backup');
 
-    // A request cannot ask for so few backups that older ones are deleted; pruning itself keeps the newest.
+    // A request cannot ask for so few backups that older ones are deleted:
+    // maxRetained under 3 is refused outright now (400), nothing is pruned.
     const pruneRes = await fetch(`${baseUrl}/api/v1/tools/backups`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
       body: JSON.stringify({ maxRetained: 2 }),
     });
-    expect(pruneRes.status).toBe(201);
+    expect(pruneRes.status).toBe(400);
+    // One more ordinary backup, so pruning to the newest two has work to do.
+    await new Promise((r) => setTimeout(r, 1100)); // file names carry the second
+    const extraRes = await fetch(`${baseUrl}/api/v1/tools/backups`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({}),
+    });
+    expect(extraRes.status).toBe(201);
     const listBackupsRes = await fetch(`${baseUrl}/api/v1/tools/backups`, {
       headers: { Cookie: adminCookie },
     });

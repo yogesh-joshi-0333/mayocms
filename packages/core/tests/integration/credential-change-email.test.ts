@@ -57,7 +57,7 @@ describe('the account owner is emailed when a sign-in credential changes (F4/F14
         adminEmail: 'admin@example.com',
         adminPassword: password,
         databaseType: 'sqlite',
-        branding: { brandName: 'Mayo', primaryColor: '#3b82f6' },
+        branding: { brandName: 'Notice Brand', primaryColor: '#3b82f6' },
       },
       ''
     );
@@ -86,7 +86,8 @@ describe('the account owner is emailed when a sign-in credential changes (F4/F14
     expect((await send('POST', '/api/v1/auth/app-passwords', { name: 'cli-tool', password })).status).toBe(201);
     const mail = await nextMail(n);
     expect(mail?.to).toBe('admin@example.com');
-    expect(mail?.subject).toContain('Notice Site');
+    // System email signs with the white-label brand first, then the site title.
+    expect(mail?.subject).toContain('Notice Brand');
     expect(mail?.text).toContain('application password');
     expect(mail?.text).toContain('cli-tool');
   });

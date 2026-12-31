@@ -70,9 +70,6 @@ export function getSecurityChecks(baseDir: string, env: Env = process.env, platf
         : 'SITE_URL is set.');
   }
   add('production mode', env.NODE_ENV === 'production' ? 'ok' : 'warn', env.NODE_ENV === 'production' ? 'NODE_ENV=production' : 'NODE_ENV is not production');
-  if (env.MAYO_ALLOW_PDF_ACTIONS === '1') {
-    add('pdf actions', 'warn', 'MAYO_ALLOW_PDF_ACTIONS=1 lets PDFs with JavaScript and other active content be uploaded. Turn it off unless you know why it is on.');
-  }
   if (env.MAYO_SETUP_TOKEN && existsSync(join(baseDir, 'data', 'installed.lock'))) {
     add('setup code', 'warn', 'MAYO_SETUP_TOKEN is still set after installing. Setup is locked, but the code should be removed from the host settings.');
   }

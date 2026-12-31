@@ -111,7 +111,7 @@ describe('owner settings defaults', () => {
       .split(';').map((d) => d.trim()).find((d) => d.startsWith('frame-src '));
     expect(frameSrc).toBe(
       "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com " +
-      'https://www.google.com https://www.openstreetmap.org'
+      'https://www.google.com https://www.openstreetmap.org https://open.spotify.com'
     );
 
     // Per-post override: load straight away on this post only.

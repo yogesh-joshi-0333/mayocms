@@ -72,9 +72,16 @@ describe('upgrade from the previous release (CI gate for a broken migration)', (
     // drop it so the real migration still has to add it.
     const hasEmbedsClickToLoad = (sqlite.prepare('PRAGMA table_info(posts)').all() as Array<{ name: string }>).some((column) => column.name === 'embeds_click_to_load');
     if (!hasEmbedsClickToLoad) sqlite.exec('ALTER TABLE posts ADD COLUMN embeds_click_to_load integer');
+    // Same shim for menu_order (migration 0042, the newest): seed with it, then
+    // drop it so the real migration still has to add it.
+    const menuOrderTables = ['posts', 'terms'].filter(
+      (table) => !(sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some((column) => column.name === 'menu_order')
+    );
+    for (const table of menuOrderTables) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN menu_order integer DEFAULT 0 NOT NULL`);
     await seedInitialDatabase(db, SEED);
     if (!hasFolderId) sqlite.exec('ALTER TABLE media_assets DROP COLUMN folder_id');
     if (!hasEmbedsClickToLoad) sqlite.exec('ALTER TABLE posts DROP COLUMN embeds_click_to_load');
+    for (const table of menuOrderTables) sqlite.exec(`ALTER TABLE ${table} DROP COLUMN menu_order`);
     const before = sqlite.prepare('SELECT count(*) AS n FROM posts').get() as { n: number };
     const settingsBefore = sqlite.prepare("SELECT value FROM site_settings WHERE key = 'site_title'").get() as { value: string };
 

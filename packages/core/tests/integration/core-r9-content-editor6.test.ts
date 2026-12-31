@@ -114,9 +114,11 @@ describe('core R9 content/editor6', () => {
     form.append('pictures', 'true');
     const res = await fetch(`${baseUrl}/api/v1/tools/import`, { method: 'POST', headers: { Origin: baseUrl, Cookie: cookie }, body: form });
     const data = ((await res.json()) as { data: Record<string, unknown> }).data;
-    // 3 attachments in file; pictures to copy: a.jpg (once) + thumb.jpg + doc.pdf link = 3.
-    // other.example image and the unreferenced orphan are not copied by a real import either.
-    expect(data).toMatchObject({ preview: true, attachments: 3, pictures: 3 });
+    // 3 attachments in file; pictures to copy: a.jpg (once, though used twice) + thumb.jpg
+    // (featured) + doc.pdf link + orphan.jpg (unreferenced attachments are swept into the
+    // media library too) = 4. The other.example image is not copied. A real import copies
+    // the same 4: the copier dedupes by address, so the sweep adds only the orphan.
+    expect(data).toMatchObject({ preview: true, attachments: 3, pictures: 4 });
     const posts = ((await (await send('GET', '/api/v1/content/post?limit=100')).json()) as { data: { items: Array<{ slug: string }> } }).data.items;
     expect(posts.some((p) => p.slug === 'pic-post')).toBe(false);
   });

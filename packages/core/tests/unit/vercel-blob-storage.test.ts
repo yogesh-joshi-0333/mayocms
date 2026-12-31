@@ -46,11 +46,10 @@ describe('Vercel Blob media storage', () => {
     expect(mediaCspSource()).toBe("'self' https://abc123.public.blob.vercel-storage.com");
   });
 
-  it('a mistyped public address does not break the page headers', () => {
+  it('a mistyped public address stops startup naming the setting, instead of silently breaking media links', () => {
     vi.stubEnv('STORAGE_PROVIDER', 's3');
     vi.stubEnv('S3_PUBLIC_URL', 'cdn.example.com');
-    loadEnvConfig(true);
-    expect(mediaCspSource()).toBe("'self'");
+    expect(() => loadEnvConfig(true)).toThrow(/S3_PUBLIC_URL/);
   });
 
   it('says what is missing when no store is connected', () => {

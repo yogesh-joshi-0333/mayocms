@@ -33,12 +33,12 @@ describe('diagnostics', () => {
         MAYO_ALLOW_PDF_ACTIONS: '1', MAYO_SETUP_TOKEN: 'code',
       }, 'linux');
       expect(checks.find((c) => c.name === 'site address')?.status).toBe('warn');
-      expect(checks.find((c) => c.name === 'pdf actions')?.status).toBe('warn');
+      expect(checks.find((c) => c.name === 'pdf active content')?.status).toBe('warn');
       expect(checks.find((c) => c.name === 'setup code')?.status).toBe('warn');
       if (process.platform !== 'win32') expect(checks.find((c) => c.name === 'permissions data/')?.status).toBe('fail');
       const clean = getSecurityChecks(dir, { MAYO_SECRET_KEY: 'x'.repeat(40), NODE_ENV: 'production', SITE_URL: 'https://example.com' }, 'linux');
-      expect(clean.find((c) => c.name === 'site address')).toBeUndefined();
-      expect(clean.find((c) => c.name === 'pdf actions')).toBeUndefined();
+      expect(clean.find((c) => c.name === 'site address')?.status).toBe('ok');
+      expect(clean.find((c) => c.name === 'pdf active content')?.status).toBe('ok');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

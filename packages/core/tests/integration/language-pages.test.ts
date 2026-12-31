@@ -116,7 +116,7 @@ describe('public pages of the default theme', () => {
     const id = up.data.asset?.id ?? up.data.id!;
     await api('PATCH', `/media/${id}`, { altText: 'A loaf of bread' });
     await add('post', 'Bread', 'bread', 'en', { featuredImageId: id });
-    expect((await page('/post/bread')).html).toMatch(new RegExp(`<img[^>]*class="ap-featured-img"[^>]*${id}[^>]*alt="A loaf of bread"[^>]*width="1200"`));
-    for (const list of ['/', '/post']) expect((await page(list)).html).toMatch(new RegExp(`<img[^>]*class="ap-card-img"[^>]*${id}`));
+    expect((await page('/post/bread')).html).toMatch(new RegExp(`<img[^>]*class="ap-featured-img u-photo"[^>]*${id}[^>]*alt="A loaf of bread"[^>]*width="1200"`));
+    for (const list of ['/', '/post']) expect((await page(list)).html).toMatch(new RegExp(`<img[^>]*class="ap-card-img u-photo"[^>]*${id}`));
   });
 });

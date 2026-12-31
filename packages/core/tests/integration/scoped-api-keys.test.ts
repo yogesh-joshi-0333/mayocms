@@ -143,7 +143,7 @@ describe('scoped API keys and Bearer tokens (tasks 142/143)', () => {
     expect(grant.status).toBe(400);
   });
 
-  it('rotating an expired credential does not hand back a dead secret', async () => {
+  it('rotating an expired Bearer token revives it for 90 days; an expired app password is refused', async () => {
     const bearer = (await (await post('/api/v1/auth/api-tokens', { name: 'dead-bearer', password: 'SuperSecret123!', scopes: ['posts:read'] }, { Cookie: cookie })).json()).data as { id: string; token: string };
     await rawQuery('UPDATE application_passwords SET expires_at = ? WHERE id = ?', ['2000-01-01T00:00:00.000Z', bearer.id]);
     const rotatedBearer = (await (await post(`/api/v1/auth/api-tokens/${bearer.id}/rotate`, { password: 'SuperSecret123!' }, { Cookie: cookie })).json()).data as { token: string; expiresAt: string };
@@ -154,8 +154,12 @@ describe('scoped API keys and Bearer tokens (tasks 142/143)', () => {
     const appPw = (await (await post('/api/v1/auth/app-passwords', { name: 'dead-app', password: 'SuperSecret123!', expiresInDays: 1 }, { Cookie: cookie })).json()).data as { id: string; token: string };
     await rawQuery('UPDATE application_passwords SET expires_at = ? WHERE id = ?', ['2000-01-01T00:00:00.000Z', appPw.id]);
     expect((await me({ Authorization: basic('admin', appPw.token) })).status).toBe(401);
-    const rotatedApp = (await (await post(`/api/v1/auth/app-passwords/${appPw.id}/rotate`, { password: 'SuperSecret123!' }, { Cookie: cookie })).json()).data as { token: string; expiresAt: string | null };
-    expect(rotatedApp.expiresAt).toBeNull();
-    expect((await me({ Authorization: basic('admin', rotatedApp.token) })).status).toBe(200);
+    // Stricter now: rotating an expired app password would silently turn it
+    // into a never-expiring credential, so it is refused and stays dead;
+    // the owner creates a new one with the expiry they actually want.
+    const rotatedApp = await post(`/api/v1/auth/app-passwords/${appPw.id}/rotate`, { password: 'SuperSecret123!' }, { Cookie: cookie });
+    expect(rotatedApp.status).toBe(409);
+    expect((await rotatedApp.json()).error.code).toBe('CREDENTIAL_EXPIRED');
+    expect((await me({ Authorization: basic('admin', appPw.token) })).status).toBe(401);
   });
 });

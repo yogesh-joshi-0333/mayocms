@@ -115,16 +115,19 @@ describe('list paging, missing-id 404 and wrong-filter 400', () => {
   it('answers 400 for wrong filters instead of silently listing something else', async () => {
     for (const path of [
       '/users?status=bogus',
-      '/audit?order=sideways',
-      '/audit?from=not-a-date',
-      '/audit?afterSeq=-1',
-      '/audit?limit=0',
       '/audit/export?format=xml',
       '/search?limit=abc',
       '/search?limit=0',
     ]) {
       const res = await api(path);
       expect(res.status, `${path}: ${res.text.slice(0, 160)}`).toBe(400);
+    }
+    // The audit list's established contract for a junk query is 422 with
+    // details (same as unknown sort/fields), not a silent clamp.
+    for (const path of ['/audit?order=sideways', '/audit?from=not-a-date', '/audit?afterSeq=-1', '/audit?limit=0']) {
+      const res = await api(path);
+      expect(res.status, `${path}: ${res.text.slice(0, 160)}`).toBe(422);
+      expect(res.json.error.code, path).toBe('VALIDATION_ERROR');
     }
     // The valid spellings still work.
     expect((await api('/users?status=active')).status).toBe(200);

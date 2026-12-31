@@ -73,7 +73,12 @@ describe('WordPress compatibility matrix', () => {
     expect(res.status).toBe(200);
     const index = (await res.json()) as { routes: Record<string, { namespace: string; methods: string[] }> };
     for (const route of WP_SUPPORTED_ROUTES.filter((r) => r.path !== '/wp-json')) {
-      const key = route.path.replace('/wp-json', '').replace(':id', '(?P<id>[\\d]+)').replace(':uuid', '(?P<uuid>[\\w-]+)');
+      // Comment/menu ids are Mayo UUIDs; other :id values are WordPress integers.
+      const wordId = /\/(comments|menus|menu-items)\/:id$/.test(route.path);
+      const key = route.path.replace('/wp-json', '')
+        .replace(':id', wordId ? '(?P<id>[\\w-]+)' : '(?P<id>[\\d]+)')
+        .replace(':uuid', '(?P<uuid>[\\w-]+)')
+        .replace(':slug', '(?P<slug>[\\w-]+)');
       expect(index.routes[key]?.methods, key).toContain(route.method);
     }
   });

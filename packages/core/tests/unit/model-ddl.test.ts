@@ -140,7 +140,11 @@ describe('F12 model DDL', () => {
     expect(additive.destructive).toEqual([]);
     expect(additive.statements).toEqual(['ALTER TABLE "m_product" ADD COLUMN "note" TEXT']);
 
-    expect(() => planModelChange(product, { ...product, fields: [{ ...product.fields[1]!, type: 'text' }] }, 'sqlite')).toThrow(/cannot change type/);
+    // Safe conversions (task 149) are planned as destructive type changes, not refused.
+    const converted = planModelChange(product, { ...product, fields: [{ ...product.fields[1]!, type: 'text' }] }, 'sqlite');
+    expect(converted.destructive.map((d) => d.kind)).toContain('typeChange');
+    expect(converted.statements.join(' ')).toContain('CAST("price" AS TEXT)');
+    expect(() => planModelChange(product, { ...product, fields: [{ ...product.fields[1]!, type: 'belongsTo', target: 'category' }] }, 'sqlite')).toThrow(/cannot change type/);
     expect(() => planModelChange(product, { ...product, fields: [{ ...product.fields[3]!, target: 'brand' }] }, 'sqlite')).toThrow(/target/);
   });
 

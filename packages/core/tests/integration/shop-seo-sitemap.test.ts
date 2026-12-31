@@ -142,10 +142,14 @@ describe('shop product SEO + sitemap filter (S4 core)', () => {
     const index = await sitemapXml('https://x.test', undefined, 2);
     expect(index).toContain('<sitemapindex');
     const parts: string[] = [];
-    for (let n = 1; n <= 4; n++) {
+    // Walk every file the index lists (archives/authors count towards the
+    // pages, so the count grows with seeded content; a fixed four is brittle).
+    for (let n = 1; n <= 50; n++) {
       const part = await sitemapXml('https://x.test', n, 2);
-      if (part) parts.push(part);
+      if (!part) break;
+      parts.push(part);
     }
+    expect(parts.length).toBeGreaterThan(1);
     const locs = parts.join('').match(/<loc>[^<]+<\/loc>/g) ?? [];
     expect(new Set(locs).size).toBe(locs.length);
     expect(locs.filter((l) => l.includes('/shop/mug'))).toHaveLength(1);

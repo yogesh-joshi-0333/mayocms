@@ -339,14 +339,18 @@ describe('content lifecycle: full revisions, autosave, lock, scheduled change, e
     }
   });
 
-  it('future-dated published is scheduled, not live (create, PATCH and bulk)', async () => {
+  it('future-dated published is scheduled, not live (create and PATCH); bulk publish publishes now', async () => {
     const future = new Date(Date.now() + 7 * 24 * 3_600_000).toISOString();
     const created = await send('POST', '/api/v1/content/post', { title: 'future one', slug: 'future-one', status: 'published', publishedAt: future, contentBlocks: [] });
     expect(created.status).toBe(201);
     expect(created.json.data.post.status).toBe('scheduled');
+    // Bulk "publish" is an explicit publish-now: it clamps the future date to
+    // now instead of silently leaving the post scheduled (documented behaviour).
     const bulk = await send('POST', '/api/v1/content/post/bulk', { action: 'publish', ids: [created.json.data.post.id] });
     expect(bulk.json.data.ok).toBe(1);
-    expect((await getPost(created.json.data.post.id)).status).toBe('scheduled');
+    const bulked = await getPost(created.json.data.post.id);
+    expect(bulked.status).toBe('published');
+    expect(Date.parse(bulked.publishedAt)).toBeLessThanOrEqual(Date.now());
     const live = await makePost('live-then-future');
     const patched = await send('PATCH', `/api/v1/content/post/${live.id}`, { publishedAt: future });
     expect(patched.status).toBe(200);

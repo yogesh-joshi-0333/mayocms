@@ -87,29 +87,18 @@ describe('core r19 settings/ops16 (integration)', () => {
     rmSync(siteDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
-  it('currencies show the default, save, reach checkouts and export', async () => {
+  it('payment currencies are environment-only: not listed, not saveable, default reaches checkouts', async () => {
     expect((await api('/settings/server', null)).status).toBe(401);
-    expect((await savePayments({ PAYMENTS_CURRENCIES: 'usd' }, null)).status).toBe(401);
     const listed = await api('/settings/server', owner);
     expect(listed.status).toBe(200);
-    expect(field(listed.data as unknown as Group[], 'PAYMENTS_CURRENCIES')).toMatchObject({ value: 'usd,eur,gbp,inr,aud,cad,sgd,jpy', locked: false });
+    expect((listed.data as unknown as Group[]).flatMap((g) => g.fields).some((f) => f.key === 'PAYMENTS_CURRENCIES')).toBe(false);
     expect(field(listed.data as unknown as Group[], 'PASSKEY_USER_VERIFICATION')).toMatchObject({ value: 'required', locked: false });
-
-    const saved = await savePayments({ PAYMENTS_CURRENCIES: 'inr,usd' });
-    expect(saved.status).toBe(200);
-    expect(getEnvConfig().PAYMENTS_CURRENCIES).toBe('inr,usd');
-    expect(enabledCurrencies()).toEqual(['inr', 'usd']);
-
+    expect((await savePayments({ PAYMENTS_CURRENCIES: 'inr,usd' })).status).toBe(404);
+    expect(getEnvConfig().PAYMENTS_CURRENCIES).toBe('usd,eur,gbp,inr,aud,cad,sgd,jpy');
+    expect(enabledCurrencies()).toEqual(['usd', 'eur', 'gbp', 'inr', 'aud', 'cad', 'sgd', 'jpy']);
     const exported = await api('/settings/export', owner);
     expect(exported.status).toBe(200);
-    expect((exported.data as unknown as { server: Record<string, string> }).server.PAYMENTS_CURRENCIES).toBe('inr,usd');
-  });
-
-  it('bad currency lists are refused, nothing changes', async () => {
-    expect((await savePayments({ PAYMENTS_CURRENCIES: 'us' })).status).toBe(422);
-    expect((await savePayments({ PAYMENTS_CURRENCIES: 'usd,usd' })).status).toBe(422);
-    expect((await savePayments({ PAYMENTS_CURRENCIES: 'usd;eur' })).status).toBe(422);
-    expect(getEnvConfig().PAYMENTS_CURRENCIES).toBe('inr,usd');
+    expect((exported.data as unknown as { server: Record<string, string> }).server.PAYMENTS_CURRENCIES).toBeUndefined();
   });
 
   it('passkey verification saves and applies without a restart', async () => {

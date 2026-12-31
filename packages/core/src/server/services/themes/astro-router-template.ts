@@ -67,7 +67,10 @@ if (route.post) {
 Astro.response.headers.set('Content-Language', route.locale);
 // Breadcrumb JSON-LD and rel=prev/next, printed by <MayoHead />.
 Object.assign(Astro.locals, await getRouteSeo(route, Astro.url));
-if (Astro.locals.mayoRobots && !Astro.response.headers.has('X-Robots-Tag')) {
+// Only a noindex instruction becomes a header: an indexable page needs no
+// X-Robots-Tag, and the index meta must never overwrite the noindex header
+// the server set when indexing is switched off in Settings.
+if (Astro.locals.mayoRobots?.includes('noindex') && !Astro.response.headers.has('X-Robots-Tag')) {
   Astro.response.headers.set('X-Robots-Tag', Astro.locals.mayoRobots);
 }
 // Search and missing pages: noindex header beside the meta getRouteSeo set.

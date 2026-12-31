@@ -20,19 +20,10 @@ import type { MayoDB } from '../../src/server/db/client.js';
 describe('core r19 settings/ops16 (unit)', () => {
   afterEach(() => setSavedSettings({}));
 
-  it('payments group carries only the currencies, with today’s default', () => {
-    const payments = SERVER_SETTING_GROUPS.find((g) => g.id === 'payments')!;
-    expect(payments.fields.map((f) => f.key)).toEqual(['PAYMENTS_CURRENCIES']);
-    expect(payments.account).toBeFalsy();
-    const field = payments.fields[0]!;
-    expect(field.check?.('usd,eur,inr')).toBeNull();
-    expect(field.check?.('USD, EUR')).toBeNull();
-    expect(field.check?.('us')).not.toBeNull();
-    expect(field.check?.('usd,,eur')).not.toBeNull();
-    expect(field.check?.('usd,usd')).not.toBeNull();
-    expect(field.check?.('usd;eur')).not.toBeNull();
-    const entry = settingsCatalogue().find((e) => e.key === 'PAYMENTS_CURRENCIES' && e.scope === 'server')!;
-    expect(entry).toMatchObject({ type: 'text', default: 'usd,eur,gbp,inr,aud,cad,sgd,jpy', secret: false, public: false, restartRequired: false });
+  it('payment currencies stay environment-only, not an admin server setting', () => {
+    expect(SERVER_SETTING_GROUPS.find((g) => g.id === 'payments')).toBeUndefined();
+    expect(SERVER_SETTING_GROUPS.flatMap((g) => g.fields).some((f) => f.key === 'PAYMENTS_CURRENCIES')).toBe(false);
+    expect(settingsCatalogue().find((e) => e.key === 'PAYMENTS_CURRENCIES' && e.scope === 'server')).toBeUndefined();
   });
 
   it('saved currencies reach checkouts at once, cleaned and de-duplicated', () => {

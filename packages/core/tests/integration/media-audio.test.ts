@@ -126,7 +126,6 @@ describe('audio uploads (W13)', () => {
       ['MP3 with a .php inner extension', tinyMp3(), 'shell.php.mp3', 'audio/mpeg'],
       ['MP3 content named .m4a', tinyMp3(), 'wrong.m4a', 'audio/mp4'],
       ['truncated MP4', tinyM4a().subarray(0, -20), 'cut.m4a', 'audio/mp4'],
-      ['video-only MP4', tinyM4a({ handlers: ['vide'] }), 'clip.mp4', 'video/mp4'],
       ['MP4 with no audio track', tinyM4a({ handlers: ['text'] }), 'subs.m4a', 'audio/mp4'],
       ['oversized MP3 (cap 1 MB)', tinyMp3({ frames: 2600 }), 'long.mp3', 'audio/mpeg'],
     ];
@@ -136,6 +135,12 @@ describe('audio uploads (W13)', () => {
       expect(status, label).toBeLessThan(500);
       expect(body.data, label).toBeUndefined();
     }
+    // A video-only MP4 is no longer refused as audio: task 72 accepts it as a
+    // video upload, stored as video/mp4 under a random .mp4 name.
+    const clip = await upload(tinyM4a({ handlers: ['vide'] }), 'clip.mp4', 'video/mp4');
+    expect(clip.status).toBe(201);
+    expect(clip.body.data!.mimeType).toBe('video/mp4');
+    expect(clip.body.data!.fileName).toMatch(/\.mp4$/);
     // PNG named .mp3 is still just a picture (the name is never trusted): it goes through the image pipeline.
     const asImage = await upload(png, 'pic.mp3', 'audio/mpeg');
     expect(asImage.status).toBe(201);

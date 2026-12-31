@@ -14,6 +14,8 @@ export const RESERVED_PLUGIN_SLUGS: ReadonlySet<string> = new Set([
   'customizer',
   'design',
   'downloads',
+  'editor-patterns',
+  'embed',
   'forms',
   'health',
   'jobs',
@@ -37,6 +39,7 @@ export const RESERVED_PLUGIN_SLUGS: ReadonlySet<string> = new Set([
   'tools',
   'users',
   'webhooks',
+  'widgets',
 ]);
 
 /** A message naming the problem when `slug` is reserved for the core, else null. */

@@ -203,6 +203,22 @@ describe('copyBackupOffsite', () => {
     expect(left).toContain(nameForDay(8));
   });
 
+  it('GFS pruning never deletes the just-created backup it is told to keep', () => {
+    rmSync(join(dir, 'mayo-backup-1.db'));
+    const nameForDay = (day: number) => {
+      const stamp = new Date(Date.UTC(2026, 0, day)).toISOString().replace(/[:.]/g, '-');
+      return `mayo-backup-${stamp}-abc.db`;
+    };
+    // Clock moved back: the new file stamps older than the existing ones.
+    const justCreated = nameForDay(5);
+    for (const day of [5, 6, 7, 8]) writeFileSync(join(dir, nameForDay(day)), 'x');
+    pruneBackupsGfs(dir, DEFAULT_GFS_POLICY, Date.UTC(2026, 0, 9), 2, justCreated);
+    const left = readdirSync(dir).filter((n) => n.endsWith('.db'));
+    expect(left).toHaveLength(2);
+    expect(left).toContain(justCreated);
+    expect(left).toContain(nameForDay(8));
+  });
+
   it('refuses unsafe names and reports a failed upload', async () => {
     const env = envWith({ BACKUP_S3_BUCKET: 'private-backups' });
     await expect(copyBackupOffsite('../mayo.db', { backupsDir: dir, env, fetchFn: fakeFetch })).rejects.toMatchObject({ code: 'INVALID_BACKUP_NAME' });

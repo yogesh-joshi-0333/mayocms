@@ -5,7 +5,7 @@
  * environment sets wins and is shown as locked. Passwords and keys are encrypted (`secret-box.ts`) and never returned.
  *
  * Left out on purpose: the database connection, host and port, MAYO_SECRET_KEY, marketplace keys, MAYO_DISABLE_FILE_EDIT (a mistake
- * or a stolen login there costs the whole server) and payment keys (environment only, docs/payments.md).
+ * or a stolen login there costs the whole server) and payment settings including PAYMENTS_CURRENCIES (environment only, docs/payments.md).
  */
 
 import { randomUUID } from 'node:crypto';
@@ -252,26 +252,6 @@ export const SERVER_SETTING_GROUPS: Group[] = [
         placeholder: 'https://media.example.com',
         help: 'Only when uploaded files are served from another address, such as a CDN in front of this site. It replaces the start of every media link, so the files must really be reachable there. Leave empty to serve media from this site (or from the cloud storage address above).',
         check: webAddress,
-      },
-    ],
-  },
-  {
-    id: 'payments',
-    title: 'Payments',
-    description: 'Currencies plugins may charge in. Payment keys stay in the server environment only, never here.',
-    fields: [
-      {
-        key: 'PAYMENTS_CURRENCIES',
-        label: 'Checkout currencies',
-        type: 'text',
-        placeholder: 'usd,eur,gbp,inr',
-        help: 'Three-letter currency codes separated by commas. A checkout in a currency that is not listed is refused. Your payment provider must also support each currency.',
-        check: (v) => {
-          const codes = v.split(',').map((c) => c.trim().toLowerCase());
-          if (codes.some((c) => !/^[a-z]{3}$/.test(c))) return 'Enter three-letter currency codes separated by commas, like usd,eur,inr.';
-          if (new Set(codes).size !== codes.length) return 'Each currency may be listed only once.';
-          return null;
-        },
       },
     ],
   },

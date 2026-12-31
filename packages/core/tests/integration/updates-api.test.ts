@@ -35,7 +35,7 @@ describe('Admin → Updates API (/api/v1/tools/updates)', () => {
   beforeAll(async () => {
     site = mkdtempSync(join(tmpdir(), 'mayo-updates-api-'));
     release = createServer((_req, res) => {
-      const body = { version: '99.0.0', publishedAt: '2026-12-20', notes: 'Big.', minNode: '22.0.0', integrity: `sha512-${Buffer.alloc(64, 4).toString('base64')}`, migrations: true, keyId: pair.keyId };
+      const body = { version: '99.0.0', publishedAt: '2026-12-20T00:00:00.000Z', notes: 'Big.', minNode: '22.0.0', integrity: `sha512-${Buffer.alloc(64, 4).toString('base64')}`, migrations: true, keyId: pair.keyId };
       res.end(JSON.stringify({ ...body, signature: sign(null, canonicalManifest(body), createPrivateKey(pair.privateKeyPem)).toString('base64') }));
     });
     await new Promise<void>((r) => release.listen(0, '127.0.0.1', r));

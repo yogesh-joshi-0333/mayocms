@@ -78,10 +78,14 @@ describe('SEO step 3', () => {
     expect(page).toMatch(/"position":2,"name":"News","item":"[^"]*\/category\/news"/);
   });
 
-  it('prints no trail for a post without a category', async () => {
+  it('a post with no chosen category gets the default category trail', async () => {
+    // Task 61: a new post with no category is filed under the default
+    // category (seeded Uncategorized), so its trail names that category.
     const url = new URL('http://x/post/hello-en');
-    expect((await getRouteSeo(await resolveRoute(url), url)).mayoBreadcrumbs).toBeUndefined();
-    expect(await html('/post/hello-en')).not.toContain('BreadcrumbList');
+    const seo = await getRouteSeo(await resolveRoute(url), url);
+    expect(seo.mayoBreadcrumbs?.map((c) => c.name)).toEqual(['Crumbs', 'Uncategorized', 'Hello']);
+    expect(seo.mayoBreadcrumbs?.[1]?.url).toMatch(/\/category\/uncategorized$/);
+    expect(await html('/post/hello-en')).toContain('"@type":"BreadcrumbList"');
   });
 
   it('links the pages of a category archive with rel prev and next', async () => {
