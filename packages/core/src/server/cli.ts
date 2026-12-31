@@ -1944,9 +1944,13 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   }
 
   if (command === 'storage') {
-    const { measureStorageUsage } = await import('./services/system/storage-usage.js');
+    const { measureStorageUsage, measureStorageUsageWithDatabase } = await import('./services/system/storage-usage.js');
     const { getUploadsDir } = await import('./config/paths.js');
-    const usage = measureStorageUsage(baseDir, { uploadsDir: getUploadsDir(baseDir) });
+    // Server engines have no database file to walk: ask the server its size.
+    // SQLite stays file-only, so measuring never creates a database file.
+    const usage = process.env.DATABASE_URL
+      ? await measureStorageUsageWithDatabase(baseDir, (await database()).getDatabase(dbPath), { uploadsDir: getUploadsDir(baseDir) })
+      : measureStorageUsage(baseDir, { uploadsDir: getUploadsDir(baseDir) });
     if (args.includes('--json')) return JSON.stringify({ usage }, null, 2);
     const lines = usage.sections.map((section) => `${section.label}: ${section.bytes} bytes in ${section.files} file(s)`);
     lines.push(`total: ${usage.totalBytes} bytes${usage.truncated ? ' (at least; too many files to count exactly)' : ''}`);

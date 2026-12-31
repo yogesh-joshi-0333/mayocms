@@ -170,11 +170,14 @@ export function commentsRouter(): Router {
       }
       cursorFilter = or(lt(comments.createdAt, String(cursor[0])), and(eq(comments.createdAt, String(cursor[0])), lt(comments.id, String(cursor[1]))));
     }
-    const likeEsc = (v: string) => v.toLowerCase().replace(/[\\%_]/g, (c) => '\\' + c);
+    // "!" escapes LIKE wildcards the same way on SQLite, PostgreSQL and MySQL/MariaDB
+    // (a backslash escape is a string-literal escape on MySQL/MariaDB, so ESCAPE '\'
+    // does not mean a backslash there and %/_ stayed wildcards).
+    const likeEsc = (v: string) => v.toLowerCase().replace(/[!%_]/g, (c) => '!' + c);
     const searchFilter = search ? or(
-      sql`lower(${comments.content}) like ${'%' + likeEsc(search) + '%'} escape '\\'`,
-      sql`lower(${comments.authorName}) like ${'%' + likeEsc(search) + '%'} escape '\\'`,
-      sql`lower(${comments.authorEmail}) like ${'%' + likeEsc(search) + '%'} escape '\\'`,
+      sql`lower(${comments.content}) like ${'%' + likeEsc(search) + '%'} escape '!'`,
+      sql`lower(${comments.authorName}) like ${'%' + likeEsc(search) + '%'} escape '!'`,
+      sql`lower(${comments.authorEmail}) like ${'%' + likeEsc(search) + '%'} escape '!'`,
     ) : undefined;
     const parentFilter = typeof req.query.parentId === 'string' && req.query.parentId ? eq(comments.parentId, req.query.parentId) : undefined;
     const parts = [postIdFilter, statusFilter, cursorFilter, searchFilter, parentFilter].filter(Boolean);

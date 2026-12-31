@@ -1498,11 +1498,14 @@ export function authRouter(): Router {
       )?.value ?? (
         await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_title')))
       )?.value;
-      // Issues a fresh token and voids any earlier one for this account. Not awaited: waiting for the mail server only
-      // for new accounts would show which addresses are already registered.
-      void (sameEmail
-        ? createInvite(db, { id, email: normalizedEmail, displayName: parsed.data.displayName }, { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle, signup: true })
-        : sendEmailVerification(db, { id, email: normalizedEmail, displayName: parsed.data.displayName }, { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle })
+      // Issues a fresh token and voids any earlier one for this account. The token row is
+      // written before answering (on a slower database, MariaDB/PostgreSQL, a fire-and-forget
+      // insert could land after a resend and void the newer link, or not exist yet when the
+      // account is next looked at); only the mail itself goes in the background, so waiting
+      // for the mail server still cannot show which addresses are already registered.
+      await (sameEmail
+        ? createInvite(db, { id, email: normalizedEmail, displayName: parsed.data.displayName }, { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle, signup: true, backgroundMail: true })
+        : sendEmailVerification(db, { id, email: normalizedEmail, displayName: parsed.data.displayName }, { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle, backgroundMail: true })
       ).catch((err: unknown) => authLogger.error({ err }, 'Sending a verification email failed'));
       accepted();
     }
