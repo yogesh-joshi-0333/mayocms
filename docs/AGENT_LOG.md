@@ -5064,3 +5064,18 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Task 118 stays partly: the rest of phase 7 (116, 120-132) is
   untouched, and PostgreSQL/MySQL migration runs and the admin screen
   click-through are not verified locally (no live DB/browser here).
+
+## 2026-12-31 — PR574 fix: sequential unbounded quantifiers in regex redirects
+- Review found `^/(.*)-(.*)-(.*)-(.*)-(.*)!$` passes validation and stalls
+  on a long failing path: each sequential unbounded quantifier multiplies
+  the ways the path can be split between segments. `validateRegexPattern`
+  now allows at most 2 unbounded quantifiers (`*`, `+`, `{n,}`, and bounded
+  repeats past 32, which behave the same) in sequence on any one
+  alternation branch, caps choices at 12 (repeated ambiguous groups stall
+  the same way), and regex rules only run on paths up to 200 characters
+  (`MAX_REGEX_MATCH_PATH_LENGTH`, was 300; exact rules still match longer).
+- Tests: redirect-regex unit test gains refusal cases (3-5 sequential
+  unbounded, large bounded, per-branch alternation), allowed cases (2
+  unbounded, small bounded, one per branch) and a timing check on the
+  worst allowed pattern against a 200-character failing path. The new
+  tests failed before the fix and pass after (11/11).

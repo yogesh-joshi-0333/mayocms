@@ -24,6 +24,14 @@ export const MAX_REDIRECT_TO_LENGTH = 1000;
 /** A regex source is a pattern, not a path: shorter cap, and a cap on how many rules one request may try. */
 export const MAX_REGEX_PATTERN_LENGTH = 200;
 export const MAX_REGEX_REDIRECTS = 100;
+/** Regex rules only run on paths up to this length; exact rules still match longer paths. */
+export const MAX_REGEX_MATCH_PATH_LENGTH = 200;
+/**
+ * At most this many unbounded (or large bounded) quantifiers in sequence on
+ * any one alternation branch: each extra one multiplies the ways a failing
+ * path can be split between segments, which is how a pattern stalls.
+ */
+export const MAX_SEQUENTIAL_UNBOUNDED_QUANTIFIERS = 2;
 
 // Backslash (browsers read it as '/') and C0/DEL control characters.
 const UNSAFE_URL_CHARS = /[\\\u0000-\u001f\u007f]/;
@@ -183,7 +191,10 @@ export function validateRegexPattern(raw: string): RegexRedirectPattern {
   let groupCount = 0;
   let quantifiers = 0;
   let choices = 0;
-  const stack: Array<{ risky: boolean }> = [];
+  // Per alternation branch: `unbounded` counts the current branch, `worst`
+  // the heaviest finished branch. The root frame is the whole pattern.
+  interface Frame { risky: boolean; unbounded: number; worst: number }
+  const stack: Frame[] = [{ risky: false, unbounded: 0, worst: 0 }];
   let lastWasQuantifier = false;
   let lastGroupRisky: boolean | null = null;
   for (let i = 0; i < pattern.length; i++) {
@@ -200,22 +211,27 @@ export function validateRegexPattern(raw: string): RegexRedirectPattern {
     if (ch === '(') {
       if (pattern.startsWith('(?:', i)) i += 2;
       else groupCount++;
-      stack.push({ risky: false });
+      stack.push({ risky: false, unbounded: 0, worst: 0 });
       lastWasQuantifier = false; lastGroupRisky = null; continue;
     }
     if (ch === ')') {
-      const group = stack.pop();
-      if (!group) throw invalidPattern('Regex pattern has an unmatched ).');
-      if (stack.length) stack[stack.length - 1]!.risky ||= group.risky;
+      if (stack.length === 1) throw invalidPattern('Regex pattern has an unmatched ).');
+      const group = stack.pop()!;
+      const parent = stack[stack.length - 1]!;
+      parent.risky ||= group.risky;
+      parent.unbounded += Math.max(group.worst, group.unbounded);
       lastGroupRisky = group.risky;
       lastWasQuantifier = false; continue;
     }
     if (ch === '|') {
       choices++;
-      if (stack.length) stack[stack.length - 1]!.risky = true;
+      const frame = stack[stack.length - 1]!;
+      if (stack.length > 1) frame.risky = true;
+      frame.worst = Math.max(frame.worst, frame.unbounded);
+      frame.unbounded = 0;
       lastWasQuantifier = false; lastGroupRisky = null; continue;
     }
-    const brace = ch === '{' ? /^\{\d+(?:,\d*)?\}/.exec(pattern.slice(i)) : null;
+    const brace = ch === '{' ? /^\{(\d+)(?:,(\d*))?\}/.exec(pattern.slice(i)) : null;
     if (ch === '*' || ch === '+' || ch === '?' || brace) {
       // A `?` right after a quantifier is the lazy marker (`.*?`), not a second quantifier.
       if (ch === '?' && lastWasQuantifier) { lastWasQuantifier = false; continue; }
@@ -224,15 +240,29 @@ export function validateRegexPattern(raw: string): RegexRedirectPattern {
         throw invalidPattern('Regex pattern repeats a group that can match the same text more than one way; simplify it so it cannot stall the server.');
       }
       quantifiers++;
-      if (stack.length) stack[stack.length - 1]!.risky = true;
+      const frame = stack[stack.length - 1]!;
+      if (stack.length > 1) frame.risky = true;
+      // `*`, `+` and `{n,}` are unbounded; a bounded repeat past 32 behaves
+      // the same on a path this long, so it counts towards the same cap.
+      // `?` and small bounded repeats (`{4}`, `{2,3}`) do not.
+      const unbounded = ch === '*' || ch === '+'
+        || (brace !== null && (brace[0].includes(',') && (brace[2] === '' || Number(brace[2]) > 32)));
+      if (unbounded) frame.unbounded++;
       if (brace) i += brace[0].length - 1;
       lastWasQuantifier = true; lastGroupRisky = null; continue;
     }
     lastWasQuantifier = false; lastGroupRisky = null;
   }
-  if (stack.length) throw invalidPattern('Regex pattern has an unmatched (.');
+  if (stack.length > 1) throw invalidPattern('Regex pattern has an unmatched (.');
   if (groupCount > 9) throw invalidPattern('Regex pattern can have at most 9 capture groups ($1 to $9).');
-  if (quantifiers > 24 || choices > 24) throw invalidPattern('Regex pattern is too complex; split it into simpler rules.');
+  if (quantifiers > 24 || choices > 12) throw invalidPattern('Regex pattern is too complex; split it into simpler rules.');
+  const root = stack[0]!;
+  if (Math.max(root.worst, root.unbounded) > MAX_SEQUENTIAL_UNBOUNDED_QUANTIFIERS) {
+    throw invalidPattern(
+      `Regex pattern has more than ${MAX_SEQUENTIAL_UNBOUNDED_QUANTIFIERS} unbounded quantifiers in sequence (like (.*)- twice); ` +
+      'each extra one can stall the server on a long path, so split it into simpler rules.'
+    );
+  }
 
   // The literal start must not claim the app's own addresses. (The request path check also skips
   // reserved paths at runtime, so a pattern can never shadow them; this just refuses a dead rule.)
@@ -555,8 +585,8 @@ async function loadRedirectRules(db: MayoDB): Promise<RedirectRules> {
 
 /**
  * Looks up a redirect for the request path; hit counting runs in the background. An exact rule
- * always wins; otherwise regex rules are tried oldest first, and only for paths within the source
- * length cap, so a visitor cannot make the server run patterns over an unbounded string.
+ * always wins; otherwise regex rules are tried oldest first, and only for paths within
+ * MAX_REGEX_MATCH_PATH_LENGTH, so a visitor cannot make the server run patterns over a long string.
  */
 export async function matchAndRecordRedirect(
   db: MayoDB,
@@ -573,7 +603,7 @@ export async function matchAndRecordRedirect(
   const rules = await loadRedirectRules(db);
   let match = rules.exact.get(normalized) ?? null;
   let toUrl = match?.toUrl ?? '';
-  if (!match && normalized.length <= MAX_REDIRECT_FROM_LENGTH) {
+  if (!match && normalized.length <= MAX_REGEX_MATCH_PATH_LENGTH) {
     for (const rule of rules.patterns) {
       const found = rule.regex.exec(normalized);
       if (!found) continue;

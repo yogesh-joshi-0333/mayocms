@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_REGEX_MATCH_PATH_LENGTH,
   RedirectError,
   substituteRegexTarget,
   validateRegexPattern,
@@ -49,6 +50,37 @@ describe('regex redirects: pattern limits (task 118)', () => {
     // A quantified group with no quantifier or choice inside is fine.
     expect(validateRegexPattern('^/(ab)+$').groupCount).toBe(1);
     expect(validateRegexPattern('^/old/(.*)$').groupCount).toBe(1);
+  });
+
+  it('refuses more than two sequential unbounded quantifiers (they multiply backtracking)', () => {
+    // Each extra `(.*)-` segment multiplies the ways a failing path can be
+    // split between segments; five of them stall on a 200-character path.
+    expect(code(() => validateRegexPattern('^/(.*)-(.*)-(.*)!$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/(.*)-(.*)-(.*)-(.*)-(.*)!$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/([a-z]+)-([0-9]+)-(.+)$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/(.{1,})-(.{0,})-(.*)$'))).toBe('INVALID_REGEX_PATTERN');
+    // A large bounded repeat behaves the same way, so it counts too.
+    expect(code(() => validateRegexPattern('^/(.{0,64})-(.{0,64})-(.{0,64})$'))).toBe('INVALID_REGEX_PATTERN');
+    // Two unbounded quantifiers, small bounded repeats and one unbounded
+    // quantifier per alternation branch stay allowed.
+    expect(validateRegexPattern('^/(\\d+)-([a-z-]+)$').groupCount).toBe(2);
+    expect(validateRegexPattern('^/(\\d{4})/(\\d{2})/(.*)$').groupCount).toBe(3);
+    expect(validateRegexPattern('^/(?:old/(.*)|older/(.*))$').groupCount).toBe(2);
+    expect(code(() => validateRegexPattern('^/(?:a/(.*)-(.*)|b/(.*)-(.*)-(.*))$'))).toBe('INVALID_REGEX_PATTERN');
+  });
+
+  it('caps choices, so repeated ambiguous groups cannot stall either', () => {
+    expect(code(() => validateRegexPattern(`^/${'(?:a|aa)'.repeat(13)}$`))).toBe('INVALID_REGEX_PATTERN');
+    expect(validateRegexPattern('^/(en|fr|de|es|it|pt|nl|ja|ko|zh|ar|hi)/(.*)$').groupCount).toBe(2);
+  });
+
+  it('the worst allowed pattern answers a long failing path quickly', () => {
+    const { regex } = validateRegexPattern('^/(.*)-(.*)!$');
+    const path = `/${Array(40).fill('aaaa').join('-')}`;
+    expect(path.length).toBe(MAX_REGEX_MATCH_PATH_LENGTH);
+    const started = Date.now();
+    expect(regex.test(path)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it('caps pattern length and group count', () => {
