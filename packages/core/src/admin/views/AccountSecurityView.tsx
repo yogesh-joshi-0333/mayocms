@@ -315,8 +315,8 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
         </form>
 
         <div className="space-y-2">
-          <label className="flex items-center gap-2 text-xs text-slate-300">
-            <input type="checkbox" checked={appPassBearer} onChange={(e) => setAppPassBearer(e.target.checked)} />
+          <label className="flex min-h-6 items-center gap-2 text-xs text-slate-300">
+            <input type="checkbox" checked={appPassBearer} onChange={(e) => setAppPassBearer(e.target.checked)} className="h-4 w-4 shrink-0" />
             Bearer API token (mayo_pat_…) instead of an application password — scopes required, expires in at most 365 days
           </label>
           <label className="flex items-center gap-2 text-xs text-slate-300">
@@ -328,10 +328,10 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
           </label>
           <fieldset>
             <legend className="text-xs text-slate-400">Scopes — leave all unchecked for full access (application passwords only). A scoped credential can never do more than you can, and loses access if your role is reduced.</legend>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1.5 mt-1">
               {user.permissions.map((perm) => (
-                <label key={perm} className="flex items-center gap-1.5 text-xs text-slate-300">
-                  <input type="checkbox" checked={appPassScopes.includes(perm)}
+                <label key={perm} className="flex min-h-6 items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                  <input type="checkbox" checked={appPassScopes.includes(perm)} className="h-4 w-4 shrink-0"
                     onChange={(e) => setAppPassScopes((prev) => e.target.checked ? [...prev, perm] : prev.filter((s) => s !== perm))} />
                   {perm}
                 </label>

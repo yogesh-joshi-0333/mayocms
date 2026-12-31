@@ -5078,3 +5078,23 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   scoped Basic credentials that work while the owner role is unlisted and
   get `MFA_ENROLMENT_REQUIRED` once it is listed. Failed before (200),
   passes after; mfa-required-roles + scoped-api-keys 18/18.
+
+## 2026-12-31 — PR573 CI: suite shard 4 and e2e fixes
+- Suite shard 4 failed in audit-actions-table: the new audit rules
+  (`app_password.rotated`, `api_token.created/rotated/revoked`) had no
+  plain-words entries in `AUDIT_ACTIONS` (admin/readable.ts). Added all
+  four; the test failed before and passes after.
+- E2E failed in accessibility (my account): the dense flex-wrap scope
+  checkboxes were 13px touch targets too close to their neighbours
+  (axe target-size, serious). The scope list is now a 1/2/3-column grid
+  with 24px rows and 16px checkboxes; the Bearer checkbox matches.
+- Verified locally: scoped-api-keys + mfa-required-roles 17/17, auth
+  neighbours (csrf/expiry/rbac/credential-reauth/plugin-route-auth/
+  access-control-review) 24/24, shard-4 neighbours incl.
+  audit-actions-table, build OK, accessibility + flows e2e with only
+  the my-account failure before the fix and my-account passing after,
+  eslint on changed files 0 errors.
+- Still open: `scopedCredentialRefused` remains unused in this head —
+  the notification bell/preference routes arrive with the
+  notification-centre PR (571), so whichever merges second must attach
+  the guard there and restore the bell refusal test (see above).
