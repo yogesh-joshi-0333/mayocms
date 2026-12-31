@@ -33,7 +33,7 @@ import {
 import { updateEnvFile } from './config/env-file.js';
 import { loadSiteConfig } from './config/site-config.js';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
-import { DatabaseConnection, getDatabase } from './db/client.js';
+import type { DatabaseConnection } from './db/client.js';
 import type { SwitchTarget } from './services/db/db-switch.js';
 
 /** Database helpers, for the commands that read or write it. */
@@ -1813,6 +1813,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
 
   if (command === 'jobs:history') {
     const { previewJobHistory, pruneJobHistory } = await import('./services/jobs/job-queue.js');
+    const { getDatabase } = await database();
     const db = getDatabase(dbPath).db;
     if (args.includes('--run')) {
       await confirmDestructive(command, args, options);
@@ -1863,6 +1864,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     const type = args.find((a) => !a.startsWith('-'));
     if (!type) throw new Error(`Usage: mayo ${command} <job-type>`);
     const { recordAudit } = await import('./services/audit/audit-log-service.js');
+    const { getDatabase } = await database();
     const db = getDatabase(dbPath).db;
     if (command === 'jobs:pause-type') {
       const state = pauseJobType(baseDir, type, flagValue(args, 'reason') ?? '');
@@ -1882,6 +1884,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   if (command === 'jobs:retry-policy') {
     const { readRetrySettings } = await import('./services/jobs/retry-settings.js');
     const { listJobRetryPolicies } = await import('./services/jobs/job-queue.js');
+    const { getDatabase } = await database();
     const retry = await readRetrySettings(getDatabase(dbPath).db);
     const registeredPolicies = listJobRetryPolicies();
     if (args.includes('--json')) return JSON.stringify({ ...retry, registeredPolicies }, null, 2);
@@ -2039,6 +2042,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       const stripped = Object.entries(m.stripped).map(([t, n]) => `${t} ${n}`).join(', ') || 'none';
       return `Transfer file is whole: ${m.parts.length} parts, made ${m.createdAt}${m.sourceUrl ? ` from ${m.sourceUrl}` : ''}${m.encrypted ? ', locked' : ''}. Left behind: ${stripped}.`;
     }
+    const { getDatabase } = await database();
     const conn = getDatabase(dbPath);
     if (command === 'site:export') {
       const out = passphrase && !file.endsWith('.enc') ? `${file}.enc` : file;

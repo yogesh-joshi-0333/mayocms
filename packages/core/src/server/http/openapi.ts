@@ -311,6 +311,7 @@ export function buildOpenApi(serverDir: string = join(HERE, '..')): OpenApiDoc {
         responses: {
           ...(answersOk ? { '200': { description: 'Success. Body is `{ success: true, data, meta }`.' } } : {}),
           ...(creates ? { '201': { description: 'Created. Body is `{ success: true, data, meta }`.' } } : {}),
+          ...extraResponses,
           ...(rateLimited ? { '429': { $ref: '#/components/responses/TooManyRequests' } } : {}),
           default: { description: 'Error. Body is `{ success: false, error: { code, message } }`.' },
         },

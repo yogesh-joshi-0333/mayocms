@@ -281,6 +281,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -413,6 +416,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -743,6 +749,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -782,6 +791,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -870,6 +882,9 @@
         "responses": {
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -1005,6 +1020,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -1030,6 +1048,9 @@
         "responses": {
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -1108,6 +1129,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -1142,6 +1166,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -1187,6 +1214,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -1223,6 +1253,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -1425,6 +1458,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "429": {
+            "description": "Too many requests. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -1695,6 +1734,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "401": {
+            "description": "Not signed in. Body is `{ success: false, error }`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -1755,6 +1800,9 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -1800,6 +1848,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -1880,6 +1931,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -1907,6 +1961,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -1954,6 +2011,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -1983,6 +2043,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -2011,6 +2074,15 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -2075,6 +2147,12 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -2127,6 +2205,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -2521,6 +2602,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -2615,6 +2699,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -2644,6 +2734,12 @@
         "responses": {
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -2709,6 +2805,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -2808,6 +2907,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -2876,6 +2978,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -2905,6 +3013,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -2943,6 +3054,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -3017,6 +3134,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -3056,6 +3176,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -3105,6 +3231,12 @@
         "responses": {
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -3346,6 +3478,18 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -3369,6 +3513,21 @@
         "responses": {
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -3539,6 +3698,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -3635,6 +3800,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -3671,6 +3842,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -3711,6 +3885,15 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -3777,6 +3960,15 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -3830,6 +4022,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -3861,6 +4059,21 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -4003,6 +4216,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -4450,6 +4669,12 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -4593,6 +4818,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -4637,6 +4868,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -4730,6 +4964,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -4777,6 +5017,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -4829,6 +5075,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -4986,6 +5238,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -5048,6 +5306,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -5115,6 +5379,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -5162,6 +5432,15 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -5236,6 +5515,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -5291,6 +5576,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -5348,6 +5639,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -5395,6 +5692,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -5450,6 +5753,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -5494,6 +5800,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -5727,6 +6036,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -6156,6 +6471,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -6297,6 +6615,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -6470,6 +6791,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -6604,6 +6928,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -6643,6 +6970,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -6862,6 +7192,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -6887,6 +7220,18 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "202": {
+            "description": "Accepted. Work is queued; body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -6992,6 +7337,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -7024,6 +7372,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -7084,6 +7435,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -7140,6 +7494,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -7214,6 +7571,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -7270,6 +7630,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -7341,6 +7704,9 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -7397,6 +7763,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -7460,6 +7829,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -7552,6 +7924,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -7647,6 +8022,9 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -7702,6 +8080,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -7740,6 +8121,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -7868,6 +8252,9 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -7938,6 +8325,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -8033,6 +8423,9 @@
         "responses": {
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -8155,6 +8548,9 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -8227,6 +8623,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -8264,6 +8663,15 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "412": {
+            "description": "Precondition failed (stale If-Match). Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -8335,6 +8743,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -8374,6 +8785,9 @@
         "responses": {
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -8504,6 +8918,9 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -8541,6 +8958,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -8595,6 +9018,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -8718,6 +9147,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -9322,6 +9754,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -9602,6 +10037,9 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -9657,6 +10095,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -9702,6 +10143,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -9859,6 +10303,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -9896,6 +10346,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -9945,6 +10398,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -9993,6 +10449,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -10033,6 +10492,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -10072,6 +10534,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -10148,6 +10613,15 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "412": {
+            "description": "Precondition failed (stale If-Match). Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -10287,7 +10761,7 @@
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
         },
-        "summary": "Flip a plugin on/off; req.body may carry grantedPermissions (consent) and confirmDataChanges.",
+        "summary": "Flip a plugin on/off; req.body may carry grantedPermissions (consent), confirmDataChanges and confirmMigrations.",
         "security": [
           {
             "sessionCookie": []
@@ -10881,6 +11355,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "412": {
+            "description": "Precondition failed (stale If-Match). Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -10966,6 +11446,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -11005,6 +11488,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -11471,6 +11957,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -11579,6 +12068,9 @@
         "responses": {
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -11864,6 +12356,9 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -11959,6 +12454,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -12035,6 +12533,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -12136,6 +12637,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -12373,6 +12877,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -12637,6 +13144,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -12749,6 +13259,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -12816,6 +13332,12 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -12868,6 +13390,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -12911,6 +13439,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -13394,6 +13925,15 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -13660,6 +14200,9 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -13754,6 +14297,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -13883,6 +14429,12 @@
         "responses": {
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -14067,6 +14619,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -14115,6 +14670,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -14165,6 +14726,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -14204,6 +14768,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -14483,6 +15050,9 @@
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -14553,6 +15123,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -14642,6 +15215,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -14802,6 +15378,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -14841,6 +15420,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "202": {
+            "description": "Accepted. Work is queued; body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -14903,6 +15485,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -15140,6 +15725,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -15275,6 +15863,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -15320,6 +15914,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -15462,6 +16059,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -15501,6 +16101,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -15595,6 +16198,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -15663,6 +16269,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -15744,6 +16353,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -15793,6 +16405,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -15832,6 +16447,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -15935,6 +16553,15 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "202": {
+            "description": "Accepted. Work is queued; body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -15965,6 +16592,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -16014,6 +16644,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -16086,6 +16719,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -16134,6 +16773,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -16206,6 +16848,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -16253,6 +16901,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -16290,6 +16944,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -16331,6 +16988,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -16370,6 +17033,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -16431,6 +17100,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -16470,6 +17145,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -16706,6 +17384,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "202": {
+            "description": "Accepted. Work is queued; body is `{ success: true, data, meta }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -16736,6 +17417,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "202": {
+            "description": "Accepted. Work is queued; body is `{ success: true, data, meta }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -16857,6 +17541,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -16885,6 +17572,12 @@
         "responses": {
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -16984,6 +17677,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -17109,6 +17808,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -17148,6 +17850,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -17206,6 +17911,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -17263,6 +17971,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -17388,6 +18099,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -17458,6 +18172,12 @@
         "responses": {
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -17596,6 +18316,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "422": {
+            "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -17644,6 +18367,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -17774,6 +18500,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -17804,6 +18533,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -17844,6 +18576,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -17922,6 +18657,12 @@
         "responses": {
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -18261,6 +19002,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -18298,6 +19042,15 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -18371,6 +19124,18 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -18616,6 +19381,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -18997,6 +19765,18 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
+          "412": {
+            "description": "Precondition failed (stale If-Match). Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -19079,6 +19859,15 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -19116,6 +19905,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -19157,6 +19949,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -19196,6 +19991,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -19463,6 +20264,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -19503,6 +20310,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -19542,6 +20355,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -19701,6 +20517,12 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -19788,6 +20610,12 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -19938,6 +20766,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -20041,6 +20872,9 @@
           },
           "201": {
             "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -20153,6 +20987,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -20343,6 +21180,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -20382,6 +21222,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -20446,6 +21289,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "202": {
+            "description": "Accepted. Work is queued; body is `{ success: true, data, meta }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -20503,6 +21349,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -20551,6 +21400,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "202": {
+            "description": "Accepted. Work is queued; body is `{ success: true, data, meta }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -20590,6 +21442,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -20648,6 +21503,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -20687,6 +21545,15 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "202": {
+            "description": "Accepted. Work is queued; body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -20747,6 +21614,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "400": {
+            "description": "Bad request. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."

@@ -632,6 +632,7 @@ export const myPluginHealth = mysqlTable(
     failures: int('failures').notNull().default(0),
     lastFailureAt: varchar('last_failure_at', { length: 64 }),
     crashes: longtext('crashes').notNull(),
+    updatedAt: varchar('updated_at', { length: 64 }).notNull(),
   },
   (table) => [index('idx_plugin_health_last_failure_at').on(table.lastFailureAt)]
 );
@@ -645,6 +646,7 @@ export const myMediaUsage = mysqlTable(
     kind: varchar('kind', { length: 32 }).notNull(),
     referrerId: varchar('referrer_id', { length: 191 }).notNull(),
     label: longtext('label').notNull(),
+    updatedAt: varchar('updated_at', { length: 64 }).notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.mediaId, table.kind, table.referrerId] }),

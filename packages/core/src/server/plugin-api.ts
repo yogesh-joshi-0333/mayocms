@@ -48,7 +48,7 @@ export interface MayoActionPayloads {
   /** Awaited: an admin erased this person; delete what your plugin holds about them. The approval screen says the email is shared. */
   privacy_erase: { email: string; userId: string | null };
   /** A visitor answered the cookie-consent form; the choice only, never who they are. */
-  consent_changed: { choice: 'accepted' | 'declined' | 'reset' };
+  consent_changed: { choice: 'accepted' | 'declined' | 'reset' | 'custom' };
   password_reset: { userId: string };
   /** Never the password. */
   wp_login_failed: { reason: string; ip: string };
@@ -388,6 +388,10 @@ export interface MayoPluginManifest {
   };
   /** Secrets the plugin keeps: listed on the consent screen; read with `secrets:read`. */
   secrets?: Array<{ name: string; label: string; description?: string; hosts?: string[] }>;
+  /** One-off background jobs this plugin may queue with `ctx.schedules.at`; needs `schedules`. */
+  jobs?: Array<{ name: string; description?: string }>;
+  /** Dashboard cards Mayo renders from this description (no plugin code in the admin). */
+  dashboardWidgets?: Array<{ id: string; title: string; description?: string; permission?: string }>;
   /** REST routes it mounts under /api/v1/<slug>; needs `rest:register`. Published while active. */
   api?: { routes: MayoPluginApiRoute[] };
 }

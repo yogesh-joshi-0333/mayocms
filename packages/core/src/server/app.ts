@@ -14,7 +14,7 @@
 import { auditActions } from './middleware/audit-actions.js';
 import { createRateLimiter, parseTrustProxy, createPolicyLimiter } from './middleware/rate-limit.js';
 import { feedSearchQuery, legacyWordPressTarget, robotsTxt, tdmRepDocument, nodeInfoDiscoveryDocument, nodeInfoDocument, parseWebFingerResource, webFingerDocument, isLegacyEditorDiscoveryPath, isAuthDiscoveryPath, SERVICE_DISCOVERY_PATHS, NO_VARY_SEARCH, aiTxt, apiCatalogDocument, browserConfigXml, contentSignal, feedAliasTarget, feedLinkHeader, hostMetaDocument, hostMetaXrd, offlinePageHtml, pagedPathRedirect, parseFeedPage, passkeyEndpointsDocument, publicDiscoveryLinkHeader, safeIconRedirect, serviceWorkerRegisterScript, serviceWorkerScript, speculationRules } from '../shared/seo.js';
-import { areAiCrawlersAllowed, isIndexingAllowed } from './services/content/search-visibility.js';
+import { areAiCrawlersAllowed, blockedAiCrawlers, isIndexingAllowed } from './services/content/search-visibility.js';
 import { EMBED_FRAME_SOURCES } from './services/content/embeds.js';
 import { fireHook } from './services/plugins/core-hooks.js';
 import { ensurePaymentPermission, startPaymentDelivery } from './services/payments/payment-service.js';
@@ -1041,7 +1041,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   app.get('/robots.txt', async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.set('X-Robots-Tag', 'noindex, follow');
-      sendPublicText(req, res, robotsTxt(getEnvConfig().SITE_URL, await isIndexingAllowed(), await areAiCrawlersAllowed()), { contentType: 'text/plain' });
+      sendPublicText(req, res, robotsTxt(getEnvConfig().SITE_URL, await isIndexingAllowed(), await areAiCrawlersAllowed(), await blockedAiCrawlers()), { contentType: 'text/plain' });
     } catch (err) {
       next(err);
     }

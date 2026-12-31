@@ -840,7 +840,11 @@ export function authRouter(): Router {
   /**
    * GET /api/v1/auth/app-passwords
    */
-  router.get('/app-passwords', requireAuth(), async (req: Request, res: Response) => {
+  // Credential lists need a signed-in browser, like /api-tokens: a scoped
+  // token must not enumerate the owner's credentials.
+  router.get('/app-passwords', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
+    const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
+    if (!params) return sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
     const state = typeof req.query.state === 'string' ? req.query.state : '';
     const withinRaw = typeof req.query.withinDays === 'string' ? req.query.withinDays : '';
     const withinDays = withinRaw === '' ? 30 : Number(withinRaw);
@@ -855,8 +859,7 @@ export function authRouter(): Router {
     }
     const { db } = getDatabase(getDbPath());
     const now = Date.now();
-    const items = (await listApplicationPasswords(db, req.userSession!.user.id))
-      .slice(0, 500) // newest 500
+    const filtered = (await listApplicationPasswords(db, req.userSession!.user.id))
       .map((item) => ({ ...item, state: item.expiresAt && !(Date.parse(item.expiresAt) > now) ? 'expired' : 'live' }))
       .filter((item) => {
         if (state === 'live') return item.state === 'live';
@@ -865,15 +868,17 @@ export function authRouter(): Router {
         if (state === 'expiring') return item.state === 'live' && item.expiresAt !== null && Date.parse(item.expiresAt) <= now + withinDays * 24 * 60 * 60 * 1000;
         return true;
       });
+    const { items, pagination } = paginate(filtered, params);
+    setPaginationLinks(req, res, pagination);
     res.status(200).json({
       success: true,
       data: items,
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination: { total: items.length, page: 1, limit: items.length, totalPages: 1 } },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination },
     });
   });
 
   /** One of your own application passwords (never the token itself). */
-  router.get('/app-passwords/:id', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/app-passwords/:id', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const { applicationPasswords } = schemaFor(db);
     const row = await execGet(
@@ -882,7 +887,7 @@ export function authRouter(): Router {
         .where(and(eq(applicationPasswords.id, String(req.params.id)), eq(applicationPasswords.userId, req.userSession!.user.id)))
     );
     if (!row) {
-      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Application password not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      res.status(404).json({ success: false, error: { code: 'APP_PASSWORD_NOT_FOUND', message: 'Application password not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
     }
     res.setHeader('Cache-Control', 'private, no-store');
@@ -1056,7 +1061,7 @@ export function authRouter(): Router {
   router.delete('/app-passwords/:id', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     if (!(await revokeApplicationPassword(db, req.userSession!.user.id, String(req.params.id)))) {
-      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Application password not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      res.status(404).json({ success: false, error: { code: 'APP_PASSWORD_NOT_FOUND', message: 'Application password not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
     }
     res.status(200).json({
@@ -1080,7 +1085,8 @@ export function authRouter(): Router {
     notifyCredentialChange(req.userSession!.user, 'app-password', rotated.name);
     res.status(200).json({ success: true, data: rotated, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   };
-  router.post('/app-passwords/:id/rotate', requireAuth(), signedInOnly, totpLimiter, rotateCredential);
+  // App-password rotate is registered above (it refuses expired ones);
+  // registering it again here would be dead code Express never reaches.
   router.post('/api-tokens/:id/rotate', requireAuth(), signedInOnly, totpLimiter, rotateCredential);
 
   /** Scoped Bearer API tokens (mayo_pat_…): scopes required, 90-day default expiry, max 365. */
@@ -1153,7 +1159,7 @@ export function authRouter(): Router {
         .where(and(eq(passkeys.id, String(req.params.id)), eq(passkeys.userId, req.userSession!.user.id)))
     );
     if (!row) {
-      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Passkey not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      res.status(404).json({ success: false, error: { code: 'PASSKEY_NOT_FOUND', message: 'Passkey not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
     }
     res.setHeader('Cache-Control', 'private, no-store');
@@ -1268,7 +1274,7 @@ export function authRouter(): Router {
   router.delete('/passkeys/:id', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     if (!(await deletePasskey(db, req.userSession!.user.id, String(req.params.id)))) {
-      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Passkey not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      res.status(404).json({ success: false, error: { code: 'PASSKEY_NOT_FOUND', message: 'Passkey not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
     }
     res.status(200).json({

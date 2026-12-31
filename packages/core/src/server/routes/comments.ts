@@ -238,7 +238,7 @@ export function commentsRouter(): Router {
     const cachePosts = new Set<string>();
     for (const id of ids) {
       const before = await execGet(db.select({ status: comments.status, postId: comments.postId }).from(comments).where(eq(comments.id, id)));
-      if (!before) { results.push({ id, ok: false, error: 'Not found.' }); continue; }
+      if (!before) { results.push({ id, ok: false, error: 'Comment not found.' }); continue; }
       if (action === 'delete') {
         await execRun(db.delete(comments).where(eq(comments.id, id)));
         fireHook('delete_comment', { commentId: id, postId: before.postId });
