@@ -69,6 +69,7 @@ const RESERVED_EXACT = new Set([
   '/login',
   '/register',
   '/account',
+  '/search',
   '/__preview',
   '/.well-known/tdmrep.json',
   '/.well-known/api-catalog',
@@ -141,7 +142,7 @@ const RESERVED_EXACT = new Set([
 /**
  * Archive feeds (`/category/<slug>/feed.xml`, date and search feeds), author
  * contact cards and migrated uploads are the app's too. The archives themselves
- * (`/2026`, `/search`, `/author/<username>`) stay ordinary public pages.
+ * (`/2026`, `/author/<username>`) stay ordinary public pages; `/search` itself is reserved above.
  */
 const RESERVED_FEED_RE =
   /^(?:\/(?:category|tag|author)\/[^/]+|\/\d{4}(?:\/\d{2}(?:\/\d{2})?)?|\/search|\/page|\/[^/]+(?:\/[^/]+)?\/comments|\/comments|\/[^/]+)\/feed\.(?:xml|atom|json)$|^\/author\/[^/]+\.vcf$|^\/wp-content\/uploads\/.+$/;
@@ -160,6 +161,8 @@ export function isReservedPath(path: string): boolean {
   // Paged sitemaps (/sitemap-2.xml) are core routes too, but /sitemap-guide is a normal page.
   if (/^\/sitemap-[^/]+\.xml(?:\.gz)?$/.test(p)) return true;
   if (/^\/sitemap-\d+\.txt$/.test(p)) return true;
+  // Markdown version of a post/page (`/<page>.md`, `/<type>/<slug>.md`), as app.ts serves it.
+  if (/^\/(?:[^/]+\/)?[^/]+\.md$/.test(p)) return true;
   // OAuth discovery documents may carry the resource path after the prefix.
   if (isAuthDiscoveryPath(p)) return true;
   // Discovery addresses stay reserved with a trailing slash, as Express serves them.

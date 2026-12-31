@@ -52,9 +52,12 @@ export interface DbCheckReport {
 }
 
 async function countOrphans(conn: DatabaseConnection, child: string, column: string, parent: string): Promise<number> {
+  // Table/column names come only from the fixed ORPHAN_RELATIONS list above.
   const query = `SELECT COUNT(*) AS n FROM ${child} c LEFT JOIN ${parent} p ON p.id = c.${column} WHERE c.${column} IS NOT NULL AND p.id IS NULL`;
   if (conn.sqlite) {
-    return (await execGet<{ n: number }>(conn.sqlite.prepare(query) as unknown as { get: () => { n: number } }))!.n;
+    // Through Drizzle + execGet, not a raw prepare: the adapter waits for a
+    // foreign open transaction instead of joining it (ratchet #80).
+    return (await execGet<{ n: number }>({ get: () => (conn.db as unknown as { get: (q: unknown) => { n: number } }).get(sql.raw(query)) }))!.n;
   }
   const result = (await (conn.db as unknown as { execute: (q: unknown) => Promise<unknown> }).execute(sql.raw(query))) as
     | Array<{ n: number | string }>
