@@ -47,7 +47,7 @@ describe('core r3 public seo privacy', () => {
       { id: 'u-sue', username: 'sue', email: 'sue@r3.test', passwordHash: 'x', displayName: 'Sue', roleId: admin!.roleId, status: 'suspended', createdAt: hoursAgo(100), updatedAt: hoursAgo(100) },
     ]));
     await execRun(db.insert(mediaAssets).values([
-      { id: 'm-hero', fileName: 'hero pic.webp', originalName: 'hero.png', mimeType: 'image/webp', fileSize: 10, uploadedBy: admin!.id, createdAt: hoursAgo(90), },
+      { id: 'm-hero', fileName: 'hero pic.webp', originalName: 'hero.png', mimeType: 'image/webp', fileSize: 10, variantsJson: '{}', uploadedBy: admin!.id, createdAt: hoursAgo(90), },
     ]));
     const row = (id: string, extra: Record<string, unknown> = {}) => ({
       id, postTypeSlug: 'post', title: `Title ${id}`, slug: id,

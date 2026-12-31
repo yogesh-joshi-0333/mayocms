@@ -141,7 +141,7 @@ describe('core r13 content/editor10: review edit/replies, menu meta/auto-add, WP
     const seed = async (name: string, mime: string, alt: string, createdAt: string) => {
       await execRun(db().insert(mediaAssets).values({
         id: randomUUID(), fileName: name, originalName: name, mimeType: mime,
-        fileSize: 10, altText: alt, uploadedBy: admin!.id, createdAt,
+        fileSize: 10, variantsJson: '{}', altText: alt, uploadedBy: admin!.id, createdAt,
       }));
     };
     await seed('cat-photo.webp', 'image/webp', 'A cat', '2026-01-01T00:00:00.000Z');

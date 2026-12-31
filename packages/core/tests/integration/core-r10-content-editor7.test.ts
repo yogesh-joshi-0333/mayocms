@@ -132,7 +132,7 @@ describe('core round 10: WP list filters, taxonomies/search/comments, review ema
     const seed = async (fileName: string, originalName: string, mimeType: string, altText: string, createdAt: string) => {
       const id = randomUUID();
       await execRun(db().insert(mediaAssets).values({
-        id, fileName, originalName, mimeType, fileSize: 10, altText, uploadedBy: adminId, createdAt,
+        id, fileName, originalName, mimeType, fileSize: 10, variantsJson: '{}', altText, uploadedBy: adminId, createdAt,
       }));
       return (await execGet(db().select().from(mediaAssets).where((await import('drizzle-orm')).eq(mediaAssets.id, id))))!;
     };
