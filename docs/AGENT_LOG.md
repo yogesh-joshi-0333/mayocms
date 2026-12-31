@@ -5038,3 +5038,5 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   it now reads the rows from `pragma()` instead, so no count grows. The
   WordPress API parent now runs the same reference check as the content API
   (unknown, cross-type, self or cycle parent is a 400, not stored).
+
+- 2026-12-31 morning: re-running checks for the parent-post database link (MySQL job was cancelled, not failed).
