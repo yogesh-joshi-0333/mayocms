@@ -1,7 +1,7 @@
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
-import { ArrowDown, ArrowUp, Loader2, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Loader2, Plus, Save, Trash2, LayoutTemplate } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 
 type WidgetType = 'text' | 'search' | 'recent-posts' | 'categories' | 'links';
@@ -21,7 +21,7 @@ const TYPE_LABELS: Record<WidgetType, string> = {
   categories: 'Categories',
   links: 'Links',
 };
-const field = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
+const field = 'mt-1 w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
 const iconBtn = 'p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-30';
 
 export function WidgetsView({ settings }: { settings: SiteBrandingSettings }) {
@@ -95,9 +95,14 @@ export function WidgetsView({ settings }: { settings: SiteBrandingSettings }) {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-400 max-w-2xl">
+        <div className="max-w-2xl">
+          <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
+            <LayoutTemplate className="w-6 h-6 text-blue-400" aria-hidden="true" /> Widgets
+          </h1>
+          <p className="text-sm text-slate-400 mt-1">
           Small blocks for the sidebar and footer. Text is shown as plain text (no HTML), so widgets cannot break the site design.
-        </p>
+          </p>
+        </div>
         <button type="button" onClick={() => void save()} disabled={saving} style={brandStyle(settings.adminColor)} className="inline-flex items-center gap-2 px-4 py-2 rounded text-white text-sm disabled:opacity-50">
           <Save className="w-4 h-4" aria-hidden="true" /> {saving ? 'Saving…' : 'Save widgets'}
         </button>

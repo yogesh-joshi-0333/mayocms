@@ -15,6 +15,7 @@ import {
   getPost,
   search,
   getComments,
+  renderWidgets,
   renderContent,
 } from '../../src/server/theme-api.js';
 
@@ -147,5 +148,19 @@ describe('mayocms/theme data API', () => {
     );
     expect((await search('Launch')).map((p) => p.slug)).toContain('launch-day');
     expect(await getComments(postId)).toEqual([]);
+  });
+
+  it('the Recent posts widget lists posts, not pages or other content types', async () => {
+    expect((await send('PUT', '/api/v1/widgets', { areas: { sidebar: [{ type: 'recent-posts', title: 'Recent posts', count: 5 }], footer: [] } })).status).toBe(200);
+    const html = await renderWidgets('sidebar');
+    expect(html).toContain('Launch Day');
+    expect(html).not.toContain('About Us');
+    expect(html).not.toContain('Ceramic Mug');
+  });
+
+  it('tells a theme when comments are closed on one post', async () => {
+    expect((await getPost('post', 'launch-day'))?.commentsOpen).toBe(true);
+    expect((await send('PATCH', `/api/v1/content/post/${postId}`, { commentsOpen: false })).status).toBe(200);
+    expect((await getPost('post', 'launch-day'))?.commentsOpen).toBe(false);
   });
 });

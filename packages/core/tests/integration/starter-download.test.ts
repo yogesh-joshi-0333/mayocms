@@ -112,6 +112,7 @@ describe('feedback #1: download starter theme / plugin from the admin', () => {
     const names = new AdmZip(Buffer.from(zipBuf)).getEntries().map((e) => e.entryName).sort();
     expect(names).toEqual([
       'astro-starter/README.md',
+      'astro-starter/components/Comments.astro',
       'astro-starter/components/PostCard.astro',
       'astro-starter/layouts/Base.astro',
       'astro-starter/public/style.css',
@@ -131,5 +132,9 @@ describe('feedback #1: download starter theme / plugin from the admin', () => {
 
     const postHtml = await (await fetch(`${baseUrl}/post/hello-world`)).text();
     expect(postHtml).toContain('Hello World');
+    // What a site owner expects from a copy of the default theme: search, comments, and no pages among the posts.
+    expect(homeHtml).toContain('action="/search"');
+    expect(postHtml).toContain('data-comment-form');
+    expect(homeHtml).not.toMatch(/<article class="post-card"[^>]*>\s*<h2><a href="\/about"/);
   }, 180_000);
 });

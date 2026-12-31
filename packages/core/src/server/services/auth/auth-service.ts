@@ -74,6 +74,17 @@ export class AuthError extends Error {
   }
 }
 
+/** Said only after the right password, so it tells a stranger nothing about who has an account. */
+export function accountNotActiveError(status: string | undefined): AuthError {
+  return new AuthError(
+    'AUTH_ACCOUNT_DISABLED',
+    status === 'pending'
+      ? 'Your account is not confirmed yet. Open the link in the email we sent you, or ask the site owner to approve your account.'
+      : 'Your account is switched off. Ask the site owner to switch it on again.',
+    403
+  );
+}
+
 export function hashSessionToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
@@ -126,11 +137,7 @@ export async function verifyCredentials(
   }
 
   if (user.status !== 'active') {
-    throw new AuthError(
-      'AUTH_ACCOUNT_DISABLED',
-      'Your account is currently suspended or pending activation.',
-      403
-    );
+    throw accountNotActiveError(user.status);
   }
 
   return user;

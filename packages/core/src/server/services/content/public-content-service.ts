@@ -24,6 +24,7 @@ import { stripAllTags } from './html-sanitizer.js';
 import { parseEmbedsClickToLoad, resolveEmbedsClickToLoad } from './embeds.js';
 import { sanitizeHref } from './tiptap-html.js';
 import { DEFAULT_DATE_FORMAT, isValidTimeZone } from '../../../shared/site-date.js';
+import { getCommentsOpen } from './content-lifecycle.js';
 
 /**
  * A published post dated in the future is not public yet: listings, archives, search and
@@ -124,6 +125,8 @@ export interface PublicPostDTO {
   visibility?: 'public' | 'members' | 'password';
   /** Resolved embed behaviour for this post/page (global setting + per-post override). Default true. */
   embedsClickToLoad?: boolean;
+  /** Whether visitors may comment (site setting and the post's own switch); single-post lookups only. */
+  commentsOpen?: boolean;
   /** Set by theme routing: true when a members-only body/fields were stripped for this viewer. */
   locked?: boolean;
   featuredImageUrl?: string | null;
@@ -949,6 +952,7 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
     ogImage: row.ogImage ?? null,
     visibility: toVisibility(row.visibility),
     embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, row.embedsClickToLoad ?? null),
+    commentsOpen: (await getPublicSiteSettings()).commentsEnabled && (await getCommentsOpen(db, row.id)),
     ...featuredImageOf(row),
     customFields: (await customFieldsFor([row])).get(row.id) ?? {},
   };

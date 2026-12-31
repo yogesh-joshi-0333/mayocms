@@ -1638,8 +1638,10 @@ export async function createApp(config: AppConfig): Promise<Express> {
           // Public cache headers for the first render too (task 121); a downstream
           // private/no-store header still overwrites this. The ETag itself is only
           // known once rendered, so it is sent on cache hits (revalidation -> 304).
+          // No stale-while-revalidate: browsers obey it too, and showed visitors the old
+          // page (after a theme switch without its styles) for a minute after a change.
           const existingCc = String(res.getHeader('cache-control') ?? '');
-          if (!existingCc) res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=60');
+          if (!existingCc) res.setHeader('Cache-Control', `public, s-maxage=${sMaxAge}`);
           next();
         };
         const firstRender = publicRouteCache.startRender(cacheKey);

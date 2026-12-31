@@ -128,6 +128,8 @@ export interface ThemePost {
    * it already contains the title, meta and content the design shows, so skip the theme's own title/meta.
    */
   designLayout?: boolean;
+  /** Whether visitors may comment (site setting and this post's own switch); only single-post lookups know it. */
+  commentsOpen?: boolean;
 }
 
 export type ThemeComment = PublicCommentDTO;
@@ -225,6 +227,7 @@ async function toThemePost(source: PublicPostDTO, isMember: boolean, withLayout 
     featuredImageUrl: dto.featuredImageUrl ?? dto.ogImage ?? null,
     blocks: locked ? [] : (dto.contentBlocks as TipTapNode[]),
     locked,
+    ...(dto.commentsOpen === undefined ? {} : { commentsOpen: dto.commentsOpen }),
   };
   mayoBuiltPosts.add(post);
   return post;
@@ -269,7 +272,7 @@ export async function renderWidgets(area: WidgetArea = 'sidebar'): Promise<strin
   const needsPosts = widgets.some((w) => w.type === 'recent-posts');
   const needsCategories = widgets.some((w) => w.type === 'categories');
   const [posts, terms] = await Promise.all([
-    needsPosts ? getPosts({ limit: 20 }) : Promise.resolve([]),
+    needsPosts ? getPosts({ type: 'post', limit: 20 }) : Promise.resolve([]),
     needsCategories ? getTerms('category') : Promise.resolve([]),
   ]);
   return renderWidgetsHtml(widgets, {

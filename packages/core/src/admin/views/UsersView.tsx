@@ -290,7 +290,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               options: [
                 { value: 'active', label: 'Active (can sign in)' },
                 { value: 'suspended', label: 'Switched off (cannot sign in)' },
-                ...(u.status === 'pending' ? [{ value: 'pending', label: 'Waiting for the invitation to be accepted' }] : []),
+                ...(u.status === 'pending' ? [{ value: 'pending', label: u.selfSignUp ? 'Waiting for the email to be confirmed' : 'Waiting for the invitation to be accepted' }] : []),
               ],
             }]),
         ...(isSelf
@@ -464,6 +464,23 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     }
   };
 
+  const handleApprove = async (u: ManagedUser) => {
+    const sure = await confirmDialog({
+      title: `Approve ${u.displayName || u.username}?`,
+      message: `They can sign in straight away. ${u.email} has not been confirmed, so approve only people you know.`,
+      confirmText: 'Approve',
+    });
+    if (!sure) return;
+    try {
+      const res = await fetch(`/api/v1/users/${u.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'active' }) });
+      const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      if (!res.ok) throw new Error(json.error?.message ?? 'Could not approve this account.');
+      setError(null);
+      setNotice(`${u.displayName || u.username} can sign in now.`);
+      await loadData();
+    } catch (err) { setError(plainErrorMessage(err, 'Could not approve this account.')); }
+  };
+
   const handleSignInHelp = async (u: ManagedUser, kind: 'cancel-invite' | 'send-password-reset') => {
     const sure = await confirmDialog({
       title: kind === 'cancel-invite' ? `Cancel the invitation for ${u.email}?` : `Email a password-reset link to ${u.email}?`,
@@ -614,8 +631,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           </button>
         </div>
       )}
-      {users.some((u) => u.status === 'pending') && (
-        <BusyButton type="button" onClick={() => handleResendInvites(users.filter((u) => u.status === 'pending'))} className="px-3 py-2 rounded bg-slate-800 text-slate-100 text-sm">
+      {users.some((u) => u.status === 'pending' && !u.selfSignUp) && (
+        <BusyButton type="button" onClick={() => handleResendInvites(users.filter((u) => u.status === 'pending' && !u.selfSignUp))} className="px-3 py-2 rounded bg-slate-800 text-slate-100 text-sm">
           Send pending invitations again
         </BusyButton>
       )}
@@ -685,7 +702,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                   </td>
                   <td className="px-5 py-3.5 min-w-60">
                     <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${u.status === 'active' ? 'bg-emerald-500/10 text-emerald-400' : u.status === 'pending' ? 'bg-amber-500/10 text-amber-400' : 'bg-red-500/10 text-red-400'}`}>
-                      {u.status === 'active' ? 'Active' : u.status === 'pending' ? 'Invitation waiting' : 'Switched off'}
+                      {u.status === 'active' ? 'Active' : u.status === 'pending' ? (u.selfSignUp ? 'Email not confirmed' : 'Invitation waiting') : 'Switched off'}
                     </span>
                     {u.status === 'pending' && (
                       <span className="block text-xs text-slate-400 mt-1">{u.pendingLinkExpiresAt ? `Link works until ${adminDate(u.pendingLinkExpiresAt)}` : 'No working link'}</span>
@@ -695,7 +712,10 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                     </p>
                   </td>
                   <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                    {u.status === 'pending' && (
+                    {u.status === 'pending' && u.selfSignUp && (
+                      <BusyButton type="button" onClick={() => handleApprove(u)} aria-label={`Approve ${u.username}`} className="px-2 py-1 rounded text-xs text-slate-300 hover:bg-slate-700/40">Approve</BusyButton>
+                    )}
+                    {u.status === 'pending' && !u.selfSignUp && (
                       <BusyButton
                         type="button"
                         onClick={() => handleResendInvite(u)}
@@ -729,7 +749,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                         <ShieldAlert className="w-4 h-4" />
                       </BusyButton>
                     )}
-                    {u.status === 'pending' && (
+                    {u.status === 'pending' && !u.selfSignUp && (
                       <BusyButton type="button" onClick={() => handleSignInHelp(u, 'cancel-invite')} className="px-2 py-1 rounded text-xs text-slate-300 hover:bg-slate-700/40">Cancel invitation</BusyButton>
                     )}
                     {u.status === 'active' && u.id !== currentUser.id && (

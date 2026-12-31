@@ -2479,12 +2479,14 @@ export function usersRouter(): Router {
     const totpOn = new Set(totpRows.filter((r) => r.enabled).map((r) => r.userId));
     const pendingIds = items.filter((u) => u.status === 'pending').map((u) => u.id);
     const linkExpiry = new Map<string, string>();
+    const signUps = new Set<string>();
     if (pendingIds.length > 0) {
       const { passwordResetTokens } = schemaFor(db);
-      const links = await execAll(db.select({ userId: passwordResetTokens.userId, expiresAt: passwordResetTokens.expiresAt }).from(passwordResetTokens).where(and(inArray(passwordResetTokens.userId, pendingIds), isNull(passwordResetTokens.usedAt))));
+      const links = await execAll(db.select({ userId: passwordResetTokens.userId, expiresAt: passwordResetTokens.expiresAt, purpose: passwordResetTokens.purpose }).from(passwordResetTokens).where(and(inArray(passwordResetTokens.userId, pendingIds), isNull(passwordResetTokens.usedAt))));
+      for (const l of links) if (l.purpose === 'email_verification') signUps.add(l.userId);
       for (const l of links) if (!linkExpiry.has(l.userId) || l.expiresAt > linkExpiry.get(l.userId)!) linkExpiry.set(l.userId, l.expiresAt);
     }
-    const enriched = items.map((i) => ({ ...i, pendingLinkExpiresAt: i.status === 'pending' ? (linkExpiry.get(i.id) ?? null) : null, twoFactorEnabled: totpOn.has(i.id), passkeyCount: passkeyCounts.get(i.id) ?? 0, appPasswordCount: appCounts.get(i.id) ?? 0, sessionCount: sessionCounts.get(i.id) ?? 0 }));
+    const enriched = items.map((i) => ({ ...i, pendingLinkExpiresAt: i.status === 'pending' ? (linkExpiry.get(i.id) ?? null) : null, selfSignUp: signUps.has(i.id), twoFactorEnabled: totpOn.has(i.id), passkeyCount: passkeyCounts.get(i.id) ?? 0, appPasswordCount: appCounts.get(i.id) ?? 0, sessionCount: sessionCounts.get(i.id) ?? 0 }));
     res.status(200).json({
       success: true,
       data: { items: enriched, total: Number(totalRow?.total ?? 0), page, perPage },

@@ -76,6 +76,8 @@ export interface ManagedUser {
   status: 'active' | 'suspended' | 'pending';
   createdAt: string;
   pendingLinkExpiresAt?: string | null;
+  /** Waiting account that the person made on the public sign-up page (not an invitation). */
+  selfSignUp?: boolean;
   twoFactorEnabled?: boolean;
   passkeyCount?: number;
   appPasswordCount?: number;

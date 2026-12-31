@@ -59,6 +59,8 @@ describe('public page cache ETag (121/122)', () => {
     expect(first.status).toBe(200);
     expect(first.headers.get('cache-control')).toContain('public');
     expect(first.headers.get('cache-control')).toContain('s-maxage=600');
+    // A browser obeys stale-while-revalidate too and would show the page from before a change.
+    expect(first.headers.get('cache-control')).not.toContain('stale-while-revalidate');
     await first.text();
 
     // Second visit is a cache hit and carries the ETag.

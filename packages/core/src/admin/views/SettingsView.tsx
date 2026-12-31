@@ -37,6 +37,7 @@ const SERVER_TABS: ReadonlyArray<readonly [ServerTab, string]> = [
 
 export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false, initialTab = 'general' }: SettingsViewProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [emailReady, setEmailReady] = useState<boolean | null>(null);
   const [form, setForm] = useState<SiteBrandingSettings>({
     postsPerPage: 10,
     blogPublic: true,
@@ -91,6 +92,14 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
       })
       .catch(() => undefined);
   }, [isSuperAdmin]);
+  // Sign-up without a mail setup leaves people waiting for a link that never comes: say so next to the switch.
+  useEffect(() => {
+    if (!form.registrationOpen || emailReady !== null) return;
+    void fetch('/api/v1/tools/dashboard-stats')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { data?: { emailConfigured?: boolean } } | null) => setEmailReady(json?.data?.emailConfigured ?? true))
+      .catch(() => setEmailReady(true));
+  }, [form.registrationOpen, emailReady]);
   // Leaving with edits that were not saved asks first (U40).
   const guard = useUnsavedGuard(JSON.stringify(form), true);
 
@@ -416,6 +425,11 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
                   />
                   Allow anyone to register as a Subscriber (public /register page)
                 </label>
+                {form.registrationOpen && emailReady === false && (
+                  <p role="note" className="text-xs text-amber-400">
+                    This site cannot send email yet, so new members get no link to confirm their address. Set up email (Settings, Email), or approve each person under Users.
+                  </p>
+                )}
               </div>
             </div>
           </>

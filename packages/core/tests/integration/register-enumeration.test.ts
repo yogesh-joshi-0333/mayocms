@@ -115,4 +115,31 @@ describe('registration does not reveal which emails or usernames exist', () => {
     expect((await send('POST', '/api/v1/auth/login', { email: 'carol2', password: 'RealOwnerPass123!' }, false)).status).toBe(200);
     expect((await send('POST', '/api/v1/auth/login', { email: 'carol', password: 'SquatterPass123!' }, false)).status).not.toBe(200);
   });
+
+  it('without email set up it says the owner has to approve, and the owner can', async () => {
+    setMailTransport(null);
+    const smtp = process.env.SMTP_HOST;
+    delete process.env.SMTP_HOST;
+    try {
+      const fresh = await register('erin', 'erin@example.com');
+      expect(fresh).toMatchObject({ status: 201, body: { message: expect.stringContaining('approve') } });
+      expect(await register('erin2', 'admin@example.com')).toEqual(fresh);
+
+      const signIn = () => send('POST', '/api/v1/auth/login', { email: 'erin@example.com', password: 'MemberPass123!' }, false);
+      const waiting = await signIn();
+      expect(waiting.status).toBe(403);
+      expect(((await waiting.json()) as { error: { message: string } }).error.message).toContain('not confirmed yet');
+
+      const list = (await (await send('GET', '/api/v1/users?search=erin')).json()) as { data: { items: { id: string; selfSignUp: boolean }[] } };
+      expect(list.data.items).toEqual([expect.objectContaining({ selfSignUp: true })]);
+      const id = list.data.items[0]!.id;
+      expect((await send('PATCH', `/api/v1/users/${id}`, { status: 'active' })).status).toBe(200);
+      expect((await signIn()).status).toBe(200);
+
+      expect((await send('PATCH', `/api/v1/users/${id}`, { status: 'suspended' })).status).toBe(200);
+      expect(((await (await signIn()).json()) as { error: { message: string } }).error.message).toContain('switched off');
+    } finally {
+      if (smtp !== undefined) process.env.SMTP_HOST = smtp;
+    }
+  });
 });

@@ -177,7 +177,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
       title: `Duplicate "${theme.name}"`,
       message:
         theme.slug === 'default'
-          ? 'Creates an editable theme based on Mayo Default. Edit it, build it, then activate it.'
+          ? 'Mayo Default itself cannot be edited, so this makes a simple starter theme with your menus, posts, comments, search and widgets. Its look is plainer than Mayo Default: change it to your taste, then activate it.'
           : 'Creates an editable copy with its own name. The original is not changed.',
       label: 'Name of the new theme',
       defaultValue: `${theme.name} copy`,

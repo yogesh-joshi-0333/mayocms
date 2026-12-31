@@ -253,7 +253,7 @@ export function CommentsView() {
               setBulkResult(null);
             }}
             aria-pressed={filter === tab}
-            className={`px-3.5 py-1.5 rounded text-xs font-semibold transition ${
+            className={`px-3.5 py-1.5 rounded text-xs font-semibold capitalize transition ${
               filter === tab
                 ? 'bg-slate-800 text-slate-100 border border-slate-300'
                 : 'bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800'

@@ -49,20 +49,7 @@ import { z } from 'zod';
 import { getDatabase, schemaFor } from '../db/client.js';
 import { refuseUntilMfa, requireAuth } from '../middleware/auth.js';
 import { mustEnrolMfa } from '../services/auth/mfa-policy.js';
-import {
-  AuthError,
-  getSessionCookieName,
-  getSessionTtlMs,
-  hashSessionToken,
-  createUserSession,
-  listUserSessions,
-  truncateIp,
-  revokeUserSession,
-  revokeOtherSessions,
-  verifyCredentials,
-  resolveSession,
-  revokeSession,
-} from '../services/auth/auth-service.js';
+import { AuthError, getSessionCookieName, getSessionTtlMs, hashSessionToken, createUserSession, listUserSessions, truncateIp, revokeUserSession, revokeOtherSessions, verifyCredentials, resolveSession, revokeSession, accountNotActiveError } from '../services/auth/auth-service.js';
 import {
   countLiveApplicationPasswords,
   createApplicationPassword,
@@ -414,7 +401,7 @@ export function authRouter(): Router {
       const userId = await redeemLoginTicket(db, parsed.data.mfaTicket, parsed.data.code, Date.now(), onWrongCode);
       const user = await execGet(db.select().from(users).where(eq(users.id, userId)));
       if (!user || user.status !== 'active') {
-        throw new AuthError('AUTH_ACCOUNT_DISABLED', 'Your account is currently suspended or pending activation.', 403);
+        throw accountNotActiveError(user?.status);
       }
       // Fully signed in (password + code): now reset the login and code-ticket counters.
       const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
@@ -1399,11 +1386,15 @@ export function authRouter(): Router {
       const regSetting = await execGet(
         db.select().from(siteSettings).where(eq(siteSettings.key, 'registration_open'))
       );
+      // The same words for every sign-up. Without a mail setup no link can arrive, and saying so beats a silent wait.
+      const signUpMessage = isEmailConfigured()
+        ? 'Check your email to verify your account.'
+        : 'Thank you. The site owner has to approve your account before you can sign in.';
       // Honeypot check: bots filling _hp get a silent 200 without creating a user.
       if (typeof req.body?._hp === 'string' && req.body._hp.trim().length > 0) {
         res.status(200).json({
           success: true,
-          data: { message: 'Check your email to verify your account.' },
+          data: { message: signUpMessage },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
@@ -1441,7 +1432,7 @@ export function authRouter(): Router {
       const accepted = () =>
         res.status(201).json({
           success: true,
-          data: { message: 'Check your email to verify your account.' },
+          data: { message: signUpMessage },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       const normalizedEmail = parsed.data.email.toLowerCase();
