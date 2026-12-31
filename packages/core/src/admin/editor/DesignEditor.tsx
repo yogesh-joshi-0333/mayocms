@@ -164,9 +164,15 @@ export const PART_STARTERS: Record<string, string> = {
 /** Default layout for a new single-post / page template. */
 export const TEMPLATE_STARTER = `<section class="m-section"><div data-mayo-widget="post-categories" class="m-meta"></div><h1 data-mayo-widget="post-title"></h1><p class="m-meta">By <span data-mayo-widget="post-author"></span> · <span data-mayo-widget="post-date"></span></p><img data-mayo-widget="post-featured-image" class="m-rounded" alt=""><div data-mayo-widget="post-content"></div></section>`;
 
+/** `post-featured-image` → "Featured image", as the element list names it. */
+const WIDGET_LABELS = new Map(BLOCKS.flatMap((b) => {
+  const widgets = typeof b.content === 'string' ? [...b.content.matchAll(/data-mayo-widget="([a-z-]+)"/g)] : [];
+  return widgets.length === 1 ? [[widgets[0]![1]!, b.label] as const] : [];
+}));
+
 const CANVAS_CSS = `
 [data-mayo-widget]{outline:1px dashed rgba(139,92,246,.6);outline-offset:2px;min-height:18px}
-[data-mayo-widget]:empty::before{content:attr(data-mayo-widget);color:#8b5cf6;font:500 12px system-ui;opacity:.8}
+[data-mayo-widget]:empty::before{content:attr(data-mayo-label);color:#8b5cf6;font:500 12px system-ui;opacity:.8}
 img[data-mayo-widget]:not([src]),img[data-mayo-widget][src=""]{display:block;min-height:160px;background:#f5f3ff}
 `;
 
@@ -239,6 +245,7 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
             view: {
               onRender({ el }: { el: HTMLElement }) {
                 const name = el.getAttribute('data-mayo-widget') ?? '';
+                el.setAttribute('data-mayo-label', WIDGET_LABELS.get(name) ?? name);
                 if (name === 'shortcode') {
                   const code = (el.getAttribute('data-mayo-shortcode') ?? '').trim();
                   el.innerHTML = code
@@ -280,6 +287,8 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
           cssIcons: '', // no Font Awesome from a CDN (CSP); own icons in grapes-icons.css
           plugins: [widgetPlugin],
           assetManager: { assets, upload: false },
+          // A click adds the element too: dragging is hard on a touch pad and impossible on a phone.
+          blockManager: { appendOnClick: true },
           deviceManager: {
             devices: [
               { id: 'desktop', name: 'Desktop', width: '' },
@@ -341,7 +350,7 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-slate-800">
         <div className="min-w-0">
           <h2 className="text-sm font-bold text-slate-100 truncate">{title}</h2>
-          <p className="text-[11px] text-slate-400">Drag elements from the right panel. Click anything to edit text and style. Purple outlines are live content.</p>
+          <p className="text-[11px] text-slate-400">Click or drag an element from the right panel to add it. Click anything on the page to edit text and style. Purple outlines are live content.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {toolbar}

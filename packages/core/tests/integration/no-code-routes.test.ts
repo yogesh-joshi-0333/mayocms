@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import AdmZip from 'adm-zip';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -149,7 +150,11 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
     // 3. Anonymous: names and links, no price, escaped values, sanitised richtext.
     const anonList = await get('/shop');
     expect(anonList.status).toBe(200);
-    expect(anonList.text).toContain('<h1>Our products</h1>');
+    // Drawn inside the active theme (its header and footer), with the title printed once.
+    expect(anonList.text.match(/<h1[^>]*>Our products<\/h1>/g)).toHaveLength(1);
+    expect(anonList.text).toContain('class="ap-header"');
+    expect(anonList.text).toContain('class="ap-footer"');
+    expect(anonList.text).not.toMatch(/mayo-route-[0-9a-f]|page_id=route-page/);
     expect(anonList.text).toContain('href="/products/blue-mug"');
     expect(anonList.text).toContain('Blue &lt;script&gt;alert(1)&lt;/script&gt; Mug');
     expect(anonList.text).not.toContain('<script>alert');
@@ -225,7 +230,7 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
     expect(pageRoute.status, JSON.stringify(pageRoute.json)).toBe(201);
     const about = await get('/about-us');
     expect(about.status).toBe(200);
-    expect(about.text).toContain('<h1>');
+    expect(about.text).toMatch(/<h1[^>]*>About/);
     // Page visibility depends on the viewer, so the TTL never makes it public.
     expect(about.headers.get('cache-control')).toBe('private, no-store');
 
@@ -269,6 +274,13 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
     const club = await get('/club/shop');
     expect(club.status).toBe(302);
     expect(club.headers.get('location')).toBe('/login?next=%2Fclub%2Fshop');
+    // No route shows one shelf: its name is plain text, an empty link would lead back to the list itself.
+    expect((await send('POST', '/api/v1/schema/models', { slug: 'shelf', label: 'Shelf', fields: [{ name: 'name', label: 'Name', type: 'text' }] })).status).toBe(201);
+    expect((await send('POST', '/api/v1/models/shelf', { name: 'Top shelf' })).status).toBe(201);
+    expect((await route({ method: 'GET', path: '/shelves', action: 'list', model: 'shelf' })).status).toBe(201);
+    const shelves = await get('/shelves');
+    expect(shelves.text).toContain('<h2>Top shelf</h2>');
+    expect(shelves.text).not.toContain('href=""');
     expect((await route({ method: 'GET', path: '/x/shop', action: 'list', model: 'product', rules: { roles: ['no-such-role'] } })).status).toBe(400);
   });
 
@@ -298,7 +310,10 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
     // with details, task 140) and the route's field allowlist (price: 400).
     const bad = await post('name=Lamp&slug=Not%20A%20Slug', { Origin: baseUrl });
     expect(bad.status).toBe(422);
-    expect(await bad.text()).toContain('role="alert"');
+    const badHtml = await bad.text();
+    expect(badHtml).toContain('role="alert"');
+    expect(badHtml).toContain('class="ap-header"');
+    expect(badHtml).toContain('value="Lamp"');
     expect((await post('name=Lamp&slug=lamp&price=0.01', { Origin: baseUrl })).status).toBe(400);
     const ok = await post('name=Lamp&slug=lamp', { Origin: baseUrl });
     expect(ok.status).toBe(303);
@@ -472,5 +487,27 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
     expect(signedIn.status).toBe(201);
     expect((await get('/join', member)).headers.get('location')).toBe('/shop');
     expect((await get('/join')).headers.get('location')).toBe('/register');
+  });
+
+  it('draws the page inside an uploaded HTML theme too', async () => {
+    const zip = new AdmZip();
+    zip.addFile('plain/theme.json', Buffer.from(JSON.stringify({ slug: 'plain', name: 'Plain', version: '1.0.0', type: 'template' })));
+    zip.addFile('plain/index.html', Buffer.from('<!doctype html><html><body><nav>{{navigation}}</nav><main>{{content}}</main><footer>Plain theme</footer></body></html>'));
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(zip.toBuffer())], { type: 'application/zip' }), 'plain.zip');
+    expect((await fetch(`${baseUrl}/api/v1/themes/upload`, { method: 'POST', headers: { Cookie: admin, Origin: baseUrl }, body: form })).status).toBe(201);
+    expect((await send('POST', '/api/v1/themes/plain/activate', {})).status).toBe(200);
+    try {
+      const shop = await get('/shop');
+      expect(shop.status).toBe(200);
+      expect(shop.text).toContain('<footer>Plain theme</footer>');
+      expect(shop.text).toContain('Red Cup');
+      expect(shop.text).not.toMatch(/mayo-route-[0-9a-f]/);
+      const locked = await get('/members/shop');
+      expect(locked.status).toBe(401);
+      expect(locked.text).toContain('<footer>Plain theme</footer>');
+    } finally {
+      await send('POST', '/api/v1/themes/default/activate', {});
+    }
   });
 });

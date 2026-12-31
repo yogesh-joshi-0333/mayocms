@@ -55,6 +55,16 @@ function errorText(error?: { message: string; details?: unknown }): string {
   return [error?.message ?? 'Request failed.', ...details.map((d) => `${d.path}: ${d.message}`)].join(' ');
 }
 
+/** "Paint colour" → "paint_colour": the short name models and their fields need. */
+export function toIdentifier(label: string): string {
+  const name = label.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^[_0-9]+|_+$/g, '');
+  return name.slice(0, 40).replace(/_+$/, '');
+}
+/** A new short name follows its label until someone types their own. */
+export function followLabel(current: string, oldLabel: string, newLabel: string): string {
+  return current === '' || current === toIdentifier(oldLabel) ? toIdentifier(newLabel) : current;
+}
+
 /** Rarely needed limits of a field. Open at first only when one is set; clearing it does not close the group. */
 function AdvancedOptions({ startOpen, children }: { startOpen: boolean; children: ReactNode }) {
   const [open] = useState(startOpen);
@@ -190,7 +200,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-sm font-semibold text-white"
           style={brandStyle(settings.adminColor)}
         >
-          <Plus className="w-4 h-4" aria-hidden="true" /> New Model
+          <Plus className="w-4 h-4" aria-hidden="true" /> New model
         </button>
       </div>
 
@@ -251,7 +261,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
         <form onSubmit={(e) => void save(e)} className="rounded-3xl glass p-6 space-y-4" aria-labelledby="model-form-title">
           <div className="flex items-center justify-between">
             <h2 id="model-form-title" className="text-base font-bold text-slate-100">
-              {draft.originalSlug ? `Edit ${draft.originalSlug}` : 'New Model'}
+              {draft.originalSlug ? `Edit ${draft.originalSlug}` : 'New model'}
             </h2>
             <button type="button" onClick={() => setDraft(null)} aria-label="Close model form" className="text-slate-400 hover:text-slate-100">
               <X className="w-5 h-5" aria-hidden="true" />
@@ -259,12 +269,19 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label htmlFor="model-slug" className="block text-sm font-medium text-slate-200 mb-1">Short name (slug)</label>
-              <input id="model-slug" required value={draft.slug} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} placeholder="product" className={`${inputCls} font-mono`} />
+              <label htmlFor="model-label" className="block text-sm font-medium text-slate-200 mb-1">Label</label>
+              <input
+                id="model-label"
+                required
+                value={draft.label}
+                onChange={(e) => setDraft({ ...draft, label: e.target.value, slug: draft.originalSlug ? draft.slug : followLabel(draft.slug, draft.label, e.target.value) })}
+                placeholder="Product"
+                className={inputCls}
+              />
             </div>
             <div>
-              <label htmlFor="model-label" className="block text-sm font-medium text-slate-200 mb-1">Label</label>
-              <input id="model-label" required value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} placeholder="Product" className={inputCls} />
+              <label htmlFor="model-slug" className="block text-sm font-medium text-slate-200 mb-1">Short name (slug)</label>
+              <input id="model-slug" required value={draft.slug} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} placeholder="product" className={`${inputCls} font-mono`} />
             </div>
             <label className="flex items-center gap-2 text-sm text-slate-200 sm:mt-7">
               <input type="checkbox" checked={draft.publicRead} onChange={(e) => setDraft({ ...draft, publicRead: e.target.checked })} />
@@ -287,12 +304,18 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
               return (
                 <div key={f.id ?? i} className="rounded-2xl border border-slate-800 p-3 grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
                   <div>
-                    <label htmlFor={`${id}-name`} className="block text-xs text-slate-300 mb-1">Name</label>
-                    <input id={`${id}-name`} required value={f.name} onChange={(e) => setField(i, { name: e.target.value })} className={`${inputCls} font-mono`} />
+                    <label htmlFor={`${id}-label`} className="block text-xs text-slate-300 mb-1">Label</label>
+                    <input
+                      id={`${id}-label`}
+                      required
+                      value={f.label}
+                      onChange={(e) => setField(i, { label: e.target.value, ...(f.id ? {} : { name: followLabel(f.name, f.label, e.target.value) }) })}
+                      className={inputCls}
+                    />
                   </div>
                   <div>
-                    <label htmlFor={`${id}-label`} className="block text-xs text-slate-300 mb-1">Label</label>
-                    <input id={`${id}-label`} required value={f.label} onChange={(e) => setField(i, { label: e.target.value })} className={inputCls} />
+                    <label htmlFor={`${id}-name`} className="block text-xs text-slate-300 mb-1">Short name</label>
+                    <input id={`${id}-name`} required value={f.name} onChange={(e) => setField(i, { name: e.target.value })} className={`${inputCls} font-mono`} />
                   </div>
                   <div>
                     <label htmlFor={`${id}-type`} className="block text-xs text-slate-300 mb-1">Type</label>

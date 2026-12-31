@@ -287,6 +287,8 @@ A route is a **path** (`/shop`, `/products/:slug`, `/feeds/featured`; lowercase 
 
 **Data access.** A route publishes data on purpose, so it does not need the model's public read. To stop a `settings:manage` user from publishing data they cannot see or change, saving a model route needs `model:<slug>:read` (`create`, `update` or `delete` for those actions). `update` and `delete` routes must also have a signed-in or role rule.
 
+**Look.** HTML answers (lists, records, pages, forms, plugin actions, and the sign-in and no-access notes) are drawn inside the active theme's page template, with the site's header, menus and footer. The theme prints the title, so a first `<h1>` with the same text is left out of the view. When the theme cannot answer, Mayo sends a plain page.
+
 **Views.** Without a view, a template is generated from the model's fields (the editor shows it; copy it to `views/<name>.html` to customise). With a view, it is rendered with the same `{{token}}` renderer as developer views (§2), with these limits: `{{field}}` is escaped; `{{{field}}}` prints raw **only for rich-text fields** (sanitised again on output), anything else is escaped. For `list`, the view is the template of **one record** (with `{{_url}}`, the link to the model's `show` route if there is one); Mayo wraps the items with the title and pagination. For `create`, the view gets `{{{form}}}`.
 
 **Rules.**

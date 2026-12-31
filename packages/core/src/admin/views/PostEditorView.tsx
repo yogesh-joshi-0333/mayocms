@@ -798,7 +798,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                 onChange={(e) => setCommentsOpen(e.target.checked)}
                 className="rounded border-slate-700 bg-slate-950"
               />
-              <span>Allow comments on this post</span>
+              <span>{postType.slug === 'page' ? 'Allow comments (if the theme shows them on pages)' : 'Allow comments'}</span>
             </label>
             <div>
               <label htmlFor="post-editor-embeds" className="block text-xs font-medium text-slate-300 mb-1">

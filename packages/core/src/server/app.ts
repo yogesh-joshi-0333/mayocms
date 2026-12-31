@@ -87,6 +87,7 @@ import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
 import { registerWebhookEventBridge } from './services/webhooks/webhook-service.js';
 import { loadSiteRoutes, watchSiteFiles } from './site-app.js';
 import { invalidateNoCodeRoutes, listNoCodeRoutes, noCodeRoutesHandler } from './services/routes/no-code-routes.js';
+import { currentRoutedPage } from './services/routes/themed-page.js';
 import { describeModelSync, syncModelFiles } from './services/schema/model-files.js';
 import { mediaCspSource } from './services/media/storage-provider.js';
 import { uploadResponseHeaders } from './services/media/upload-headers.js';
@@ -1514,7 +1515,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // real page. After the owner's redirect rules and developer/no-code routes, whose paths may be
   // case-sensitive on purpose; before the page cache and the theme.
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if ((req.method !== 'GET' && req.method !== 'HEAD') || isReservedPath(req.path)) return next();
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || isReservedPath(req.path) || currentRoutedPage()) return next();
     const queryAt = req.originalUrl.indexOf('?');
     const target = canonicalPathRedirect(req.path, queryAt === -1 ? '' : req.originalUrl.slice(queryAt));
     if (!target) return next();
@@ -1552,7 +1553,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
         const sessionCookie = (req.cookies as Record<string, string> | undefined)?.[getSessionCookieName()];
         // A visitor holding a post-unlock cookie may be shown a body nobody else may see: never read or store the cache for them.
         const hasPostUnlock = (req.headers.cookie ?? '').includes('mayo_pw_');
-        if (req.method !== 'GET' || req.path.startsWith('/_astro') || Boolean(sessionCookie) || hasPostUnlock) {
+        if (req.method !== 'GET' || req.path.startsWith('/_astro') || Boolean(sessionCookie) || hasPostUnlock || currentRoutedPage()) {
           next();
           return;
         }

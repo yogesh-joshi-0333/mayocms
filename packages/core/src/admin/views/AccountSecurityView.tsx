@@ -6,7 +6,8 @@ import { Fingerprint, KeyRound, UserCog } from 'lucide-react';
 import { TwoFactorCard } from '../components/TwoFactorCard';
 import { SessionsCard } from '../components/SessionsCard';
 import { LoginHistoryCard } from '../components/LoginHistoryCard';
-import { formDialog, promptDialog } from '../components/Dialog';
+import { confirmDialog, formDialog, promptDialog } from '../components/Dialog';
+import { permissionLabel } from '../components/RolesSection';
 import type { AdminUser, SiteBrandingSettings } from '../types';
 import { BusyButton } from '../components/BusyButton';
 import { adminDate, adminDateTime } from '../admin-dates';
@@ -42,6 +43,19 @@ function fromBase64Url(b64: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(new ArrayBuffer(bin.length));
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes;
+}
+
+/** What the form sends. Every choice on it must be in here: a dropped limit would make a full-access password. */
+export function appPasswordRequest(choice: { name: string; password: string; expiry: string; bearer: boolean; scopes: string[] }): { url: string; body: Record<string, unknown> } {
+  return {
+    url: choice.bearer ? '/api/v1/auth/api-tokens' : '/api/v1/auth/app-passwords',
+    body: {
+      name: choice.name.trim(),
+      password: choice.password,
+      ...(choice.expiry ? { expiresInDays: Number(choice.expiry) } : {}),
+      ...(choice.scopes.length > 0 ? { scopes: choice.scopes } : {}),
+    },
+  };
 }
 
 /** Adding a way to sign in asks for the current password again (security follow-up F4). */
@@ -229,7 +243,6 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
   const [appPassWarning, setAppPassWarning] = useState<string | null>(null);
   const [creatingAppPass, setCreatingAppPass] = useState(false);
   const [appPassScopes, setAppPassScopes] = useState<string[]>([]);
-  const [appPassExpiryDays, setAppPassExpiryDays] = useState('90');
   const [appPassBearer, setAppPassBearer] = useState(false);
   const [passkeysList, setPasskeysList] = useState<PasskeyItem[]>([]);
   const [passkeyName, setPasskeyName] = useState('');
@@ -342,8 +355,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
               <KeyRound className="w-4 h-4 text-blue-400" /> Application Passwords
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Generate non-cookie API tokens for external integrations via HTTP Basic Auth (
-              <code>username:token</code>).
+              For an app or service that signs in as you, so it never needs your real password. It signs in with your username and this password.
             </p>
           </div>
         </div>
@@ -357,14 +369,11 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
             setCreatingAppPass(true);
             setGeneratedToken(null);
             try {
-              const res = await fetch(appPassBearer ? '/api/v1/auth/api-tokens' : '/api/v1/auth/app-passwords', {
+              const request = appPasswordRequest({ name: appPassName, password, expiry: appPassExpiry, bearer: appPassBearer, scopes: appPassScopes });
+              const res = await fetch(request.url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  name: appPassName.trim(),
-                  password,
-                  ...(appPassExpiry ? { expiresInDays: Number(appPassExpiry) } : {}),
-                }),
+                body: JSON.stringify(request.body),
               });
               const json = (await res.json()) as {
                 success: boolean;
@@ -375,6 +384,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                 setGeneratedToken(json.data.token);
                 setAppPassWarning(json.data.warning ?? null);
                 setAppPassName('');
+                setAppPassScopes([]);
                 setError(null);
                 await loadData();
               } else {
@@ -400,50 +410,52 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
             aria-label="Application password expiry"
             className="px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
           >
-            <option value="">Never expires</option>
+            {!appPassBearer && <option value="">Never expires</option>}
             <option value="30">Expires in 30 days</option>
             <option value="90">Expires in 90 days</option>
             <option value="365">Expires in a year</option>
           </select>
           <button
             type="submit"
-            disabled={creatingAppPass || !appPassName.trim()}
+            disabled={creatingAppPass || !appPassName.trim() || (appPassBearer && appPassScopes.length === 0)}
             className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
             style={brandStyle(settings.adminColor)}
           >
-            {creatingAppPass ? 'Generating...' : 'Generate Token'}
+            {creatingAppPass ? 'Creating…' : appPassBearer ? 'Create token' : 'Create password'}
           </button>
         </form>
 
-        <div className="space-y-2">
-          <label className="flex min-h-6 items-center gap-2 text-xs text-slate-300">
-            <input type="checkbox" checked={appPassBearer} onChange={(e) => setAppPassBearer(e.target.checked)} className="h-4 w-4 shrink-0" />
-            Bearer API token (mayo_pat_…) instead of an application password — scopes required, expires in at most 365 days
-          </label>
-          <label className="flex items-center gap-2 text-xs text-slate-300">
-            Expires after
-            <input type="number" min={1} max={appPassBearer ? 365 : 3650} value={appPassExpiryDays}
-              onChange={(e) => setAppPassExpiryDays(e.target.value)} aria-label="Expiry in days"
-              className="w-20 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100" />
-            days (blank = never, application passwords only)
-          </label>
-          <fieldset>
-            <legend className="text-xs text-slate-400">Scopes — leave all unchecked for full access (application passwords only). A scoped credential can never do more than you can, and loses access if your role is reduced.</legend>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1.5 mt-1">
-              {user.permissions.map((perm) => (
-                <label key={perm} className="flex min-h-6 items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                  <input type="checkbox" checked={appPassScopes.includes(perm)} className="h-4 w-4 shrink-0"
-                    onChange={(e) => setAppPassScopes((prev) => e.target.checked ? [...prev, perm] : prev.filter((s) => s !== perm))} />
-                  {perm}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        </div>
+        <details className="text-xs text-slate-300">
+          <summary className="cursor-pointer min-h-6">
+            More options: {appPassScopes.length === 0 ? 'full access' : `limited to ${appPassScopes.length} permission${appPassScopes.length === 1 ? '' : 's'}`}
+            {appPassBearer ? ', bearer token' : ''}
+          </summary>
+          <div className="space-y-3 pt-2">
+            <fieldset>
+              <legend className="text-xs text-slate-400">
+                Tick what it may do. With nothing ticked it can do everything you can. It can never do more than you, also when your role changes later.
+              </legend>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1.5 mt-1">
+                {user.permissions.map((perm) => (
+                  <label key={perm} className="flex min-h-6 items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={appPassScopes.includes(perm)} className="h-4 w-4 shrink-0"
+                      onChange={(e) => setAppPassScopes((prev) => e.target.checked ? [...prev, perm] : prev.filter((s) => s !== perm))} />
+                    {permissionLabel(perm)}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <label className="flex min-h-6 items-center gap-2">
+              <input type="checkbox" checked={appPassBearer} className="h-4 w-4 shrink-0"
+                onChange={(e) => { setAppPassBearer(e.target.checked); if (e.target.checked && !appPassExpiry) setAppPassExpiry('90'); }} />
+              Make a bearer token (mayo_pat_…) for tools that ask for one. It needs at least one ticked permission and always expires.
+            </label>
+          </div>
+        </details>
 
         {generatedToken && (
           <div className="p-3.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-sm text-emerald-200 space-y-1">
-            <p className="font-semibold">New Application Password (copy now — shown once):</p>
+            <p className="font-semibold">Copy it now. It is shown only once:</p>
             <code className="block px-3 py-2 rounded bg-slate-950 text-emerald-300 font-mono text-xs select-all">
               {generatedToken}
             </code>
@@ -468,7 +480,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                       ? ` · Last used ${adminDate(ap.lastUsedAt)}${ap.lastUsedIp ? ` from ${ap.lastUsedIp}` : ''}`
                       : ' · Never used'}
                     {ap.kind === 'bearer' ? ' · Bearer token' : ''}
-                    {ap.scopes?.length ? ` · Scopes: ${ap.scopes.join(', ')}` : ' · Full access'}
+                    {ap.scopes?.length ? ` · Limited to: ${ap.scopes.map(permissionLabel).join(', ')}` : ' · Full access'}
                     {ap.expired
                       ? ' · Expired — revoke it or make a new one'
                       : ap.expiresAt
@@ -507,6 +519,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                   <BusyButton
                     type="button"
                     onClick={async () => {
+                      if (!(await confirmDialog({ title: `Revoke “${ap.name}”?`, message: 'The app or service that uses it can no longer sign in. This cannot be undone.', confirmText: 'Revoke', danger: true }))) return;
                       await fetch(`/api/v1/auth/app-passwords/${ap.id}`, { method: 'DELETE' });
                       await loadData();
                     }}
@@ -521,7 +534,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
         )}
       </div>
 
-      <TwoFactorCard />
+      <TwoFactorCard onChanged={() => void loadData()} />
 
       <SessionsCard />
       <LoginHistoryCard />
@@ -530,10 +543,10 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
       <div className="rounded-3xl glass p-6 space-y-4">
         <div>
           <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-            <Fingerprint className="w-4 h-4 text-emerald-400" /> Passkeys (WebAuthn)
+            <Fingerprint className="w-4 h-4 text-emerald-400" /> Passkeys
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Register hardware security keys or biometric passkeys for passwordless admin sign-in.
+            Sign in with your fingerprint, face or a security key instead of a password.
           </p>
         </div>
 
@@ -621,7 +634,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
             disabled={creatingPasskey || !passkeyName.trim()}
             className="px-4 py-2 rounded text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50"
           >
-            {creatingPasskey ? 'Registering...' : 'Register Passkey'}
+            {creatingPasskey ? 'Adding…' : 'Add passkey'}
           </button>
         </form>
 
@@ -646,6 +659,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                   <BusyButton
                     type="button"
                     onClick={async () => {
+                      if (!(await confirmDialog({ title: `Remove “${pk.name}”?`, message: 'You can no longer sign in with this passkey.', confirmText: 'Remove', danger: true }))) return;
                       await fetch(`/api/v1/auth/passkeys/${pk.id}`, { method: 'DELETE' });
                       await loadData();
                     }}

@@ -70,6 +70,11 @@ const PERM_LABEL_MAP = new Map(
   PERMISSION_GROUPS.flatMap((g) => g.items.map((i) => [i.id, i.label] as const))
 );
 
+/** `posts:read` → "Read posts & pages"; `model:plant:read` → "plant records: read". */
+export function permissionLabel(id: string): string {
+  return PERM_LABEL_MAP.get(id) ?? id.replace(/^model:([^:]+):(.+)$/, '$1 records: $2');
+}
+
 interface RolesSectionProps {
   roles: RoleOption[];
   currentUser: AdminUser;

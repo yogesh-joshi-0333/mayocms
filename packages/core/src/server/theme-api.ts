@@ -448,7 +448,7 @@ export interface RouteSeo {
 
 /** Head data for a route, for `<MayoHead />`. */
 export async function getRouteSeo(
-  route: Pick<ThemeRoute, 'kind' | 'status' | 'locale' | 'post' | 'posts' | 'page' | 'hasNextPage' | 'query' | 'dateArchive' | 'author' | 'archive' | 'term' | 'slugOrType'> & { preview?: boolean },
+  route: Pick<ThemeRoute, 'kind' | 'status' | 'locale' | 'post' | 'posts' | 'page' | 'hasNextPage' | 'query' | 'dateArchive' | 'author' | 'archive' | 'term' | 'slugOrType'> & { preview?: boolean; pluginPage?: boolean },
   url: URL
 ): Promise<RouteSeo> {
   const out: RouteSeo = {};
@@ -619,8 +619,11 @@ export async function getRouteSeo(
     if (crumbs.length >= 2) out.mayoBreadcrumbs = crumbs;
   }
   if (route.post && isPublicPost) {
-    out.mayoShortlink = `${siteUrl.replace(/\/+$/, '')}/?${route.post.postTypeSlug === 'page' ? 'page_id' : 'p'}=${encodeURIComponent(route.post.id)}`;
-    out.mayoCommentsFeed = `${postSeoPath(route.post.postTypeSlug, route.post.slug)}/comments/feed.xml`;
+    // A page from a plugin or from Admin → Routes is no stored post: no id address, no comments.
+    if (!route.pluginPage) {
+      out.mayoShortlink = `${siteUrl.replace(/\/+$/, '')}/?${route.post.postTypeSlug === 'page' ? 'page_id' : 'p'}=${encodeURIComponent(route.post.id)}`;
+      out.mayoCommentsFeed = `${postSeoPath(route.post.postTypeSlug, route.post.slug)}/comments/feed.xml`;
+    }
     if (!route.post.seoDescription && !route.post.excerpt) {
       const text = extractPlainText({ type: 'doc', content: Array.isArray(route.post.contentBlocks) ? route.post.contentBlocks : [] } as never).replace(/\s+/g, ' ').trim();
       if (text) out.mayoDescription = text.slice(0, 160);

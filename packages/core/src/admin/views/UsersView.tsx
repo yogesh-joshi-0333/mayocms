@@ -26,6 +26,17 @@ interface UsersViewProps {
   settings: SiteBrandingSettings;
 }
 
+/** "Two-factor on · 1 passkey · 2 sessions": only what the person has. */
+export function signInSummary(u: { twoFactorEnabled?: boolean; passkeyCount?: number; appPasswordCount?: number; sessionCount?: number }): string {
+  const count = (n: number | undefined, word: string) => (n ? [`${n} ${word}${n === 1 ? '' : 's'}`] : []);
+  return [
+    u.twoFactorEnabled ? 'Two-factor on' : 'Two-factor off',
+    ...count(u.passkeyCount, 'passkey'),
+    ...count(u.appPasswordCount, 'app password'),
+    ...count(u.sessionCount, 'session'),
+  ].join(' · ');
+}
+
 export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [total, setTotal] = useState(0);
@@ -708,7 +719,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                       <span className="block text-xs text-slate-400 mt-1">{u.pendingLinkExpiresAt ? `Link works until ${adminDate(u.pendingLinkExpiresAt)}` : 'No working link'}</span>
                     )}
                     <p className="text-xs text-slate-400 mt-1">
-                      {u.twoFactorEnabled ? 'Two-factor on' : 'Two-factor off'} · {u.passkeyCount ?? 0} passkey(s) · {u.appPasswordCount ?? 0} app password(s) · {u.sessionCount ?? 0} session(s)
+                      {signInSummary(u)}
                     </p>
                   </td>
                   <td className="px-5 py-3.5 text-right whitespace-nowrap">

@@ -19,7 +19,7 @@ export function QrCode({ text }: { text: string }) {
 }
 
 /** Turn two-factor login (authenticator app codes) on or off for the signed-in user. */
-export function TwoFactorCard() {
+export function TwoFactorCard({ onChanged }: { onChanged?: () => void }) {
   const [mode, setMode] = useState<Mode>('loading');
   const [secret, setSecret] = useState('');
   const [otpauthUrl, setOtpauthUrl] = useState('');
@@ -42,7 +42,10 @@ export function TwoFactorCard() {
         setRemaining(j.data?.recoveryCodesRemaining ?? null);
         setAppPasswords(j.data?.applicationPasswords ?? 0);
       })
-      .catch(() => setMode('off'));
+      .catch(() => {
+        setMode('off');
+        setError('Could not check whether two-factor login is on. Reload the page to try again.');
+      });
   }, []);
 
   const call = async (path: string, body: unknown) => {
@@ -87,6 +90,7 @@ export function TwoFactorCard() {
       setCode('');
       setSecret('');
       setMode('on');
+      onChanged?.();
     } catch (err) {
       const message = plainErrorMessage(err, 'That code is not valid.');
       setError(message);
@@ -117,6 +121,7 @@ export function TwoFactorCard() {
       await call('/api/v1/auth/totp/disable', { password });
       setPassword('');
       setMode('off');
+      onChanged?.();
     } catch (err) {
       setError(plainErrorMessage(err, 'Could not turn it off.'));
     }
