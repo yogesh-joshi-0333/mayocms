@@ -619,3 +619,20 @@ export const pgMediaUsage = pgTable(
     index('idx_media_usage_referrer').on(table.kind, table.referrerId),
   ]
 );
+
+// Model Builder DDL snapshots (pg-migrations 0029); see schema.ts modelSnapshots.
+export const pgModelSnapshots = pgTable(
+  'mayo_model_snapshots',
+  {
+    id: text('id').primaryKey(),
+    model: text('model').notNull(),
+    prevDefinition: text('prev_definition'),
+    nextDefinition: text('next_definition'),
+    rowsJson: text('rows_json'),
+    rowCount: integer('row_count').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    expiresAt: text('expires_at').notNull(),
+    rolledBackAt: text('rolled_back_at'),
+  },
+  (table) => [index('idx_model_snapshots_model').on(table.model)]
+);

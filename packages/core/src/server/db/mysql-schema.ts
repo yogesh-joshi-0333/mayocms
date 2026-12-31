@@ -653,3 +653,20 @@ export const myMediaUsage = mysqlTable(
     index('idx_media_usage_referrer').on(table.kind, table.referrerId),
   ]
 );
+
+// Model Builder DDL snapshots (mysql-migrations 0025); see schema.ts modelSnapshots.
+export const myModelSnapshots = mysqlTable(
+  'mayo_model_snapshots',
+  {
+    id: id('id').primaryKey(),
+    model: varchar('model', { length: 191 }).notNull(),
+    prevDefinition: longtext('prev_definition'),
+    nextDefinition: longtext('next_definition'),
+    rowsJson: longtext('rows_json'),
+    rowCount: int('row_count').notNull().default(0),
+    createdAt: varchar('created_at', { length: 64 }).notNull(),
+    expiresAt: varchar('expires_at', { length: 64 }).notNull(),
+    rolledBackAt: varchar('rolled_back_at', { length: 64 }),
+  },
+  (table) => [index('idx_model_snapshots_model').on(table.model)]
+);

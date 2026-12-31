@@ -191,6 +191,7 @@ const PG_SCHEMA_MAP = {
   notificationPreferences: pgSchema.pgNotificationPreferences,
   pluginHealth: pgSchema.pgPluginHealth,
   mediaUsage: pgSchema.pgMediaUsage,
+  modelSnapshots: pgSchema.pgModelSnapshots,
 } as unknown as typeof schema;
 
 const MYSQL_SCHEMA_MAP = {
@@ -235,6 +236,7 @@ const MYSQL_SCHEMA_MAP = {
   notificationPreferences: mysqlSchema.myNotificationPreferences,
   pluginHealth: mysqlSchema.myPluginHealth,
   mediaUsage: mysqlSchema.myMediaUsage,
+  modelSnapshots: mysqlSchema.myModelSnapshots,
 } as unknown as typeof schema;
 
 /** Table keys in foreign-key order (parents first), for copying between databases. */

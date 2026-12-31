@@ -979,7 +979,6 @@
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
         },
-        "summary": "App-password rotate is registered above (it refuses expired ones); registering it again here would be dead code Express never reaches.",
         "security": [
           {
             "sessionCookie": []
@@ -1028,7 +1027,6 @@
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
         },
-        "summary": "Credential lists need a signed-in browser, like /api-tokens: a scoped token must not enumerate the owner's credentials.",
         "security": [
           {
             "sessionCookie": []

@@ -840,8 +840,6 @@ export function authRouter(): Router {
   /**
    * GET /api/v1/auth/app-passwords
    */
-  // Credential lists need a signed-in browser, like /api-tokens: a scoped
-  // token must not enumerate the owner's credentials.
   router.get('/app-passwords', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
     const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
     if (!params) return sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
@@ -1085,8 +1083,7 @@ export function authRouter(): Router {
     notifyCredentialChange(req.userSession!.user, 'app-password', rotated.name);
     res.status(200).json({ success: true, data: rotated, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   };
-  // App-password rotate is registered above (it refuses expired ones);
-  // registering it again here would be dead code Express never reaches.
+  /** POST /api/v1/auth/api-tokens/:id/rotate — rotate a scoped token. */
   router.post('/api-tokens/:id/rotate', requireAuth(), signedInOnly, totpLimiter, rotateCredential);
 
   /** Scoped Bearer API tokens (mayo_pat_…): scopes required, 90-day default expiry, max 365. */

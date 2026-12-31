@@ -20,7 +20,10 @@ export interface MysqlDatabaseConnection {
   pool: Pool;
   /** Connection URL (mariadb:// normalised to mysql://), for one-off connections such as site migrations. */
   url: string;
-  searchPostsFulltext: (queryText: string, limit?: number) => Promise<Array<{ id: string; title: string; slug: string }>>;
+  searchPostsFulltext: (
+    queryText: string,
+    limit?: number
+  ) => Promise<Array<{ id: string; title: string; slug: string; excerpt: string | null; bodyText: string | null }>>;
   close: () => Promise<void>;
 }
 
@@ -98,21 +101,26 @@ export function createMysqlDatabase(
       const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit)));
       // Same rules as the other engines: published + public only (members-only posts never match). content_text is
       // the body text (generated column, mysql migration 0003).
+      // published_at is a varchar ISO stamp: compare it with a text stamp, never
+      // UTC_TIMESTAMP() (MariaDB converts the ISO text to a datetime unreliably,
+      // the comparison came out false and search answered empty).
       const [rows] = await pool.query(
-        `SELECT id, title, slug
+        `SELECT id, title, slug, excerpt, LEFT(content_text, 20000) AS content_text
          FROM posts
          WHERE status = 'published'
            AND visibility = 'public'
-           AND (published_at IS NULL OR published_at <= UTC_TIMESTAMP())
+           AND (published_at IS NULL OR published_at <= ?)
            AND MATCH(title, excerpt, content_text) AGAINST (? IN NATURAL LANGUAGE MODE)
          ORDER BY MATCH(title, excerpt, content_text) AGAINST (? IN NATURAL LANGUAGE MODE) DESC
          LIMIT ${safeLimit}`,
-        [clean, clean]
+        [new Date().toISOString(), clean, clean]
       );
       return (rows as Array<Record<string, unknown>>).map((r) => ({
         id: String(r.id ?? ''),
         title: String(r.title ?? ''),
         slug: String(r.slug ?? ''),
+        excerpt: r.excerpt == null ? null : String(r.excerpt),
+        bodyText: r.content_text == null ? null : String(r.content_text),
       }));
     },
     close: async () => {
