@@ -43,7 +43,8 @@ const app = () => (ready ??= start().catch((err) => { ready = undefined; throw e
 createServer(async (req, res) => {
   try {
     // Without a setup code from the owner, a fresh site could never be claimed safely.
-    if (!process.env.MAYO_SETUP_TOKEN || !process.env.MAYO_SECRET_KEY) throw new Error('Set MAYO_SETUP_TOKEN and MAYO_SECRET_KEY');
+    if (!process.env.MAYO_SETUP_TOKEN) throw new Error('Set MAYO_SETUP_TOKEN (the setup code, at least 12 characters)');
+    if ((process.env.MAYO_SECRET_KEY ?? '').trim().length < 32) throw new Error('Set MAYO_SECRET_KEY to at least 32 random characters');
     (await app())(req, res);
   } catch (err) {
     console.error('Mayo could not start:', err);

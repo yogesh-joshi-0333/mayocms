@@ -26,9 +26,12 @@ fi
 if [ -z "$DOMAIN" ] && [ -t 0 ] && [ ! -f "$ENVFILE" ]; then
   read -r -p "Domain for this site (empty = plain address for a first look): " DOMAIN || true
 fi
-if [ -n "$DOMAIN" ] && ! [[ "$DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; then
+# Each label: letters/digits, hyphens only inside. Rejects "..", "-x.com", "x-.com" and friends,
+# which would otherwise end up in the Caddyfile and SITE_URL as written.
+if [ -n "$DOMAIN" ] && ! [[ "$DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]]; then
   echo "That domain looks wrong: $DOMAIN" >&2; exit 1
 fi
+case "$NODE_MAJOR" in 24|26) ;; *) echo "MAYO_NODE_MAJOR must be 24 or 26 (the supported Node lines)." >&2; exit 1 ;; esac
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
@@ -110,6 +113,12 @@ NoNewPrivileges=true
 ProtectSystem=full
 ProtectHome=true
 PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
 ReadWritePaths=$SITE $APP
 
 [Install]
@@ -126,12 +135,22 @@ if [ -n "$DOMAIN" ]; then site="$DOMAIN"; else site=":80"; fi
 cat > /etc/caddy/Caddyfile <<CADDY
 $site {
   encode zstd gzip
+  header -Server
   request_body {
     max_size 50MB
   }
   reverse_proxy 127.0.0.1:$PORT
 }
 CADDY
+
+# Optional firewall (MAYO_SETUP_FIREWALL=1): SSH stays open first, then the web ports. Off by
+# default, because a host that already manages its firewall should not have it changed under it.
+if [ "${MAYO_SETUP_FIREWALL:-}" = 1 ] && command -v ufw >/dev/null; then
+  ufw allow OpenSSH >/dev/null
+  ufw allow 80/tcp >/dev/null
+  ufw allow 443/tcp >/dev/null
+  ufw --force enable >/dev/null
+fi
 
 systemctl daemon-reload
 systemctl enable --now mayo >/dev/null 2>&1

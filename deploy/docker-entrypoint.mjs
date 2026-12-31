@@ -9,11 +9,17 @@ import { pathToFileURL } from 'node:url';
 
 /** True when a new key was written. Never prints the key. */
 export function ensureDockerSecretKey(siteDir, env = process.env) {
-  if ((env.MAYO_SECRET_KEY ?? '').trim().length >= 32) return false;
+  const fromEnv = (env.MAYO_SECRET_KEY ?? '').trim();
+  if (fromEnv.length >= 32) return false;
+  if (fromEnv) console.error('MAYO_SECRET_KEY is shorter than 32 characters: saved passwords and two-factor will not work until a longer key is set. It was left as given.');
   mkdirSync(siteDir, { recursive: true });
   const envFile = join(siteDir, '.env');
   const existing = existsSync(envFile) ? readFileSync(envFile, 'utf8') : '';
-  if (/^MAYO_SECRET_KEY=\S+/m.test(existing)) return false; // a key is there: keep it, even a short one
+  const saved = /^MAYO_SECRET_KEY=(\S+)/m.exec(existing)?.[1];
+  if (saved) {
+    if (saved.length < 32) console.error('The MAYO_SECRET_KEY in /data/.env is shorter than 32 characters: saved passwords and two-factor will not work until it is replaced. It was left as found.');
+    return false; // a key is there: keep it, even a short one
+  }
   const line = `MAYO_SECRET_KEY=${randomBytes(32).toString('base64url')}\n`;
   appendFileSync(envFile, `${existing && !existing.endsWith('\n') ? '\n' : ''}${line}`, { encoding: 'utf8', mode: 0o600 });
   try {
@@ -27,6 +33,7 @@ export function ensureDockerSecretKey(siteDir, env = process.env) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   ensureDockerSecretKey(process.env.MAYO_SITE_DIR ?? '/data');
   const child = spawn('npm', ['start'], { stdio: 'inherit' });
+  child.on('error', (err) => { console.error('Mayo could not start:', err.message); process.exit(1); });
   for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => child.kill(signal));
   child.on('exit', (code, signal) => process.exit(signal ? 1 : (code ?? 1)));
 }

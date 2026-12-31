@@ -5038,5 +5038,3311 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   it now reads the rows from `pragma()` instead, so no count grows. The
   WordPress API parent now runs the same reference check as the content API
   (unknown, cross-type, self or cycle parent is a 400, not stored).
+## 2026-12-30 — QA P1 leftovers: revisions, Gujarati import, MFA surfaces, backup GFS/pending
+- Revision restore drops a featured image/parent that no longer holds
+  (deleted, trashed, wrong type, cycle) instead of a 500; featured-image
+  writes refuse trashed media. Future-dated `published` becomes
+  `scheduled` on create/PATCH/bulk. Duplicate drops password hash/sticky,
+  bounds title/slug, fires save/transition hooks. Bulk delete + trash
+  purge clear lifecycle/expiry/schedule state; bulk status fires
+  `transition_post_status` and clears stale plans on trash/unpublish.
+- Scheduler: scheduled changes clear only after the guarded write lands
+  (failure keeps the plan, per-item isolation); expiry validates its
+  action and fires save_post + FTS removal; scheduled publish holds when
+  the author account is inactive, with a visible schedule failure.
+  Edit-lock/review-comment read-then-write is serialised per post in
+  process (multi-server lock remains advisory).
+- Imports: `slugifyImportedSlug` decodes percent-encoded Gujarati
+  `wp:post_name`/term nicenames/permalinks to Latin slugs (WXR + generic);
+  slugify gains Om and joiner handling. Auto-slug collisions use random
+  suffixes, not the clock.
+- MFA enrolment pending now also counts as visitor on the public site
+  (route resolver), maintenance bypass and customiser preview.
+- Backup: GFS retention (`selectGfsKeep`/`pruneBackupsGfs`, scheduler
+  wired), offsite pending sidecar + hourly retry + destination health on
+  `GET /tools/backups`, `docs/disaster-recovery.md` runbook. Clone/URL
+  rewrite and the DR smoke test remain open.
 
-- 2026-12-31 morning: re-running checks for the parent-post database link (MySQL job was cancelled, not failed).
+- 2026-12-31 QA fix (PR #570, local only): revision-restore featured-image/
+  parent checks moved inside the restore transaction; per-post serialise
+  map entry dropped on settle (no unbounded growth); GFS backup pruning
+  now honours the owner retention cap (newest/protected/young pre-* kept)
+  with a cap test; revision-restore test writes variantsJson (NOT NULL on
+  PostgreSQL). Build pass; backup-offsite + content-lifecycle 22/22 on
+  SQLite; typecheck 0, lint 0 errors. PostgreSQL/MySQL proof is CI.
+
+## 2026-12-31 — PR570 fix: pending offsite copies are capped
+- The pending-offsite list was uncapped and every entry protected its file
+  from pruning, so a long bucket outage kept every daily backup forever
+  and defeated GFS retention and the owner cap. Now at most
+  `MAX_OFFSITE_PENDING` (10) newest entries are kept, on record and on
+  read; `pruneBackupsGfs` drops oldest pending files once plain GFS keeps
+  are gone rather than exceeding the owner cap, `pruneOldBackups` prefers
+  pending files inside the cap but never past it, and pending entries for
+  pruned files are removed so destination health stays honest. Snapshot
+  backups still always kept (scan A8).
+- Tests: backup-offsite unit test gains pending-cap, GFS-cap-with-pending
+  and plain-prune-cap cases. Failed before, pass after;
+  backup-offsite + updater 40/40.
+
+## 2026-12-31 — PR570 fix: pruning never deletes the newest/new backup
+- `pruneOldBackups` filled the retention cap with pending-offsite files
+  first, so with at least `maxRetained` pending copies a just-created
+  manual backup was pruned by its own creation and then failed ENOENT.
+  It now always keeps the newest backup and an optional `keepFileName`
+  (passed by both backup creators, covering clock moves and same-second
+  ties) before pending files fill the remaining cap; snapshot backups
+  still sit outside the cap.
+- Tests: backup-offsite gains newest-survives and just-created-survives
+  cases. Both failed before, pass after.
+## 2026-12-30: shared admin list contract (task 54, partly)
+- New shared `AdminList` component: page sizes 20/50/100, sortable headers
+  with `aria-sort`, bulk bar with select-all-matching (honestly capped at
+  the bulk endpoint's 200 ids, labelled in the UI), and a bulk result
+  summary naming every failure reason with its count.
+- Content list: page size in the address (`?perPage=`), sortable
+  Title/Updated headers, select-all-matching. Users list: server `?roleId=`
+  filter (unknown role is a 400, never silent-all) plus role filter and
+  page size in the UI. Comments: new `POST /api/v1/comments/bulk`
+  (per-item results, same hooks/cache invalidation as single-item routes)
+  with checkboxes, bulk bar and page size in the UI. Media keeps its grid
+  with load-more and existing bulk actions; the table contract does not
+  fit a media grid.
+- Verified: new unit 5/5 + integration 2/2; neighbours content-list-pages,
+  users-paging, content-bulk pass; lint 0 errors, typecheck and build
+  clean. Browser click-through and PostgreSQL/MySQL not run locally.
+- Still open on 54: content author-filter UI (server ready), users bulk
+  actions (needs its own safety design), saved views / bulk job over 200
+  (task 56). Task 54 stays partly.
+## 2026-12-30: notification centre (tasks 79/80, partly)
+- Migration `0033_notifications` (PostgreSQL `0022`, MySQL `0018`, journals
+  and lock hashes updated, schema parity kept): `notifications` bell rows
+  plus `notification_preferences` per person and category (system, jobs,
+  comments, updates; in-app on/off, email instant/daily-digest/off,
+  defaults in-app on and email instant).
+- `notify()` honours preferences (off in-app and by email creates no row),
+  records mail failure instead of throwing, drops off-site links, and every
+  email carries a signed one-click unsubscribe that works without login
+  and can only turn that category's email off. Daily digest job
+  `notifications:digest` sends one mail per person and never re-sends.
+- Producers wired: automated backup failure to `settings:manage` holders,
+  dead job to super-admins (bell even when mail is not configured; hourly
+  throttle kept), new comment to the post author (replaces direct mail).
+  Admin bell in the top bar with unread badge, mark read/all and
+  preference toggles. OpenAPI regenerated.
+- Verified: new integration 5/5 (bell+email, isolation, digest, off,
+  unsubscribe signature, anonymous refused); background-jobs 11/11;
+  schema-parity and migrations-lock pass; lint 0 errors, typecheck and
+  build clean. PostgreSQL/MySQL suites and browser click-through not run
+  locally — CI database matrix must prove the migration.
+- Still open: updates/orders producers, HTML email templates, pruning old
+  read rows, plugin notify API (permission design). Tasks 79/80 stay partly.
+
+- 2026-12-31 QA/CI fix (PR #571, local only): preference save is an upsert
+  (no select-then-insert race); digest stays waiting when no mail server
+  is configured instead of being marked failed/lost, and a category
+  switched to email-off after queueing is not emailed; 'notifications'
+  reserved as a core API segment (plugin slugs + core prefixes, REST
+  reference row, admin-phone test updated for the sortable header); MySQL
+  notifications migration statements separated with the statement
+  breakpoint and re-hashed in the lock file; changelog entries added.
+  Build pass; notifications/admin-list/background-jobs + admin-phone,
+  admin-list-contract, plugin-reserved-slugs, migrations-lock,
+  migration-state, schema-parity, openapi-drift 50/50 on SQLite.
+  MySQL/MariaDB/PostgreSQL proof is CI. Still to land with later PRs:
+  digest on the scheduler registry (572) and scoped-credential bell
+  guard (573).
+## 2026-12-30 — Scheduler registry with site-timezone cron (task 162)
+- New `services/jobs/scheduler-registry.ts`: the five wall-clock recurring
+  tasks (trash purge daily 02:30, webhook delivery purge 03:00, AI
+  proposal expiry 03:30, marketplace revocations 04:00, external link
+  check Mondays 03:30) are registered with 5-field cron expressions read
+  in the site time zone (Settings → Reading `timezone`, unknown = UTC).
+  The old "every N hours from server start" re-queue helpers
+  (`scheduleNextTrashPurge`, `scheduleNextWebhookPurge`,
+  `scheduleNextRevocationJob`, `scheduleNextLinkCheck`,
+  `scheduleProposalExpiry`) are deleted; handlers finish through
+  `completeScheduledTask`, startup through `ensureScheduledTasks`.
+- DST rules: a nonexistent spring-forward time (02:30 Europe/Berlin)
+  runs once that day shifted forward by the gap (03:30); a repeated
+  fall-back time runs once at its first occurrence. After downtime a
+  missed task runs once (latest missed occurrence), never once per
+  missed day. One waiting scheduled job per task (`uniqueKey` = task
+  id); state (enabled, last scheduled occurrence, last run) in
+  site_settings `scheduler_task:<id>`, no migration, no new env var.
+- API/UI: `GET /api/v1/tools/jobs/scheduled`,
+  `POST …/scheduled/:id/run` (manual job, schedule unchanged) and
+  `POST …/scheduled/:id/enable` (`settings:manage`, audited; disabling
+  cancels the waiting job, re-enabling queues the next future run with
+  no catch-up for the disabled period). Tools → Background jobs lists
+  each task with cron, time zone, next/last run, Run now and
+  Enable/Disable. OpenAPI regenerated; access-matrix fixture updated
+  (all three routes deny anonymous/subscriber/custom-role probes).
+- Changing the site time zone re-queues a future waiting job at the new
+  wall-clock time on the next ensure (startup). A waiting job queued by
+  the old interval code is left to run once, then the registry takes
+  over. The every-minute `post:publish-due` chain and the interval
+  backup scheduler are not wall-clock tasks and are unchanged.
+- Tests fail-first (unit suite red: registry module missing), then
+  green: unit scheduler-cron 6/6 (Berlin spring/fall DST, Kolkata,
+  steps/ranges/lists, bad expressions, unknown zone) and integration
+  scheduler-registry 5/5 (queue once at site-zone time, catch-up once,
+  completion vs manual, API run-now/disable/enable/404/400/anon,
+  time-zone change re-queue). Neighbours jobs-v2, scheduler-job-chain,
+  jobs-exactly-once, background-jobs, schedule-reliability 33/33.
+  Build ok, lint 0 errors (86 pre-existing warnings, none in touched
+  files), typecheck clean. Admin UI not browser click-tested; full
+  suite and PostgreSQL/MySQL suites not run locally.
+
+## 2026-12-31 — PR572 fix: notification digest on the scheduler registry
+- QA over PRs 569-576 merged together found the notification digest (571)
+  never ran once the registry (572) replaced the old schedule-next chain:
+  it was not a registry task. `notifications:digest` is now registered
+  (daily 08:00 site time), its handler completes through
+  `completeScheduledTask`, and the old `scheduleNextNotificationDigest`
+  chain is removed. Ensuring the schedule also cancels a stray waiting
+  job for a disabled task, so a disabled task cannot still run.
+- Test: scheduler-registry integration test gains the digest registration,
+  its 08:00 site-zone queueing, and the disabled-task cancellation.
+## 2026-12-30 — Scoped API keys / Bearer tokens (tasks 142/143)
+- `POST /api/v1/auth/api-tokens` creates `mayo_pat_…` Bearer tokens: shown
+  once, SHA-256 hash at rest, scopes required (subset of the owner's
+  permissions; super-admin may grant any known permission or `model:…`
+  scope), 90-day default expiry, max 365, last-used time/IP (truncated),
+  revoke, and rotate (`POST /api/v1/auth/{app-passwords,api-tokens}/:id/rotate`;
+  the old secret dies at once, an expired Bearer token gets a fresh 90 days).
+  Application passwords accept the same optional `scopes` and rotation;
+  omitted scopes keep the legacy full-owner access exactly as before.
+- Enforcement: effective permissions are owner ∩ scopes, recomputed per
+  request, so demoting the owner shrinks the credential immediately. A scoped
+  credential presents role `scoped-token`, never the owner's role — many
+  routes check `roleId === 'super-admin'` directly and would otherwise bypass
+  the scopes. Missing scope answers 403 `TOKEN_SCOPE` from
+  requirePermission/requireAnyPermission; expired/malformed expiry or
+  malformed stored scopes fail closed with 401. Dangerous scopes
+  (`users:manage`, `settings:server`, `plugins:manage`) are granted only when
+  listed explicitly, and creation/rotation already require the current
+  password again. Credential lists and management are browser-session only
+  (also on the WP-compat route); credentials are rate-limited to
+  600 requests/minute each. Audit actions added for create/rotate/revoke.
+- Storage: `application_passwords` gains `kind`, `scopes_json` (null =
+  legacy unscoped), `last_used_ip`, and a `token_hash` index (migrations
+  sqlite 0029 / postgres 0019 / mysql 0015, locked; renumber if another
+  migration lands first). Admin → My account gains scope checkboxes, expiry,
+  Bearer choice, rotate/revoke and last-use display. OpenAPI gains the
+  `apiToken` Bearer scheme (regenerated).
+- Verified locally (Node 24): new `tests/integration/scoped-api-keys.test.ts`
+  7/7 (prefix/hash-at-rest/90d, TOKEN_SCOPE on POST /content/post, super-admin
+  surface refused, unknown/empty scopes and >365d refused, expiry 401,
+  rotate kills old, scoped Basic, legacy unscoped unchanged, malformed scopes
+  fail closed, revoke, owner demotion shrinks, editor cannot grant
+  users:manage); neighbours auth-expiry + credential-reauth 9/9,
+  migrations-lock/migration-state/schema-parity/schema-for/openapi-drift
+  20/20; eslint on changed files 0 errors. Not verified: full build/typecheck
+  (OOM in this shared VM during `tsc`; dist copied from the parent branch for
+  the integration run), PostgreSQL/MySQL migration run, admin screen in a
+  browser. Service accounts as separate non-human users (task 142 wording)
+  are not built: a scoped token owned by a dedicated user covers the use.
+
+## 2026-12-31 — PR573 fix: scoped-token build, bell guard, expired rotation
+- QA over PRs 569-576 merged together found PR573 did not typecheck
+  (`AuthenticatedUser` import dropped in the auth middleware), a scoped
+  credential could read/change the notification bell and preferences
+  (571 routes need no permission, so no scope was checked), and rotating
+  an expired application password returned a secret that was already
+  dead. All three fixed: import restored, `scopedCredentialRefused`
+  guard on the bell/preference routes (session and legacy unscoped app
+  passwords still pass), expired Bearer rotation gets a fresh 90 days
+  and an expired app password loses its expiry.
+- Tests: scoped-api-keys integration test gains the bell/preference
+  refusal (with session and legacy passes) and expired-rotation cases
+  for both credential kinds.
+- Cherry-picked onto the PR573 head alone (2026-12-31): the notification
+  routes are not in this head (they arrive with the notification-centre
+  PR), so `scopedCredentialRefused` lands here unused and the bell
+  refusal test is held back; whichever PR merges second must attach the
+  guard to the bell/preference routes and restore that test.
+
+## 2026-12-31 — PR573 fix: scoped credentials follow the owner role for MFA
+- A scoped credential presents roleId `scoped-token` so direct role checks
+  cannot bypass its scopes, but that also hid its owner from the
+  `mfa_required_roles` gate: a super-admin without two-factor enrolment
+  could still use a scoped token everywhere its scopes allowed.
+  `CredentialUser` now carries `ownerRoleId`, `mustEnrolMfa` checks it,
+  and the auth middleware strips it from the session user so routes never
+  see the owner role.
+- Tests: mfa-required-roles integration test gains scoped Bearer and
+  scoped Basic credentials that work while the owner role is unlisted and
+  get `MFA_ENROLMENT_REQUIRED` once it is listed. Failed before (200),
+  passes after; mfa-required-roles + scoped-api-keys 18/18.
+
+## 2026-12-31 — PR573 CI: suite shard 4 and e2e fixes
+- Suite shard 4 failed in audit-actions-table: the new audit rules
+  (`app_password.rotated`, `api_token.created/rotated/revoked`) had no
+  plain-words entries in `AUDIT_ACTIONS` (admin/readable.ts). Added all
+  four; the test failed before and passes after.
+- E2E failed in accessibility (my account): the dense flex-wrap scope
+  checkboxes were 13px touch targets too close to their neighbours
+  (axe target-size, serious). The scope list is now a 1/2/3-column grid
+  with 24px rows and 16px checkboxes; the Bearer checkbox matches.
+- Verified locally: scoped-api-keys + mfa-required-roles 17/17, auth
+  neighbours (csrf/expiry/rbac/credential-reauth/plugin-route-auth/
+  access-control-review) 24/24, shard-4 neighbours incl.
+  audit-actions-table, build OK, accessibility + flows e2e with only
+  the my-account failure before the fix and my-account passing after,
+  eslint on changed files 0 errors.
+- Still open: `scopedCredentialRefused` remains unused in this head —
+  the notification bell/preference routes arrive with the
+  notification-centre PR (571), so whichever merges second must attach
+  the guard there and restore the bell refusal test (see above).
+## 2026-12-30 — Canonical host and path (task 119, partly)
+- `canonicalHostRedirect`/`canonicalPathRedirect` in
+  `services/content/canonical-url.ts`, wired in `app.ts`: the `www`/bare
+  twin of the configured `SITE_URL` host, and plain http on that host,
+  answer one 301 to the canonical address (path/query kept, target built
+  from `SITE_URL` alone, never the Host header). Only that twin moves —
+  staging/preview/extra domains are untouched — and admin/API/setup/
+  uploads are exempt so a wrong `SITE_URL` cannot lock the owner out;
+  feeds, sitemap and robots.txt do move. A proxy that already terminated
+  the canonical scheme (`X-Forwarded-Proto`) does not loop when
+  `TRUST_PROXY` is off; the header can only skip the scheme hop.
+- Public paths typed with capitals, a trailing slash or doubled slashes
+  301 to the lowercase path, after the owner's redirect rules and
+  developer/no-code routes (case-sensitive paths there keep working) and
+  before the page cache/theme. Percent-encoded bytes are not folded.
+- Deleted-post tombstones: no table and no 410, per the owner's
+  2026-12-29 answer (deleted post = 404). The themed 404 already sent
+  `X-Robots-Tag: noindex`; the owner-settings test now asserts it, and a
+  slug can be reused after a permanent delete. Manual 410 rules in the
+  redirect manager are unchanged.
+- Task 119 stays partly: a themed 500 page is not in this slice (the
+  global error handler still answers JSON), and tracking-parameter
+  stripping stays on the canonical link only, not on redirects.
+## 2026-12-30 — Regex redirects (task 118, partly)
+- `redirects.is_regex` (migrations sqlite 0032 / postgres 0022 / mysql
+  0018, renumbered on rebase after media trash took 0031/0021/0017),
+  journals and hash locks updated, column in all
+  three schemas. API create/update take `isRegex`; the admin form and
+  edit dialog have a Regular expression checkbox and list badge; CSV
+  export gains a `regex` column after `hits` and import reads it
+  (header-aware, old 3-column files still import, exported files import
+  back); the AI `list_routes` tool carries `isRegex` so a pattern is not
+  mistaken for a path. Creating a regex rule drops the whole page cache.
+- Safety limits, because a pattern runs in-process on visitor-chosen
+  paths with no way to interrupt it: anchored `^/…$`, at most 200
+  characters, 9 capture groups, 24 quantifiers/choices, no
+  backreferences or lookarounds, and no quantified group whose insides
+  contain a quantifier or a choice (`(a+)+`, `(.*)*`, `(a|aa)+` refused).
+  Reserved literal prefixes are refused and reserved request paths never
+  reach the matcher. At most 100 regex rules; exact rules always win,
+  patterns run oldest first, and only paths within the 300-character
+  source cap are tried. A stored pattern that no longer validates never
+  matches.
+- Targets: `$1`..`$9` only for groups that exist, never where a capture
+  could choose the scheme or host (`$1`, `/$1`, `https://$1…` refused);
+  captures are encoded segment by segment (`?`, `#`, backslash cannot
+  inject) and the substituted target is re-validated per request.
+  Loop checks follow exact chains and regex rules with a sample capture,
+  so a target matching its own pattern is refused; a loop that only
+  closes for some other capture value is left to the browser limit.
+- Slug-change auto-redirects consider exact rows only; an exact rule
+  still wins over a pattern that also matches the old address.
+- Task 118 stays partly: the rest of phase 7 (116, 120-132) is
+  untouched, and PostgreSQL/MySQL migration runs and the admin screen
+  click-through are not verified locally (no live DB/browser here).
+
+## 2026-12-31 — PR574 fix: sequential unbounded quantifiers in regex redirects
+- Review found `^/(.*)-(.*)-(.*)-(.*)-(.*)!$` passes validation and stalls
+  on a long failing path: each sequential unbounded quantifier multiplies
+  the ways the path can be split between segments. `validateRegexPattern`
+  now allows at most 2 unbounded quantifiers (`*`, `+`, `{n,}`, and bounded
+  repeats past 32, which behave the same) in sequence on any one
+  alternation branch, caps choices at 12 (repeated ambiguous groups stall
+  the same way), and regex rules only run on paths up to 200 characters
+  (`MAX_REGEX_MATCH_PATH_LENGTH`, was 300; exact rules still match longer).
+- Tests: redirect-regex unit test gains refusal cases (3-5 sequential
+  unbounded, large bounded, per-branch alternation), allowed cases (2
+  unbounded, small bounded, one per branch) and a timing check on the
+  worst allowed pattern against a 200-character failing path. The new
+  tests failed before the fix and pass after (11/11).
+
+## 2026-12-31 — PR574 fix follow-up: bounded repeats count too
+- Review found the entry above left a hole: bounded repeats at or below 32
+  were not counted, so `^/(.*)(.{0,32})(.{0,32})(.{0,32})(.{0,32})(.*)!$`
+  passed validation and took ~40s on a 200-character failing path. The
+  sequential cap now counts every variable-length quantifier (`*`, `+`, `?`,
+  `{n,}`, and `{n,m}` with n != m, however small the range — enough small
+  repeats in sequence multiply the splits the same way), still at most 2 per
+  alternation branch (`MAX_SEQUENTIAL_VARIABLE_QUANTIFIERS`, renamed from
+  `MAX_SEQUENTIAL_UNBOUNDED_QUANTIFIERS`). Only exact repeats (`{4}`,
+  `{4,4}`) stay free, since they cannot change how a path is split; lazy
+  markers (`.*?`, `.{0,32}?`) are not a second quantifier. Deliberate
+  trade-off: a pattern with three `?`/`{n,m}` segments is now refused even
+  when each range is tiny, and a stored rule that no longer validates never
+  matches (existing load behaviour).
+- Tests: two new redirect-regex cases (every variable-length form counts,
+  incl. the reported pattern, `{0,1}`/`{1,2}`/`{2,3}`, twenty `.{0,2}`,
+  three `?`, per-branch bounded repeats, exact repeats still allowed; and a
+  timing case proving the reported pattern is refused at validation in
+  under 1s without being run, while the worst allowed bounded pattern
+  `^/(.*)(.{0,32})!$` answers a 200-character failing path in under 1s).
+  Both failed before the fix (2 failed / 11 passed) and pass after (13/13);
+  eslint on the two changed files and `tsc --noEmit` (server project) clean.
+  Integration redirect patterns in the suite use at most 2 variable-length
+  quantifiers, so none needed changing; the integration suite itself was
+  not re-run locally (needs a built dist).
+## 2026-12-30: CORS profiles and WordPress compatibility matrix (task 144, partly)
+- CORS: `CORS_ORIGIN` is now the credentialed admin profile and new
+  `CORS_PUBLIC_ORIGIN` a read-only, never-credentialed public profile
+  (GET/HEAD/OPTIONS, no write preflight, no CSRF exemption). Both are
+  validated exact-origin lists in Settings (422) and the environment
+  (startup stops on a wildcard/malformed entry instead of ignoring it);
+  development localhost front ends join the admin profile and configured
+  origins are honoured in development too.
+- WordPress compat: one code matrix (`routes/wp-compat.ts`, 30 supported +
+  34 known-unsupported rows) drives the discovery index (now with `:id`
+  routes), `docs/reference/wp-compat-matrix.md`, and a 501
+  `mayo_not_implemented` envelope for known-but-unsupported routes;
+  unknown addresses keep the 404 `rest_no_route` envelope.
+- Verified: new unit cors-profiles 6/6, integration cors-profiles 4/4,
+  wp-compat-matrix 5/5 (calls every matrix route); neighbours
+  cors-origin-csrf 3/3, wp-v2-api 13/13, wp-v2-writes 5/5, env-docs 2/2,
+  settings-registry 6/6, server-settings 10/10; eslint on changed files
+  0 errors (2 pre-existing warnings); server tsc clean; astro + admin
+  build ok (full build's tsc step was OOM-killed once under parallel load,
+  then passed standalone). Not run: full suite, PostgreSQL/MySQL (no DB
+  change), Node 26, Windows/macOS.
+- Still open in 144: shared adapter `test()` contract for
+  mail/storage/AV/search, and MCP `mcp:write` scope for destructive tools
+  (needs scoped tokens, task 143; the audit row already exists). Task
+  stays partly.
+## 2026-12-30 — Release notes: changelog gaps for the next version filled
+- `CHANGELOG.md` `[Unreleased]` now covers the merged core work that had
+  no entry: broken links, jobs endpoints, webhooks v2, media library v2,
+  privacy export/erasure, redirects 307/308/410 + 404 log, structured
+  data/signed downloads, content lifecycle, generic import, owner
+  settings (embeds, webhook auto-disable after 10, AI budget, sanitized
+  SVG), editor/phone/S3-presigned/CLI, sample-import and author-archive
+  fixes, media replace addresses, setup/Docker re-run safety, and the
+  extension-API surface. Final behaviour only where a later change
+  replaced an earlier one (SVG, webhook default, feeds).
+- Breaking/Changed/Security/Upgrade-notes sections added: list paging
+  and 400 filter validation, hierarchy/reference 422s, plugin key
+  charset, theme semver on upload; media safety and deep-nesting
+  rejection; broken-link checker address guards; migrations 0026-0031,
+  trash/embeds/webhook/AI-limit defaults, new env vars.
+- Wording checked against the code: the content list keeps sorting and
+  filters in the address (no saved views), ETags cover more than
+  settings/single-post, and a malformed stored expiry fails closed.
+- `docs/release-notes-next.md` expanded to match (same defaults and
+  known limits). No version bump, tag or publish: the version is still
+  0.1.0 and the first scripted release must be a newer minor.
+## 2026-12-31 — Core privacy, backup/DR and public-cache batch (tasks 120/121/122/126/127/128/165/166, 82)
+- Privacy: comment IP retention and spam/trash comment retention settings
+  (default 0 = keep, daily sweep, Settings -> Privacy), per-crawler AI
+  blocking in robots.txt (master switch still blocks all), and plugin
+  export/erase failures reported in the API, CLI and admin instead of
+  silent success. Left: consent categories, visitor-cookie-after-decline
+  decision, free plugins implementing the privacy hooks, llms.txt.
+- Backup: GFS retention (daily 7 / weekly 4 / monthly 6) in the scheduler,
+  off-site pending-copy retry with destination health sidecar,
+  `backup:rewrite-origin` clone address rewrite (dry-run counts, whole
+  origin only), and `docs/disaster-recovery.md`. Left: admin clone UI and
+  health surface, automated RTO smoke test.
+- Public cache: ETag + 304 revalidation on cached pages and public
+  s-maxage headers; installer no longer seeds the dead
+  `permalink_structure` setting (task 82). Left: speed budgets, CDN tag
+  invalidation, ETag on first render.
+- Verified locally with targeted suites, build and typecheck; full suite,
+  PostgreSQL/MySQL, cross-OS and browser checks are for CI.
+## 2026-12-31 — Core ops/data batch: model plan, sitemap exclusion, job inspector/alert, diagnostics API (tasks 149/117/161/163/164, partly)
+- `planModelUpdate` + `POST /schema/models/:slug/plan`: same validation/DDL
+  plan/impact/refusal checks as `updateModel`, blockers returned instead of
+  thrown; applies nothing. Duplicate/too-long checks refactored to shared
+  blocker helpers so plan and apply cannot drift.
+- `sitemap_excluded_post_types` setting (Settings -> Reading): excluded
+  types' posts/archives/hreflang leave sitemap.xml together.
+- `GET /tools/jobs/:id` inspector (redacted payload, JobsCard Details),
+  `jobs_oldest_pending_alert_minutes` setting (default 60, 0 off) with
+  `oldestPendingAlert` in job stats and a JobsCard warning.
+- `GET /tools/diagnostics`: scrubbed support bundle + checks + job counts.
+- Settings catalogue, OpenAPI and access matrix regenerated. New
+  `core-ops-data` integration tests (4) plus sitemap, jobs-v2,
+  access-matrix, settings-registry and openapi-drift neighbours pass;
+  server + admin tsc and eslint on changed files clean. Full suite,
+  PostgreSQL/MySQL, Windows/macOS and real-browser checks not run.
+- Still open: 149 safe type conversions, per-table snapshot and
+  `models:rollback`; 117 per-model flag is a site setting, not a field on
+  each post type; 163 fuller monitoring page; 164 readiness already
+  `/readyz`, bundle is API + CLI only.
+## 2026-12-31 — Editor/media leftovers batch (tasks 57, 64, 70, U25)
+- Task 57: the editor now uses the per-user server autosave API for every
+  status (PUT every 30s while dirty), replacing draft PATCH autosave that
+  could silently change the slug and made no revision. On open, a differing
+  autosave is offered back (stale warning when the post changed since);
+  typing does not overwrite the offer until it is answered; discard deletes
+  it. Retention setting already existed; missing-alt list already existed.
+- Task 70: review-comments UI (add/resolve/reopen, open count) and end-date
+  UI (set/change/remove, draft or archived, site time zone) in the editor
+  sidebar, over the existing lifecycle APIs.
+- Task 64: media upload queue (sequential, XHR progress, cancel, retry, one
+  failure does not stop the rest) and the media quota as a real setting
+  (`media_quota_mb` / `mediaQuotaMb`, 0 = no limit; schema, registry,
+  catalogue and Settings → Writing field agree).
+- U25: setup wizard keeps step + safe fields in sessionStorage across a
+  reload; password, setup code and database URL are never stored.
+- Verified locally: new `core-editor-media-batch` unit tests 13 (written
+  first, failed before the helpers existed), neighbours editorial-ui,
+  editor-work-kept, settings-registry, media-failures, media-paging (44
+  total with the new file), integration `content-lifecycle` 12, typecheck
+  clean, eslint clean on changed files, build passes, OpenAPI regen no
+  diff, settings catalogue regenerated. Full suite, PostgreSQL/MySQL,
+  Windows/macOS and a real-browser check not run here.
+- Still open: saved views / select-all-matching / page-size (54/56, list
+  contract work elsewhere), media_usage table (63), block registry (59),
+  reusable blocks (69), more blocks (67), oEmbed depth (72/73), S3 direct
+  upload (74/75), import leftovers (76/77), admin languages (81).
+## 2026-12-31 — Jobs priority/queues, SEO fields + guidance, plugin diagnostics, API 405/OpenAPI depth (tasks 160/116/129/134)
+- Migration (provisional numbers, renumber after the batches ahead of it):
+  sqlite 0036 / mysql 0022 / pg 0026 `jobs_priority_seo_fields` —
+  `background_jobs.priority/queue` + queue index, `posts.canonical_url/
+  seo_robots`, `terms.seo_title/seo_description/canonical_url/seo_robots`.
+  Journals, locks and the migration-state fixture moved with it.
+- Jobs (160): enqueue `priority` (-100..100) + `queue` (validated), claim
+  order priority → runAt → createdAt, `processNextJob`/`drainJobQueue`/
+  `listJobs` queue filter, stats `byQueue`, `GET /tools/jobs?queue=`.
+  Per-queue concurrency registry in code (`setQueueConcurrency` 1-8, a queue
+  drain uses it unless the caller passes its own); no admin setting and no
+  `POST /tools/jobs/process` queue/concurrency body yet.
+  Inspector/metrics were already prepared in a parallel batch, not redone.
+- SEO (116 remainder; seoTitle/seoDescription/ogImage already existed):
+  closed robots set + canonical validation in `shared/seo.ts`, description
+  fallback chain, content + terms API round-trip, public DTO, `getRouteSeo`
+  sets `mayoCanonical`/`mayoRobots` (re-checked), MayoHead robots meta,
+  sitemap excludes noindex posts and term archives. Editor canonical +
+  robots fields.
+- Guidance (129): pure `shared/seo-guidance.ts` (preview + checks with
+  fixes, no score) and an editor panel reading headings/alt/links from the
+  block JSON.
+- Plugin diagnostics (134): declared vs approved permissions and pending
+  plugin jobs in the API and dialog. Health persistence, diagnostics logs,
+  RPC quota and max-active guard already existed; dead plugin jobs are
+  still dropped by the scheduler, so no dead-letter history is shown.
+- API contract (QA5): 405 + `Allow` for known `/api/v1` addresses (OpenAPI
+  inventory; dynamic plugin routes and `/wp-json` keep 404), OpenAPI
+  documents sent status codes, webhook non-2xx keeps the receiver body.
+  Models rollback (149) not done: no per-table snapshot exists to roll
+  back to, and the parallel batch already added the plan endpoint.
+- Verified locally (SQLite): new unit 5 + integration 5 (failed first),
+  neighbours jobs-v2/background-jobs/jobs-exactly-once/webhooks/sitemap/
+  sitemap-feeds-v2/seo-step3/seo/openapi-drift/migration-state/
+  migrations-lock/admin-plugin-diagnostics (96 tests) pass; build,
+  typecheck (astro + server + admin) clean; eslint changed files 0 errors
+  (4 pre-existing warnings). OpenAPI regenerated. Full suite, PostgreSQL/
+  MySQL, Windows/macOS and real-browser checks not run.
+## 2026-12-31: core ops/scorecard batch (tasks 19, 49 partly; local only)
+- Route x role matrix now covers visitor, all 6 built-in roles and a custom
+  role over 284 routes, including 30 static `/wp-json` routes (was visitor,
+  subscriber and custom over 254 `/api/v1` routes). Dynamic model/custom-type
+  mounts and auth/setup/webhook routes stay with their own suites; a
+  placeholder id can 404 before an ownership check, so the matrix proves the
+  guard, not ownership on real ids. Settings reset now needs
+  `{ confirm: true }` (400 `CONFIRM_REQUIRED` otherwise).
+- Config/picker lists page (`page`/`limit`, `meta.pagination`, `Link`, cap
+  500, default 500 so existing screens lose nothing): menus, taxonomies,
+  media folders, plugins/blocks/notices, themes, post types, roles, AI
+  tools, marketplace catalogue/updates, backups, missing-page log, settings
+  history, jobs, own sessions/app-passwords/passkeys. Wrong page/limit,
+  users `status`, audit order/format/dates/sequence and search limit answer
+  400; deleting a missing menu/app-password/passkey answers 404 (native and
+  wp-json). Search limit capped at 100.
+- Marketplace (task 19): one bad catalogue entry no longer hides the whole
+  catalogue; invalid, duplicated, forged or over-2000 entries are dropped,
+  counted in the answer (`dropped`) and named in the admin. Signing compiled
+  themes stays with the owner.
+- Sample content (task 49): `menus` in `sample-content.json` (header/footer,
+  page/post refs by slug, one submenu level); skipped when the owner's menu
+  has the slug or location, removal takes back only unedited sample menus.
+  Sample pictures and the premium export remain open.
+- Axe now runs with dialogs open (command palette, edit-user form, media
+  library, danger confirm); it found and this batch fixed invalid listbox
+  markup in the command palette. Silent admin failures now say so:
+  app-password revoke, passkey remove, Customise discard, jobs load/run.
+- Verified locally on Node 24: access-matrix, list-paging-404-400,
+  background-jobs, settings-transfer,
+  theme-sample-content-routes, openapi-contract, sample-content,
+  marketplace drop-bad/offline/signature and admin sample/marketplace unit
+  suites pass; the 4 new dialog axe tests pass in Chromium; lint 0 errors,
+  typecheck and build pass; OpenAPI regenerated. Full suite, PostgreSQL/
+  MySQL, Windows/macOS and CI not run here.
+## 2026-12-31 — Core auth, users, roles and setup leftovers (branch `batch/2026-12-31-core-auth-users`, local)
+- Identity case: login, password reset and application-password Basic auth
+  match username/email with `lower()` on both sides; create/invite/register/
+  email-change duplicate checks are case-insensitive too. Login history now
+  reads failed attempts recorded under the username as well as the email;
+  passkey sign-ins record the device.
+- Users & roles: `POST /users/:id/resend-invite` (pending only, target-rank
+  rule, no-store, audited) with a resend button and plain status words in
+  the admin; `GET`/`PUT /users/mfa-policy` plus checkboxes in Roles &
+  Permissions so `mfa_required_roles` can be set without editing the
+  database (unknown roles 422, cache dropped, deleting a role removes it
+  from the list). Suspending a user deletes their sessions; an admin-set
+  password ends application passwords; malformed role ids and empty
+  user/role updates answer 400. OpenAPI regenerated.
+- Setup admin step: show/hide password and a live password checklist.
+- Tests first: `core-auth-identity` (4) and `core-auth-users-admin` (5)
+  failed 9/9 before the changes. Verification and anything not run are in
+  the batch note handed over with this branch.
+## 2026-12-31 — Core content/editor/media/taxonomy leftovers (local batch)
+- Content lifecycle: restore drops a deleted featured image or gone/cyclic
+  parent; duplicate clears password/sticky, fits title/slug limits, fires
+  hooks; bulk publish clamps a future date to now, archives on leaving
+  published, fires transition hooks and clears expiry/scheduled-change/
+  schedule-failure/lifecycle rows; scheduled change is cleared only after
+  it applies or goes stale (status-guarded update, archive failure keeps
+  the plan, one bad plan does not block the rest); expiry refuses corrupt
+  actions and clears search; trash purge reparents children and clears
+  lifecycle rows; published + future date coerces to scheduled on create
+  and update; scheduled-change/expiry refuse past dates and empty changes.
+  Assignment due dates join the calendar via
+  `GET /content/:postType/assignments` (posts:update, editable posts only).
+- Taxonomy: term `postCount`, taxonomy `termCount`, `?q=`/`?sort=` with
+  400 on junk page/limit/sort; admin tree with edit (name/slug/description/
+  parent), merge, search and counts; editor picker indents children,
+  searches long lists, loads 500 terms; WordPress term creation validates
+  parent/taxonomy/slug and answers counts. Drag reorder still needs a
+  stored order column (migration, not in this batch).
+- Import: HTML/Medium single-post files (draft, canonical slug, tags,
+  date, subtitle; chrome/scripts dropped), up to 50 files in one run with
+  per-file errors, Markdown tables/strikethrough/task items. Zip archives
+  and WordPress media download still open.
+- Media usage: menus, avatars and term descriptions count as use in
+  safe-delete/unused; detail panel lists referrers and delete/trash
+  questions name them. A media_usage table/backfill is still open.
+- OpenAPI regenerated (assignments route, multipart `files`); access
+  matrix entry added by hand for the new route (deny,deny,allow — verify
+  with the matrix suite before merge).
+- Verified locally (SQLite, symlinked node_modules): new unit file 5/5
+  with generic-import 11/11; integration content-bulk 6/6 and
+  term-management 7/7; typecheck clean (astro + server + admin); eslint
+  0 errors on changed files (3 pre-existing warnings); `npm run build`
+  passes. Not run: full suite, PostgreSQL/MySQL, access-matrix suite,
+  real browser.
+## 2026-12-31 — Public site leftovers: llms.txt, conditional GET, consent categories (tasks 120/121/122/128, partly)
+- `/llms.txt`: Markdown map (pages, recent posts, topics, sitemap/feed links),
+  public published content only; 404 while indexing is off or AI crawlers are
+  blocked in Settings. Reserved path, so redirects/pages cannot shadow it.
+- Conditional GET: robots.txt, sitemap, feeds, llms.txt and security.txt send
+  weak `ETag` + `Cache-Tag` and answer 304 to `If-None-Match`; sitemap/feeds
+  carry `X-Robots-Tag: noindex` while indexing is off. security.txt expiry is
+  rounded to the day so its ETag is stable. JSON API `GET`/`HEAD` 200 answers
+  gain ETag/304 with `Cache-Control: private, no-cache` (routes with their own
+  ETag or `no-store` keep theirs); cached public pages send
+  `Cache-Tag: mayo-page`. A public HTML request that errors gets a readable
+  noindex error page instead of JSON (task 119 partly; deleted posts stay 404).
+- Consent categories (task 120): banner `categories: true` adds
+  functional/analytics/marketing tick-boxes and a save button
+  (`choice=custom`); partial choice stores `mayo_consent_categories` and keeps
+  the binary cookie `declined` so older plugins load nothing optional. Slot
+  handlers see `consentCategories`; `/mayo-consent.js` defines
+  `window.mayoConsent` (`has(category)`, `mayo-consent` event), served
+  `private, no-store`. Page cache key now includes the categories.
+- Verified: build pass; server `tsc` clean; new unit 4 + integration 5;
+  neighbours consent-cookie, feed, sitemap, sitemap-feeds-v2, seo-step3,
+  seo unit, error-handler unit pass. Full suite, PostgreSQL/MySQL,
+  Windows/macOS and real browser not run.
+- Still open: tag-based invalidation on edit (Cache-Tag is emitted, purge is
+  the CDN's), data-cache MB cap, visitor stats (131), forms (130),
+  newsletter (132), perf budgets/bench (123-125).
+## 2026-12-31 — Core API/DB batch: models, cursor/422, webhooks (tasks 140/141/145/146/150/151)
+- Models: `repeater` fields (JSON rows, sub-field validation, max 100),
+  `optionLabels`, `access: "private"` fields (only `model:<slug>:update`
+  holders see/write; hidden from public reads, definitions, search/filter/
+  sort probing, and computed dependents), per-relation `onDelete`
+  (`set-null`/`cascade`/`restrict` 409, enforced in the delete transaction
+  so it holds on existing tables; new tables also get the matching FK).
+- API: cursor paging on model lists (keyset, `created_at`/`updated_at`/`id`
+  sorts, `nextCursor` + `Link: rel="next"`), record/webhook validation is
+  422 with `error.details[].code`, `If-Match` re-checked inside the write
+  transaction, `GET /models` ETag/304.
+- Webhooks: versioned event registry at `GET /webhooks/events`,
+  `GET /webhooks/:id` with ETag, new `wp_logout`/`switch_theme` events,
+  24h dual-signature rotation (`X-Mayo-Signature-Previous-256`,
+  provisional migration sqlite 0037 / mysql 0023 / pg 0027 — renumber
+  after 0032-0036 merge), receiver verify helper with replay window.
+- Verified locally (SQLite): new `core-api-db` integration 4/4, webhooks
+  15, migration-state 6, migrations-lock 6; model-api-hardening updated
+  for 422. Not verified: full suite, PostgreSQL/MySQL, browser.
+- Still open: cursor on other sorts, ETags beyond models/settings/posts/
+  webhooks, shared list contract on non-model lists, admin UI editors for
+  repeater/private/onDelete (types only), webhook admin delivery-log paging.
+## 2026-12-31: ops/release leftovers (tasks 161/163/164/166/183/188/197, partly)
+- Jobs: every built-in type registers its own retry delays
+  (`BUILTIN_JOB_RETRY_DELAYS_MS`); `getJobRetryPolicy` reads them back and
+  `setJobRetryPolicy` drops non-finite delays and caps absurd ones.
+  Dead-job email and the Prometheus `/metrics` endpoint already existed;
+  they were not rebuilt.
+- Doctor/diagnostics: pure `getOpsChecks` (dead/failed jobs, oldest pending
+  over an hour, backup missing or over 7 days) wired into `mayo doctor`
+  from job stats + the newest local backup. Warnings only, exit 3 unchanged.
+- Backup: `scripts/backup-rto-smoke.mjs` (`npm run backup:rto-smoke`)
+  bundles a throwaway site, deletes it, restores into a fresh folder and
+  compares SHA-256 of every file plus the database part, printing one JSON
+  evidence line with the restore time. It proves the bundle round-trip on
+  that machine only, and says so in its output.
+- Release docs: `docs/HOSTING.md` index (tested/not-tested per host, same
+  honesty rule as the deploy guide), deploy-guide health/metrics/cron
+  section, security advisories reference page (+ sidebar), release
+  checklist evidence bundle and local SBOM dry run, `scripts/docs-links.mjs`
+  (`npm run docs:links`, 95 relative links, 0 broken at this commit).
+- No migration, no new dependency, no workflow file, no route or permission
+  change (OpenAPI/access matrix untouched).
+- Still open: admin clone UI and off-site destination health in admin
+  (backup service side), a real-site database restore/RTO run, in-admin
+  end-of-life banner, versioned docs/search, quickstart executed in CI.
+## 2026-12-31 — Admin UI leftovers (Phase 0b smalls)
+- Comments: approve/spam/back-to-waiting show a notice with Undo to the
+  previous status; delete asks first naming the author (delete is
+  permanent); plain status labels, per-filter empty states.
+- Site health card: problems first, plain summary counts, “Check again”
+  refresh and a retry message; server-setting fixes say who sets them.
+- Dashboard: welcome first, email warning not repeated by the health
+  banner, counts load failure with retry, pending-comments highlight,
+  users/media card navigates, quick-draft saved links to Posts, plain
+  role label. First-steps card shows progress. Menu item stays lit on
+  sub-pages; top bar role is plain words (`plain-labels.ts`).
+- Tools: backup delete confirms and reports, backup list load failure
+  is shown, empty list explains the first backup. Audit log: clear
+  filters, filtered empty state, plain target type. Route error screens
+  sit on a solid card with dashboard/back actions.
+- Verified: `tests/unit/admin-r3-ui.test.tsx` (8) plus admin-role-screens,
+  admin-site-kind-card, admin-nav, site-health suites pass; eslint on
+  changed files 0; admin `tsc` clean; `build:admin` passes. Full suite,
+  full build, browser/phone look and other databases not run here.
+- Still open in Phase 0b: person/PC items, premium U84/U85/U86-U93,
+  U24 home-page choice, and the unnamed leftovers of U31/U37-U40/U50
+  (verify in code before closing).
+## 2026-12-31 — Auth/users round 3 (local batch)
+- The access matrix skips `/auth/*`; `core-auth-users2` now proves that
+  guard table directly: visitor 401 on all 19 guarded auth routes,
+  subscriber reaches own-account reads only, user admin/privacy stay 403,
+  and an application password cannot manage credentials or change the
+  account password/email (403 on 10 routes).
+- Added `GET /users/:id` and `GET /users/roles/:id` (users:manage, no
+  password hash, plain 404); access-matrix fixture and OpenAPI updated.
+- Caps: 50 live application passwords (expired ones do not count) and
+  20 passkeys per account, plain 409, checked before a passkey challenge
+  is burned; the wp-json application-password route answers the cap in
+  wp shape instead of a 500.
+- Bounds: passkey sign-in fields and the email-verification token are
+  size/shape limited, verify-email is rate limited like password reset,
+  passkey register-verify shares the credential limiter, and admin
+  inputs cap email (254), role id (40) and permission lists (200 x 80).
+- Delete-user content handover needs an active target account
+  (409 `REASSIGN_TARGET_INACTIVE`); privacy-erase answers no-store;
+  new recovery codes email the owner; empty profile update is 400 and
+  a display-name change fires `profile_update`.
+- No migration, no new dependencies. Counts unchanged until merge and
+  marking in both lists.
+## 2026-12-31 — Content/editor round 3: more blocks, Spotify/oEmbed, patterns, zip + same-title import (tasks 67/69/72/76/77, partly)
+- New blocks `toc`, `details`, `beforeAfter`, `video`, `audio` end to end:
+  validator rules, shared renderer (heading anchor ids via `headingAnchors`,
+  contents list, `language-…` code class), default Astro theme, editor nodes
+  + slash/inserter entries. Sanitizer keeps renderer structure only
+  (details/summary/nav class, heading ids, fragment links, code language);
+  video/audio keep a fallback link where the player tag is stripped.
+- Spotify embed normalisation + CSP frame source; `GET /api/v1/embed`
+  oEmbed lookup (editors only, fixed provider hosts, id only, no redirects,
+  24h cache, provider HTML discarded). Editor fills embed title from it.
+- Reusable patterns API (`/api/v1/editor-patterns`) stored in one private
+  settings row, validated with the block validator, capped; editor insert
+  and save-this-post-as-pattern. Widgets/sidebars still open.
+- Import: zip archives (Markdown/CSV/JSON/feed/Ghost entries, in-memory,
+  caps, per-file errors) and same-title numbering by content fingerprint —
+  distinct same-title (incl. Gujarati) posts import as `slug`, `slug-2`;
+  exact repeats still skip. WordPress details/video/audio/embed blocks
+  import as Mayo blocks.
+- Access-matrix entries for the 4 new routes added by hand
+  (deny,deny,allow — verify with the matrix suite before merge); OpenAPI
+  regenerated. No migration, no new dependency.
+## 2026-12-31 — Launch docs slice (upgrade guide, freeze QA, evidence format)
+- Added `guides/upgrading.mdx` (+ sidebar, install-page link): backup first,
+  update per install type (one-liner / clone / signed release), post-update
+  checks (`update:status`, `doctor`), rollback, troubleshooting. Commands
+  verified against `cli.ts` (`backup:create`, `update:check|status|rollback`).
+- Added `docs/freeze-qa-checklist.md` (install/update/backup/cross-OS/browser
+  proof matrices, freeze rules, go/no-go) and `docs/qa-evidence.md`
+  (evidence-bundle fields, skipped-green is not proof, template).
+- Guard: `packages/core/tests/unit/docs-launch.test.ts` — sidebar slugs exist,
+  upgrade guide names only real CLI commands, required sections present.
+- Deliberately not touched (other prepared batches own them): `docs/HOSTING.md`,
+  changelog gap-fill / release-notes expansion, version bump/tag/publish
+  (maintainer decision; recommendation recorded outside this repo).
+- Open: unaided-installer runs, freeze proof runs themselves, docs-site build
+  in CI, versioned docs/search.
+## 2026-12-31 — Plugin migrations, OpenAPI field schemas, db:check (tasks 135b, 140/141 partly, DB integrity)
+- **135b declarative plugin migrations (defaults-safe):** plugin.json
+  `migrations: [{ id, description?, destructive? }]` (max 100, unique ids)
+  plus a sandboxed `migrate(ctx, { stepId, version, previousVersion })`
+  export. Pending steps run in order on activation, before `activate()`,
+  with the approved permissions and no raw SQL; each step is recorded in the
+  new `plugin_migrations` ledger only after it succeeds, so it runs once and
+  a failure resumes on the next activation. A `destructive` step refuses
+  activation (409 `PLUGIN_MIGRATION_CONFIRM_REQUIRED`, checked before
+  anything changes) until the admin confirms with `confirmMigrations: true`;
+  changing an applied step's declaration is drift (409
+  `PLUGIN_MIGRATION_DRIFT`), never a silent re-run. Consent declarations list
+  the steps; `GET /api/v1/plugins` returns per-step applied state; deleting
+  a plugin with its data removes the ledger, keeping the data keeps it.
+  Migration is provisional (sqlite 0038 / mysql 0024 / pg 0028) and must be
+  renumbered in the morning chain if another batch lands first.
+- **OpenAPI field schemas:** request bodies and query parameters now carry
+  the field schema extracted from the zod object schema each handler parses
+  (types, required, enum, format, nesting, `.partial/.extend/.omit/.pick`),
+  plus `req.query.<name>` reads for hand-parsed list routes; responses
+  reference shared `Envelope`/`ErrorEnvelope`/`Meta`/`Pagination`
+  components. 40 of 292 operations have body properties, 38 have query
+  parameters; the rest have no declared schema and stay plain objects.
+- **`mayo db:check [--json]`:** read-only integrity report — orphan counts
+  for 23 known relations on every engine, plus SQLite `integrity_check` and
+  `foreign_key_check`; exit 1 on problems, repairs nothing.
+- Verified locally (Node 24, SQLite): build pass; new unit 6 + integration 1
+  (sandboxed migrate: once-only, destructive gate, failure resume, ledger in
+  plugin list); neighbours openapi-drift/contract, plugin-schema,
+  plugin-declarations, plugin-ctx-drift, plugin-upgrade, migration-state,
+  migrations-lock, access-matrix, cli-docs pass; server `tsc` clean.
+  Not run: full suite, PostgreSQL/MySQL (migration SQL written, unproven),
+  Windows/macOS, real browser (admin confirm dialog follows the existing
+  data-change confirm pattern, not clicked through by hand).
+## 2026-12-31 — Public/SEO/privacy leftovers (tasks 117/118/119/120/126/127)
+- News sitemap `/sitemap-news.xml` (48h, public posts, advertised in
+  robots.txt); feeds gain language, author link, featured image
+  (enclosure/media/JSON image), summary from post text when no excerpt,
+  RSS lastBuildDate/generator/ttl/dc:creator, Atom generator/enclosure.
+  Future-dated published posts excluded from sitemap + feeds (117
+  acceptance); suspended author's feed 404s.
+- Redirects preserve the visitor's query when the target has none
+  (410 and fixed-query targets unchanged); 410 page suggests similar
+  public pages (`not-found-suggestions.ts`, public content only) + search.
+- `consent_changed` hook (`{ choice }` only) fired by the consent form;
+  schema, plugin-api type, permission text and hook docs updated.
+- Personal-data export adds revisions, audit entries (action/target
+  only) and per-kind counts. Newsletter (1.0.1) and Booking (1.0.2)
+  free plugins implement `privacy_export_data`/`privacy_erase` for
+  their rows (link-key hashes never exported). No migration.
+- Verified locally: new unit + integration suites, neighbour suites,
+  build, typecheck, lint on changed files (see batch doc). Full suite,
+  PostgreSQL/MySQL, Windows/macOS and browser not run.
+- Still open: per-model sitemap flag shape (117, owner), themed 404
+  suggestions in themes (119), category script registry (120),
+  inactive-plugin held-data warning (126/127), perf budgets (123-125),
+  forms/stats/newsletter sending (130-132).
+## 2026-12-31 — Settings/ops round 3 (local batch)
+- Config cross-field validation (156/158): `validateEnvConfig` in
+  `config/env.ts` (site address origin, CORS origins, trust-proxy shape,
+  marketplace/storage addresses, mail host/sender, cookie name, currencies,
+  database client vs address, backup bucket != media bucket, key prefixes);
+  startup errors never echo a secret-named value. `mayo.config` addresses
+  must be http(s) without a password, `siteUrl` an origin, database
+  client/url must agree, backup prefix cannot escape the bucket.
+- Settings import hardening (159): null parts, null/empty numbers,
+  boolean-as-text, oversized values and bad `exportedAt` answer 422 naming
+  the field; both halves validated before either is written; favicon
+  address checked like the logo; bucket/region/prefix checks and an
+  AI daily-below-minute refusal in server settings.
+- Hosting/site-health (HO13/163/164): both screens judge the effective
+  config (saved admin settings count), new checks for half-set storage,
+  backup bucket, mail sender/sign-in, short cron/metrics secrets, site
+  address shape, production mode; site health Node line fixed to
+  24.11+/26.13+, stuck-job and future-backup warnings. Metrics gain
+  due-pending jobs and process start time.
+- Ops: maintenance `endsAt`/`durationMinutes` auto-off (max 7 days,
+  Retry-After follows the window); `POST /tools/jobs/retry-failed` bulk
+  retry of failed+dead (cap 500, audited). OpenAPI and access matrix
+  regenerated for the new route. No migration.
+- Still open: plugin settings are not in the settings export; no admin UI
+  yet for the maintenance end time or bulk retry; staging copy (168) and
+  remote-database fields (169) still wait for the owner.
+## 2026-12-31: block registry, video uploads, checksum backfill, WXR numbering, admin languages (tasks 59/63/72/76/81, partly)
+- Task 59: `src/shared/block-registry.ts` is the one block definition
+  (name, version, category, attribute kinds/enums, allowed children,
+  required parent, inserter entry, sample). The server validator derives
+  allowed types, table structure and generic attribute checks from it
+  (hero/button/image addresses and callout/button styles are now checked
+  generically); the editor slash menu/inserter is built from
+  `INSERTABLE_BLOCKS`; `migrateBlockAttrs`/`migrateBlocks` bring legacy
+  hero/callout/button attribute names to the current shape and the HTML
+  renderer applies it, so old imports still render. Contract test
+  validates every registered block's sample.
+- Task 72: MP4/WebM video uploads (`video-validator.ts`: BMFF box tree
+  with a `vide` track, or EBML DocType `webm` with a video track and
+  `V_` codec; polyglots refused, name/declared type must fit). Stored
+  as-is under a random name, cap `MAX_VIDEO_UPLOAD_SIZE_MB` (default 50,
+  Settings → Upload limits, catalogue regenerated). An audio-only MP4
+  still goes to the audio pipeline. `type=video` list filter, stats
+  `byType.video`, admin picker accepts video and the details panel
+  plays it. No transcoding/poster.
+- Task 63: `backfillMediaChecksums` + `mayo media:checksums
+  [--dry-run] [--limit]` fills missing checksums from the stored file
+  (marked `checksumSource: 'stored'`; old files match each other, never
+  falsely a new upload). `mayo media:usage [--unused]` reports usage
+  from the existing referrer scan. Replace-file now backs up every key
+  it overwrites and restores them (or removes new variant keys) if a
+  write fails part-way.
+- Task 76: WXR same-address items are numbered deterministically in
+  file order (`slug`, `slug-2`, …), skipping addresses the site already
+  serves; the old timestamp suffix is gone.
+- Task 81: `src/admin/i18n.ts` (own helper, no new package): English
+  source, Gujarati/Hindi drafts, English fallback, interpolation.
+  Sign-in screen is translated with a language picker remembered per
+  browser; other screens move over one at a time.
+- Tests: `core-r4-editor-media2` unit (7, fail-first) plus neighbours
+  block-validator, tiptap-html-blocks, table-block, audio-validator,
+  admin-media-audio, gutenberg-parser, cli-v2, media-library-paging.
+  Not run: full suite, PostgreSQL/MySQL, Windows/macOS, real browser
+  (video playback, language picker, inserter) — see the batch report.
+  Tasks 59/63/72/76/81 stay partly: registry does not yet generate the
+  TipTap nodes or theme renderers, `media_usage` table/backfill CLI
+  table form is still open, video has no poster/transcoding, WXR media
+  sideload/resumable import remain, and only sign-in is translated.
+## 2026-12-31 — Hosting/security round (Phase 1b/2/3 leftovers, local batch)
+- HO14 site transfer: `site:export|check|import` one ZIP on the logical-backup
+  format (stripped sessions/tokens/licences/secret settings/jobs, address
+  rewrite, optional passphrase lock, safety backup on import, packages
+  re-kept on db-store hosts) + setup wizard "Start from an existing site"
+  (`POST /setup/import-site`, setup code, empty-database only).
+- Task 29: PDF scan inflates FlateDecode streams (object streams included,
+  bounded); unscannable object streams refuse. S3 put/presign sign the safe
+  disposition (PDF inline, SVG attachment); local SVG serving now also
+  downloads on direct visit. Blob/nosniff/CSP on storage origin still
+  provider/CDN-dependent.
+- Task 40: empty signed revocation list clears saved withdrawals; install
+  applies the fresh list and refuses withdrawn packages pre-download;
+  `mayo doctor` shows revocation freshness plus http-address, PDF-actions,
+  leftover setup code and world-writable folder checks.
+- Hosting: host-check covers healthz/feed/security.txt/HSTS/CSP + `--json`;
+  setup.sh domain/Node validation, more systemd sandboxing, opt-in ufw;
+  Docker entrypoint warns on a short key; Amplify requires a 32+ secret key.
+- Task 49: sample-content pictures (`media`, `featuredImage`, `sample:`
+  addresses) through the media pipeline; removal trashes unused/unedited.
+- Task 26: backup memory test size via `MAYO_BACKUP_MEMORY_MB` (500 = the
+  acceptance run, CI/PC; not run at 500 here).
+- Verified locally (Node 24, SQLite): targeted unit suites pass
+  (site-transfer 3, sample-content 14, media-safety 16, s3-presign 5,
+  revocations 10, host-check/deploy-files/docker-entrypoint 27,
+  diagnostics 4, cli-docs/hosting-checks/object-storage 16),
+  openapi-drift + openapi-contract + access-matrix pass, ESLint changed
+  files 0, server+admin `tsc` clean, `npm run build` pass. Not run: full
+  suite, PostgreSQL/MySQL, Windows/macOS, real browser, live hosts
+  (Amplify/Ubuntu/AWS/Docker), CI.
+- Still open: live-host runs (14/15/16/22, owner/PC), compiled-theme
+  signing (19, owner PC), sample menu (claimed by another local batch),
+  premium export for complete starter sites (49/51), PDF sandbox-CSP
+  choice and encrypted-PDF scanning, 500 MB backup RSS proof.
+## 2026-12-31 — Phase 0b admin UI leftovers (local batch)
+- Load failures are no longer shown as empty lists (QA U41 family, with
+  U27/U29 wording and dates): shared `LoadErrorState` plus
+  `plainErrorMessage`/`plainStatusLabel` in `admin/ui.ts`, wired into
+  Forms (+ submissions), Menus, Redirects, Webhooks, Models, Model
+  records, Routes, Payments, Theme Builder and Updates (retry). Menus
+  save/create and Updates actions now report a dead connection instead
+  of failing silently; Models/records loads no longer stick on
+  "Loading" when the network fails. Site-format dates on redirects,
+  webhook deliveries, records and update snapshots; plain order/record
+  statuses; filtered-empty wording for orders and records.
+- Verified locally: targeted unit tests, eslint on changed files,
+  admin typecheck and admin build (see batch report). Full suite,
+  browser/phone look and other databases not run here.
+- Still open in Phase 0b: person/PC checks, premium lines, U24
+  (blocked), and the leftovers owned by other prepared batches.
+## 2026-12-31 — Core round 4 plugin/API/DB (local batch, tasks 140/141/147/149)
+- Shared list contract (`http/list-query.ts`): `fields=` sparse fieldsets,
+  whitelisted sort/order (422 + details on unknown), `Link` headers and
+  `meta.pagination` on users/comments/media/terms/menus lists. New single
+  reads for user/menu/media/term with ETag/304; `If-Match` 412 guards on
+  user/menu/term writes.
+- Model snapshots + rollback (149): snapshot of table + join tables before
+  every DDL change (30-day retention, 16 MB cap), `models:snapshots` /
+  `models:rollback <changeId> --confirm` CLI and schema API routes, latest
+  change only, backup first, rollback itself undoable. Safe type
+  conversions with incompatible-row refusal (ids named). Provisional
+  migration sqlite 0039 / mysql 0025 / pg 0029 `mayo_model_snapshots`
+  (renumber in the morning chain; journals/locks/fixture together).
+- Routes (147): `routes:list --conflicts` (exit 1 on conflicts); plugin
+  page same-shape claim refused. Developer routes v2 (148) and the route
+  table/reserved contract were already in the base.
+- Plugin extras stay parked (136-139, 155 untouched). Sandbox/consent/CSP
+  unchanged.
+## 2026-12-31 — Public/SEO/privacy round 4 (local batch, tasks 117/120-122/124/125/126/127/128/130/131)
+- `/llms-full.txt` full-text file (public published only, capped), sitemap
+  index per-file `lastmod`, route-cache 32 MB cap + purge tags + owner
+  `publicCacheSMaxAge` setting, consent-category script registry in slots,
+  form field types (phone/date/number/checkbox/radio/consent) with help
+  text, steps and show-if conditions checked server-side, Page Counts
+  1.1.0 sources/goals/series table/CSV, privacy export/erase naming
+  switched-off plugins with privacy hooks, speed-check median/RSS/JSON.
+- Verified locally (SQLite, Node 24): build pass; new unit 4/4 +
+  integration 4/4; neighbours sitemap, sitemap-feeds-v2, consent-cookie,
+  privacy-personal-data, forms-and-invites, feed 38/38. Settings catalogue
+  regenerated; OpenAPI regen no diff. Full suite, PostgreSQL/MySQL,
+  Windows/macOS and real-browser checks not run.
+- Still open: per-model sitemap flag shape, feed length setting, image
+  dimensions, CDN-side tag purge wiring on edit, form file uploads,
+  visitor country (host header), newsletter sending.
+## 2026-12-31 — Auth/users/content leftovers (local batch)
+- CLI identity: `user:reset-password`/`user:reset-2fa`/`user:unlock` and
+  `--user` match usernames in any letter case (`lower()` both sides);
+  a CLI password reset also ends application passwords, like the emailed
+  reset link (output says so). Author archive + author feed resolve the
+  username in any letter case too.
+- Users list gains `?role=` (shape-checked, 400 on junk, combines with
+  search) and an "All roles" picker in the admin. Own picture:
+  `avatarUrl` on `PATCH /auth/profile` (https or site-relative only,
+  signed-in browser only) with a field in My account.
+- WP-v2 terms: single read, update (POST/PATCH/PUT) and delete
+  (`force=true`, children move up, post links removed) for categories
+  and tags by numeric id, `terms:manage` writes, slug-clash/tag-parent/
+  cycle answers are plain 400s. New terms (WP and admin) get a numeric
+  `wp_id` via `ensureTermWpId` (retry on race); older terms without one
+  still answer `id: 0` in lists until re-created or backfilled.
+- Fail-first: new `core-r5-auth-content` suite failed 5/5 on base,
+  passes after. OpenAPI regenerated (no diff: WP routes and the new
+  query/body fields are not described there yet).
+## 2026-12-31 — Editor/media round 5: footnotes, code colours, widgets, due dates, WXR re-run
+- Footnotes (task 67): inline `footnote` node (editor inserter + slash),
+  validator caps the note at 2,000 chars with no other attributes, renderer
+  numbers markers in document order and appends a linked
+  `mayo-footnotes` list (default theme shares one numbering across blocks);
+  sanitizer keeps only `sup#fnref-N`, `li#fn-N`, `#fn-N`/`#fnref-N` links and
+  the footnotes section class.
+- Code colours (67): `codeBlock` may name a supported language (inserter →
+  Code block); a small original highlighter emits escaped `tok-*` spans, no
+  dependency and no script. Unknown languages are refused on save and render
+  plain if stored by older code.
+- Widgets/sidebars (69): sidebar + footer areas of text/search/recent-posts/
+  categories/links widgets in one private settings row (no migration, no
+  raw-HTML widget), `GET`/`PUT /api/v1/widgets`, Admin → Widgets screen,
+  `getWidgets`/`renderWidgets` in `mayocms/theme`, default theme renders
+  sidebar (when no Theme Builder sidebar) and footer widgets. OpenAPI and
+  access matrix updated (matrix entries by hand — verify with the suite).
+- Assignment due dates (70): `GET /api/v1/content/assignments`
+  (`posts:update`, `?mine=1`, `?dueBefore=`), soonest due first; the content
+  calendar shows due entries in amber with the assignee.
+- WXR import (76): exact-repeat fingerprint (type/address/title/status/body)
+  stored per imported post; re-importing the same file skips unchanged items
+  as `already-imported` and keeps old links pointing at the first copy.
+- Axe/phone (53/58/64/78): axe specs for the widgets screen, media picker
+  dialog and footnote dialog; new phone-viewport e2e for editor writing,
+  inserter, media and widgets without sideways scroll.
+- Still open: before/after slider, pattern rename/edit and save-selection,
+  S3 direct upload (74/75), permalink structure (82), drag reorder (61),
+  footnote markers inside headings/callouts (plain-text renderers), widget
+  areas beyond sidebar/footer, browser walk of the new dialogs/screens.
+## 2026-12-31 — Round 5 plugin/API/DB leftovers (local batch)
+- wp-json 405 + Allow for known addresses (incl. dynamic custom types/models),
+  unknown stays 404 rest_no_route. Content list `fields=` sparse fieldsets
+  (id kept, unknown 422 + details) and `-sort`/`+sort` prefixes (task 140).
+- Plugin page claim refused when a no-code GET route answers the same shape
+  (leaf registry `no-code-shapes.ts`, populated by listNoCodeRoutes and loaded
+  in app.ts before plugin activation; task 147 leftover).
+- Plugin one-off jobs that exhaust 5 tries move to dead-letter history
+  (`plugin_job_dead:` site_settings rows, newest 100/plugin, pruned, deleted
+  with the plugin), exposed as `deadJobs` in plugin diagnostics + dialog
+  (task 134 leftover). No migration: same storage as the jobs themselves.
+- Admin webhook delivery log pages (20/page, Previous/Next, totals; task 145).
+- Fail-first integration `core-r5-plugin-api` 4/4. Sandbox/consent/CSP untouched.
+## 2026-12-31 — Public/SEO/privacy round 5 (local batch)
+- Per-post-type feeds, redirect chain flattening on write (410 end wins),
+  future-dated published posts out of listings/archives/menus/search
+  (SQLite/MySQL/PostgreSQL search included), OG image size/alt + richer
+  Article JSON-LD, sitemap image titles, GPC honoured as declined +
+  `/.well-known/gpc.json`, privacy export `browserData` inventory,
+  Newsletter confirmed-subscriber CSV export (formula-safe).
+- Tests: new unit `core-r5-public-privacy` 5/5 (failed first) and
+  integration `core-r5-public-privacy` 4/4; neighbours and build/lint/
+  typecheck recorded in the batch doc. No migration, no new dependency.
+- Still open: feed length setting, themed 404 suggestions, country
+  stats, newsletter sending (owner-sized).
+## 2026-12-31 — Settings/ops round 5 (local batch)
+- White-label (170): `hiddenAdminMenus` setting hides admin menus for
+  clients (dashboard/settings/account never hide, super-admin sees all,
+  command palette follows); system email signs with the brand name
+  (resets, invites, verification, security notices, test mail, backup
+  verification and dead-job alerts).
+- Client limits (171): `layoutLockedRoles` setting; the server refuses
+  layout changes from those roles with 403 `LAYOUT_LOCKED` on content
+  update, scheduled change and design-template save. Words, links and
+  pictures in existing blocks still save. Autosave drafts are not checked
+  (the publish save is), and creating new content is not layout-locked.
+- Settings transfer (159 leftover): export/import carry non-secret plugin
+  settings; secret-looking keys are refused both ways; reset leaves plugin
+  settings alone, revert restores them exactly.
+- Tools (163/164/165): maintenance card with optional end time, support
+  bundle card assembled from the names-only checks, jobs card shows by-type
+  counts, longest-running job and purge actions.
+- Settings catalogue regenerated; OpenAPI regenerated with no diff (no new
+  routes). Still open: bulk job retry UI, diagnostics bundle API surface,
+  backup destination health beyond the hosting checks, clone UI.
+## 2026-12-31 — Auth/users leftovers (local batch)
+- Emailed-link tokens are purpose-isolated: asking for a password reset or a
+  fresh invitation no longer kills a pending email-verification link, a
+  completed reset kills other reset links and emails the owner, a switched-off
+  account cannot spend a verification link (it works again after switch-on),
+  and expired/spent tokens are swept with the session cleanup. Session cap
+  ignores dead sessions, the session list hides idle-expired sessions and
+  shows last activity, and a non-IP placeholder no longer prints as an address.
+- Reserved usernames, self role/status lockout guard, honest two-factor-off
+  (409, no false notice), spaced two-factor codes and application passwords,
+  application-password expiry in My account, passkey list without credential
+  internals, steady role/permission order, reassign-target validation on user
+  delete, and `private, no-store` on all auth/users answers. Audit log gains
+  sign-out, sign-up and email-verified entries.
+- Tests: `core-r6-auth-users3` integration suite (6, failed before). Still
+  open: avatar upload/picker, settings-registry home for auth policy,
+  application-password duplicate-name warning, passkey last-used date (needs a
+  column), browser walk of the My account expiry picker.
+## 2026-12-31 — Content/editor/media round 6 (local batch, tasks 57/63/67/76 partly)
+- Markdown export (`markdown-exporter.ts`): blocks to Markdown (marks, nested
+  lists, tables, code fences, image/gallery/button/hero/callout/columns/embed;
+  safe addresses only, plugin HTML reduced to words), one frontmatter document
+  per post streamed a page at a time at `GET /tools/export?format=markdown`,
+  Tools download button. The Markdown importer now unescapes double-quoted
+  frontmatter, so a title with quotes or a colon round-trips.
+- Editor find & replace + counts (`editor-text-tools.ts`): literal search in
+  text nodes only, marks/attributes preserved, input not mutated, match count
+  shown before replacing; word/character/reading-time line under the editor.
+- Media transform: `POST /media/:id/transform` turns (90/180/270) or flips an
+  image into a new asset like crop; original kept. Admin turn/flip buttons.
+  OpenAPI regenerated, access-matrix entry added and verified by its suite.
+- WXR import: with pictures on, attachments no post references are copied into
+  the library too (alt text kept, failures named as before).
+- Tests first: `core-r6-content-editor3` unit (7, failed before the helpers
+  existed), transform case in `media-editing`, orphan-attachment case in
+  `wp-import-content`. Verified locally (SQLite, Node 24): unit neighbours
+  41 pass, integration media-editing/wp-import-content/wp-import-preview/
+  generic-import/access-matrix 20 pass, build pass. Still open: Markdown
+  export is one file for the whole site (no per-post download or zip of
+  files, terms/authors/media files not included), find & replace has no
+  one-by-one step or undo beyond the editor's own, animated images flatten
+  on turn/flip like crop, WXR preview does not count attachments it would
+  copy. Full suite, PostgreSQL/MySQL, Windows/macOS and a real-browser
+  check not run here.
+## 2026-12-31 — Core round 6 plugin/API/DB3 (local batch, base d6c6173d)
+- Plugin health (134): provisional migration sqlite 0040 / mysql 0026 /
+  pg 0030 `plugin_health` (journal idx 40/26/30, `when` after the
+  0032-0039 chain), schema definitions for all three engines and the
+  dialect maps. The health service reads/writes one row per plugin;
+  the legacy `site_settings` JSON record is imported once on first
+  read (table rows win) and removed. `POST
+  /plugins/:slug/diagnostics/reset` clears the record, crash history
+  and in-memory diagnostics (audited, `plugins:manage`); the
+  diagnostics dialog gains "Clear failure record"; delete-with-data
+  clears the record too.
+- API list/single contract remainder (140/141): new
+  `http/sparse-fields.ts` (`fields=` + `-sort`, unknown = 422 with
+  details). Redirect list fields/sort, `GET /redirects/:id` and
+  `GET /routes/:id` with ETag/304, `If-Match` 412 guards on redirect
+  PATCH/DELETE and route PUT/DELETE. Audit list `fields=` and strict
+  422 validation of order/limit/afterSeq/beforeSeq/from/to (was
+  silent clamp/ignore; Breaking entry in CHANGELOG).
+- OpenAPI and access matrix regenerated (3 new routes, all deny for
+  anonymous/subscriber/custom role). Migration-state fixture now
+  undoes 0040.
+- Verified locally (Node 24, SQLite): new integration
+  `core-r6-plugin-api-db3` 5/5 (failed 5/5 before), access-matrix,
+  plugin-health, migration-state, migrations-lock, openapi-drift.
+  Not run: full suite, PostgreSQL/MySQL (0040-equivalent SQL written
+  for both, unproven), Windows/macOS, CI.
+## 2026-12-31 — Public discovery / SEO / privacy (round 6, local batch)
+- New `services/content/discovery.ts`: `/opensearch.xml`,
+  `/manifest.webmanifest`, `/humans.txt`, `/sitemap.xsl` (sitemap.xml now
+  names it via `xml-stylesheet`) and oEmbed at `/oembed` +
+  `/wp-json/oembed/1.0/embed` (JSON/XML, `type: link`, title/author/
+  thumbnail; draft/members/password/future/foreign-host all 404).
+  Addresses reserved in redirect-service + route-table; head components
+  (`MayoHead`, default `SEO.astro`) link OpenSearch/manifest/oEmbed and
+  print `theme-color` + `article:section/tag/author`.
+- Article JSON-LD gains `inLanguage`, `keywords`, `articleSection`,
+  `wordCount` (Unicode-aware counter, Gujarati included), author `url`,
+  `isAccessibleForFree`; `getRouteSeo()` supplies keywords/section/word
+  count from terms + blocks (locked posts give nothing).
+- Feeds: `?limit=` 1-100 (junk 400, cache key includes it), channel
+  logo/icon in RSS/Atom/JSON. Search sends `X-Robots-Tag: noindex,
+  follow`; robots.txt disallows the oEmbed endpoints.
+- Privacy: restrictive `Permissions-Policy` + `Origin-Agent-Cluster` on
+  every answer; `page_view` hook (visitor stats) stays silent for
+  `DNT: 1` / `Sec-GPC: 1`.
+- No migration, no new dependency, no new env var. Counts unchanged
+  until merge + marking. Still open: oEmbed rich/iframe embeds (needs an
+  embed page design), manifest screenshots/shortcuts, IndexNow.
+## 2026-12-31 — Settings/jobs/ops/hosting round 6 (local batch)
+- CLI: `jobs:stats|list|run|retry|cancel|purge-dead|purge-completed` and
+  `maintenance:status|on|off`, all `--json`, cancel/purge destructive
+  (`--yes`). `jobs:run` registers built-in handlers only and refuses plugin
+  types so their retries are not burned; `BUILTIN_JOB_HANDLER_TYPES` is the
+  list. `diagnostics --json` honoured. CLI reference page updated.
+- Jobs service: handler registry validates type/function and lists runnable
+  types; stats split due vs scheduled (`duePending`, `scheduledPending`,
+  `oldestDuePending*`, `nextScheduledAt`); stale recovery returns counts;
+  drain options validated instead of clamped; enqueue refuses runAt over a
+  year ahead; delete race reported honestly; payload redaction covers
+  session/CSRF/credential/OTP keys and credential-shaped strings; dead-job
+  mail isolates per-admin failures and throttles only after a send.
+- Routes: jobs list honours `?limit=` and validates type; jobs process
+  accepts `{maxJobs, types}` (strict); purge-dead type, maintenance message
+  length and backup `maxRetained` validated. Audit entries for jobs
+  processed/retried/cancelled/deleted/purged, maintenance, backup
+  create/download/restore/delete, locales, telemetry and server-settings
+  save/test (names only). Public settings fall back safely on corrupt
+  stored values; locales capped at 50.
+- Cron secret compared by hash, bad-try list bounded; diagnostics scrub
+  covers cookies/JWTs/signed URLs/private-key blocks (`scrubText`);
+  maintenance flag type-guarded (numeric message crashed visitors) and
+  written atomically. OpenAPI regenerated (jobs/process request body).
+- Verified locally: new unit 5 + integration 6, neighbours jobs-v2,
+  background-jobs, diagnostics, cli-v2, cli-docs, openapi-drift/contract,
+  access-matrix (52), settings-transfer, server-settings,
+  settings-registry, hosting-checks, site-health (41); eslint changed
+  files 0; server tsc clean. Not run: full suite, PostgreSQL/MySQL,
+  Windows/macOS, real browser, CI.
+- Still open: bulk-retry admin UI, per-queue concurrency setting and
+  queue/priority display (depend on other prepared batches), destination
+  health/clone UI, support mode and staging (owner decisions), remote
+  database settings (owner approval).
+## 2026-12-31 — Auth/users leftovers: admin unlock, two-factor application-password flag, safe user export
+- `POST /users/:id/unlock` (`users:manage`, target-rank rule, audited
+  `user.unlocked`, no-store) plus an unlock button in Users & Roles, so a
+  locked-out person no longer needs server access. One shared
+  `clearLoginLockout` (password failures under username and email, the
+  two-factor pause and ticket budget) now serves the admin route, the CLI
+  `user:unlock` (which missed the ticket budget) and successful two-factor
+  sign-in; password and passkey sign-in clear failures under both
+  identifiers (before, only the typed one, or none for passkeys).
+- Two-factor enable flags application passwords instead of silently leaving
+  them working around the code: `GET /auth/totp` counts the live ones, the
+  setup card warns and offers ending them all (`endApplicationPasswords`),
+  and the enable answer, audit details and security notice name what
+  remains. Default unchanged: they keep working unless the owner chooses.
+- `GET /users/export`: CSV of directory fields only (no hashes, secrets or
+  application passwords), formula cells neutralised, paged reads, audited
+  `user.exported`, no-store; Export users button in the admin. Defined
+  before any `/users/:id` read. `DELETE /auth/sessions` answers
+  `revokedCount`; the sessions card reports it. Access matrix and OpenAPI
+  regenerated for the two new routes.
+- Tests first: new `core-r7-auth-users4` integration suite (5 tests:
+  admin unlock + ticket budget, both-identifier clearing, session count,
+  safe CSV, two-factor flag/opt-in end) failed 5/5 on the base and passes
+  after. Neighbours pass: cli-unlock, sessions-list (one timeout under
+  parallel load, green on rerun), totp-enable-sessions, users-paging,
+  access-matrix, openapi-contract, two-factor.
+- Still open: bulk user import (invites cover adding people one by one),
+  avatar upload, passkey last-used date (needs a column), pending
+  two-factor setup secret expiry.
+## 2026-12-31 — Media usage index table + stored import progress (tasks 63/76/77 partly)
+- `media_usage` table (provisional migration sqlite 0041 / mysql 0027 /
+  pg 0031, after the 0032-0040 chain; journals idx 41/27/31, locks and
+  the migration-state down fixture move together). Schema definitions
+  for all three engines + dialect maps, so database copy includes it.
+  `rebuildMediaUsageIndex` scans posts (body/featured/SEO), custom
+  fields and settings once and replaces the index in a transaction;
+  `findMediaReferrers` refreshes the asset's rows from the scan and
+  reads them back; `findUsedMediaIds` rebuilds then reads. The scan
+  stays authoritative, so the delete/trash guards never act on a stale
+  row. Custom-field referrers now carry the post title as their label.
+  New CLI `mayo media:usage-rebuild [--json]`.
+- Import progress stored in one private `import_progress` settings row
+  (never exported, registered as private working state): begin/update
+  (throttled to every 5 items)/finish/fail from the tools import route,
+  status read from the database, a second import refused only while a
+  run is actually alive — silent over 15 minutes reads `interrupted`
+  and may be restarted. Admin → Tools shows the interrupted note and
+  the proxy-timeout follow loop stops on it.
+- Tests first: `core-r7-content-editor4` integration (4, failed before
+  the table/service existed). Neighbours pass: media-editing,
+  wp-import-content, wp-import-preview, migrations-lock,
+  migration-state (6 files / 28 tests with the new file). Build pass,
+  eslint changed files 0. Not run: full suite, PostgreSQL/MySQL (SQL
+  written for both, unproven), Windows/macOS, real browser (Tools
+  interrupted note), CI.
+- Still open: footnote markers in headings and the before/after slider
+  need the footnote/beforeAfter blocks from earlier unmerged batches;
+  resumable import still re-runs the whole file (no per-item checkpoint
+  resume), Medium zip and WXR preview attachment counts remain.
+## 2026-12-31 — Round 7 plugin/API leftovers (local only, base d6c6173d)
+- API (140/141): shared opaque cursor helper `http/cursor.ts` (strict
+  decode, malformed = 422) adopted by the comment list (`?cursor=` +
+  `nextCursor` + `Link: rel="next"`, keyset on createdAt/id; page mode
+  unchanged); `GET /comments/:id` and `GET /webhooks/:id` single reads
+  with ETag/304 (webhook secret never in the answer); shared
+  `ifMatchOk` guard in `http/etag.ts`, `If-Match` 412 on comment
+  PATCH/DELETE and webhook PUT/DELETE (no header = old behaviour,
+  read-then-write).
+- Plugins (139/155 + dead-letter retry): `plugin.json` `jobs[]` and
+  `dashboardWidgets[]` (validated, unique, consent-screen declarations,
+  published plugin.schema.json regenerated, `MayoPluginManifest` types).
+  Declared job names are the only ones `ctx.schedules.at` may queue
+  (undeclared = refused; no declaration = old behaviour, `schedules`
+  permission still required). Widgets render as permission-filtered
+  cards on the admin dashboard (`GET /plugins/dashboard-widgets`).
+  Dead-letter records (`plugin_job_dead:` rows) can be re-queued due
+  now with fresh attempts or discarded
+  (`POST`/`DELETE /plugins/:slug/diagnostics/dead-jobs/:id[/retry]`,
+  `plugins:manage`, audited; record cleared only after re-queue).
+  No migration, no new permission or capability; sandbox/consent/CSP
+- Tests first: unit + integration `core-r7-plugin-api4` failed 4/4
+  before, pass 7/7 after. Neighbours pass: plugin-jobs, webhooks,
+  comments-visibility, plugin-ctx-drift, plugin-schema,
+  plugin-declarations (44), access-matrix 2 (regenerated; generator
+  re-sorts). Build pass; typecheck pass (astro check 0, server + admin
+  tsc clean); eslint changed files 0 errors. OpenAPI regenerated
+  (+5 routes). Not run: full suite, PostgreSQL/MySQL, Windows/macOS,
+  real browser (dashboard widget cards not clicked by hand), CI.
+- Still open: dead-letter records are only created once the round-5
+  dead-letter history lands (retry/discard read that storage shape);
+  cursor still not on users/media/terms/menus lists; If-Match outside
+  models is read-then-write; 136 generated ctx .d.ts, 137 certification
+  cycle, 138 namespaced public API/OpenAPI fragments untouched.
+## 2026-12-31: archive head, preview/revision SEO, sitemap type archives, targeted cache purge (tasks 116/117/121/122, partly)
+- Archive head: `getRouteSeo()` returns Home › archive breadcrumbs, a
+  self-canonical (only `?page=` kept), `mayoFeed` (term/author archive
+  RSS/Atom/JSON addresses) and `mayoRobots: 'noindex, follow'` for empty
+  category/tag/author/type archives; MayoHead and the default theme print
+  them, and the routers send the matching `X-Robots-Tag`. Pure helpers
+  `archiveFeedPaths` / `emptyArchiveRobots` / `postSeoPath` in
+  `shared/seo.ts`; `RouteSeo` type exported, extension-api updated.
+- Preview/revision: a draft preview's canonical names the post's real
+  address (was `/__preview`) with a `noindex, nofollow` robots meta;
+  revision list/compare/restore answers send `X-Robots-Tag: noindex,
+  nofollow` and `Cache-Control: private, no-store`.
+- Sitemap per-type flag: `custom_post_types.has_archive` now also lists
+  that type's archive address (newest `lastmod`) once it holds a public
+  post; flag-off types (pages) list posts only. No migration.
+- Cache: new `services/cache/post-cache.ts`; one-post create/update/
+  delete/restore/translation-link drops only the copies it can change
+  (post, home, type/term/author archives incl. pre-edit terms,
+  translations, feed + sitemap prefixes) instead of `invalidateAll()`;
+  draft saves drop nothing; a menu-linked post still clears everything.
+  Bulk edits keep the full clear.
+- Tests first: unit `core-r7-public-seo4` 5 (failed before the helpers
+  existed), integration `core-r7-public-seo4` 6. Verified: neighbours
+  53/53 (seo, route-cache-invalidate-paths, seo-step3, sitemap,
+  sitemap-feeds-v2, revision-restore-cache, feed), build pass, typecheck
+  pass (astro 0/0/0 + server + admin tsc), eslint changed files 0 errors
+  (1 pre-existing warning), OpenAPI regen zero diff. Full suite,
+  PostgreSQL/MySQL, cross-OS and real-browser checks not run here.
+- Still open: per-post canonical/robots columns (SEO/API batch), a
+  dedicated per-model sitemap flag beyond `has_archive`, WP-API/AI/
+  scheduler/importer edit paths still clearing the whole cache, r4 cache
+  tags not in this base.
+## 2026-12-31: selected bulk retry, scheduled-change retention, backup drill, health (local batch)
+- Jobs: `retryJobsByIds` + `POST /tools/jobs/retry-bulk {ids}` (1-100,
+  strict body, `settings:manage`, audited `jobs.retried_selected` counts
+  only). Only failed/dead requeue, status re-checked in the update;
+  running/waiting/finished reported skipped, missing reported notFound,
+  duplicates count once. JobsCard gains per-job checkboxes, select-all
+  failed and "Retry selected (n)" with the skipped count in the message.
+  Distinct from a retry-all-failed endpoint: this is the selection slice.
+- Scheduled changes: `cleanupScheduledChanges` drops corrupt/undated
+  plans, plans for deleted or trashed posts, and plans >30 days past
+  their time (recent catch-up kept); wired into the daily
+  `content:trash-purge` run. `purgeExpiredTrash` now clears post
+  lifecycle rows (autosave/lock/plan/assignment/reviews) like a manual
+  permanent delete — before, purged posts left orphaned plans behind.
+  `dueScheduledChanges` ignores undated rows instead of string-comparing.
+- Backup drill: `POST /tools/backups/:fileName/verify` (super-admin like
+  restore), `mayo backup:verify [<fileName>] [--json]` (newest non
+  pre-restore backup when unnamed), Verify button in Admin → Tools.
+  Uses the existing `verifyBackupFile`; changes nothing; audited
+  `backup.verified` (format + table count only). CLI reference updated.
+- Health/doctor: `scheduledChangeHealth` counts (total/overdue/broken)
+  feed a new site-health check and a `mayo doctor` line; both warn only
+  when a plan is overdue or cannot apply. OpenAPI + access-matrix
+- Tests: fail-first unit `core-r7-settings-ops4` (3, failed before the
+  helpers existed) + integration same name (3: auth/validation/audit,
+  verify good+corrupt+CLI, site-health warn). Neighbours and build
+  results are in the batch doc. Not run: full suite, PostgreSQL/MySQL,
+  Windows/macOS, real browser, CI. Still open: retry-all-failed admin
+  button (separate slice), per-queue concurrency display, destination
+  health/clone UI, CI restore-time proof.
+## 2026-12-31 — Bulk user import, two-factor setup expiry, duplicate application-password name
+- `POST /api/v1/users/import` (users:manage, no-store, audited `user.imported`):
+  invite-only bulk import, at most 100 rows, `dryRun` check-first reporting.
+  Per-row results; duplicates (existing or repeated in the file, any letter
+  case) skipped, credential/status fields refused, role assignment follows
+  `canAssignRole`, reserved usernames refused (derived names gain `-user`).
+  Admin dialog pastes one person per line. OpenAPI + access matrix updated.
+- Pending two-factor setup expires after 30 minutes (the row's `createdAt`
+  stamps setup start, no migration): setup answers `expiresAt`, status
+  reports `setupPending`/`setupExpiresAt`, an expired confirm answers
+  `TOTP_SETUP_EXPIRED` and deletes the stale secret. A fresh setup also
+  clears any stale recovery codes.
+- Application-password creation answers `duplicateName`/`warning` when a
+  live password already uses the name (any letter case); creation still
+  succeeds. My account shows the warning.
+- Tests: new `core-r8-auth-users5` integration suite (4) failed 4/4 before,
+  passes after. Neighbours, build, lint and typecheck recorded in the batch
+  report. Still open: avatar upload/crop, passkey last-used date (needs a
+  column), credential-cap count-then-insert race.
+## 2026-12-31: manual order (menu_order) for posts and terms (task 61, partly)
+- `menu_order` column on `posts` and `terms` (all three engines, index per
+  type/taxonomy + parent + order). New items append past the group maximum
+  unless an order is given; existing rows keep 0 and the title/name
+  tiebreak, so nothing visibly reorders on upgrade.
+- `POST /content/:postType/reorder` (`posts:update`, caller must be able to
+  change every listed item) and `POST /taxonomies/:taxonomy/terms/reorder`
+  (`terms:manage`) renumber one parent group 10, 20, 30, ... in a single
+  transaction (`ordering-service.ts`); a foreign or duplicate id refuses
+  the whole reorder. `updatedAt` is not bumped, so an open editor does not
+  look stale. List `?sort=menuOrder`, term lists and public term lists
+  follow the manual order; create/update accept `menuOrder`; duplicates
+  append. WordPress API `menu_order` read/write, WXR `wp:menu_order`
+  export/import, JSON export/import keep the value.
+- Admin: Categories/Tags rows drag or move with arrows inside their parent
+  group; content list "Manual order" sort with move arrows (same-parent
+  neighbours on the page). OpenAPI and access matrix regenerated.
+- Still open: no backfill of existing rows into spaced values, WP list
+  `orderby=menu_order` is not honoured, content-list arrows only see the
+  current page, and a real-browser drag check.
+## 2026-12-31 — Declared plugin API routes in OpenAPI (task 138 slice)
+- `plugin.json` `api.routes` (max 100): method/path/summary, access
+  public|signed-in, optional permission, status 200/201/204, query params,
+  restricted JSON Schema request/response (no `$ref`, depth 8, 200 nodes,
+  strict keys, duplicates and public+permission refused at manifest parse).
+- Published only while the plugin runs with approved `rest:register`:
+  merged into served `/api/v1/openapi.json` + `/api/docs` under
+  `/api/v1/<slug>` (tag `plugin:<slug>`, core operations never replaced,
+  core-prefix slugs skipped), own description at
+  `GET /api/v1/plugins/:slug/openapi.json` (404 inactive/undeclared);
+  both ETag/304. Cleared on deactivate. Consent declarations list the
+  routes; `plugin:check` errors/warns on declaration vs `rest:register`;
+  starter declares `/hello`; `MayoPluginApiRoute` types exported.
+- OpenAPI + access matrix regenerated. No migration, no new permission:
+  the declaration is documentation, mounting rules unchanged.
+## 2026-12-31 — Public/SEO/privacy: missing-page recovery + private-page indexing
+- Themed 404/410 suggestions (task 119 leftover): new
+  `missing-page-suggestions.ts` ranks public, published, already-live posts/
+  pages by slug/title words shared with the missing address (any script,
+  locale-preferred, at most five; draft/members/password/future never shown).
+  Wired into the default NotFound template (suggestions + site search box +
+  410 wording), the generated theme router (`suggestions` prop +
+  `Astro.locals.mayoSuggestions`) and `getMissingPageSuggestions()` in
+  `mayocms/theme`; extension-api updated.
+- Private-page indexing: `getRouteSeo()` returns `mayoRobots: 'noindex,
+  follow'` for search and 404/410 routes, printed as meta robots by
+  `<MayoHead />` and the default theme; sign-in/register/account set
+  `noindex, nofollow` header + meta. robots.txt disallows signed preview
+  links (`/__preview`, `/*?mayo_preview=`) and deliberately not the auth
+  pages, whose noindex crawlers must be able to read.
+- Core public addresses are core-owned: `/login`, `/register`, `/account`,
+  `/search`, `/__preview` and `/.well-known/change-password` are reserved
+  (redirects/plugin pages/no-code routes cannot shadow them; look-alikes
+  like `/login-help` stay free), listed in the route table in serving
+  order, and change-password redirects to the account page for password
+  managers. Side effect, intended: those paths no longer fire `page_view`.
+- Tests first: unit `core-r8-public-seo5` failed before the service existed,
+  then 5/5; integration `core-r8-public-seo5` 4/4 (404 suggestions exclude
+  draft/members/future, auth/search noindex header+meta, change-password,
+  reserved redirects). Neighbours seo 18 + route-table 5 + seo-step3/
+  redirects/sitemap-feeds-v2 31 pass. Build pass, typecheck pass (astro
+  0/0/0 + server/admin tsc), eslint changed files 0 errors (1 pre-existing
+  `pathToFileURL` warning in app.ts), OpenAPI regen zero diff (no API route
+  changed). No migration, no new dependency or env var.
+- Still open: HTML-template themes get no suggestions (Astro themes only);
+  suggestions scan the newest 500 public posts, so a very old page on a
+  huge site may not be suggested; locale-prefixed auth/search addresses
+  (e.g. `/fr/search`) are not reserved.
+## 2026-12-31 — Settings/ops round 8: cache, recurring jobs, backup prune (local batch)
+- Page cache is now visible and clearable by hand: `RouteCache.stats()`
+  (entries, rough bytes, hits/misses, evictions, expiry, invalidations, hit
+  rate; no page addresses), `GET /tools/cache`, `POST /tools/cache/purge`
+  (all or up to 100 named paths, strict body, audited `cache.purged`),
+  `/metrics` series `mayo_route_cache_*`, and an Admin → Tools Page cache
+  card with clear-all / clear-one-page.
+- Core recurring maintenance jobs can be brought forward:
+  `services/jobs/recurring-jobs.ts` allowlists publish-due, trash-purge,
+  webhook-delivery purge and link check only. `GET /tools/jobs/recurring`
+  shows next run; `POST /tools/jobs/recurring/:type/run` moves the waiting
+  job to now with its status re-checked in the update (claimed in between =
+  409, never twice), restarts a missing schedule with the scheduler's unique
+  key, and is audited `jobs.recurring_run`. JobsCard gains a Regular
+  maintenance section with Run now buttons.
+- Backup cleanup with preview: `planBackupPrune`/`pruneBackups` keep the
+  newest N, anything younger than the given age, safety `pre-*` backups and
+  update-snapshot rollback backups. `POST /tools/backups/prune` is
+  super-admin and dry-run unless `dryRun: false` (audited `backup.pruned`
+  only on a real delete); `GET /tools/backups` gains a count/total/newest
+  summary; Tools shows the summary plus preview/apply; CLI
+  `backup:prune [--keep N] [--older-than-days N] [--json] [--yes]` previews
+  without `--yes` (CLI reference updated).
+- OpenAPI regenerated (5 new routes); access-matrix rows added by hand
+  (deny/deny/deny each; full regen only reorders existing rows). Audit
+  plain-word labels added for the three new actions.
+- Tests first: unit `core-r8-settings-ops5` (3, failed before the services
+  existed), integration same name (3: cache purge/audit, recurring
+  bring-forward/queue/refusal, backup preview/apply/CLI). Neighbours pass:
+  route-cache suites, cli-docs, access-matrix, openapi-contract, jobs-v2,
+  db-backup-restore, audit-actions-table. Build, typecheck (astro + server +
+  admin tsc) and eslint on changed files (0 errors) pass. Not run: full
+  suite, PostgreSQL/MySQL, Windows/macOS, real browser, CI.
+- Still open: per-queue concurrency admin setting and queue/priority display
+  (needs the queue/priority columns), destination health/clone UI, support
+  mode and staging (owner), remote database fields (owner approval).
+## 2026-12-31 — Bulk user actions, role copy, credential rename, security summary
+- `POST /users/bulk` (suspend/activate/set-role, up to 100 ids, per-row
+  updated/skipped/error results, `private, no-store`, audited
+  `user.bulk_updated`): own account and the last active super-admin are
+  skipped, suspending ends sessions at once, pending invitations are never
+  activated here, target-rank and role-assign rules match single edits.
+  Users & Roles gains row checkboxes and a bulk bar.
+- `POST /users/roles/:id/clone`: copies permissions into a new custom role
+  (fresh unique id, audited `role.cloned`); super-admin cannot be copied and
+  nobody clones permissions they do not hold. Copy button in Roles.
+- `PATCH /auth/app-passwords/:id` and `PATCH /auth/passkeys/:id` rename your
+  own credential (signed-in only, 404 for someone else's; duplicate live
+  application-password name warns). Rename buttons in My account.
+- `GET /auth/security-summary`: two-factor/recovery, passkey, application
+  password (live/expired/never used) and session counts, no secrets,
+  `private, no-store`; shown as one line in My account.
+- OpenAPI regenerated (bulk, clone, summary) and the access-matrix fixture
+  gains the two users routes. No migration, no new dependency.
+- Tests first: `core-r9-auth-users6` (4) failed 4/4 on the base, passes 4/4;
+  neighbours users-paging, roles-and-statuses, roles-editor, access-matrix,
+  openapi-contract, auth-rbac, sessions-list pass (8 files / 24 tests with
+  the new suite). Build and typecheck pass; ESLint on changed files 0 errors
+  (1 pre-existing warning in auth.ts). Full suite, PostgreSQL/MySQL/MariaDB,
+  Windows/macOS, real browser and CI not run here.
+- Still open: avatar upload/crop/media picker, passkey last-used date
+  (column/migration), credential-cap count-then-insert race, `/auth/*`
+  access-matrix coverage, bulk delete (deliberately not added: content
+  reassignment per account needs its own design).
+## 2026-12-31 — Core content/editor round 9 (local batch, not pushed)
+- WP-v2 terms/media completed: single read, update (POST/PATCH/PUT) and
+  delete for categories/tags (force required, children reparented,
+  post_terms cleaned, `created_term`/`delete_term` hooks, cache cleared)
+  and for media (list visibility rule on single read, alt/title/caption/
+  description update with the core owner rule, DELETE trashes and
+  `force=true` only purges from trash). Post/term lists honour
+  `orderby`/`order` (terms also `count`); unknown values answer 400
+  `rest_invalid_param` instead of being ignored. `menu_order` ordering
+  waits for the manual-order column batch to merge.
+- WXR preview counts attachments in the file and distinct pictures an
+  import would copy (text pictures, old-site file links, featured
+  pictures), plus old-site links left behind; nothing is fetched or
+  written. Tools shows the numbers.
+- Assignment email (70): assignee is emailed on assignment or note/due
+  change, never on self-assign/unchanged re-save/inactive assignee;
+  answer carries `notification`, editor wording matches. Direct mail
+  like the comment notice; route through the notification centre when
+  it lands so preferences apply.
+- Verified locally (SQLite): new `core-r9-content-editor6` integration
+  tests 5/5 (fail-first 4/4, media case fail-first separately);
+  neighbours wp-v2-writes, term-management, wp-v2-api pass,
+  wp-import-preview needs the built dist for its public-page checks.
+  No migration, no new dependency. Still open: assignment reminders,
+  Medium zip, S3 direct upload, permalink structure, admin languages
+  beyond sign-in.
+## 2026-12-31: plugin certification, generated plugin types, rate-limit headers (tasks 136/137/141, partly)
+- `mayo plugin:certify <dir> [--json] [--strict]` (137): scored
+  marketplace-readiness report on top of `plugin:check` — description,
+  author, licence, links, Mayo range, semver, README, CHANGELOG covering
+  this version, LICENSE file, high-risk permissions, host-bound secrets,
+  documented provided hooks, folder hygiene/size. Grades certified
+  (no fail, score >= 90) / ready / not-ready; `--strict` requires
+  certified. Manifest gains optional `license`, `homepage`, `repository`
+  (http(s) only; schema + `mayocms/plugin` types regenerated/updated).
+- `mayo plugin:types <dir> [--out]` (136): generates `mayo-plugin.d.ts`
+  from the plugin's own `plugin.json` — settings keys/value types, model
+  Record/Input interfaces, declared permission/capability/role/secret/
+  hook/service/requires name unions over the drift-checked base types.
+- API (141): rate-limited answers carry `RateLimit-Limit`/`-Remaining`/
+  `-Reset` (stacked limiters report the tightest budget); OpenAPI
+  documents the 429 answer on exactly the 49 operations with a limiter
+  (limiter definitions between routes are stripped before matching, so
+  neighbours are not flagged). Starter plugin declares license/mayo/
+  manifestVersion and points at check/certify/types.
+- Tests first: `tests/unit/core-r9-plugin-api6.test.ts` (9, failed before
+  the modules existed). Verified: that suite plus package-check,
+  plugin-ctx-drift, openapi-drift, reference-docs, api-deprecation (46),
+  rate-limit-proxy, starter-kit, starter-download, plugin-schema,
+  cli-docs, access-matrix (unchanged — no new routes). Build pass,
+  typecheck pass (astro check 0, server + admin tsc clean), eslint
+  changed files 0 errors (1 pre-existing warning in openapi.ts).
+  Full suite, PostgreSQL/MySQL, Windows/macOS, real browser not run.
+- Still open: certification is a local report — no marketplace-side
+  review/signing cycle or admin UI; generated types cover the manifest,
+  not per-permission ctx narrowing; rate-limit headers are the legacy
+  trio, not the combined draft `RateLimit` field.
+## 2026-12-31 — Public/SEO: canonical addresses, comments feeds, archive structured data (Phase 7, partly)
+- One canonical address per public page: bare `/<slug>` for a post and
+  `/page/<slug>` for a page 301 to `/post/<slug>` / `/<slug>`; trailing or
+  duplicate slashes, `index.html` tails, `?page=1`/junk page parameters and
+  case-only differences 301 to the canonical form (owner redirect rules answer
+  first, one hop — the canonical middleware sits after the redirect manager).
+  Shortlinks `/?p=<id>` / `/?page_id=<id>` 301 to a public, already-live post
+  or page only. Route segments are percent-decoded, so a Gujarati slug finds
+  its post. `ThemeRoute.redirectStatus` carries 301 vs 302 through both
+  routers. A suspended/pending author archive now 404s.
+- Comments feeds: `/comments/feed.xml|atom|json` and
+  `/<type>/<slug>/comments/feed.…` (page: `/<slug>/comments/feed.…`) —
+  approved comments on public, already-live posts only, no email ever;
+  reserved paths + route-table entries; comment moderation drops the feed
+  cache copies; head alternate link + `#comment-<id>` anchors.
+- Head: CollectionPage+ItemList (home/category/tag/type), ProfilePage+Person
+  + `og:type=profile` (author), hreflang alternates + Link header and
+  Content-Language for home/archives, meta robots
+  `max-image-preview:large` on indexable pages only, body-derived meta
+  description, cleaned/truncated descriptions, Twitter card large only with
+  a picture, shortlink, apple-touch/mask icons, featured-image preload.
+  `getRouteSeo` returns a typed `RouteSeo`; MayoHead and the default theme
+  print the same fields.
+- Sitemap: `lastmod` normalised to ISO (SQLite timestamp shape was invalid),
+  duplicate `<loc>` entries dropped. robots.txt disallows `/__mayo/`;
+  security.txt gains Canonical; `/favicon.ico` redirects to the configured
+  icon. No migration, no new dependency, no new env var, no API route.
+- Tests first: unit `core-r9-public-seo6` 10 (failed before the helpers
+  existed), integration `core-r9-public-seo6` 4. Neighbours: seo unit 18,
+  route-table 5, seo-step3, sitemap, sitemap-feeds-v2, feed, redirects 15,
+  route-resolver. Still open: IndexNow, oEmbed rich embed, manifest
+  screenshots, feed-length owner setting (owner/CI-sized, as before).
+## 2026-12-31: ops settings, storage, backup destination, stuck-job recovery (tasks 161/163/164/165, partly)
+- New owner settings in Admin → Settings → Writing, registered in the
+  settings catalogue (regenerated) and carried by export/import/reset/
+  revert: `pageCacheMaxEntries` (0 = off, else 10-5000, default 200),
+  `pageCacheTtlMinutes` (1-1440, default 10), `backupIntervalHours`
+  (0/6/12/24/72/168, default 24), `backupRetentionCount` (3-100,
+  default 10). `services/system/ops-settings.ts` parses with safe
+  fallbacks; `RouteCache.configure()` applies limits live (shrink drops
+  least-recently-used, 0 keeps nothing) on save, transfer and boot; the
+  backup scheduler re-reads the settings every check, and manual/CLI
+  backups use the retention setting. Signed-out settings reads show
+  defaults for these private values.
+- `GET /tools/storage` + `mayo storage [--json]` + Tools Storage card:
+  bounded, link-safe disk usage by uploads/backups/database/themes/
+  plugins with free-disk totals, counts only. Site health: low-disk
+  warn, backup overdue at twice the chosen interval (off = no warn),
+  stuck-jobs warn.
+- `GET /tools/backups/destination` (super-admin) +
+  `mayo backup:destination [--json]`: local writable/count/bytes/age,
+  off-site configured or same-as-media-bucket (names/keys never shown),
+  schedule next-due/overdue.
+- Job stats gain `stuckRunning`; `recoverStaleJobs` now returns
+  `{recovered, dead}`; `POST /tools/jobs/recover-stale` +
+  `mayo jobs:recover-stale [--json]` (audited `jobs.recovered_stale`,
+  plain-word label) and a JobsCard Recover button when stuck > 0.
+  OpenAPI regenerated (3 routes), access-matrix 3 rows deny/deny/deny,
+  CLI reference updated. No migration, no new dependency.
+- Fail-first: unit `core-r9-settings-ops6` failed before (module
+  missing), now 4/4; integration same name 3/3. Neighbours pass:
+  settings-registry, site-health, route-cache x3, cli-docs, cli-v2,
+  backup-scheduler, jobs-v2, settings-transfer, audit-actions-table,
+  access-matrix, openapi-contract. ESLint changed files 0, build exit 0.
+  Not run: full suite, PostgreSQL/MySQL/MariaDB, Windows/macOS, real
+  browser, CI.
+- Still open: per-queue concurrency admin surface, retry-all-failed
+  admin button, destination clone, CI restore proof, support mode and
+  staging (owner), remote DB fields (owner YES).
+## 2026-12-31: auth/users recovery, bulk invite resend, role move on delete
+- Admin security recovery: `POST /users/:id/reset-two-factor` (another
+  account only, target-rank rule, sessions end, owner emailed, audited
+  `user.two_factor_reset`, 409 when two-factor is not on) and
+  `POST /users/:id/revoke-credentials` (chosen sessions/application
+  passwords/passkeys ended with counts, audited
+  `user.credentials_revoked`; own current session kept). Users & Roles
+  gains a per-person sign-in help dialog.
+- `POST /users/bulk-resend-invite`: fresh 7-day links for pending
+  accounts only, per-account results, links only when email is not set
+  up, audited. User list gains `pendingLinkExpiresAt`, case-insensitive
+  `?sort=&order=` (junk answers 400) and a sort picker; pending rows show
+  link expiry and a resend button, plus resend-all-pending on the page.
+- Role delete with users: `?reassignTo=<role>` moves them in the same
+  transaction (assign rule checked, `set_user_role` hooks, audit details);
+  without it the 409 now names the count. Roles screen asks where people
+  move instead of disabling delete.
+- Own account: `GET`/`DELETE /auth/email/pending` shows/cancels a waiting
+  email change (active accounts only, audited); My account shows it with
+  a cancel button. `POST /auth/resend-verification` sends a fresh link to
+  a pending self sign-up with the same answer for every address and the
+  mail sent after answering. Deleting a missing application password or
+  passkey answers 404.
+- OpenAPI regenerated; access-matrix fixture gains the three new
+  `/users` routes. Fail-first `core-auth-users7` 7/7 failed before,
+  7/7 after.
+## 2026-12-31: WordPress list filters, taxonomies/search/comments reads, review-comment email (tasks 61/70, partly)
+- WP post/page/custom-type lists honour `search` (members/password bodies
+  never searched), `slug`, `author`/`author_exclude`,
+  `categories`/`categories_exclude`, `tags`/`tags_exclude`, `sticky`,
+  `parent`/`parent_exclude`, `include`/`exclude`, `after`/`before`,
+  `modified_after`/`modified_before`, multi-value `status` and
+  `context=embed`; invalid values answer 400 `rest_invalid_param` instead
+  of the old silently-unfiltered list. Term lists gain `hide_empty`
+  (published posts only), `include`/`exclude`, `slug`, `parent`, `post`.
+  Media lists gain `search`, `media_type`, `mime_type`, `include`/`exclude`,
+  `author`, `after`/`before`, `orderby=date|title|slug|id` + `order` and
+  real `per_page`/`page` totals (visitor visibility rule unchanged; the
+  public scan is capped at 2,000 matching files). User lists gain
+  `search`, `include`/`exclude`, `roles` (managers only), `orderby`.
+  `_fields` on all of these.
+- New reads: `/wp/v2/taxonomies[/<slug>]`, `/types/<slug>` (types also list
+  `attachment`), `/statuses/<slug>` (statuses gain `archived`),
+  `/users/<id>` (visitor: published author only, no email/role),
+  `/search` (published only) and read-only `/comments[/<id>]` (approved on
+  published posts for visitors; hold/spam/trash/all + `author_email` for
+  `comments:moderate` only; ids are Mayo UUIDs; writing stays on
+  `/api/v1/comments` with its honeypot/rate-limit/moderation).
+- Review comments email the post author + assignee in the background
+  (never the writer, inactive people skipped, mail failure never fails
+  the save); the answer carries `notification`. Route through the
+  notification centre when it lands so preferences apply.
+- Tests: `core-r10-content-editor7` integration (6, fail-first). No
+  migration, no new dependency, no new `/api/v1` route.
+- Still open: WP comment writing/moderation, term `search`/`count` and
+  post/term `orderby` (other local batches), due-date reminders and
+  per-user email preference (notification centre), review-comments UI.
+## 2026-12-31 — Webhook/job/plugin list contract, stats, reschedule (local batch)
+- New `http/list-contract.ts`: `fields=` sparse fieldsets (id/slug always
+  kept), whitelisted `sort=`/`-sort=`, strict boolean filters; unknown
+  names answer 422 + `error.details`.
+- Webhooks: list `?active=&event=&search=` + sort + fields (count follows
+  the filters; a `*` subscription matches any event filter), `PATCH`
+  alias of the partial `PUT`, deliveries `?event=` + fields, one-delivery
+  read and `GET /:id/stats` (by status/event, success rate, last
+  success/failure) with ETag/304, and bulk
+  `POST /:id/deliveries/redeliver-failed` (1-100, turned-off webhook
+  refuses 409). Admin delivery log shows the stats line and a
+  "Resend failed" button.
+- Jobs: list `?due=overdue|upcoming&search=&sort=&fields=&limit=`;
+  `PATCH /tools/jobs/:id {runAt?, maxAttempts?}` reschedules a
+  waiting/failed job (audited `job.rescheduled`, attempt count kept,
+  maxAttempts must stay above it, runAt at most 366 days ahead;
+  running/completed/dead refuse 409).
+- Plugins: list `?active=&builtin=&search=&sort=&fields=` with optional
+  paging (no page/limit = whole list as before, `meta.pagination` always
+  present); `GET /plugins/:slug` single read in list-item shape with
+  ETag/304. No new capability or permission; sandbox/consent unchanged.
+- OpenAPI regenerated; access-matrix +6 deny rows (hand-added to avoid
+  re-sort churn). Extension API §3.6 + CHANGELOG updated.
+- Fail-first `core-r10-plugin-api7` (3, failed before); neighbours
+  webhooks/background-jobs/jobs-v2/access-matrix pass (40 with new).
+  Still open: cursor on these lists, admin UI for job reschedule and
+  plugin filters, per-webhook delivery cursor.
+## 2026-12-31: date archives, adjacent/related, full-content feeds, search paging (tasks 116/117/119, partly)
+- Date archives `/YYYY`, `/YYYY/MM`, `/YYYY/MM/DD` (`kind: 'date'`, template
+  `date` then `archive`, paged, Home › year › month breadcrumbs via
+  `getRouteSeo`); an empty period falls through to a page of that name or
+  the 404. Theme API gains `getDateArchives()`, `getAuthors()` (never an
+  email), `getAdjacentPosts()` and `getRelatedPosts()` — public, already-live
+  posts only, so a locked or future post is never pointed at; the default
+  theme shows previous/next and related posts under a post.
+- Search results page like archives (`?page=N`, prev/next keep the query,
+  canonical keeps `q`); `?s=` is accepted beside `?q=`, and `/?s=<query>`,
+  `/?feed=rss2|atom|json` and `/feed` 301 to the canonical search/feed
+  address (after the redirect manager, so an owner's redirect still wins;
+  a page named `feed` is shadowed). `/feed` is reserved and listed in the
+  route table.
+- Feeds carry each post's full rendered body with absolute addresses
+  (RSS `content:encoded` + `dc:creator` + `lastBuildDate`, Atom `content`
+  + author `uri`, JSON `content_html` + `image` + author `url`); a post
+  with no excerpt summarises its opening words. A suspended/pending
+  author's feed answers 404 like their archive. Form blocks are left out
+  of feed bodies; members/password bodies never appear.
+- Tests first: unit `core-r10-public-seo7` 5/5 failed before the shared
+  helpers existed, then pass; integration `core-r10-public-seo7` 4/4
+  (date archives incl. locked teaser + empty/impossible 404, adjacent/
+  related exclusions, feed bodies in all three formats, aliases + search
+  paging). Neighbours pass: feed, route-resolver, archive-paging, seo
+  unit, sitemap-feeds-v2, redirects, seo-step3, access-matrix,
+  astro-router-template, route-table. Build pass, typecheck pass
+  (astro check 0/0/0), eslint changed files 0 errors (2 pre-existing
+  warnings), OpenAPI regen zero diff. Not run: full suite, PostgreSQL/
+  MySQL, Windows/macOS, real browser/feed readers, CI.
+- Still open: date archives are not in the sitemap (deliberate, thin
+  pages), no author/term index route (theme helpers only), feed body is
+  capped at 100k characters, locale-prefixed `?s=`/`?feed=` aliases are
+  not redirected.
+## 2026-12-31 \u2014 Settings/ops: planned maintenance, jobs pause, audit retention, diagnostics download
+- Planned maintenance windows in the existing `data/maintenance.json`
+  (`schedule` beside the manual switch; manual on/off never cancels a plan,
+  expired windows drop themselves, max 7 days / a year ahead, 422 otherwise).
+  Middleware `Retry-After` follows the window end (bounded). Routes
+  `PUT/DELETE /tools/maintenance/schedule`, CLI `maintenance:schedule
+  [--clear]`, Tools card (`OpsCard`), audited.
+- Jobs pause switch (`data/jobs-paused.json`, corrupt file fails open and is
+  flagged): automatic worker/cron drains claim nothing while paused
+  (`drainJobQueue` `respectPause`, worker cycle passes it); explicit admin
+  run-now still runs held work. `POST /tools/jobs/pause`, stats carry
+  `paused`, Jobs card toggle + warning, CLI `jobs:pause|resume`, audited.
+- Job failure summary by type (scrubbed errors, bounded) and built-in
+  recurring-schedule overview (next due / last finished / overdue):
+  `GET /tools/jobs/failures|recurring`, CLI `jobs:failures|recurring`,
+  Jobs card sections.
+- Audit retention as an owner setting (`audit_retention_days`,
+  0/30/90/180/365/730, default 365, non-public, export/import/reset carry
+  it; `AUDIT_RETENTION_DAYS` environment wins and the source is named).
+  Corrupt stored values fall back to 365, never to off. Daily sweep reads
+  the setting. Preview + purge-now: `GET/POST /tools/audit-retention[/run]`,
+  CLI `audit:retention [--run --yes]`, Tools card, audited.
+- Diagnostics bundle download (`GET /tools/diagnostics/bundle`, audited):
+  health + security checks, maintenance/jobs/backups/audit state, secrets
+  scrubbed, no site path. Settings-history revert preview
+  (`GET /settings/history/:id/diff` + panel button; snapshots stay server-side).
+- Site health: maintenance (long-running warns, planned is ok) and
+  jobs-paused checks when the caller supplies state; metrics gauges
+  `mayo_maintenance_active`, `mayo_jobs_paused`.
+- OpenAPI, access matrix (9 rows, deny/deny/deny, verified by the matrix
+  suite) and settings catalogue regenerated; CLI reference updated.
+- Fail-first: unit `core-r10-settings-ops7` (6) failed before (module
+  missing), integration same name (3) covers auth/422, pause vs run-now,
+  setting visibility, preview/purge, bundle scrubbing, history diff, CLI
+  agreement. Neighbours pass: settings-registry, diagnostics, site-health,
+  maintenance, audit-log-service, cli-docs, openapi-drift (8 files/43);
+  access-matrix, audit-actions-table, openapi-contract, settings-transfer
+  (4/17); background-jobs, jobs-v2, cli-v2 (3/39). Build pass, typecheck
+  pass (astro 0 + server/admin tsc), eslint changed files 0 errors and no
+  new warnings (8 pre-existing in app.ts/audit-log-service).
+- Not run: full suite, PostgreSQL/MySQL/MariaDB, Windows/macOS, real
+  browser, CI. No migration, no new dependency.
+## 2026-12-31 — Auth/users: bulk delete, invite cancel, admin reset link
+- `POST /users/bulk-delete` (1-100 ids, de-duplicated, per-row
+  deleted/skipped codes; self, unknown, stronger-role, last active
+  super-admin and content-without-`reassignTo` rows skip; hooks,
+  member-level cleanup and audit per deleted account),
+  `POST /users/:id/cancel-invite` (pending only; unused links deleted,
+  account stays pending), `POST /users/:id/send-password-reset`
+  (active only, target-rank rule, `no-store`, link emailed and never
+  returned), `GET /users/roles/:id/users` (paged), user list gains
+  `twoFactorEnabled`/`passkeyCount`/`appPasswordCount`/`sessionCount`
+  for the page, and `DELETE /auth/app-passwords/expired` clears the
+  caller's own expired application passwords. Users & Roles shows the
+  counts plus Cancel invitation / Send reset link; My account shows
+  expiry and a clear-expired button. OpenAPI and access matrix updated.
+- Fail-first `core-r11-auth-users8` 5/5 failed on base. Verification
+  details are in the batch report; full suite, PostgreSQL/MySQL,
+  Windows/macOS, browser and CI were not run for this local batch.
+- Still open: avatar upload/crop, passkey last-used date (needs a
+## 2026-12-31 — WordPress custom taxonomies, revisions/autosaves, menus, due reminders
+- WP term surface generalised: categories, tags and every custom taxonomy
+  (`/wp-json/wp/v2/<slug>`, mounted on first use before custom post types)
+  share list (`?search`, paging, published count), single, create, update
+  and `DELETE ?force=true`; writes need `terms:manage`, name/slug/
+  description caps, slug clash 400 `term_exists`, parent must be in the
+  same taxonomy, cycles refused, children reparent up and post links are
+  removed in one transaction, `created_term`/`delete_term` hooks fire.
+  Posts answer and accept custom-taxonomy term ids under the slug.
+- Revisions/autosaves per post type in WP shape for callers who may edit
+  the post (own, or `posts:edit-others`): list/single/delete revision
+  (force only), list/create own autosave over the core autosave store —
+  an autosave never changes the post. Ids are Mayo UUIDs.
+- Menus read-only in WP shape (`/menus`, `/menus/:id`, public
+  `/menu-locations`, `/menu-items?menus=` with parent/order and resolved
+  page/post links; unpublished targets give no URL). Menu ids are UUIDs.
+- WP settings gain `timezone_string`, `date_format`,
+  `default_comment_status`, `comment_moderation`; known keys validate
+  (timezone must be IANA, `posts_per_page` 1–100) with 400
+  `rest_invalid_param` instead of silent storage.
+- Editorial due reminders (task 70): hourly `editorial:due-reminders`
+  job (seeded by the scheduler) plus `mayo editorial:remind [--json]`
+  email the assignee once per exact due date when due within 24h or
+  overdue; published/trashed posts and inactive assignees are skipped,
+  mail failure leaves the stamp unset for retry, a new due date earns a
+  new reminder. Editor assignment panel shows overdue/due-soon badges.
+- Tests: `core-r11-content-editor8` integration (4, fail-first).
+  Neighbours wp-v2-api/wp-v2-writes/term-management/content-lifecycle/
+  menu-builder (5 files/39), openapi-contract/access-matrix/cli-startup
+  (3 files/5) pass — no new `/api/v1` route, so no OpenAPI/matrix regen.
+  Not run: full suite, PostgreSQL/MySQL, Windows/macOS, real browser, CI,
+  live SMTP (transport stubbed).
+- Still open: WP menu writing, default-category delete protection (no
+  such setting), per-user reminder preference (notification centre),
+  review-comments admin UI, permalink structure (82), S3 direct upload
+  (74/75), admin languages beyond sign-in (81).
+## 2026-12-31 — Plugin/API admin contract batch (local branch `batch/2026-12-31-r11-plugin-api8`)
+- Plugin settings fields can declare `min`/`max` (number) and `maxLength`
+  1–20000 (text/textarea/password) in `plugin.json`: refused at install when
+  misplaced or when the default breaks them, enforced on save, shown as admin
+  input limits; `mayocms/plugin` types and `docs/plugins/plugin.schema.json`
+  updated. Settings read sends an `ETag`/304 (password values never included),
+  `PATCH` saves like `PUT`, an empty save is a 400, and `If-Match` guards a
+  save (412, nothing written; the answer carries the new `ETag`).
+- Diagnostics: `GET /plugins/:slug/diagnostics?level=&search=&limit=` filters
+  the newest matching log lines with `logCounts` per level and an `ETag`;
+  `DELETE` clears the in-memory lines/host-call counts (audited
+  `plugin.diagnostics_cleared`; the saved failure record stays). Admin dialog
+  gains a level filter and Clear button.
+- Webhooks: create/update bodies are strict (unknown keys / empty update =
+  400 with `error.details`), a test send to a turned-off webhook answers 409
+  `WEBHOOK_DISABLED` (same as redelivery), and
+  `POST /webhooks/:id/deliveries/purge` deletes that webhook's finished
+  deliveries older than `{ olderThanDays, status }` (pending never purged),
+  with a delivery-log button.
+- Jobs: `GET /tools/jobs/:id` single read with `ETag`/304 (payload redacted),
+  `POST /tools/jobs/process` accepts strict `{ limit, concurrency, types }`,
+  and `purge-dead?type=` refuses a type name the queue would never accept.
+  OpenAPI and access matrix regenerated/hand-extended for the new routes.
+- Verified: fail-first integration `core-r11-plugin-api8` failed 4/4 before,
+  passes 4/4 after; neighbours webhooks, background-jobs, jobs-v2,
+  plugin-settings-page, admin-plugin-diagnostics, plugin-ctx-drift (49) and
+  access-matrix, openapi-drift, reference-docs, plugin-schema (19) pass;
+  build passes. Not verified: full suite, PostgreSQL/MySQL, Windows/macOS,
+  real browser, CI.
+- Still open: diagnostics are per-process memory (another server's lines are
+  not shown); settings `If-Match` is read-then-write, not atomic; webhook
+  delivery purge has no per-event selector.
+## 2026-12-31 — Public/SEO round 11 (local batch, morning approval)
+- WordPress plain-permalink aliases (`/?cat=`, `/?tag=`, `/?author=`,
+  `/?post_type=`, `/?name=`, `/?pagename=`) 301 to canonical addresses after
+  the redirect manager; slug forms only, draft/members slugs unconfirmed.
+- Public paged comments read (`GET /api/v1/comments/public`), comment
+  `parentId` in the theme DTO, `getCommentCount`/`threadComments`/
+  `shareLinks` theme helpers; default theme share row, threaded comments
+  with reply + anchors, comment-count JSON-LD.
+- Search API paging with canonical paths/snippets and
+  `GET /api/v1/search/suggest`; access matrix and OpenAPI regenerated
+  (both new routes).
+- Tests: unit + integration `core-r11-public-seo8` (4 + 4); neighbours,
+  build, lint and typecheck recorded in the batch report. Full suite,
+  PostgreSQL/MySQL, Windows/macOS and a real browser not run.
+## 2026-12-31 — Settings/ops: cron heartbeat, job-history + backup-age settings, maintenance allowlist
+- Heartbeat (`services/jobs/cron-heartbeat.ts`): cron calls and throttled
+  worker cycles record `{at, ok}` in shared state (30-day TTL, never the
+  secret). `GET /tools/cron`, `mayo cron:status`, JobsCard line, and a
+  Site Health `cron` check only where a scheduler is expected (diskless
+  host, configured `CRON_SECRET`, or a past cron call) warn after an hour
+  of silence or a failed last run.
+- Owner settings `jobHistoryRetentionDays` (0/7/30/90/180, default 7 —
+  the old fixed hourly prune) and `backupAgeAlertDays` (0/1/3/7/14/30,
+  default 7) in schema/registry/catalogue/Settings → Writing; corrupt
+  stored values fall back to 7, signed-out reads see defaults only.
+  `previewJobHistory`/`pruneJobHistory`, `GET/POST
+  /tools/jobs/history-retention[/run]` (audited `jobs.history_pruned`),
+  `mayo jobs:history [--run --yes]`. Worker prune reads the setting.
+- Maintenance allowlist: flag file gains `allowedIps` (max 20, exact IP
+  or CIDR v4/v6, everyone-ranges refused, corrupt entries dropped,
+  IPv4-mapped IPv6 matches). Middleware lets listed addresses through;
+  `PUT /tools/maintenance` validates (422), `mayo maintenance:allow`
+  shows/sets/clears while manual maintenance is on. Off clears the list.
+- Tests first: unit `core-r11-settings-ops8` (5, failed before the
+  modules existed) + integration same name (3: settings defaults/anon/
+  422, heartbeat + history preview/run + CLI, allowlist 422/bypass/clear).
+  Neighbours pass: site-health, maintenance, cron-endpoint,
+  settings-registry, owner-settings, cli-docs, openapi-drift,
+  settings-transfer, background-jobs, access-matrix (3 rows added),
+  audit-actions-table, jobs-v2. Build, typecheck (astro 0 + server/admin
+  tsc) and ESLint on changed files clean. OpenAPI + settings catalogue
+  regenerated. Full suite, PostgreSQL/MySQL, Windows/macOS, real browser
+  and CI not run here.
+- Still open: allowlist field beside the maintenance card in admin
+  (API/CLI only here), per-type job pause, repeating maintenance windows.
+## 2026-12-31: account tools — token replace, own data, permission holders (auth/users, partly)
+- Replace an application password token in place
+  (`POST /auth/app-passwords/:id/rotate`): current password required,
+  signed-in browser only, old token dies at once, id/name/expiry kept,
+  last use reset, expired answers 409, shown once with `no-store`,
+  audited `app_password.rotated` with a plain-word label and the usual
+  security notice. "Replace token" button in My account.
+- Download your own personal data (`GET /auth/export`, signed-in browser
+  only — an application password gets 403), reusing the privacy export
+  (counts and records, never password/token hashes); "Download my data"
+  card in My account.
+- Sign-in history: `?limit=1-100` (default 20) and
+  `?result=all|success|failed` (junk answers 400); failed attempts typed
+  with the username now show too (looked up by email and username,
+  de-duplicated). Failed-only toggle and Show more in the history card.
+- Who holds a permission (`GET /users/permissions/:id/users`, paged,
+  unknown permission 404; super-admins always included because that role
+  passes every check) and per-user activity
+  (`GET /users/:id/activity`: post/revision/media/comment counts and
+  last sign-in, target-rank rule, counts only).
+- OpenAPI regenerated; access-matrix fixture gains the two new `/users`
+  routes. Fail-first: new `core-r12-auth-users9` suite 5/5 failed on
+  base, 5/5 after, with access-matrix in the same run. Still open:
+  avatar upload/crop, passkey last-used date (migration), bulk-delete
+  UI, credential-cap race, `/auth/*` access-matrix skip.
+## 2026-12-31: WordPress comment/menu writing and review comments in the editor (tasks 61/70, partly)
+- `POST /wp-json/wp/v2/comments` plus moderator update/trash/force-delete,
+  through a new shared `comment-service.ts` that `/api/v1/comments` now
+  also uses, so the switched-off check, readable-post rule,
+  approved-parent rule, moderation, `pre_comment_approved`, hooks, author
+  email, cache drops and the `comments` rate-limit bucket are identical on
+  both surfaces. Held and spam verdicts read as `status: 'hold'`; the
+  commenter's email is answered only to a moderator. Comment ids are Mayo
+  UUIDs, `post` is the integer id. One ordering change on the core route:
+  a malformed body now answers 400 before the comments-off 403.
+- `POST|PUT|PATCH|DELETE /wp-json/wp/v2/menus[/:id]` and
+  `/menu-items[/:id]` (`settings:manage`): name/slug (unique), at most one
+  of the header/footer locations (assigning takes it from the other menu,
+  as the core API does), `auto_add: true` refused; items are entries in
+  the menu's stored list (`menu_order` = place in the list), custom links
+  pass the same safe-link rule as core menus, `object: page|post` items
+  resolve their address (unpublished targets give no URL), parents must
+  be top-level, at most 200 items, delete needs `force=true` and children
+  move up. Discovery index lists the new routes; `docs/extension-api.md`
+  updated.
+- Editor sidebar review comments (the UI the lifecycle APIs lacked):
+  list with open count, add (draft kept when the save fails),
+  resolve/reopen, delete. New
+  `DELETE /content/:postType/:id/review-comments/:commentId` (the comment's
+  author, or `posts:edit-others`/super-admin; 403 otherwise). OpenAPI and
+  access matrix regenerated for the new core route.
+- Fail-first: `core-r12-content-editor9` integration tests (3) failed
+  before, pass now. Still open: WordPress comment/menu reading is in
+  earlier local batches, per-user reminder preferences wait on the
+  notification centre.
+## 2026-12-31 — Plugin desired-state switching, strict action bodies, audit gaps (local batch)
+- `POST /plugins/:slug/activate|deactivate` (`plugins:manage`): desired
+  state, safe to retry — already in that state (and running, when on)
+  answers `changed: false`, no fresh consent, no second audit entry;
+  marked active but not running still activates for real. Toggle shares
+  the handler and answers `changed: true`. Body is strict on all three:
+  only `grantedPermissions` (unique strings, no coercion) and
+  `confirmDataChanges` (boolean); consent matching itself is unchanged,
+  sandbox/consent not weakened.
+- No-body actions refuse a body with 400 instead of ignoring it: plugin
+  rollback, webhook test/redeliver, job retry/cancel/purge-completed/
+  purge-dead (`rejectNonEmptyBody` in `http/respond.ts`). Webhook test
+  404 now carries the standard `meta`.
+- Audit table gains `webhook.test_queued` and `job.retried`/`cancelled`/
+  `deleted`/`purged_completed`/`purged_dead` with plain-word labels.
+- `GET /plugins/starter.zip?slug=` invalid slug is 400, not a silent
+  `my-plugin.zip`; `GET /tools/jobs?type=` validates the type name with
+  the queue's own rule (`isValidJobType`).
+- OpenAPI regenerated (activate/deactivate added); access-matrix +2
+  hand-added deny rows. Fail-first integration `core-r12-plugin-api9`
+  (4, failed 4/4 before); neighbours plugin-permissions, webhooks,
+  background-jobs, jobs-v2, starter-download, audit-actions-table,
+  openapi-contract, plugin-requires (50) and access-matrix (2) pass;
+  build, typecheck (astro 0 + server/admin tsc), eslint changed files
+  clean. Not run: full suite, PostgreSQL/MySQL, Windows/macOS, browser, CI.
+- Still open: no admin UI button for activate/deactivate (toggle stays);
+  themes starter.zip still renames an invalid slug silently.
+## 2026-12-31: pretty pagination, feed Link header, AI crawlers, reading time (tasks 116/117/119/128, partly)
+- WordPress-shaped pretty pagination (`/page/2`, `/category/<slug>/page/3`,
+  `/tag/<slug>/page/2`, `/author/<username>/page/2`, `/<type>/page/2` for a
+  type with an archive) 301s to the one canonical list address
+  (`/?page=2`, …), page 1 to the bare list, other query parameters kept.
+  Pure `pagedPathRedirect()` in `shared/seo.ts`; middleware in `app.ts`
+  after the redirect manager, so an owner's redirect wins. A published
+  page whose slug is the number keeps its address; a type without an
+  archive gets no invented alias.
+- Public pages send feed autodiscovery as an HTTP `Link` header
+  (`feedLinkHeader()`): site RSS/Atom/JSON feeds, archive feed first on
+  category/tag/author archives; sign-in/account/search/preview excluded.
+- `AI_CRAWLERS` names the current documented tokens (OAI-SearchBot,
+  Claude-User/SearchBot, Perplexity-User, Applebot-Extended, Amazonbot,
+  meta-externalfetcher, FacebookBot, cohere-ai, Diffbot, ImagesiftBot,
+  Omgilibot, Timpibot, YouBot, AI2Bot, DuckAssistBot, MistralAI-User,
+  PanguBot, Webzio-Extended, …) for the Settings switch that turns AI
+  crawlers away in robots.txt.
+- `readingTimeMinutes()` (200 words a minute, markup stripped,
+  Gujarati-safe) exported from `mayocms/theme`; the default theme shows
+  "N min read" in the post byline, suppressed when locked.
+- Tests first: unit `core-r12-public-seo9` 8 (failed before the helpers
+  existed), integration `core-r12-public-seo9` 5 (aliases incl. owner
+  redirect + numeric page slug + no-archive type, Link header, robots
+  tokens, byline). Neighbours seo/sitemap-feeds-v2/redirects 52 pass.
+  OpenAPI regenerated: zero diff (no API route). Build, typecheck (astro
+  check 0/0/0 + server/admin tsc) pass; eslint changed files 0 errors
+  (1 pre-existing warning). Full suite, PostgreSQL/MySQL, Windows/macOS
+  and a real browser not run here.
+- Still open: locale-prefixed pretty pagination, IndexNow, oEmbed rich
+  embed, manifest screenshots, feed-length owner setting.
+## 2026-12-31: per-type job pause + worker settings (tasks 161/163, partly)
+- One kind of background job can be paused (`data/jobs-paused-types.json`,
+  at most 50 kinds, optional reason): the automatic worker cycle and the
+  signed scheduler address skip paused kinds, other kinds keep running,
+  waiting jobs are kept and running jobs finish. Running waiting jobs by
+  hand (`POST /tools/jobs/process`) deliberately still runs them. A corrupt
+  pause file fails open and is flagged in the answer, never wedging the
+  queue. Surfaces: `GET`/`POST`/`DELETE /tools/jobs/paused-types[/:type]`
+  (audited `jobs.type_paused`/`jobs.type_resumed`), CLI
+  `jobs:paused-types|pause-type|resume-type`, JobsCard paused list with
+  pause/resume.
+- Worker numbers that were fixed in code are owner settings now, defaults
+  equal to the old behaviour: `jobWorkerConcurrency` (1/2/3/4/6/8, default
+  1) and `jobStaleMinutes` (5/15/30/60, default 15), in the settings
+  schema/registry/catalogue (non-public; export/import/reset/revert carry
+  them), Settings → Writing selects. The worker cycle re-reads them each
+  run; a corrupt stored value falls back to 1/15.
+- Fail-first: unit `core-r12-settings-ops9` failed before (modules
+  missing), now 3/3; integration same name 2/2 (defaults, saved hidden
+  from signed-out reads, 422s, pause holds automatic drain only, manual
+  run and CLI/API resume release it). Neighbours pass: settings-registry,
+  cli-docs, openapi-drift, access-matrix, background-jobs, jobs-v2,
+  settings-transfer. Build and lint on changed files clean. OpenAPI,
+  access matrix and settings catalogue regenerated. No migration, no new
+  dependency, no new environment variable. Full suite, other databases,
+  other operating systems, a real browser and CI not run here.
+- Still open: per-queue concurrency (needs queue columns), a repeating
+  weekly maintenance window, and the rest of tasks 161/163.
+## 2026-12-31 — User stats/check/dormant, role permission preview, app-password extend
+- `GET /users/stats`: counts by status/role + two-factor coverage of
+  active accounts; summary line on Admin → Users.
+- `GET /users/check?username=&email=`: case-insensitive availability
+  (invalid/taken reasons, never who holds a name), `no-store`.
+- `GET /users/dormant?days=7-3650` (default 90, paged): active accounts
+  older than the window with no `auth.login` audit entry inside it;
+  `lastLoginAt: null` when none is recorded.
+- `POST /users/roles/:id/permission-preview`: added/removed/unchanged
+  + affected accounts, read-only; super-admin 403, unknown permission
+  400, unknown role 404.
+- `POST /auth/app-passwords/:id/extend {password, days}`: signed-in
+  only, current password, token unchanged; no-expiry/expired 409,
+  result capped 3650 days from now. Audited `app_password.extended`
+  (plain-word label) + security notice. My account shows each expiry
+  and an "Extend 30 days" button. New `extendApplicationPassword`
+  service helper. OpenAPI regenerated; access-matrix fixture gains the
+  four new `/users` rows (`deny,deny,deny`, hand-added).
+- Tests first: `core-r13-auth-users10` 5/5 failed on base, 5/5 pass
+  after; with access-matrix, users-paging, roles-and-statuses,
+  auth-rbac, openapi-contract: 6 files / 16 tests pass. Build pass,
+  typecheck pass (astro check 0 + server + admin tsc), ESLint changed
+  files 0 errors (1 pre-existing unused in auth.ts, 5 test `any`).
+- Not run: full suite, PostgreSQL/MySQL/MariaDB (queries dialect-
+  neutral via `schemaFor(db)`/`lower()`/group-by; dormant max(at) and
+  stats join unproven there), Windows/macOS, real browser (stats line,
+  Extend button need a walk), CI.
+- Still open: check/dormant/preview have no admin UI yet; avatar
+  upload/crop/media picker, passkey last-used date (migration),
+  credential-cap race, `/auth/*` access-matrix skip.
+## 2026-12-31: review replies/editing, menu description/auto-add, WP media list filters
+- Review comments (task 70, partly): one-level replies (`parentId`,
+  parent must be top-level on the same post) and author-only editing
+  (`PATCH` accepts `body` and/or `resolved`, `editedAt` stamped, 403 for
+  a non-author body edit) in content-lifecycle + content-dynamic.
+- Menus: `description`/`autoAdd` stored beside the menu in
+  `site_settings` (`menu-meta.ts`, no migration), surfaced on
+  `/api/v1/menus` and Admin → Menus; auto-add menus gain a new top-level
+  public page on publish (create, transition, scheduled publish), once,
+  capped at 200 items. Omitting the fields on update keeps them.
+- WP media list: `search`, `orderby`/`order`, paging, `media_type`,
+  `mime_type`, `include`/`exclude`, `author`, `after`/`before` with real
+  totals for media managers; public visibility rule unchanged (scan
+  capped at 2,000 filtered rows, so public totals are a floor there).
+- Tests first: `core-r13-content-editor10` (3, failed before). OpenAPI
+  regenerated with no diff (no new route). Still open: review-comment
+  notifications/preferences (79/80), WP menu `description`/`auto_add`
+  answers (needs the WP menu routes), comment `author_url` storage.
+## 2026-12-31: plugin deletion safety, plugin surfaces, strict webhook/job input
+- `DELETE /plugins/:slug` now validates before anything is switched off
+  or deleted: only `?deleteData=true|false` and no body (else 400 with
+  `error.details`, plugin untouched), invalid slug 400
+  `INVALID_PLUGIN_SLUG`, unknown slug 404 `PLUGIN_NOT_FOUND`, built-in
+  400 `CANNOT_DELETE_PLUGIN`, required-by-others 409. Before, a refused
+  delete could still deactivate and, with `?deleteData=true`, destroy
+  data a first delete had kept. The answer gains `uninstallPolicy` and
+  `dataDeleted` (the manifest policy may decide over `?deleteData`).
+- Signed-in surfaces `GET /plugins/admin-pages`, `/blocks`, `/notices`
+  accept `?plugin=<slug>` (malformed/repeated/unknown query = 400; an
+  unknown slug is an empty answer) and send
+  `Cache-Control: private, no-cache` with `ETag`/304, since the answers
+  are per user.
+- `GET /webhooks` and `GET /webhooks/:id/deliveries` strict
+  `page`/`limit` (defaults/caps unchanged, no silent clamping; repeated
+  or unknown delivery `status` = 400). `DELETE /webhooks/:id` and
+  `DELETE /tools/jobs/:id` refuse a body or any query. Shared helper:
+  `server/http/strict-input.ts`. No new capability or permission;
+  sandbox/consent/CSP unchanged. No migration, no dependencies, no
+  OpenAPI/access-matrix diff (no new operations).
+- Fail-first: new `core-r13-plugin-api10` integration suite failed 3/4
+  before, passes 4/4 after. Verified locally (Node 24, SQLite): build,
+  typecheck (astro check 0, server + admin tsc clean), eslint (0 errors,
+  84 pre-existing warnings; changed files clean), and 43 tests in 7 files (the new suite plus
+  plugin-uninstall-policy, plugin-shortcodes, webhooks, access-matrix,
+  openapi-contract, reference-docs). Full suite, PostgreSQL/MySQL,
+- Still open: surface `?plugin=` is a filter, so a typo answers empty
+  rather than 404; webhook paging validation runs after the
+  webhook-exists check, so bad paging on a missing webhook answers 404.
+## 2026-12-31 — Round 13 public/SEO (local only, nothing pushed)
+- Feed paging: `?page=N` on every feed (20 a page, cap 1000, junk 400,
+  past-the-end empty), prev/next links in RSS/Atom, `next_url` in JSON
+  Feed; page 1 stays the bare feed address. Pure helpers
+  `parseFeedPage`/`feedPageUrls`/`FEED_PAGE_SIZE` in `shared/seo.ts`;
+  one extra row fetched instead of a count query. Cache key gains the page.
+- `/.well-known/tdmrep.json` (TDM Reservation Protocol): reservation 1
+  while indexing is off or AI crawlers are turned away in Settings, else
+  0 — the same switches robots.txt follows. Reserved path + route table.
+- Gzipped sitemaps: `/sitemap.xml.gz` and `/sitemap-N.xml.gz` serve the
+  same document gzipped (404 exactly where the plain file 404s);
+  reserved + route table (snapshot updated).
+- Tests: unit `core-r13-public-seo10` 8/8 (fail-first 8/8),
+  integration `core-r13-public-seo10` 4/4 (25 seeded posts + sample =
+  26, paging in all formats, junk 400s, TDM switch flip, gzip identity).
+  Neighbours feed/sitemap/sitemap-feeds-v2/seo-step3 24 pass, seo unit +
+  route-table 23 pass. Build pass. No migration, no new dependency/env,
+  no API route (OpenAPI unchanged). Counts unchanged.
+- Still open: feed page size is fixed at 20 (an owner setting is r6's
+  `?limit=` merge-time neighbour); no `tdm-policy` page (nothing to link
+  yet); robots.txt does not advertise the `.gz` sitemap.
+## 2026-12-31 — Job retry settings + backup-age metrics (tasks 161/163/164, partly)
+- Owner settings (Settings → Writing, non-public, registry/catalogue
+  regenerated): `jobDefaultMaxAttempts` 1/3/5/10 (default 3, the old fixed
+  number; only for jobs whose caller does not set its own tries, so webhook
+  delivery keeps its number), `jobRetryBackoffCapSeconds` 30/60/300/900
+  (default 60, the old fixed cap; a per-type retry policy registered in code
+  still wins), `jobDeadNoticeHours` 0/1/6/24 (default 1, the old hourly
+  throttle; 0 turns the gave-up mail off). Corrupt stored values fall back
+  to the defaults (`services/jobs/retry-settings.ts`).
+- Effective policy is visible: Tools → Background jobs line,
+  `GET /tools/jobs/stats` gains `retryPolicy` (settings + code-registered
+  per-type policies), `mayo jobs:retry-policy [--json]`.
+- Prometheus `/metrics` gains `mayo_backup_age_seconds` (newest backup
+  file's age; -1 when there is none; file names never exposed).
+- Tests first: unit `core-r13-settings-ops10` (3, failed before the service
+  existed) + integration same name (5: defaults/hidden/422, enqueue default
+  vs explicit tries, backoff capped at the saved 30s, stats/CLI policy,
+  metrics series). Neighbours pass: settings-registry, cli-docs,
+  openapi-drift, background-jobs, jobs-v2, settings-transfer, access-matrix,
+  owner-settings (after `npm run build`; without dist its public-page cases
+  answer 503). Build, typecheck (astro check 0) and ESLint on changed files
+  pass. Full suite, PostgreSQL/MySQL/MariaDB, Windows/macOS, real browser
+- Still open: per-queue concurrency admin setting + JobsCard queue/priority
+  display, repeating weekly maintenance window, maintenance allowlist field
+  in admin, destination clone UI (165), CI restore proof (166), support mode
+  (167, owner), staging (168, owner), remote DB fields (169, owner YES).
+## 2026-12-31 — Auth/users: admin sessions, permission catalogue, sign out everywhere
+- `GET`/`DELETE /users/:id/sessions[/:sessionId]` (`users:manage`,
+  target-rank rule, `private, no-store`): live sessions with safe fields
+  only; revoking one is audited (`user.session_revoked`); the caller's
+  own current session answers 409 `SESSION_CURRENT` there.
+- `GET /users/permissions?search=`: permissions grouped by area with
+  role/account counts. Keep it ahead of any `GET /users/:id` single
+  read when merging (a `:id` route would shadow it).
+- `GET /auth/app-passwords?state=live|expired|never-used|expiring&
+  withinDays=1-365` (junk 400) and a derived `state` on each item;
+  `GET /auth/app-passwords/:id` and `GET /auth/passkeys/:id` read one
+  of your own credentials with safe fields only (no token, credential
+  id or counter), 404 for anyone else's.
+- `POST /auth/logout-all` (signed-in browser only, current password,
+  rate limited): ends every session including this one, clears the
+  cookie, audited (`auth.logout_all` with the live count). Sessions
+  card gains a "Sign out everywhere" button behind the password prompt.
+  `/users` routes (`deny,deny,deny`, hand-added rows only). No
+  migration, no new dependencies.
+- Still open: admin sessions/permission catalogue have no admin UI
+  yet; avatar upload/crop, passkey last-used date (needs a column),
+  credential-cap race and the `/auth/*` access-matrix skip unchanged.
+## 2026-12-31 — Default category, term search/count, comment author URL (local batch)
+- Default post category (task 61 partly): `defaultCategoryId` site setting
+  (Admin → Settings → Reading select; empty = seeded Uncategorized),
+  validated to an existing category (422 otherwise), registered in the
+  settings catalogue (regenerated). New posts with no category term get the
+  default; pages and explicit categories are untouched. The default
+  category cannot be deleted or merged away (409 `DEFAULT_CATEGORY`) —
+  pick another default first; a stale stored id falls back to Uncategorized.
+- Term list: `?search=` (name/slug/description, `%`/`_` literal via
+  `ESCAPE '!'`) and `?includeCount=true` (`postCount` per term).
+- Comments: optional `authorUrl` (plain http/https, no credentials, else
+  400), stored beside the comment in `site_settings`
+  (`comment_author_url:<id>`, no new table), shown to moderators in
+  `GET /api/v1/comments`, removed with the comment. Not shown publicly yet.
+- Tests first: `core-r14-content-editor11` (3, failed before); neighbours
+  term-management, comments-visibility, pre-comment-approved,
+  branding-and-setup (24) pass. Build/lint/typecheck/OpenAPI results are in
+  the batch report. Not run: full suite, PostgreSQL/MySQL, browser, CI.
+- Still open: WP-API default category / `author_url` wiring (needs the WP
+  comment/menu batches merged), public comment author link rendering,
+  importer/WP-API post creation does not apply the default category yet.
+## 2026-12-31 — Public/SEO round 14: speculation rules, OPML, Markdown versions (local only)
+- **Speculation Rules (121/122):** `GET /speculation-rules.json` +
+  `Speculation-Rules` header on public HTML. Prefetch only (never
+  prerender), moderate eagerness, same-site document links; admin/API/
+  setup/uploads/search/sign-in/account, feeds/sitemap/robots/OPML/`.md`,
+  query-string, download, new-tab and `nofollow` links excluded. Pure
+  `speculationRules()` in `shared/seo.ts`; page-view counting already
+  ignores prefetch requests.
+- **OPML feed directory (117):** `GET /opml.xml` (`services/content/
+  opml.ts`) — site feed plus category/tag/author feeds holding a public,
+  published, already-live post (suspended authors and locked/future-only
+  archives left out), capped at 500 outlines, route-cached. `MayoHead`
+  links it as `text/x-opml`.
+- **Markdown versions (117/128):** `/post/<slug>.md`, `/<page>.md`,
+  `/<type>/<slug>.md` (`services/content/markdown-export.ts`) — front
+  matter (title, canonical, dates, author, categories/tags), excerpt and
+  the body rendered from editor blocks (headings, marks, safe absolute
+  links, lists, code, tables, images/gallery, callout/hero/button/
+  columns; forms/design/plugin blocks left out, embeds become links).
+  Public published live content only — draft/members/password/future
+  answer 404 like a missing address. `text/markdown`, `X-Robots-Tag:
+  noindex`, canonical `Link` header, route-cached; `MayoHead` links the
+  `.md` alternate on articles.
+- `/opml.xml`, `/speculation-rules.json` and `*.md` shapes are reserved
+  core addresses (redirects/pages/plugin routes cannot claim them) and
+  listed in `route-table.ts` in serving order (snapshot updated).
+  No migration, no new dependency, no new env var, no API route
+  (OpenAPI regenerated, zero diff).
+- Tests first: unit `core-r14-public-seo11` failed before the modules
+  existed, then 5/5; integration `core-r14-public-seo11` 3/3 (rules
+  document + header on HTML not feeds, OPML readable-only, Markdown
+  post/page + locked/future/draft 404s). Neighbours feed +
+  sitemap-feeds-v2 + seo unit + route-table pass (41 passed, 3 skipped
+  in the combined run; one test slug renamed — the sample site already
+  has an `about` page). Build pass, typecheck pass (astro check 0/0/0,
+  29 files + server + admin tsc), eslint changed files 0 errors
+  (1 pre-existing `pathToFileURL` warning).
+- Not run: full suite, PostgreSQL/MySQL, Windows/macOS, real browser
+  (prefetch behaviour, feed-reader OPML import), CI. Local only —
+  nothing pushed; morning approval.
+## 2026-12-31 — Settings history limit, CLI history list, process metrics
+- `settingsHistoryKeep` owner setting (5/20 default/50/100, non-public,
+  Writing group; schema + registry + catalogue regenerated, export/import/
+  reset/revert carry it). Default 20 is the old fixed history limit, so
+  nothing changes until the owner picks another choice; a corrupt stored
+  value falls back to 20. Import/reset/revert record history under the
+  limit in effect after the change, and saving a lower limit in Settings
+  prunes the oldest entries at once (`pruneSettingsHistory`, never throws).
+- CLI `settings:history [--json]`: import/reset/revert entries with changed
+  keys only, never values or snapshots. Help text and CLI reference updated.
+- Metrics: `mayo_process_cpu_seconds_total` (counter),
+  `mayo_process_heap_total_bytes`, `mayo_event_loop_delay_mean_seconds` and
+  `mayo_event_loop_delay_max_seconds` (perf_hooks histogram, started lazily
+  on first scrape). No labels, no paths. No new route, so no OpenAPI or
+  access-matrix change; no migration, dependency or environment variable.
+- Tests first: unit `core-r14-settings-ops11` failed before (module
+  missing), now 2/2; integration same name 4/4 (default/saved hidden from
+  signed-out reads/422, cap + prune-on-lower + import-raises-limit, CLI
+  keys-only, metrics series). Neighbour, build, typecheck and lint results
+  are in the batch report. Full suite, PostgreSQL/MySQL, Windows/macOS, a
+  real browser and CI not run here.
+- Still open: per-queue concurrency admin setting and queue/priority
+  in the admin card, backup destination clone UI, CI restore-time proof.
+## 2026-12-31 — Sign-in help: without-two-factor, per-person history/credentials, permission check, security events
+- `GET /users/without-two-factor` (active, no enabled TOTP, role filter,
+  paged; keep ahead of any single-user read), `GET /users/:id/login-history`
+  (limit/result, failed attempts matched by email and username),
+  `GET /users/:id/credentials` (safe names/dates/state only) and
+  `POST /users/:id/permission-check` (role / super-admin / none), all
+  `users:manage` with the target-rank rule and `private, no-store`.
+- `GET /auth/security-events` lists the caller's own recent security audit
+  events (including admin actions on their account, marked `byAdmin`),
+  safe detail fields only; shown in the Recent sign-ins card.
+- OpenAPI regenerated; access-matrix fixture gains the four `/users` routes.
+- Tests: new `core-r15-auth-users12` suite, fail-first then passing (see the
+  batch note for counts). Still open: admin UI for the four `/users` routes.
+## 2026-12-31 — Bulk comment moderation, moderator search, content visibility filter
+- `POST /api/v1/comments/bulk` (`comments:moderate`, ids 1-200 deduped,
+  action approved/pending/spam/trash/delete): per-item results, same
+  `transition_comment_status` / `delete_comment` hooks and per-post cache
+  drops as the single routes, one `comment.bulk.<action>` audit entry.
+  Moderator list gains literal `?search=` (author name/email, content, post
+  title; >200 chars is 400), `?postId=`, and `parentId` on each row.
+  Admin → Comments: search box, row checkboxes, bulk bar, reply label.
+- Content list gains validated `?visibility=public|members|password` and
+  `?search=` also matches the excerpt.
+- OpenAPI regenerated (bulk route); access matrix gains
+  `POST /comments/bulk` deny,deny,allow. No migration, no new dependency.
+- Tests first: `core-r15-content-editor12` (3, failed before). Still open:
+  bulk bar acts on the current page only; no comment edit in admin.
+## 2026-12-31: marketplace strictness and plugin install lifecycle
+- The mounted plugin REST routers moved from `routes/plugins.ts` into
+  `services/plugins/plugin-api-routers.ts`, and `deactivatePluginRuntime`
+  always unmounts them. Before, a marketplace update or a revocation switched
+  a plugin off without a route handler to unmount through, so its routes kept
+  answering a stale router's 503 instead of 404. Upload, rollback, delete,
+  marketplace install and revocation now also drop cached public pages, as
+  toggling a plugin off already did.
+- Marketplace API: catalogue/updates accept `?kind=plugin|theme`, refuse
+  unknown or repeated query parameters, and answer private/no-cache with an
+  ETag/304; install refuses unknown fields (a `licenseKey` spelling was
+  silently ignored) and query parameters; licence removal refuses a body or
+  query. All refusals are 400 `VALIDATION_ERROR` with `error.details`, before
+  anything changes. No new route, permission or capability; sandbox and
+  consent unchanged. OpenAPI regenerated with no diff (the generator does not
+  capture the `kind` query parameter); access matrix unchanged.
+- Fail-first: new `core-r15-plugin-api11` integration suite 5/5 failed
+  before, 5/5 after. Neighbours pass: marketplace, marketplace-licence,
+  marketplace-revocations (unit), plugin-route-auth, plugin-update-rollback,
+  openapi-contract, access-matrix. Build pass. Not run: full suite,
+  PostgreSQL/MySQL (no schema change), Windows/macOS, real browser, CI.
+## 2026-12-31: API catalog, RTL direction, microformats (public/SEO)
+- `GET /.well-known/api-catalog` (RFC 9727): one linkset naming the REST
+  API (`anchor`), its OpenAPI description (`service-desc`), human docs
+  (`service-doc`) and status (`status`); `application/linkset+json`,
+  cached an hour, built by the pure `apiCatalogDocument()` in
+  `shared/seo.ts` (a non-http(s) site address gives same-site paths,
+  never a made-up origin). The OpenAPI and `/api/docs` answers link back
+  with `Link: </.well-known/api-catalog>; rel="api-catalog"`. The address
+  is core-owned (reserved exact path + route table, in serving order).
+- Default theme: `<html dir>` follows the page language
+  (`textDirection()`: Arabic/Hebrew/Persian/Urdu and friends print
+  `rtl`, everything else — including a bad language tag — `ltr`), and
+  posts plus home/archive cards carry microformats2 `h-entry` markup
+  (`p-name`, `u-url` bookmark, `dt-published`, `p-author h-card`,
+  `e-content` only when the body is shown, `p-summary`, `u-photo`), so
+  feed readers and IndieWeb tools read them without scraping. Locked
+  bodies stay out of `e-content` exactly as before.
+- Fail-first: unit `core-r15-public-seo12` 3/3 failed before, 3/3 after
+  (linkset shape, direction table, reserved exact path); integration
+  `core-r15-public-seo12` 3/3 (catalog + back-links, h-entry post page
+  with `dir`, home cards). Neighbours feed + sitemap-feeds-v2 +
+  seo-step3 + seo unit + route-table pass. Build pass, typecheck pass
+  (astro 0/0/0 + server + admin tsc), eslint changed files 0 errors
+  (1 pre-existing warning), OpenAPI regenerated with zero diff (no API
+  route added). Not run: full suite, PostgreSQL/MySQL, Windows/macOS,
+  a real browser or microformats parser, CI.
+- Still open: other themes print no `dir`/microformats (their layouts
+  own the `<html>` tag; extension-api now says so), no Webmention
+  endpoint (needs storage and moderation), no `service-meta` link.
+## 2026-12-31: settings/ops12 — idle timeout + HSTS settings, truthful Node health (tasks 156/159/161/163/164, partly)
+- `SESSION_IDLE_TIMEOUT_HOURS` (default 0 = off), `HSTS_MAX_AGE` (default
+  15552000) and `HSTS_INCLUDE_SUBDOMAINS` (default on) join the Security
+  server-settings group: they were environment-only, consumers already read
+  `getEnvConfig()`, so saved values apply at once, environment values still
+  lock the fields, and the registry/catalogue/export/import carry them
+  (`docs/configuration.md` + `docs/settings.schema.json` regenerated).
+  Defaults are unchanged.
+- Site health Node check uses the shared `isSupportedNode` (24.11+ / 26.13+)
+  instead of "20 or newer", which wrongly called Node 20/22/25 supported;
+  the site-health test fixture that used Node 22 as the good case now uses
+  24.11. The health report counts `running` jobs and site health says when
+  jobs are running now (failures still warn). `/metrics` gains
+  `mayo_process_external_memory_bytes` and
+  `mayo_process_array_buffers_bytes`. No new route, so OpenAPI/access-matrix
+  are unchanged (regenerated, no diff).
+- Fail-first: new unit `core-r15-settings-ops12` 4/4 failed before, 4/4
+  after; integration same name 4/4 (defaults, save/apply/export, 422s,
+  signed-out 401, running job in health + site health, metrics series).
+  Neighbours site-health, settings-registry, server-settings, owner-settings,
+  settings-transfer, startup-and-health, diagnostics, openapi-drift and
+  access-matrix pass. Build and typecheck pass; ESLint on changed files 0 errors
+  (1 pre-existing warning in system-info.ts). Full suite, PostgreSQL/MySQL,
+  Windows/macOS and a real browser not run here.
+- Still open: the other environment-only knobs (for example
+  `THEME_BUILD_MEMORY_MB`, `MEDIA_BASE_URL`, `LOG_LEVEL`) stay
+  environment/config-only; tasks above stay partly.
+## 2026-12-31 — Auth/users: role name uniqueness, role compare, strict writes
+- Role names are unique ignoring case and repeated spaces on create and
+  rename (409 `ROLE_NAME_EXISTS`; renaming to its own name stays allowed),
+  so pickers never show two roles with one name.
+- `GET /users/roles/compare?from=&to=` (`users:manage`) answers the
+  permission difference (`onlyFrom`/`onlyTo`/`common`, sorted, with user
+  counts); missing ids 400, unknown role 404. Keep it ahead of any
+  `GET /roles/:id` single read. The role list gains `?search=` over id,
+  name and description (over 100 characters answers 400);
+  `availablePermissions` is unchanged.
+- User/role writes refuse unknown fields (400): create/invite/edit user
+  and create/edit role schemas are strict, so a mistyped field no longer
+  looks like success. Admin payloads already send known fields only.
+- `GET /auth/totp` also reports `pendingSetup` and `recoveryCodesLow`
+  (two or fewer left). Access matrix and OpenAPI regenerated for the new
+  route.
+- Tests first: new `core-r16-auth-users13` suite (5 tests) failed 5/5 on
+  the base and passes after. Neighbours, build, lint and typecheck are
+  recorded with the batch notes. Full suite, PostgreSQL/MySQL, Windows/
+  macOS and a real browser were not run here.
+- Still open: role compare/search have no admin UI yet, avatar
+  upload/crop, passkey last-used date (needs a column).
+## 2026-12-31 — Comment edit/reply, content-list featured/SEO fields
+- `PATCH /comments/:id` accepts `authorName`/`authorEmail`/`content` alone
+  or with `status` (empty patch 400, same limits as a new comment); an
+  approved comment's edited words drop the post cache and fire the new
+  `edit_comment` hook (schema + plugin-api type + hook inventory +
+  extension-api). `POST /comments/:id/reply` (`comments:moderate`) posts an
+  approved reply as the signed-in account (body author fields ignored),
+  approves a pending parent first, refuses spam/trash parents, mails the
+  post author unless they replied. Admin → Comments: inline Edit and Reply.
+- Content list items now return `featuredImageId`/`seoTitle`/
+  `seoDescription`/`ogImage` (SEO was already selected, then dropped);
+  locked posts answer `null` for all four, like blocks/custom fields.
+- Tests first: `core-r16-content-editor13` (3, failed before). OpenAPI
+  regenerated (reply route); access matrix gains the reply line.
+## 2026-12-31: themes, no-code routes, MCP strict input and private cache
+- The extension surfaces earlier batches had not touched refuse input they
+  used to silently ignore, with 400 `VALIDATION_ERROR` + `error.details`
+  before anything changes (`refuseUnexpectedInput` in `http/respond.ts`):
+  theme starter slug/kind (was silently replaced), theme
+  activate/rollback `confirmRisk` spelling/type, duplicate/file-editor/
+  upload extra fields, bodies/queries on no-input theme and no-code-route
+  routes, unknown/repeated query parameters. No-code
+  `default-template` needs a known action (was 200, empty template) and a
+  known model (404, was the generic template).
+- Signed-in answers are private-cache only: theme list and no-code
+  list/table `private, no-cache` + `ETag`/304; theme source, starter and
+  download ZIPs and route plugin ZIPs `private, no-store`.
+- MCP: malformed JSON-RPC envelopes answer `-32600`/`-32602` instead of
+  unsupported-method "undefined"; `GET /mcp` gets the same cross-site
+  Origin refusal as POST; MCP answers are `private, no-store`. No new
+  capability or permission; sandbox/consent/CSP untouched.
+- Fail-first `core-r16-plugin-api12` 5/5 failed before, passes after;
+  neighbours mcp-standard-clients/errors/permissions, no-code-routes,
+  starter-download, theme-sample-content-routes, theme-file-editor,
+  access-matrix, openapi-contract pass. OpenAPI regenerated: no diff.
+  Build, typecheck pass; eslint 0 errors / 84 pre-existing warnings.
+  Full suite, PostgreSQL/MySQL, Windows/macOS, real browser, CI not run.
+## 2026-12-31 — Public discovery: passkey endpoints, NodeInfo, WebFinger (Phase 7, partly)
+- `GET /.well-known/passkey-endpoints`: `enroll`/`manage` both point at
+  `/admin/account`; description only, answers before install like
+  security.txt. Pure builder in `shared/seo.ts`.
+- `GET /.well-known/nodeinfo` + `/nodeinfo/2.1`: software name/version,
+  `openRegistrations` from the registration setting, usage counts (active
+  accounts, signed-in within 30/180 days, public live posts, approved
+  comments) from new `services/content/identity-discovery.ts`.
+  `protocols`/`services` stay empty: no federation is claimed.
+- `GET /.well-known/webfinger?resource=acct:<user>@<site>` (or the author
+  address): profile-page, author-feed and avatar links, `rel` filtering,
+  CORS `*`. Only an active author with a public, published, live post
+  answers; suspended/pending/post-less/unknown all 404 alike, and no email
+  is ever included.
+- The four addresses are reserved exact paths and listed in the route
+  table in serving order (snapshot updated). No migration, no new
+  dependency, no API route (OpenAPI unchanged).
+- Tests fail-first: unit `core-r16-public-seo13` 5/5 failed before the
+  helpers existed. Integration `core-r16-public-seo13` covers the three
+  documents, honest counts, rel filtering and the hidden-author cases.
+## 2026-12-31: Server operation settings + heap-limit metrics (tasks 156/159/161/163/164, partly)
+- New Settings → Server operation tab/group: `LOG_LEVEL` (select, empty =
+  automatic debug/info as today), `THEME_BUILD_MEMORY_MB` (512) and
+  `MEDIA_BASE_URL` (empty), all environment-only before; defaults unchanged,
+  an environment value still locks the field, export/import/reset/revert
+  carry them via the server-settings groups, catalogue regenerated.
+- A saved log level applies at once: `logger.ts` resolves environment >
+  saved > automatic, ignores a corrupt saved value, and registers every
+  logger (children included, they copy the level at creation) so
+  `refreshServerSettings` can move loggers made at import time.
+  `planGroupSave`/`replaceSavedServerSettings` accept an empty value whose
+  default is empty (the optional `LOG_LEVEL` shape has no empty member).
+- Metrics: `mayo_process_heap_limit_bytes`,
+  `mayo_process_heap_available_bytes` (node:v8), no labels.
+- Tests first: unit `core-r16-settings-ops13` 3/3 failed before, now pass;
+  integration same name 3/3 (401, defaults unlocked, save applies to
+  `getEnvConfig()` and to a logger + child made before the save, export
+  carries the values, back-to-automatic saves, bad values 422 and change
+  nothing, heap series). Neighbours server-settings, settings-transfer,
+  owner-settings, settings-registry pass (6 files, 37 tests with the new
+  ones). Build and typecheck pass; ESLint on changed files 0 errors.
+  Full suite, PostgreSQL/MySQL, Windows/macOS, real browser and CI not run.
+- Still open: `S3_KEY_PREFIX` stays environment-only (it belongs to the
+  storage account group; adding it there would lock the whole group for
+  sites that set only the prefix in the environment), `SESSION_COOKIE_NAME`
+  and `MAYO_SHARED_STATE` stay environment-only on purpose.
+## 2026-12-31 — Username rename, role permission add/remove, user date filter, strict own-account writes, password policy
+- `PATCH /users/:id` accepts `username` (same shape as creation): a name
+  another account holds in any letter case answers 409
+  `USER_ALREADY_EXISTS`, a reserved name (`admin`, `api`, `login`, …)
+  answers 400 `RESERVED_USERNAME` unless the account already holds it,
+  re-casing your own name stays allowed. Audited
+  `user.username_changed` (plain-word label added), public route cache
+  cleared because author addresses carry the username.
+- `POST /users/roles/:id/permissions {add?, remove?}` changes single
+  permissions instead of replacing the set: strict body, at least one
+  entry, the same permission in both lists answers 400, unknown
+  permissions 400, super-admin 403, the usual role-edit and
+  added-permission rules apply. Adding a held permission or removing an
+  absent one is a no-op; the answer carries `added`/`removed` actually
+  changed plus the full sorted set. Audited as `role.updated`.
+- `GET /users?createdAfter=&createdBefore=` filters by creation date
+  (after inclusive, before exclusive, a bare date is the start of that
+  day in UTC); junk dates or an empty range answer 400. Combines with
+  search and paging; the total is the filtered total.
+- Strict own-account writes (Breaking): unknown fields on
+  `PATCH /auth/profile`, `POST /auth/email` (the current-password field
+  the admin sends stays accepted) and `POST /auth/app-passwords` answer
+  400 instead of being ignored.
+- `GET /auth/password-policy` (public) returns the new-password rules:
+  8-100 characters, lowercase, uppercase and a number required.
+- OpenAPI regenerated (the two new routes); access-matrix fixture gains
+  `POST /users/roles/:id/permissions` (`deny,deny,deny`). No migration,
+  no new dependency, no settings change.
+- Tests first: `core-r17-auth-users14` (5, failed 5/5 on the base).
+  Neighbours, build, typecheck and lint results are recorded with the
+  change; full suite, PostgreSQL/MySQL, Windows/macOS and a real browser
+  were not run here.
+- Still open: no admin UI for username rename, permission add/remove or
+  the date filter yet; the reserved-name list here is the rename guard
+  only and should be shared with sign-up/creation when those guards land.
+## 2026-12-31 — Content/editor: per-post comments, bulk stick, comment counts, single media
+- Per-post `commentsOpen` (stored beside the post, no migration; only a
+  closed post stores a row), enforced on comment creation with 403
+  `COMMENTS_CLOSED`; editor checkbox, duplicate keeps the setting.
+- Bulk `stick`/`unstick`, `GET /comments/counts` with tab badges in
+  Admin → Comments, and `GET /media/:id` (trashed gated on
+  `media:delete`). OpenAPI regenerated, access matrix updated.
+- Tests: new `core-r17-content-editor14` integration suite (4,
+  fail-first). Still open: public themes still show the comment form on
+  a closed post (the API refuses the submission); WP-API comment status
+  per post is not mapped yet.
+## 2026-12-31 — Customiser/design/download input strictness and private caching
+- New `http/unexpected-input.ts`: undeclared or repeated query values,
+  unknown body fields and a body on a no-input route answer 400
+  `VALIDATION_ERROR` with `error.details` (`{path, message}`), before the
+  route acts. Applied to `routes/customizer.ts` (all answers
+  `private, no-store`; empty draft refused; validation details name every
+  bad field), `routes/design.ts` (template list/single `private, no-cache`
+  + `ETag`/304, strict template body with `updatedAt` round-trip kept,
+  preview strict `id` + `private, no-store`), `routes/page-parts.ts`
+  (cart strict query, `nosniff`, `Vary: Cookie`; parts assets `nosniff`).
+- `routes/downloads.ts`: refusal/range answers now carry the same
+  `private, no-store` + `nosniff` + `no-referrer` headers as the file
+  itself; the signed address is the credential and must not be cached.
+- No new route, permission or capability; sandbox/consent/CSP untouched.
+  OpenAPI regenerated (no diff); access matrix unchanged.
+- Tests: new integration `core-r17-plugin-api13` (5, failed 5/5 before);
+  neighbours customizer-preview, design-layout, plugin-files,
+  plugin-file-answer, access-matrix, openapi-contract (26) pass.
+- Still open: other route files still ignore stray input; fold
+  `unexpected-input.ts` together with any parallel strict-input helper
+  when batches merge so only one implementation remains.
+## 2026-12-31 — Public article meta, image alt, sitemap caption, host-meta (local batch)
+- Article head fields: `getRouteSeo()` adds `mayoArticleSection` (first
+  category), `mayoArticleTags` (cleaned, de-duplicated, max 10) and
+  `mayoImageAlt` (featured-image alt, only when no custom shared picture)
+  for public single/page posts; locked and members/password posts get
+  none. `<MayoHead />` (props override locals) and the default theme print
+  `article:section`, `article:tag`, `og:image:alt`, `twitter:image:alt`.
+- Sitemap image entries carry the featured image's alt text as
+  `<image:caption>` (cleaned + escaped; omitted when empty).
+- `GET /.well-known/host-meta` (XRD) and `/.well-known/host-meta.json`
+  (JRD) answer the RFC 6415 `lrdd` template of this site's WebFinger
+  endpoint, cache 1h, CORS `*`, before install too; a non-http(s)
+  `SITE_URL` gives a same-site template and no subject. Both addresses are
+  reserved exact paths + route-table entries in serving order.
+- Pure helpers in `shared/seo.ts`: `cleanMetaText`, `articleMeta`,
+  `hostMetaDocument`, `hostMetaXrd`. No migration, no dependency, no new
+  env var, no API route (OpenAPI unchanged).
+## 2026-12-31 — Settings/ops: cloud-storage folder, doctor folders, bundle names, peak metrics
+- `S3_KEY_PREFIX` is now a server setting under Settings → Upload limits.
+  It is deliberately outside the storage account group, so a folder set
+  in the environment locks only itself instead of the whole account.
+  Values with `.`/`..` parts or backslashes answer 422; help text warns
+  existing files are not moved. `normalizePrefix` also resolves dot
+  parts, so an environment folder like `../other` can no longer climb
+  out of the bucket in a public media address while uploads sign the
+  unresolved key. Catalogue regenerated; export/import/reset/revert
+  carry the field through the server-settings groups.
+- `mayo doctor` permission checks cover the `data` folder (warn when
+  writable by everyone) and `data/backups` (warn when readable by
+  everyone; backups hold account data). A plain 755 data folder does
+  not warn.
+- The diagnostics bundle names present email, storage, session, HSTS,
+  log, CORS, proxy, upload and rate-limit settings (names only, empty
+  means not set, secrets marked), not just `MAYO_*`/`SITE_*`/
+  `DATABASE_*`.
+- `/metrics` gains `mayo_process_max_resident_memory_bytes` (peak RSS,
+  macOS bytes vs kilobytes elsewhere) and
+  `mayo_process_cpu_user_seconds_total` /
+  `mayo_process_cpu_system_seconds_total` counters. No labels.
+- Tests first: unit `core-r17-settings-ops14` 5/5 failed before, now
+  5/5; integration same name 3/3 (signed-out 401, default shown
+  unlocked, save applies to media addresses at once, export carries
+  it, climbing folder values 422 and change nothing, metrics series).
+  Neighbours diagnostics, settings-registry, site-health,
+  server-settings, settings-transfer, owner-settings, access-matrix
+  and openapi-contract pass. No new route, so no OpenAPI/access-matrix
+  change. Still open: `SESSION_COOKIE_NAME` and `MAYO_SHARED_STATE`
+  stay environment-only on purpose (changing either live breaks
+  sign-ins / shared-state leases).
+## 2026-12-31 — Auth/users round 18: strict sign-in writes, passkey rename, availability, roles export (partly)
+- Strict unknown-field refusal (400, Breaking in changelog) on the sign-in
+  writes that still ignored extra fields: login, login/totp, totp
+  enable/recovery-codes/disable, password-reset request/confirm, passkey
+  register/verify + login/verify (also generous length caps there), public
+  registration (honeypot `_hp` stays known; body is now checked before the
+  registration-closed answer, so an invalid body is 400 even when closed)
+  and verify-email. Admin and public-account payloads checked known-fields
+  only.
+- `PATCH /auth/passkeys/:id` renames the caller's own passkey (signed-in
+  browser only, strict body, duplicate name in any case 409
+  `PASSKEY_NAME_EXISTS`, another person's key 404), audited
+  `passkey.renamed` with a plain-word label; Rename button in My account
+  via `promptDialog`.
+- `POST /auth/password-check` (public, rate limited, `private, no-store`):
+  `{valid, issues[], policy}` for a candidate password; the password is
+  never stored, logged or echoed.
+- `GET /users/availability?username=&email=&excludeUserId=`
+  (`users:manage`, `no-store`): free/taken in any letter case for the
+  create/edit forms; junk 400, unknown exclude id 404. Sign-up answers
+  stay enumeration-safe. Keep ahead of any `GET /users/:id` single read.
+- `GET /users/roles/export` (`users:manage`, `no-store`, attachment
+  `mayo-roles.json`): every role, built-in flag, sorted permissions, no
+  people. Keep ahead of any `GET /roles/:id` single read. OpenAPI
+  regenerated; access-matrix gains the two `/users` rows (hand-added).
+- Tests first: `core-r18-auth-users15` 5/5 failed on base, 5/5 pass
+  after; neighbours access-matrix, openapi-contract, auth-rbac,
+  roles-editor, users-paging, password-reset, register-enumeration —
+  8 files / 32 tests pass. Build pass; server + admin `tsc` clean;
+  ESLint changed files 0 errors (1 pre-existing warning in auth.ts).
+  Full suite, PostgreSQL/MySQL, Windows/macOS, real browser and CI not
+  run here.
+- Still open: availability/roles-export admin UI, roles import (export is
+  one-way), passkey last-used date (migration), `/auth/*` access-matrix
+  skip, settings-registry home for auth policy.
+## 2026-12-31 — Content counts, empty trash, comment bucket empty (local batch R18 content/editor15)
+- `GET /content/:postType/counts`: per-status counts, same gate/scoping as
+  a non-published list (contributors count everyone's published, only their
+  own elsewhere); admin status filter shows the numbers. Registered before
+  `/:id`, so a post slugged `counts` is reached by id.
+- `POST /content/:postType/empty-trash` (`posts:delete`, own only without
+  `posts:edit-others`, audited `content.empty-trash`): permanent delete of
+  the type's trash with the bulk-delete hooks/FTS/reparenting; Admin →
+  Content → Trash gains an Empty trash button with a confirm.
+- `POST /comments/empty` (`comments:moderate`, spam/trash only, 400
+  otherwise): deletes the bucket, `delete_comment` per comment; Admin →
+  Comments gains Empty spam/trash with a confirm.
+- Tests: `core-r18-content-editor15` (3, fail-first). Access matrix gains
+  the three routes; OpenAPI regenerated. Still open: WP-API equivalents,
+  select-all-matching across pages for bulk.
+## 2026-12-31 — Form Builder API hardening (round 18 plugin/API14)
+- `GET /api/v1/forms` no longer gives `notifyEmail` to authors (only
+  `forms:manage`, as on the public read); signed-in form/submission/CSV
+  answers are `private, no-store` (CSV also `nosniff`); the public form
+  read revalidates with `ETag`/304.
+- Stray input is refused 400 `VALIDATION_ERROR` + `error.details` instead
+  of ignored/coerced: unknown/repeated query values, unknown
+  create/update/field keys, duplicate field keys, dropdown with
+  no/repeated options or options on another type, hyphen-only or
+  UUID-shaped slug, bad submission `page`/`limit`, delete with body/query,
+  non-object or object-valued submission. Update `slug` stays
+  accepted-and-ignored (slug never changes).
+- Submissions for a missing form 404 (was empty 200); the list resolves a
+  slug like the CSV. A non-string honeypot is spam, and `form_submitted`
+  carries only stored field values (no stray keys/honeypot, never spam).
+- Tests first: new integration `core-r18-plugin-api14` 6/6 (failed 6/6
+  before); neighbours forms-and-invites, access-control-review,
+  form-select, core-hooks-wave1, access-matrix, openapi-contract pass
+  (19/19 targeted in 7 files). Build + typecheck pass, eslint changed
+  files clean, OpenAPI regenerated (list summary only). Full suite,
+  PostgreSQL/MySQL, Windows/macOS, real browser and CI not run here.
+## 2026-12-31: saved-site head, browserconfig tile, feed comment pointers (117/119 family, partly)
+- `GET /browserconfig.xml` answers the Windows pinned-site tile config
+  (favicon/logo at the four tile sizes, `TileColor` from the checked site
+  colour, cache 1h); the address is reserved exact + in the route table.
+  A junk icon/site address falls back to `/favicon.svg` and never invents
+  an origin; a junk colour prints no `TileColor`.
+- `<MayoHead />` and the default theme print `application-name`,
+  mobile/Apple web-app capable + title + status-bar style, and
+  `msapplication-TileColor` / `-config` / `-starturl`, plus
+  `og:image:type`, `og:image:secure_url` (https images only, never a
+  rewritten http address) and `og:updated_time`. Pure helpers
+  `checkedHexColor` / `appHeadMeta` / `browserConfigXml` / `ogImageType` /
+  `ogImageSecureUrl` in `shared/seo.ts`.
+- Feed items point at each post's comments feed with the approved count:
+  RSS `wfw:commentRss` + `slash:comments`, Atom `rel="replies"` +
+  `thr:count` (one grouped count query; pending/spam/trash never counted).
+- Tests first: unit `core-r18-public-seo15` 6/6 failed before, then 6/6;
+  integration 3/3 (browserconfig, head meta, feed pointers). Neighbours
+  feed + sitemap-feeds-v2 + seo-step3 + redirects + seo/route-table unit
+  pass in the same runs (65 tests; one neighbour exact-string expectation
+  updated for the new Atom `thr` namespace). Build pass, typecheck pass
+  (astro 0/0/0), eslint changed files 0 errors (1 pre-existing warning),
+  OpenAPI regenerated with zero diff. Full suite, PostgreSQL/MySQL,
+  Windows/macOS, real browser and CI not run.
+- Still open: tile logos reuse the one favicon/logo (no per-size PNG set),
+  HTML-template themes get none of the new head fields, JSON Feed carries
+  no comment pointer (no standard field), comments-feed addresses assume
+  the comments-feed routes.
+## 2026-12-31: Blob store ID setting, doctor file/rotation checks, host bundle line, process metrics
+- `BLOB_STORE_ID` is a server setting in the Upload limits group (outside
+  the storage account group on purpose, so the value Vercel sets in the
+  environment locks only itself). The storage group's check now reads the
+  effective value, so a saved store ID lets an admin choose Vercel Blob
+  storage; before, only an environment value counted. The field refuses
+  address-shaped values, and the public media host keeps only store-name
+  characters, so a mistyped ID cannot move media to another host.
+- `mayo doctor`: `.env` or `data/mayo.db` writable by every user on the
+  server is now a fail (readable stays a warning); a
+  `MAYO_SECRET_KEY_PREVIOUS` shorter than 32 characters (silently ignored
+  before) or equal to the current key warns. The diagnostics bundle gains
+  a host line (CPU count, total/free memory, OS release; no hostname).
+- Metrics gain `mayo_process_active_resources` and
+  `mayo_process_available_memory_bytes` gauges, no labels.
+- Settings catalogue regenerated. No new route, so OpenAPI/access-matrix
+  unchanged. Fail-first unit `core-r18-settings-ops15` 6/6 failed before,
+  6/6 after; integration same name 3/3; neighbours diagnostics,
+  settings-registry, site-health, vercel-blob-storage, server-settings,
+  settings-transfer, owner-settings, access-matrix, openapi-contract
+  (11 files, 60/60 with the new suites). Build exit 0, ESLint changed
+  files 0. Not run: full suite, PostgreSQL/MySQL/MariaDB, Windows/macOS,
+## 2026-12-31: roles import and admin account helpers (partly)
+- `POST /users/roles/import` imports roles in the export shape: whole
+  file checked first (a bad file writes nothing), `dryRun` previews,
+  built-in roles always skipped, existing custom roles skipped unless
+  `overwrite`, unknown permissions/name clashes/duplicate ids refused,
+  privilege rules (`canEditRole`, `checkAddedPermissions`) applied,
+  audited `role.imported`. Import button with overwrite choice and a
+  confirm step in Roles & Permissions (accepts the export envelope, a
+  `{roles}` file, or a bare list).
+- Admin helpers: `GET /users/username-suggestions` (free names near a
+  taken one), `POST /users/availability/bulk` (many usernames/emails,
+  case-insensitive, duplicates collapse), `GET /users/:id/permissions`
+  (effective permissions grouped by area, target-rank rule, no email),
+  `GET /users/:id/role-history` (audit role changes, newest first).
+  All `users:manage`, `private, no-store`, strict/bounded inputs.
+  OpenAPI regenerated; access-matrix fixture gains the five routes.
+- Tests first: `core-r19-auth-users16` 6/6 failed on base, 6/6 pass
+  roles-editor, users-paging, roles-and-statuses, admin-role-screens,
+  admin-roles-warning pass with it (9 files / 29 tests). ESLint changed
+  files 0 errors. Full suite, PostgreSQL/MySQL/MariaDB, Windows/macOS
+  and a real-browser walk of the import button not run here.
+- Still open: suggestions/availability/permissions/role-history have
+  no admin UI yet; username suggestions do not know reserved names;
+  the starting role is not in role history (only changes are logged).
+## 2026-12-31 — Content/editor round 19 (local batch)
+- Find & replace in Tools (preview/apply, case/whole-word, block prose only,
+  never URLs/ids/trash, search text not audited); bulk visibility
+  public/members (clears post password, trash refused per item); menu
+  duplicate (no location); comment move with thread (reply alone detaches),
+  comment list `?postId=` + `parentId`; revision prune to newest N.
+- Tests: `core-r19-content-editor16` integration (5, fail-first 5/5);
+  neighbours content-bulk + comments-visibility + menu-builder +
+  access-matrix + content-list-pages + openapi-drift (6 files / 37) pass
+  after build. Build, typecheck (astro 0/0/0) pass; ESLint changed files
+  0 errors (1 pre-existing warning in content-dynamic). OpenAPI regenerated
+  (4 routes), access matrix hand-added 4 lines. Full suite, other databases,
+  real browser and CI not run.
+## 2026-12-31 — Plugin/API strictness: ownership, approvals, members, files (round 19)
+- Damaged approved-permissions record keeps a plugin off until re-approved
+  (only a missing record is adopted once). Ownership records for
+  capabilities/roles/content are trusted only for the plugin's own names, so
+  uninstall/"delete data" cannot remove core permissions, built-in roles or
+  core post types; each created item is recorded at once so a part-way
+  activation failure does not brick the retry.
+- Members: ISO-only `expiresAt`, no unknown grant options, damaged stored
+  levels ignored, damaged restriction locks the post (fail closed).
+  Services need exactly `<plugin>/<name>`; notices refuse unknown fields/
+  control characters; shortcode `__proto__` attributes are plain data;
+  duplicate menu/field/column/style/option declarations refused.
+- Assets link only real in-folder styles; private files refuse Windows
+  device names, non-strict base64 and symlinks; weak download signing key
+  replaced, damaged use counter grants nothing. `ctx.http.fetch` refuses
+  URL credentials, unknown init options and duplicate headers;
+  `ctx.storage.set`/`ctx.options.set` refuse non-JSON/object values instead
+  of storing `null`/`[object Object]`; theme-data query/part caps fail to
+  the fallback instead of answering an empty query.
+- Verified (Node 24, SQLite): new `core-r19-plugin-api15` 7/7 (failed 7/7
+  before), targeted neighbours 112/112 in 28 files, build pass, typecheck
+  pass (astro 0/0/0), eslint plugins dir 0 errors (1 pre-existing warning
+  in plugin-views). Plugin JSON schema regenerated; OpenAPI/access matrix
+  unchanged. Full suite, PostgreSQL/MySQL, Windows/macOS, CI not run here.
+## 2026-12-31: public/SEO16 — AI-use signals, offline worker, discovery headers, aliases, feed rights
+- `Content-Signal` (search/ai-input/ai-train) in robots.txt and on every public
+  page, plus `GET /ai.txt`, all mirroring the indexing + AI-crawler settings so
+  the three can never disagree. Public pages also send `No-Vary-Search`
+  (campaign/click parameters and their order only; `page`/`q`/`ref` never
+  listed) and a discovery `Link` header (`api.w.org` for `/wp-json/`,
+  `service-desc` for the OpenAPI description), appended so other Link values
+  survive.
+- Narrow service worker (`/mayo-service-worker.js`, no-cache,
+  `Service-Worker-Allowed: /`): navigations network-first with `/offline`
+  fallback, stale-while-revalidate for `/_astro/` + `/theme-assets/` +
+  `/favicon.svg` only. No HTML page, API answer, upload or admin screen is
+  stored, so members/password/personalised pages cannot leak from a device
+  cache. `<MayoHead />` registers it (opt out `serviceWorker={false}`); the
+  default theme keeps its zero-JS contract and does not register it.
+- Core-owned aliases: sitemap names other tools guess (`/wp-sitemap.xml`,
+  `/sitemap_index.xml`, `/sitemap-index.xml`, served before the paged-sitemap
+  pattern that would read "index" as a page) 301 to `/sitemap.xml`;
+  `/wp-login.php` (same-site `redirect_to` kept as `next`, posted credentials
+  dropped) and `/wp-admin/*` 302 to sign-in/admin; `/xmlrpc.php` 405 plain
+  text (OPTIONS 204); `/apple-touch-icon*.png` 302 to the configured
+  favicon/logo/default icon (safe addresses only). Reserved paths + route
+  table in serving order, snapshot updated.
+- Heads (MayoHead + default theme): Dublin Core meta (cleaned/capped, junk
+  dropped) and `preconnect`/`dns-prefetch` to an off-site picture host.
+  Feeds: RSS copyright/docs/`sy:updatePeriod` + item `<comments>`, Atom
+  `<rights>`, alternate link type and category `scheme`, JSON Feed top-level
+  `authors` on author feeds.
+- Tests: unit `core-r19-public-seo16` 12 (fail-first 12/12), integration 6,
+  neighbours feed/sitemap-feeds-v2/seo-step3/redirects/theme-zero-js-og.
+  OpenAPI regenerated (no API route added). Still open: default theme does
+  not register the worker (zero-JS), no per-page/per-theme signal or
+  tracking-parameter opt-out (owner shape call), IETF `Content-Usage` draft
+  not sent beside Content-Signal, real-browser offline check owed.
+## 2026-12-31 — Settings/ops: currencies, passkey verification, doctor and metrics
+- `PAYMENTS_CURRENCIES` is a new non-account Payments server-settings group
+  (only the currency list; payment keys/provider stay environment-only, and
+  the server-settings test now asserts exactly that). Three-letter codes,
+  no duplicates; saved values reach `enabledCurrencies()` at once.
+- `PASSKEY_USER_VERIFICATION` joins `EnvSchema` (default `required`,
+  case-insensitive) and the Security group; `getPasskeyUserVerification()`
+  reads `getEnvConfig()` instead of `process.env`, so the admin setting
+  applies without a restart and an environment value locks it. Passkey
+  origins/RP id stay environment-only.
+- Doctor warns on `TRUST_PROXY=true` (visitors can fake their address) and
+  a plain-HTTP public `SITE_URL` in production; localhost stays ok. The
+  diagnostics bundle now names every Mayo setting present (SMTP/S3/
+  passkey/session/proxy/payments and more; names only, secrets marked).
+- Metrics: `mayo_database_query_seconds` (time the metrics queries took)
+  and `mayo_process_constrained_memory_bytes` (container limit, 0 if none).
+- Settings catalogue regenerated. No new route, migration, dependency or
+  environment variable.
+## 2026-12-31: account lookup, role validate/usage, own permissions, expired sessions
+- `GET /users/lookup?username=|email=` (users:manage, exact, any letter
+  case, safe fields, no-store); `POST /users/roles/validate` checks a
+  new role as creation would (id/name clash, known permissions,
+  privilege rule) and writes nothing; `GET /users/roles/usage` counts
+  accounts per role by status with a deletable flag.
+- `GET /auth/me/permissions` groups my permissions with descriptions;
+  `DELETE /auth/sessions/expired` removes only my expired session rows
+  and reports the count. OpenAPI regenerated; access-matrix rows added.
+- Tests: new `core-r20-auth-users17` suite (fail-first on base, then
+  pass with neighbours); build/typecheck/lint on changed files. Full
+  suite, PostgreSQL/MySQL, Windows/macOS and browser not run here.
+- Still open: admin UI for lookup/validate/usage and own-permissions.
+## 2026-12-31 — Content housekeeping: bulk archive, slug check, term prune, media empty trash
+- Bulk content actions gain `archive`/`unarchive` (to `archived` / back to
+  draft; trash refused for archive, non-archived refused for unarchive,
+  per-item results and the existing bulk audit/hook). Content-list bulk bar
+  gains Archive / Unarchive (to draft).
+- `GET /content/:postType/slug-check?slug=&excludeId=`: slug availability in
+  the same post-type scope as create/update conflicts, `posts:create` or
+  `posts:update` only, registered before `/:id` (a post slugged `slug-check`
+  is reached by id).
+- `POST /taxonomies/:taxonomy/terms/prune-unused` (`terms:manage`): preview
+  by default, `{ apply: true }` deletes zero-use terms, children reparent
+  like single delete, `delete_term` per term. Categories/Tags gain a
+  Delete-unused button (preview names in the confirm).
+- `POST /media/empty-trash` (`media:delete`): purges trashed files via the
+  existing permanent bulk delete (in-use kept and reported unless
+  `{ force: true }`, `delete_attachment` per purged file, 100 per call with
+  `truncated`).
+- Tests: `core-r20-content-editor17` integration (4, fail-first). OpenAPI
+  regenerated; access matrix gains the three new routes. No migration, no
+  new dependency.
+## 2026-12-31 — Plugin/API strictness: damaged records fail closed
+- Core API segments `health`/`jobs`/`openapi` added to the plugin-route
+  registry (a plugin form/page could otherwise target `/api/v1/jobs/run`);
+  route actions cannot be overwritten or registered under a forged plugin
+  id (first handler wins, 100 per plugin); `res.file` answers are
+  `private, no-store` with a checked status and name.
+- Plugin models sync the parsed definition (trimmed labels, core-assigned
+  field ids) and refuse stray declaration parts (options/target on the
+  wrong field type, duplicate options/models).
+- Marketplace: damaged licence records are ignored, never crash or get
+  trusted; licence file set-aside never overwrites, writes are owner-only
+  under a unique temporary name. Signatures and publisher keys must be
+  canonical base64; catalogue entry bytes refuse non-plain-JSON values
+  (NaN/Date/bigint collisions) and deep nesting, and verification of a
+  damaged entry answers false instead of throwing. An official-marketplace
+  address carrying credentials is not official.
+- `mayo` ranges follow semver partial/caret/tilde rules (`1.2` = 1.2.x,
+  `>1.2` starts at 1.3.0, `^0.0.3` is that patch only, `~1` is 1.x);
+  leading zeros, absurd numbers and unreadable ranges do not fit, and a
+  prerelease sorts before its release.
+- Custom fields fail closed: unknown keys, duplicate definitions/options,
+  damaged select options, unknown field types and coerced values
+  (`[5]`/`0x10` numbers, numeric select, non-ISO or impossible dates,
+  duplicate list values) are refused; field creation/editing refuses
+  duplicate or empty options. Developer route patterns are copied in/out
+  and trailing-slash/optional-parameter routes still overlap. Deprecation
+  headers need real ISO dates in order and a safe successor.
+- Test first: `tests/unit/core-r20-plugin-api16.test.ts` (10, all failed
+  before). Verified with neighbours (plugin form/reserved, field
+  validator, mayo range, deprecation, marketplace entry/official/
+  revocations, route table, plugin models, file answer, licence,
+  licence-db, schema content, ACF, no-code routes, access matrix, OpenAPI
+  contract), build, typecheck (astro 0/0/0) and eslint on changed files.
+  No migration, no new dependency, no new route or permission. Full
+  suite, PostgreSQL/MySQL, Windows/macOS, real browser and CI not run.
+## 2026-12-31 — Public/SEO: date and search feeds, legacy WordPress addresses, author cards
+- Feeds for every public list: date periods (`/2026/feed.xml`,
+  `/2026/12/feed.atom`, `/2026/12/31/feed.json`; impossible periods 404, an
+  empty valid period is an empty feed) and search (`/search/feed.xml?q=…`,
+  `?s=` too, blank/over-long query 400, search rate limit, published public
+  blog posts only, full-text rank with the plain-match fallback). Pure
+  `dateFeedPeriod()` / `feedSearchQuery()` / `archiveFeedLinks()` in
+  `shared/seo.ts`; category/tag/author/date/search archive pages advertise
+  their own feed in `<MayoHead />` and the default theme (the search word
+  rides the request query, not the canonical). RSS items name their category
+  address (`<category domain=…>`) and the channel carries a `<textInput>`
+  search box. Feed, sitemap and robots documents send
+  `X-Robots-Tag: noindex, follow`.
+- Legacy WordPress addresses (`legacyWordPressTarget()`): old feed, blogroll,
+  signup and activation addresses redirect to Mayo's own, `/index.php` keeps
+  its query, migrated `/wp-content/uploads/…` moves to `/uploads/…`
+  (traversal refused), and `/wp-cron.php` / `/wp-trackback.php` /
+  `/wp-mail.php` answer 410, `/wp-comments-post.php` 405; a posted body is
+  never read. Author contact cards at `/author/<username>.vcf` (vCard 4.0,
+  folded/escaped, public picture only when safe, never an email) for an
+  active author with a published public post. All new addresses reserved +
+  route table in serving order (snapshot updated; date patterns probe as a
+  real period). CHANGELOG Breaking entry for the core-owned addresses.
+- Tests first: unit `core-r20-public-seo17` 11/11 failed before the helpers
+  existed, then 11/11; integration `core-r20-public-seo17` 5/5 (date/search
+  feeds and exclusions, legacy redirects/statuses, vCard rules, noindex
+  headers, head autodiscovery — one fix: the default theme passes the
+  request path/query to its SEO component). Neighbours: seo + route-table
+  unit, feed, sitemap-feeds-v2, seo-step3, redirects, theme-zero-js-og,
+  sitemap, openapi-drift, access-matrix pass; OpenAPI regen zero diff.
+  Build pass (astro + admin + server tsc + assets), typecheck pass (astro
+  check 0/0/0, server + admin tsc), eslint changed files 0 errors (1
+  pre-existing warning). Full suite, PostgreSQL/MySQL, Windows/macOS, real
+  browser and CI not run.
+## 2026-12-31: plugin limits + slow-query log as server settings (tasks 156/159/161/163/164, partly)
+- New Settings → Plugins group (`MAYO_MAX_ACTIVE_PLUGINS` 20,
+  `MAYO_PLUGIN_STORAGE_MAX_MB` 10, `MAYO_PLUGIN_FILES_MAX_MB` 100) and
+  Settings → Database group (`DATABASE_LOG_SLOW_MS` 0 = off). All four
+  were environment-only and read from `process.env` directly; they are
+  now in `EnvSchema` (a wrong environment value fails validation at
+  startup instead of silently meaning the default), consumers read
+  `getEnvConfig()` so saved values apply at once, and an environment
+  value locks its field. Registry, catalogue, export/import/reset/
+  revert carry them via the server-settings groups; the admin panel
+  renders them generically (no admin code change). The database
+  connection itself stays environment-only — the existing
+  server-settings test ban was narrowed from `DATABASE` to
+  `DATABASE_(URL|CLIENT|PATH)`.
+- Slow-query wrapping takes a threshold getter read per query
+  (`instrumentSlowQueries(pool, () => …, log)`; a plain number still
+  works), so the log can be turned on, raised or turned off without a
+  restart; the pool clients keep the startup validation throw and an
+  explicit environment still wins over saved settings. Database
+  diagnostics shows the effective threshold. Plugin-limit refusal
+  messages now point at Settings → Plugins.
+- `mayo doctor` gains `slow query log` and `plugin limit` checks:
+  warn on an invalid value (Mayo will not start), a threshold under
+  50 ms (logs nearly every query) and a plugin limit over 100.
+  `/metrics` gains `mayo_plugin_active_limit` and
+  `mayo_database_slow_query_ms` gauges (no labels). Owner defaults
+  preserved: trash 30, webhook auto-disable 10, AI budget off (0)
+  untouched; new fields default to today's behaviour.
+- Tests first: unit `core-r20-settings-ops17` 3/4 failed before, now
+  4/4; integration same name 3/3 (signed-out 401, defaults unlocked,
+  save applies to the limit readers and export, bad values 422 and
+  change nothing, metrics gauges). Neighbours and build/lint/
+  typecheck results are in the batch report. Full suite, PostgreSQL/
+  MySQL, Windows/macOS, real browser and CI not run here.
+- Still open: database pool settings (`DATABASE_POOL_*`) need
+  startup wiring before they can be honest admin fields; `UPLOADS_DIR`,
+  `SESSION_COOKIE_NAME`, `MAYO_SHARED_STATE`, passkey origins/RP id,
+  marketplace/telemetry addresses and payment keys/provider stay
+  environment-only on purpose.
+## 2026-12-31: account helpers — validate, domains, unused permissions, delete preview, content transfer
+- New `users:manage` routes, all `private, no-store`: `POST /users/validate`
+  (new-account form checked without writing; username/email clash in any
+  letter case answers 409 with the field, role must exist and be assignable,
+  no password accepted), `GET /users/email-domains` (accounts per email
+  domain split by status, busiest first), `GET /users/permissions/unused`
+  (permissions no role grants), `GET /users/:id/delete-preview` (owned
+  posts/revisions/media, session/app-password/passkey counts, blockers:
+  self, last super-admin, has content), and
+  `POST /users/:id/transfer-content` (posts/revisions/media to another
+  active account in one transaction, audited `user.content_transferred`
+  with a plain-word label; neither account is deleted or changed).
+- OpenAPI regenerated (five routes) and the access-matrix fixture gains
+  the five rows (`deny,deny,deny`). No migration, no new dependencies, no
+  settings changed.
+- Tests first: `tests/integration/core-r21-auth-users18.test.ts` (5,
+  failed 5/5 on base, passes after). Neighbours access-matrix,
+  users-paging, roles-editor, auth-rbac and openapi-contract pass
+  (18 + 7 with the new suite). Build and full typecheck pass; eslint
+  clean on changed files (full-repo lint was killed for memory here).
+  Full suite, PostgreSQL/MySQL, Windows/macOS and a real-browser check
+  not run here. No admin UI yet for the new routes.
+## 2026-12-31 — Content housekeeping: bulk set-terms/duplicate, media bulk metadata, term duplicate (partly)
+- Bulk content actions gain `set-terms` (replace a selection's terms
+  exactly; empty `termIds` clears them; unknown term refused before any
+  write) and `duplicate` (draft copies with terms/custom fields, password
+  hash not copied, per-item `newId`; `posts:create` + own-content rule).
+  Admin content list bulk bar gains "Duplicate as drafts".
+- `POST /media/bulk-metadata` (`media:upload`, owner scope like bulk-alt)
+  sets title/caption/description/altText/decorative on up to 100 files
+  with per-item results; no field at all is 400.
+- `POST /taxonomies/terms/:termId/duplicate` (`terms:manage`) copies a
+  term with same parent/description and a fresh `-copy`/`-copy-2` slug;
+  post assignments are not copied; `created_term` fires.
+- Tests first: `core-r21-content-editor18` (4, failed before). Verified
+  with content-bulk, term-management, access-matrix (19 total) and
+  openapi-drift (4); build pass, typecheck pass (astro 0/0/0 + server/
+  admin tsc), eslint changed files 0 errors (1 pre-existing warning).
+  OpenAPI regenerated (2 routes); access matrix gains the 2 routes.
+- Still open: set-terms/bulk-metadata/term-duplicate have no admin UI
+  yet; full suite, PostgreSQL/MySQL, Windows/macOS, browser and CI not
+## 2026-12-31: plugin/API fail-closed records (round 21, local only)
+- Reserved plugin slugs are compared normalised (capitals, padding and
+  full-width letters no longer disguise a core segment); a damaged slug is
+  refused. `site:session` visitor ids need a real plugin slug and exactly
+  one `mayo_visitor` cookie — duplicates are ambiguous and give null, and
+  the shared registry is rebuilt if another bundle left a damaged value.
+- AI/MCP tools are validated at registration (name, kind, permission,
+  schemas, write risk/backup, undo hooks), the registry keeps a frozen copy
+  with a copied schema, listings hand out schema copies, and the MCP
+  catalogue (tools, resources, templates, prompts, `editorOnly` flags) is
+  frozen deep. Tool arguments must be an object; unknown-argument and
+  unknown-tool messages carry no control characters; a damaged permissions
+  value grants nothing.
+- Analysis tools: unused-media counts resized-copy and URL-encoded
+  references as used, duplicate titles ignore untitled posts and fold
+  case/spacing, and internal-link collection caps nodes/links and survives
+  cyclic stored blocks.
+- JSON size checks refuse Map/Set/RegExp/typed-array/boxed values and
+  unreadable limits. Model field patterns refuse a repeated group holding
+  an optional atom (`(a?)+`) and more than eight optional atoms in a row.
+  Plain validation messages name wrong-kind values and list/number bounds
+  and never echo control characters.
+- Fail-first: new `core-r21-plugin-api17` unit suite 10/10 failed before,
+  10/10 after; neighbours (reserved slugs, validation message, AI tool
+  risk/permissions, model DDL, block validator, link checker, OpenAPI
+  drift, access matrix) pass, 97/97 in 10 files. Build, typecheck (astro
+  check 0/0/0, server + admin tsc) and eslint on changed files pass;
+  OpenAPI regeneration produced no diff (no route/permission change).
+  Not run: full suite, PostgreSQL/MySQL, Windows/macOS, real browser, CI.
+## 2026-12-31 — Public/SEO: text sitemap, editor-discovery 410s, feed authors (117/119, partly)
+- `/sitemap.txt` + `/sitemap-<page>.txt`: the XML sitemap's addresses one
+  per line, same paging/public-only rules (bare address = first file; a
+  text sitemap has no index form), `noindex, follow`. Pure
+  `textSitemapFromXml()` drops image addresses and non-http(s) junk.
+- Legacy desktop-editor discovery (`/rsd.xml`, `/wlwmanifest.xml`,
+  `/wp-includes/wlwmanifest.xml`) answers 410 plain text pointing at
+  `/wp-json/` + `/api/v1/` — no editor endpoint exists for it to describe,
+  and a posted body is never read. All five new addresses are reserved
+  core paths + route table in serving order (release-note Breaking entry).
+- Feeds: JSON Feed gains feed-level `authors` (distinct authors of the
+  listed posts, archive addresses, never emails; pure
+  `uniqueFeedAuthors()`), an author Atom feed names its feed-level
+  `<author>` with archive `<uri>`. Entry authors unchanged.
+- Head: `<MayoHead />` + default theme print `<meta name="author">`
+  (cleaned/capped, pure `cleanAuthorMeta()`) and `<link rel="sitemap">`.
+- Tests first: unit `core-r21-public-seo18` 5/5 failed before the helpers
+  existed, then pass; integration 4/4 (text sitemap public-only + paging
+  404s, 410s incl. POST, feed authors/no email, head meta/link).
+  Neighbours feed/sitemap/sitemap-feeds-v2/seo-step3/redirects pass.
+  Build pass; eslint changed files 0 errors (1 pre-existing warning).
+- Still open: Phase 7 leftovers (116/117/119/121 family) deepen only;
+  `ads.txt`/IndexNow/Webmention/`rel=me` still wait on owner data.
+## 2026-12-31: require-antivirus upload setting, doctor switch checks, gauges (settings/ops)
+- `MEDIA_REQUIRE_AV` is now a server setting (Settings → Upload limits,
+  select, off by default): it was read from `process.env` directly, outside
+  `EnvSchema`. The documented environment value `1` still means on (the
+  schema maps `1`/`true` to `true`, `0`/empty to `false`) and locks the
+  field; an unrecognised value such as `yes` now fails startup validation
+  instead of silently meaning off. The upload path reads the saved value
+  through `getEnvConfig()` (so it applies at once) and still honours a
+  live `MEDIA_REQUIRE_AV=1` in the environment; the refusal message points
+  at Settings → Upload limits. Registry, catalogue, export/import/reset/
+  revert carry it via the uploads group; the admin renders it generically.
+- `mayo doctor` gains four checks for switches that stay in the
+  environment on purpose (naming a program to run, accepting active PDF
+  content, letting the AI call private addresses, and the theme file
+  editor off switch are host decisions): `antivirus scanner` (a named
+  `AV_SCANNER_PATH` that cannot run warns instead of silently skipping
+  scans, and required-but-no-scanner warns that uploads are refused; the
+  path itself is never printed, so the diagnostics bundle stays clean),
+  `pdf active content`, `ai private addresses` (both warn when on and
+  when set to a value Mayo ignores, since only `1` turns them on) and
+  `theme file editor` (warns on an ignored value). Metrics gain
+  `mayo_media_require_av`, `mayo_antivirus_scanner_available`,
+  `mayo_pdf_active_content_allowed` and `mayo_ai_private_urls_allowed`
+  gauges, no labels.
+- Tests first: `tests/unit/core-r21-settings-ops18.test.ts` (3, all
+  failed before) and `tests/integration/core-r21-settings-ops18.test.ts`
+  (3: signed-out 401, default off/unlocked, save applies and exports, bad
+  value 422 and changes nothing, saved requirement refuses an upload when
+  the scanner fails and turning it off lets it in, gauges). Neighbours
+  pass: diagnostics, av-scan, settings-registry (unit) and
+  server-settings, owner-settings, settings-transfer, media-audio
+  (including the old `MEDIA_REQUIRE_AV=1` refusal), access-matrix,
+  openapi-contract (integration; no new route, both unchanged).
+  Catalogue regenerated. Build and typecheck pass; ESLint on changed
+  files 0 errors. Full suite, PostgreSQL/MySQL/MariaDB, Windows/macOS, a
+- Still open: `AV_SCANNER_PATH`, `MAYO_ALLOW_PDF_ACTIONS`,
+  `MAYO_AI_ALLOW_PRIVATE_URLS` and `MAYO_DISABLE_FILE_EDIT` stay
+  environment-only on purpose (above); database pool knobs, `UPLOADS_DIR`,
+  marketplace/telemetry and payment keys likewise.
+## 2026-12-31 — Account hygiene previews (auth/users round 22, local only)
+- New admin reads/checks in `routes/users.ts` (`users:manage`,
+  `private, no-store`, junk query on reads answers 400, no admin UI yet):
+  `GET /users/duplicates` (username/email clashes ignoring letter case,
+  safe fields only), `GET /users/roles/:id/delete-preview` (members by
+  status, granted permissions, `SYSTEM_ROLE`/`ROLE_IN_USE`/privilege
+  blockers), `GET /users/permissions/:id/roles` (granting roles with
+  account counts, unknown permission 404),
+  `POST /users/:id/role-preview` (gained/lost/kept permissions plus
+  target/assign/last-super-admin blockers, applies nothing), and
+  `POST /users/validate/bulk` (1–50 new accounts checked at once: shape,
+  role exists and may be assigned, clashes with existing accounts in any
+  letter case or within the list; per-item errors, writes nothing).
+- OpenAPI regenerated; access-matrix fixture gains the five rows
+  (`deny,deny,deny`). No migration, no new dependencies, no settings.
+- Tests first: `core-r22-auth-users19` 5/5 failed on the base, 5/5 pass
+  after. Neighbour, build, typecheck and lint results are in the batch
+  report; full suite, PostgreSQL/MySQL, Windows/macOS, real browser and
+  CI not verified here. Nothing pushed.
+- Merge notes: keep `GET /users/duplicates` ahead of any single-account
+  `GET /users/:id` read or it is shadowed; the other four are two-segment
+  paths. Shared files with prepared batches: `routes/users.ts`,
+  `openapi.json`, access-matrix fixture, CHANGELOG, this log — regen
+  OpenAPI/access-matrix after the last route batch.
+## 2026-12-31 — Content housekeeping: bulk pending/private/parent/featured, term bulk-delete, revision delete (local batch)
+- Bulk `pending`/`private` join publish/unpublish (same transition and
+  publish-rights checks per item; a contributor can submit for review but
+  cannot make content private). Bulk `set-parent` (key required, null =
+  top level, parent must exist in the same post type before any write,
+  self/ancestor cycles refused per item, trashed items refused) and
+  `set-featured-image` (key required, null clears, unknown or trashed
+  media refused before any write). Content-list bulk bar gains Submit
+  for review / Make private; parent/featured pickers are API-only for now.
+- `POST /taxonomies/terms/bulk-delete` (`terms:manage`, up to 100 ids,
+  children move up one level like the single delete, optional
+  `reassignTo` moves posts first and cannot be a deleted term itself,
+  `delete_term` per term, per-item results). Registered before
+  `POST /:taxonomy/terms` so it is not read as a taxonomy named "terms".
+- `DELETE /content/:postType/:id/revisions/:revisionId` (`posts:update`
+  + own content + status rule, audited `content.revision_deleted`).
+- Tests: `core-r22-content-editor19` integration (5, fail-first),
+  bulk-bar unit expectation updated, OpenAPI regenerated (2 routes),
+  access matrix gains the two routes. No migration, no new dependency.
+## 2026-12-31: plugin/API fail-closed batch (round 22, local only)
+- Plugin editor blocks insert nothing for a damaged shortcode name and skip
+  damaged/duplicate field keys, over-limit attributes, select values outside
+  their options and non-numeric number values; marketplace status text is
+  one-line and bounded, and an invisible-only licence key does not unblock
+  install.
+- Audit chain refuses details JSON would silently reshape (Map/Set/Date/
+  BigInt/NaN, cycles, deep nesting) and reports damaged entries broken
+  instead of crashing. AI/MCP untrusted-data walks survive cycles/depth,
+  tool results survive circular/BigInt payloads, and the monthly AI budget
+  fails closed on damaged stored usage with sanitised provider counts.
+- Computed-field expressions refuse non-finite literals and raw control
+  characters, short-circuit `&&`/`||`, and give null for damaged runtime
+  values; duplicate model field names are refused.
+- Theme manifest strict gate: slug/support tokens start/end alphanumeric,
+  exact semver, theme-relative entry/assetsDir/screenshots, bounded
+  description/author, no duplicate tags/supports/recommends/requires/select
+  options; installed themes still read leniently with traversal paths
+  falling back to defaults. `docs/themes/theme.schema.json` regenerated.
+- Release manifest: exact version-part comparison, strict date/signature,
+  install check re-validates, credential update URLs refused.
+- Verified (Node 24, SQLite): new unit `core-r22-plugin-api18` 16/16
+  (failed 16/16 before), neighbours 106/106 in 9 files, build pass,
+  typecheck pass (astro 0/0/0), eslint changed files clean. No migration,
+  no deps, no new routes/permissions. Not run: full suite, PostgreSQL/
+  MySQL, Windows/macOS, real browser, CI.
+## 2026-12-31: public/SEO entity graph + auth discovery (tasks 116/117/119, partly)
+- JSON-LD entity graph: stable `#article`/`#website`/`#organization` ids
+  from the canonical (`siteEntityIds()` in `shared/seo.ts`), article
+  `isPartOf` + `primaryImageOfPage`/`thumbnailUrl`, publisher home address;
+  the string `image` list is unchanged. `<MayoHead />` and the default theme
+  also print `twitter:url`/`twitter:domain` and a `rel="search"` link.
+- Category/tag feeds name their archive once at feed level (RSS channel
+  `<category domain>`, Atom feed `<category term label scheme>`); site and
+  author feeds claim no category.
+- Mayo runs no OAuth/OpenID Connect authorization server, so
+  `/.well-known/openid-configuration`, `/.well-known/oauth-authorization-server`
+  and `/.well-known/oauth-protected-resource` (optionally with the resource
+  path) answer a JSON 404 (405 to writes, body never read), reserved +
+  route table in serving order. Other `/.well-known/` addresses stay free.
+- Fail-first: unit `core-r22-public-seo19` 7/8 failed before, 8/8 after;
+  integration 3/3. Neighbours seo + route-table unit, sitemap-feeds-v2,
+  seo-step3, feed, redirects, sitemap, theme-zero-js-og, access-matrix and
+  openapi-drift pass; OpenAPI regenerated, zero diff. Build and typecheck
+  pass (astro check 0/0/0, 29 files + server + admin tsc), eslint
+  changed files 0 errors (1 pre-existing `pathToFileURL` warning in app.ts).
+- Still open: author entity id/url in JSON-LD (needs the author address in
+  the head), `rel=me`/Webmention/IndexNow/ads.txt (owner data), HTML-template
+  themes get none of the new head fields.
+## 2026-12-31 — Account integrity, role matrix, stale pending, status previews
+- New read-only `users:manage` helpers in `routes/users.ts` (all
+  `private, no-store`, strict bodies, junk query 400, no admin UI yet):
+  `GET /users/integrity` (accounts/links pointing at a missing role or
+  permission, with counts and a healthy flag), `GET /users/roles/matrix`
+  (every permission with its granting roles; every role with user and
+  permission counts), `GET /users/stale-pending?days=0-365` (old pending
+  accounts, oldest first, invite-link state live/expired/none from the
+  latest unused set-password token; hashes never returned), and
+  `POST /users/:id/status-preview` + `POST /users/status-preview/bulk`
+  (same-status, target-rank and last-super-admin blockers, self-lockout
+  warning, live session count; bulk flags unknown and duplicate ids;
+  nothing is applied).
+- Fail-first: `core-r23-auth-users20` 5/5 failed on the base (404s),
+  5/5 pass after. OpenAPI regenerated; access-matrix fixture gains the
+  five rows. No migration, no new dependencies.
+- Still open: admin UI for these helpers; bulk preview judges each
+  account on its own, so applying a bulk suspend of several
+  super-admins still needs the apply-time guard.
+## 2026-12-31 — Content housekeeping: bulk schedule/locale/embeds, term bulk-set-parent, folder bulk-delete (local batch)
+- Bulk `schedule`/`set-locale`/`embeds` on `POST /content/:postType/bulk`
+  (future date, locale code and embeds key validated before any write;
+  trashed items and missing publish rights refused per item; existing
+  bulk audit/hook/FTS path). Content list/single reads now carry `locale`
+  (was stored and filterable but never returned). Admin bulk bar gains
+  Embeds click-to-load / load-at-once / site-setting.
+- `POST /taxonomies/terms/bulk-set-parent` (`terms:manage`, parent must
+  exist before any write, same-taxonomy/hierarchical/cycle per item) and
+  `POST /media/folders/bulk-delete` (`media:delete`, files/subfolders move
+  up, unknown ids per item). OpenAPI regenerated; access matrix hand-added
+  two deny,deny,deny lines.
+- Tests first: `core-r23-content-editor20` integration (5, failed before).
+## 2026-12-31: AI/MCP fail-closed damaged records (round-23 plugin/API19, local only)
+- Damaged stored AI policy reads as `off` (was guessed as the `proposals`
+  default); policy/settings writes are strict (unknown fields, role cap,
+  plain numbers, no credentials/query/fragment in the provider base URL);
+  a damaged assistant-settings row reads as not configured and extra stored
+  fields are never echoed; a short API key's last four are not shown.
+- Audit summary hides secret values of any shape and survives circular/
+  BigInt input; proposal state fingerprints name every value's kind (no
+  NaN/Date/Map collisions), a damaged proposal row reads as expired with an
+  empty diff instead of breaking the inbox, expiry is checked in code (a
+  damaged creation time expires), proposal input/diff are size-capped, only
+  the claim holder finishes/releases a proposal, and an unstorable tool
+  result no longer fails the finish (no double apply).
+- Provider answers are shape-checked before any tool runs (choices/content
+  blocks, text, tool-call ids present and unique, error object on 200);
+  provider address refuses credentials/fragments and non-address DNS
+  answers; error text strips control/invisible characters before hiding
+  the key. Sealed secrets must be the exact canonical `v1:` shape (12-byte
+  IV, full 16-byte GCM tag, bounded purpose); `secrets:rotate` reports a
+  damaged settings row and rotates the rest, never half-rotating a row.
+- Fail-first: new unit `core-r23-plugin-api19` 17/17 failed before, 17/17
+  after; neighbours ai-http, ai-audit-summary, secret-rotation,
+  ai-tool-risk, ai-tool-permissions, ai-injection-corpus (91) and
+  integration ai-assistant + ai-tables-backup (12) pass; build pass,
+  typecheck pass (astro 0/0/0, server+admin tsc), eslint changed files
+  clean. No migration, no deps, no new routes/permissions, so no
+  OpenAPI/access-matrix change. Not run: full suite, PostgreSQL/MySQL,
+## 2026-12-31: public/SEO dates, head and discovery answers (tasks 116/117/119, partly)
+- Feed and article JSON-LD dates stored without a time zone (the
+  database-default `CURRENT_TIMESTAMP` shape, which is UTC) were read as
+  server-local time, moving a post by the time-zone offset in RSS/Atom/JSON
+  feeds and structured data. New pure `seoDateTime()` in `shared/seo.ts`
+  reads them as UTC, keeps zoned values as written, and drops junk
+  (including impossible days such as 2026-02-30); feeds fall back to the
+  next known date, then the epoch, never "now". Article JSON-LD also drops
+  non-http(s) image/logo addresses and blank author/description fields
+  (`seoHttpUrl()`), and the WebSite search action is now an `EntryPoint`
+  with a `urlTemplate`.
+- `<MayoHead />` and the default theme print
+  `format-detection: telephone=no`, so dates and numbers in text do not
+  turn into phone links on iOS (a real `tel:` link still works).
+- `/.well-known/caldav`, `/.well-known/carddav` and `/.well-known/jmap`
+  are core-owned (reserved + route table): Mayo runs no calendar, contacts
+  or mail service, so every method (PROPFIND included) answers a
+  machine-readable JSON 404 with `X-Robots-Tag: noindex`; the body is
+  never read and other `/.well-known/` addresses stay the site's own.
+- Fail-first: unit `core-r23-public-seo20` 6/6 failed before, 6/6 after;
+  integration 3/3 (discovery 404s incl. PROPFIND, feed dates in all three
+  formats under `TZ=Asia/Kolkata`, head meta + EntryPoint + article date).
+  Neighbours feed/sitemap/sitemap-feeds-v2/seo-step3/redirects/
+  theme-zero-js-og/access-matrix 42/42, openapi-drift 4/4 (regen zero
+  diff), build pass, eslint changed files 0 errors (1 pre-existing
+  `pathToFileURL` warning in app.ts). Full suite, PostgreSQL/MySQL,
+## 2026-12-31: doctor names ignored environment switches, switch gauges (settings/ops, partly)
+- `getSecurityChecks` (so `mayo doctor` and the diagnostics bundle) gains
+  checks for environment-only switches whose wrong value was silently
+  ignored: `METRICS_TOKEN`/`CRON_SECRET` set but under 16 characters (the
+  endpoint stays off), `MAYO_PACKAGES_STORE` not `db`,
+  `MAYO_PACKAGES_READONLY`/`MAYO_EXPERIMENTAL_POSTGRES`/
+  `MAYO_EXPERIMENTAL_MYSQL` not `1`, `MAYO_SUPERVISOR` not `off`, and a
+  `MAYO_UPDATE_URL` mirror that is not a full https address (a local http
+  mirror stays fine outside production) or has no `MAYO_MARKETPLACE_KEYS`
+  to trust. Each warning names the exact value that works; no secret or
+  mistyped value is printed. These stay environment-only on purpose:
+  endpoint secrets, package storage and update trust are host decisions,
+  not admin settings.
+- `/metrics` gains `mayo_cron_endpoint_enabled`,
+  `mayo_packages_in_database`, `mayo_packages_readonly`, `mayo_supervised`
+  and `mayo_shared_state_database` 0/1 gauges (no labels, no values);
+  `renderMetrics` takes an explicit environment for tests, and the metrics
+  token minimum is one shared constant (`MIN_METRICS_TOKEN_LENGTH`).
+  Configuration docs and `.env.example` now state the 16-character
+  minimum for `METRICS_TOKEN`, as they already did for `CRON_SECRET`.
+- Fail-first: unit `core-r23-settings-ops20` 5/5 failed before, 5/5
+  after; integration same name 2/2 (gauges live without secrets, short
+  secrets answer 404 and doctor warns). Neighbours diagnostics,
+  hosting-checks, cli-v2, packages-readonly, settings-registry,
+  startup-and-health, server-settings, access-matrix and
+  openapi-contract pass with them (11 files, 75 tests). No migration, no
+  new dependency, no new route or environment variable, so no OpenAPI or
+  access-matrix change. Full suite, PostgreSQL/MySQL, Windows/macOS, a
+- Still open: database pool knobs, `UPLOADS_DIR`, `SESSION_COOKIE_NAME`,
+  `MAYO_SHARED_STATE`, passkey origins/RP id, marketplace/telemetry
+  addresses and payment keys stay environment-only for the reasons in
+  earlier settings batches; destination clone UI, CI restore proof,
+  support mode, staging and remote database fields remain owner items.
