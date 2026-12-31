@@ -381,6 +381,12 @@ async function applyChange(
   } catch (err) {
     throw new SchemaError('UNSUPPORTED_CHANGE', err instanceof Error ? err.message : String(err), 400);
   }
+  // Data blockers first, before any backup or DDL: MySQL/MariaDB commit DDL
+  // statement by statement, so an over-long value must refuse the whole
+  // change up front, never part-way through (or silently truncate).
+  await refuseTooLongForKey(conn, prev, next);
+  await refuseIncompatibleConversions(conn, prev, next);
+  await refuseDuplicates(conn, prev, next);
   let backup: string | null = null;
   if (plan.destructive.length > 0) {
     if (!opts.confirm) {
@@ -395,9 +401,6 @@ async function applyChange(
     backup = await backupBefore(conn, prev!);
   }
 
-  await refuseIncompatibleConversions(conn, prev, next);
-  await refuseDuplicates(conn, prev, next);
-  await refuseTooLongForKey(conn, prev, next);
   const changeId = randomUUID();
   const snapshot = plan.statements.length > 0 ? await captureSnapshot(conn, prev) : null;
 
@@ -491,24 +494,28 @@ async function refuseDuplicates(conn: DatabaseConnection, prev: ModelDefinition 
 }
 
 /**
- * On MySQL a text column that becomes unique or indexed is first turned into VARCHAR(255);
- * a longer existing value would fail (or be truncated) part-way through, and MySQL DDL is
- * not transactional, so refuse before any statement runs.
+ * On MySQL/MariaDB a text column that becomes unique or indexed is first turned into
+ * VARCHAR(255); a longer existing value would fail (or, on MariaDB's default sql_mode,
+ * silently truncate) part-way through, and MySQL DDL is not transactional, so refuse
+ * before any statement runs. A field gaining unique *or* index is checked even when it
+ * already had the other flag, and when a type conversion lands it in a key column.
  */
-async function tooLongBlocker(conn: DatabaseConnection, prev: ModelDefinition | null, next: ModelDefinition | null): Promise<string | null> {
+export async function tooLongBlocker(conn: DatabaseConnection, prev: ModelDefinition | null, next: ModelDefinition | null): Promise<string | null> {
   if (!prev || !next || conn.dialect !== 'mysql') return null;
   const { quote } = dialectDdl(conn.dialect);
-  const textLike = new Set(['text', 'slug', 'email', 'url']);
+  // Stored as text and turned into VARCHAR(255) when unique/indexed (see columnType).
+  const textLike = new Set(['text', 'slug', 'email', 'url', 'select', 'date', 'datetime', 'media']);
   const before = new Map(prev.fields.map((f) => [f.id, f]));
   for (const n of next.fields) {
     const f = before.get(n.id);
-    if (!f || !(n.unique || n.index) || f.unique || f.index || !textLike.has(f.type) || !textLike.has(n.type)) continue;
+    const gainsKey = Boolean(n.unique && !f?.unique) || Boolean(n.index && !f?.index);
+    if (!f || !gainsKey || (!textLike.has(f.type) && !textLike.has(n.type))) continue;
     const col = quote(f.name);
     const [long] = await sqlFor(conn).all(
       `SELECT 1 AS x FROM ${quote(tableName(prev.slug))} WHERE ${col} IS NOT NULL AND CHAR_LENGTH(${col}) > ${MYSQL_KEY_LENGTH} LIMIT 1`
     );
     if (long) {
-      return `Field "${n.name}" has values longer than ${MYSQL_KEY_LENGTH} characters, so it cannot be ${n.unique ? 'unique' : 'indexed'} on MySQL. Shorten those values first.`;
+      return `Field "${n.name}" has values longer than ${MYSQL_KEY_LENGTH} characters, so it cannot be ${n.unique ? 'unique' : 'indexed'} on MySQL. Shorten those values first; nothing was changed.`;
     }
   }
   return null;
@@ -516,7 +523,7 @@ async function tooLongBlocker(conn: DatabaseConnection, prev: ModelDefinition | 
 
 async function refuseTooLongForKey(conn: DatabaseConnection, prev: ModelDefinition | null, next: ModelDefinition | null): Promise<void> {
   const blocker = await tooLongBlocker(conn, prev, next);
-  if (blocker) throw new SchemaError('SCHEMA_CHANGE_FAILED', `The database refused the change, nothing was changed: ${blocker}`, 409);
+  if (blocker) throw new SchemaError('SCHEMA_CHANGE_FAILED', blocker, 409);
 }
 
 // Plain SELECT-then-INSERT (no ON CONFLICT / INSERT IGNORE) so the same SQL runs on every engine.

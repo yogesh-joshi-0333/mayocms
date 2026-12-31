@@ -223,6 +223,13 @@ describe('core round 10: WP list filters, taxonomies/search/comments, review ema
   it('a review comment emails the post author and assignee, not the writer', async () => {
     const post = await makePost('reviewed-post', 'Reviewed Post');
     await send('PUT', `/api/v1/content/post/${post.id}/assignment`, { assigneeId: editor2Id });
+    // The assignment itself emails editor2 in the background; let that mail
+    // land before counting, or on a slower database (MariaDB/PostgreSQL) it
+    // arrives during the review comment and looks like review mail to the writer.
+    for (let i = 0; i < 100 && !mails.some((m) => m.subject.startsWith('Assigned to you:')); i++) {
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    expect(mails.some((m) => m.subject.startsWith('Assigned to you:') && m.to === 'editor2@example.com')).toBe(true);
     const before = mails.length;
     const r = await send('POST', `/api/v1/content/post/${post.id}/review-comments`, { body: 'Please tighten the intro.' }, cookie2);
     expect(r.status).toBe(201);

@@ -4,11 +4,14 @@
  * database, themes, plugins), for Admin → Tools and the site-health disk line.
  * The walk is bounded (a huge uploads folder must not hang the admin), links
  * are never followed, and only counts and byte totals leave this module —
- * never a file name or a path.
+ * never a file name or a path. On PostgreSQL/MySQL there is no database file
+ * in the site folder, so `measureStorageUsageWithDatabase` adds the size the
+ * server reports for its database to the database section instead of 0.
  */
 
 import { lstatSync, readdirSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
+import type { DatabaseConnection } from '../../db/client.js';
 
 export interface StorageSection {
   id: 'uploads' | 'backups' | 'database' | 'themes' | 'plugins';
@@ -31,7 +34,7 @@ const DEFAULT_MAX_ENTRIES = 20_000;
 
 export function measureStorageUsage(
   siteDir: string,
-  options: { maxEntries?: number; uploadsDir?: string } = {}
+  options: { maxEntries?: number; uploadsDir?: string; databaseBytes?: number } = {}
 ): StorageUsage {
   let budget = Math.max(1, Math.floor(options.maxEntries ?? DEFAULT_MAX_ENTRIES));
   let truncated = false;
@@ -98,6 +101,11 @@ export function measureStorageUsage(
   } catch {
     // no data folder yet
   }
+  // Server-engine database size (no local file to walk); any leftover local
+  // .db files above still count, they are disk the site folder really holds.
+  if (options.databaseBytes && Number.isFinite(options.databaseBytes) && options.databaseBytes > 0) {
+    byId.database.bytes += Math.floor(options.databaseBytes);
+  }
   walk(join(siteDir, 'themes'), byId.themes);
   walk(join(siteDir, 'plugins'), byId.plugins);
 
@@ -117,4 +125,40 @@ export function measureStorageUsage(
     truncated,
     disk,
   };
+}
+
+/**
+ * Bytes the database server reports for this site's database, or 0 on SQLite
+ * (its file is already counted by the walk) and when the server does not
+ * answer — storage is a filesystem report and must not fail with the database.
+ * Fixed SQL only: nothing from a request reaches it.
+ */
+export async function serverDatabaseBytes(conn: DatabaseConnection): Promise<number> {
+  try {
+    let row: Record<string, unknown> | undefined;
+    if (conn.postgres) {
+      row = (await conn.postgres.pool.query('SELECT pg_database_size(current_database()) AS bytes')).rows[0];
+    } else if (conn.mysql) {
+      const [rows] = await conn.mysql.pool.query(
+        'SELECT COALESCE(SUM(data_length + index_length), 0) AS bytes FROM information_schema.tables WHERE table_schema = DATABASE()'
+      );
+      row = Array.isArray(rows) ? (rows[0] as Record<string, unknown> | undefined) : undefined;
+    } else {
+      return 0;
+    }
+    // pg returns bigint and mysql2 a decimal SUM as strings.
+    const bytes = Number(row?.bytes ?? 0);
+    return Number.isFinite(bytes) && bytes > 0 ? Math.floor(bytes) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** `measureStorageUsage` plus the server-reported database size on PostgreSQL/MySQL. */
+export async function measureStorageUsageWithDatabase(
+  siteDir: string,
+  conn: DatabaseConnection,
+  options: { maxEntries?: number; uploadsDir?: string } = {}
+): Promise<StorageUsage> {
+  return measureStorageUsage(siteDir, { ...options, databaseBytes: await serverDatabaseBytes(conn) });
 }

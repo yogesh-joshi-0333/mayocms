@@ -5,8 +5,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
+import { eq } from 'drizzle-orm';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
+import { execAll } from '../../src/server/db/async-adapter.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import {
   clearPluginHealth,
@@ -56,8 +58,9 @@ describe('core r6 plugin/api/db3', () => {
 
   it('plugin health lives in its own table, imports the legacy settings record, and clears per plugin', async () => {
     const conn = getDatabase();
-    // Legacy record as older builds stored it.
-    const { siteSettings } = await import('../../src/server/db/schema.js');
+    // Legacy record as older builds stored it. Dialect-neutral tables/adapter:
+    // this suite also runs on PostgreSQL/MySQL, where there is no sqlite handle.
+    const { siteSettings, pluginHealth } = schemaFor(conn.db);
     const now = new Date().toISOString();
     await conn.db.insert(siteSettings).values({
       key: 'plugin_health',
@@ -69,9 +72,9 @@ describe('core r6 plugin/api/db3', () => {
     const imported = await readPluginHealth(conn.db);
     expect(imported.legacyplug?.failures).toBe(3);
     // Imported once: the legacy settings row is gone, the table row remains.
-    const legacy = conn.sqlite!.prepare("SELECT count(*) AS n FROM site_settings WHERE key = 'plugin_health'").get() as { n: number };
-    expect(legacy.n).toBe(0);
-    const rows = conn.sqlite!.prepare('SELECT slug, failures FROM plugin_health').all() as Array<{ slug: string; failures: number }>;
+    const legacy = await execAll(conn.db.select({ key: siteSettings.key }).from(siteSettings).where(eq(siteSettings.key, 'plugin_health')));
+    expect(legacy).toHaveLength(0);
+    const rows = await execAll(conn.db.select({ slug: pluginHealth.slug, failures: pluginHealth.failures }).from(pluginHealth));
     expect(rows).toContainEqual({ slug: 'legacyplug', failures: 3 });
 
     await recordPluginHealthFailure(conn.db, 'legacyplug', 'new crash');

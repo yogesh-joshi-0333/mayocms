@@ -9,7 +9,8 @@ import {
   parsePageCacheMaxEntries,
   parsePageCacheTtlMinutes,
 } from '../../src/server/services/system/ops-settings.js';
-import { measureStorageUsage } from '../../src/server/services/system/storage-usage.js';
+import { measureStorageUsage, measureStorageUsageWithDatabase, serverDatabaseBytes } from '../../src/server/services/system/storage-usage.js';
+import type { DatabaseConnection } from '../../src/server/db/client.js';
 import { evaluateSiteHealth, type SiteHealthInput } from '../../src/server/services/system/site-health.js';
 
 describe('ops settings parsing', () => {
@@ -67,6 +68,47 @@ describe('storage usage', () => {
       expect(usage.truncated).toBe(false);
       expect(measureStorageUsage(site, { maxEntries: 1 }).truncated).toBe(true);
       expect(JSON.stringify(usage)).not.toContain(site);
+    } finally {
+      rmSync(site, { recursive: true, force: true });
+    }
+  });
+
+  it('adds the server-reported database size on PostgreSQL/MySQL, where no .db file exists', async () => {
+    const site = mkdtempSync(join(tmpdir(), 'mayo-r9-storage-server-'));
+    try {
+      // pg returns pg_database_size (bigint) as a string.
+      const pg = {
+        dialect: 'postgres',
+        postgres: { pool: { query: async (text: string) => {
+          expect(text).toContain('pg_database_size(current_database())');
+          return { rows: [{ bytes: '8388608' }] };
+        } } },
+      } as unknown as DatabaseConnection;
+      const pgUsage = await measureStorageUsageWithDatabase(site, pg);
+      expect(pgUsage.sections.find((s) => s.id === 'database')).toMatchObject({ files: 0, bytes: 8_388_608 });
+      expect(pgUsage.totalBytes).toBe(8_388_608);
+
+      // mysql2 returns the information_schema SUM (decimal) as a string.
+      const my = {
+        dialect: 'mysql',
+        mysql: { pool: { query: async (text: string) => {
+          expect(text).toContain('information_schema.tables');
+          expect(text).toContain('table_schema = DATABASE()');
+          return [[{ bytes: '1048576' }]];
+        } } },
+      } as unknown as DatabaseConnection;
+      expect(await serverDatabaseBytes(my)).toBe(1_048_576);
+      expect((await measureStorageUsageWithDatabase(site, my)).totalBytes).toBe(1_048_576);
+
+      // SQLite is counted from its file, and a server that does not answer
+      // degrades to the file walk instead of failing the storage report.
+      expect(await serverDatabaseBytes({ dialect: 'sqlite', sqlite: {} } as unknown as DatabaseConnection)).toBe(0);
+      const down = {
+        dialect: 'postgres',
+        postgres: { pool: { query: async () => { throw new Error('down'); } } },
+      } as unknown as DatabaseConnection;
+      expect(await serverDatabaseBytes(down)).toBe(0);
+      expect((await measureStorageUsageWithDatabase(site, down)).totalBytes).toBe(0);
     } finally {
       rmSync(site, { recursive: true, force: true });
     }

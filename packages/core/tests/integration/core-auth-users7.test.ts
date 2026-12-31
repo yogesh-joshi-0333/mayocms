@@ -141,7 +141,15 @@ describe('core auth/users round 7', () => {
     const reg = await call('POST', '/api/v1/auth/register', { username: 'newmember', email: 'member@u.test', displayName: 'Member', password: 'Password123' }, '');
     expect(reg.res.status).toBe(201);
     const member = await execGet(db().select().from(users).where(eq(users.email, 'member@u.test')));
-    const before = await execAll(db().select().from(passwordResetTokens).where(eq(passwordResetTokens.userId, member!.id)));
+    // The verification token row must exist before a resend can replace it;
+    // poll briefly so a slower database (MariaDB/PostgreSQL) cannot leave
+    // `before` empty and crash on before[0].id below.
+    let before = await execAll(db().select().from(passwordResetTokens).where(eq(passwordResetTokens.userId, member!.id)));
+    for (let i = 0; i < 50 && before.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      before = await execAll(db().select().from(passwordResetTokens).where(eq(passwordResetTokens.userId, member!.id)));
+    }
+    expect(before).toHaveLength(1);
     const known = await call('POST', '/api/v1/auth/resend-verification', { email: 'MEMBER@u.test' }, '');
     const unknown = await call('POST', '/api/v1/auth/resend-verification', { email: 'ghost@u.test' }, '');
     const active = await call('POST', '/api/v1/auth/resend-verification', { email: 'amy@u.test' }, '');

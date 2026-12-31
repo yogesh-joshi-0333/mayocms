@@ -6,7 +6,7 @@ import {
   planModelChange,
   type ModelDefinition,
 } from '../../src/server/services/schema/model-ddl.js';
-import { modelTypesSource, recordSchema } from '../../src/server/services/schema/model-service.js';
+import { modelTypesSource, recordSchema, tooLongBlocker } from '../../src/server/services/schema/model-service.js';
 
 const product: ModelDefinition = {
   slug: 'product',
@@ -303,5 +303,27 @@ describe('F12 model DDL', () => {
     expect(ok([{ name: 'j', label: 'J', type: 'json', index: true }])).toBe(false);
     expect(ok([{ name: 't', label: 'T', type: 'text', unique: true, index: true }])).toBe(false);
     expect(ok([{ name: 'n', label: 'N', type: 'number', min: 5, default: 1 }])).toBe(false);
+  });
+
+  it('MySQL/MariaDB: a field gaining unique or index is length-checked before DDL', async () => {
+    const queries: string[] = [];
+    const conn = {
+      dialect: 'mysql',
+      mysql: { pool: { query: async (text: string) => { queries.push(text); return [[{ x: 1 }]]; } } },
+    } as never;
+    const prev: ModelDefinition = { slug: 'note', label: 'Note', publicRead: false, fields: [{ id: 'a', name: 'body', label: 'Body', type: 'text' }] };
+    for (const flag of [{ unique: true }, { index: true }]) {
+      const next: ModelDefinition = { ...prev, fields: [{ ...prev.fields[0]!, ...flag }] };
+      await expect(tooLongBlocker(conn, prev, next)).resolves.toMatch(/longer than 255 characters.*nothing was changed/);
+    }
+    // Gaining unique while already indexed (and the reverse) is checked too.
+    const indexed: ModelDefinition = { ...prev, fields: [{ ...prev.fields[0]!, index: true }] };
+    const unique: ModelDefinition = { ...prev, fields: [{ ...prev.fields[0]!, unique: true }] };
+    await expect(tooLongBlocker(conn, indexed, unique)).resolves.toMatch(/longer than 255/);
+    await expect(tooLongBlocker(conn, unique, indexed)).resolves.toMatch(/longer than 255/);
+    expect(queries.every((q) => q.includes('CHAR_LENGTH(`body`) > 255'))).toBe(true);
+    // No key gained, no check; other engines keep TEXT keys and are not capped.
+    await expect(tooLongBlocker(conn, prev, prev)).resolves.toBeNull();
+    await expect(tooLongBlocker({ dialect: 'postgres' } as never, prev, unique)).resolves.toBeNull();
   });
 });

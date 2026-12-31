@@ -4,8 +4,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
+import { eq } from 'drizzle-orm';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
+import { execAll, execRun } from '../../src/server/db/async-adapter.js';
+import { onSqlite } from '../helpers/dialect.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 import { enqueueJob } from '../../src/server/services/jobs/job-queue.js';
@@ -80,16 +83,18 @@ describe('round 7 settings/ops4 routes: retry-bulk, backup verify, site health',
     expect((await post('/api/v1/tools/jobs/retry-bulk', { ids: Array.from({ length: 101 }, (_, i) => `j${i}`) })).status).toBe(400);
     expect((await post('/api/v1/tools/jobs/retry-bulk', { ids: ['x'], extra: true })).status).toBe(400);
 
-    const { db, sqlite } = getDatabase(dbPath);
+    const { db } = getDatabase(dbPath);
+    const { backgroundJobs, auditLog } = schemaFor(db);
     const failed = await enqueueJob(db, { type: 'webhook:deliver' });
-    sqlite!.prepare("UPDATE background_jobs SET status='dead', attempts=5 WHERE id=?").run(failed.id);
+    // Dialect-neutral: this suite also runs on PostgreSQL/MySQL (no sqlite handle).
+    await execRun(db.update(backgroundJobs).set({ status: 'dead', attempts: 5 }).where(eq(backgroundJobs.id, failed.id)));
     const res = await post('/api/v1/tools/jobs/retry-bulk', { ids: [failed.id, 'missing'] });
     expect(res.status).toBe(200);
     const json = (await res.json()) as { data: { retried: string[]; notFound: string[] } };
     expect(json.data.retried).toEqual([failed.id]);
     expect(json.data.notFound).toEqual(['missing']);
-    const audit = sqlite!.prepare("SELECT action FROM audit_log WHERE action='jobs.retried_selected'").get() as { action: string } | undefined;
-    expect(audit?.action).toBe('jobs.retried_selected');
+    const audit = await execAll(db.select({ action: auditLog.action }).from(auditLog).where(eq(auditLog.action, 'jobs.retried_selected')));
+    expect(audit[0]?.action).toBe('jobs.retried_selected');
   });
 
   it('backup verify passes a good backup, refuses a corrupt one, and CLI drill agrees', async () => {
@@ -102,18 +107,24 @@ describe('round 7 settings/ops4 routes: retry-bulk, backup verify, site health',
 
     const backupsDir = join(tempBaseDir, 'data', 'backups');
     mkdirSync(backupsDir, { recursive: true });
-    writeFileSync(join(backupsDir, 'mayo-backup-corrupt.db'), 'not a database');
-    const bad = await post('/api/v1/tools/backups/mayo-backup-corrupt.db/verify');
+    // Corrupt in the shape this engine actually backs up: a SQLite file copy on
+    // SQLite, a logical .json.gz on PostgreSQL/MySQL. A .db fixture on a server
+    // engine is refused as BACKUP_WRONG_ENGINE before its contents are read, so
+    // it would never prove corrupt backups are caught there.
+    const corruptName = onSqlite ? 'mayo-backup-corrupt.db' : 'mayo-backup-corrupt.json.gz';
+    writeFileSync(join(backupsDir, corruptName), 'not a database');
+    const bad = await post(`/api/v1/tools/backups/${corruptName}/verify`);
     expect(bad.status).toBeGreaterThanOrEqual(400);
     expect(((await bad.json()) as { error: { code: string } }).error.code).toBe('BACKUP_CORRUPT');
     expect((await post(`/api/v1/tools/backups/${encodeURIComponent(data.backup.fileName)}/verify`, {}, '')).status).toBe(401);
 
     const cli = await runCli(['backup:verify', data.backup.fileName], { baseDir: tempBaseDir, dbPath });
     expect(cli).toContain('can be restored');
-    await expect(runCli(['backup:verify', 'mayo-backup-corrupt.db'], { baseDir: tempBaseDir, dbPath })).rejects.toThrow();
-    const audit = getDatabase(dbPath).sqlite!
-      .prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action='backup.verified'").get() as { n: number };
-    expect(audit.n).toBeGreaterThanOrEqual(2);
+    await expect(runCli(['backup:verify', corruptName], { baseDir: tempBaseDir, dbPath })).rejects.toThrow();
+    const { db } = getDatabase(dbPath);
+    const { auditLog } = schemaFor(db);
+    const audit = await execAll(db.select({ action: auditLog.action }).from(auditLog).where(eq(auditLog.action, 'backup.verified')));
+    expect(audit.length).toBeGreaterThanOrEqual(2);
   });
 
   it('site health reports a broken scheduled change', async () => {
