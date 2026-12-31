@@ -10,9 +10,14 @@ import { parseTrashRetentionDays } from '../services/content/scheduler.js';
 import { parseEmbedsClickToLoad } from '../services/content/embeds.js';
 import { parseWebhookAutoDisableAfter } from '../services/webhooks/webhook-service.js';
 import { parseAiMonthlyBudgetTokens } from '../services/ai/ai-budget.js';
+import { parseBackupAgeAlertDays, parseJobHistoryRetentionDays } from '../services/system/ops-retention.js';
+import { parseJobStaleMinutes, parseJobWorkerConcurrency } from '../services/jobs/worker-settings.js';
+import { parseJobDeadNoticeHours, parseJobDefaultMaxAttempts, parseJobRetryBackoffCapSeconds } from '../services/jobs/retry-settings.js';
 import { resetIndexingCache } from '../services/content/search-visibility.js';
+import { parseBlockedAiCrawlers } from '../../shared/seo.js';
+import { parsePublicCacheSMaxAge, resetPublicCacheSettingsCache } from '../services/cache/public-cache-settings.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
-import { recordAudit } from '../services/audit/audit-log-service.js';
+import { recordAudit, parseAuditRetentionDays } from '../services/audit/audit-log-service.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { eq } from 'drizzle-orm';
@@ -22,18 +27,24 @@ import { execAll, execRun, execTransaction } from '../db/async-adapter.js';
 import { siteSettings } from '../db/schema.js';
 import { optionalAuth, requirePermission, requireSuperAdminOrPermission } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
-import { sendError, sendOk } from '../http/respond.js';
+import { pageParams, paginate, sendError, sendOk, setPaginationLinks } from '../http/respond.js';
 import { answerNotModified } from '../http/etag.js';
 import { ToolError } from '../services/ai/tool-registry.js';
 import { listServerSettings, saveServerSettings, testServerSettings } from '../services/system/server-settings.js';
-import { exportSettings, importSettings, listSettingsHistory, previewSettingsImport, resetSettings, revertSettings } from '../services/system/settings-transfer.js';
+import { exportSettings, getSettingsHistoryDiff, importSettings, listSettingsHistory, previewSettingsImport, resetSettings, revertSettings, pruneSettingsHistory } from '../services/system/settings-transfer.js';
+
+import { parseSettingsHistoryKeep } from '../services/system/settings-history-keep.js';
 import { UpdateSettingsSchema } from '../services/system/site-settings-schema.js';
+import { isCategoryTerm } from '../services/content/default-category.js';
 import { restartRequiredSettings } from '../config/site-config.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
+import { applyPageCacheSettings, opsSettingsFromMap } from '../services/system/ops-settings.js';
 import { getLocaleConfig, LOCALE_CODE_RE, setLocaleConfig } from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
 import { buildTelemetryPayload, getTelemetryState, setTelemetryEnabled } from '../services/system/telemetry.js';
 import { isFontFamilyKey } from '../../shared/fonts.js';
+import { isValidTimeZone } from '../../shared/site-date.js';
+import { isValidLogoUrl } from '../../shared/logo-url.js';
 import { plainValidationMessage } from '../http/validation-message.js';
 import { API_VERSION } from '../http/api-version.js';
 
@@ -69,32 +80,52 @@ export function settingsRouter(): Router {
 
     const map = await readSettingsMap(!canManage);
 
+    const hex = (v: string | undefined, fallback: string) => (v && /^#[0-9a-fA-F]{6}$/.test(v) ? v : fallback);
+    const postsPerPage = Number.parseInt(map.posts_per_page ?? '10', 10);
     const data = {
       siteTitle: map.site_title ?? 'mayo',
       siteTagline: map.site_tagline ?? '',
       brandName: map.brand_name ?? map.site_title ?? 'mayo',
-      primaryColor: map.primary_color ?? '#2563eb',
-      logoUrl: map.logo_url ?? '',
-      faviconUrl: map.favicon_url ?? '',
+      primaryColor: hex(map.primary_color, '#2563eb'),
+      logoUrl: isValidLogoUrl(map.logo_url) ? (map.logo_url ?? '') : '',
+      faviconUrl: isValidLogoUrl(map.favicon_url) ? (map.favicon_url ?? '') : '',
       footerText: map.footer_text ?? '',
-      helpUrl: map.help_url ?? '',
+      helpUrl:
+        map.help_url && (map.help_url.toLowerCase() === 'off' || /^https:\/\/\S+$/i.test(map.help_url))
+          ? map.help_url
+          : '',
       fontFamily: isFontFamilyKey(map.font_family) ? map.font_family : 'system',
-      adminColor: map.admin_color ?? '#111113',
-      postsPerPage: Number.parseInt(map.posts_per_page ?? '10', 10) || 10,
+      adminColor:
+        map.admin_color && /^#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6})?$/.test(map.admin_color) ? map.admin_color : '#111113',
+      postsPerPage: Number.isInteger(postsPerPage) && postsPerPage >= 1 && postsPerPage <= 100 ? postsPerPage : 10,
       blogPublic: (map.blog_public ?? 'true') === 'true',
       registrationOpen: (map.registration_open ?? 'false') === 'true',
       commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
       commentModeration: (map.comment_moderation ?? 'true') === 'true',
       revisionsPerPost: parseRevisionsPerPost(map.revisions_per_post),
+      mediaQuotaMb: Math.max(0, Number.parseInt(map.media_quota_mb ?? '0', 10) || 0),
       aiCrawlersAllowed: (map.ai_crawlers_allowed ?? 'true') === 'true',
-      formSubmissionRetentionDays: Math.max(0, Number.parseInt(map.form_submission_retention_days ?? '0', 10) || 0),
+      formSubmissionRetentionDays: Math.min(3650, Math.max(0, Number.parseInt(map.form_submission_retention_days ?? '0', 10) || 0)),
       trashRetentionDays: parseTrashRetentionDays(map.trash_retention_days),
       embedsClickToLoad: parseEmbedsClickToLoad(map.embeds_click_to_load),
       webhookAutoDisableAfter: parseWebhookAutoDisableAfter(map.webhook_auto_disable_after),
       aiMonthlyBudgetTokens: parseAiMonthlyBudgetTokens(map.ai_monthly_budget_tokens),
+      jobWorkerConcurrency: parseJobWorkerConcurrency(map.job_worker_concurrency),
+      jobStaleMinutes: parseJobStaleMinutes(map.job_stale_minutes),
+      jobDefaultMaxAttempts: parseJobDefaultMaxAttempts(map.job_default_max_attempts),
+      jobRetryBackoffCapSeconds: parseJobRetryBackoffCapSeconds(map.job_retry_backoff_cap_seconds),
+      jobDeadNoticeHours: parseJobDeadNoticeHours(map.job_dead_notice_hours),
+      settingsHistoryKeep: parseSettingsHistoryKeep(map.settings_history_keep),
       requireAltText: (map.require_alt_text ?? 'false') === 'true',
-      timezone: map.timezone ?? 'UTC',
+      ...opsSettingsFromMap(map),
+      jobHistoryRetentionDays: parseJobHistoryRetentionDays(map.job_history_retention_days),
+      backupAgeAlertDays: parseBackupAgeAlertDays(map.backup_age_alert_days),
+      defaultCategoryId: map.default_category_id ?? '',
+      sitemapExcludedPostTypes: map.sitemap_excluded_post_types ?? '',
+      timezone: (() => { try { new Intl.DateTimeFormat('en', { timeZone: map.timezone ?? 'UTC' }); return map.timezone ?? 'UTC'; } catch { return 'UTC'; } })(),
       dateFormat: map.date_format ?? 'YYYY-MM-DD',
+      // Non-public: signed-out readers see the default, never the saved value.
+      auditRetentionDays: canManage ? parseAuditRetentionDays(map.audit_retention_days) : 365,
     };
     if (answerNotModified(req, res, data)) return;
     res.status(200).json({
@@ -140,6 +171,15 @@ export function settingsRouter(): Router {
     }
 
     const { db } = getDatabase(getDbPath());
+    const defaultCategoryId = (parsed.data as { defaultCategoryId?: string }).defaultCategoryId;
+    if (defaultCategoryId && !(await isCategoryTerm(db, defaultCategoryId))) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Default category must be an existing category.', details: [{ path: 'defaultCategoryId', message: 'Pick an existing category.' }], httpStatus: 422 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     const nowIso = new Date().toISOString();
     // PATCH: keep only what was sent (zod fills defaults such as '' for missing fields).
     const data: Partial<z.infer<typeof UpdateSettingsSchema>> = partial
@@ -164,16 +204,39 @@ export function settingsRouter(): Router {
     if (data.commentsEnabled !== undefined) pairs.push(['comments_enabled', String(data.commentsEnabled), true]);
     if (data.commentModeration !== undefined) pairs.push(['comment_moderation', String(data.commentModeration), false]);
     if (data.revisionsPerPost !== undefined) pairs.push(['revisions_per_post', String(data.revisionsPerPost), false]);
+    if (data.mediaQuotaMb !== undefined) pairs.push(['media_quota_mb', String(data.mediaQuotaMb), false]);
     if (data.aiCrawlersAllowed !== undefined) pairs.push(['ai_crawlers_allowed', String(data.aiCrawlersAllowed), false]);
     if (data.formSubmissionRetentionDays !== undefined) pairs.push(['form_submission_retention_days', String(data.formSubmissionRetentionDays), false]);
+    if (data.aiCrawlersBlocked !== undefined) pairs.push(['ai_crawlers_blocked', parseBlockedAiCrawlers(data.aiCrawlersBlocked).join(','), false]);
+    if (data.commentIpRetentionDays !== undefined) pairs.push(['comment_ip_retention_days', String(data.commentIpRetentionDays), false]);
+    if (data.commentSpamRetentionDays !== undefined) pairs.push(['comment_spam_retention_days', String(data.commentSpamRetentionDays), false]);
     if (data.trashRetentionDays !== undefined) pairs.push(['trash_retention_days', String(data.trashRetentionDays), false]);
     if (data.embedsClickToLoad !== undefined) pairs.push(['embeds_click_to_load', String(data.embedsClickToLoad), true]);
     if (data.webhookAutoDisableAfter !== undefined) pairs.push(['webhook_auto_disable_after', String(data.webhookAutoDisableAfter), false]);
     if (data.aiMonthlyBudgetTokens !== undefined) pairs.push(['ai_monthly_budget_tokens', String(data.aiMonthlyBudgetTokens), false]);
+    if (data.jobWorkerConcurrency !== undefined) pairs.push(['job_worker_concurrency', String(data.jobWorkerConcurrency), false]);
+    if (data.jobStaleMinutes !== undefined) pairs.push(['job_stale_minutes', String(data.jobStaleMinutes), false]);
+    if (data.jobDefaultMaxAttempts !== undefined) pairs.push(['job_default_max_attempts', String(data.jobDefaultMaxAttempts), false]);
+    if (data.jobRetryBackoffCapSeconds !== undefined) pairs.push(['job_retry_backoff_cap_seconds', String(data.jobRetryBackoffCapSeconds), false]);
+    if (data.jobDeadNoticeHours !== undefined) pairs.push(['job_dead_notice_hours', String(data.jobDeadNoticeHours), false]);
+    if (data.settingsHistoryKeep !== undefined) pairs.push(['settings_history_keep', String(data.settingsHistoryKeep), false]);
     // Public so every editor (not only settings managers) sees whether publishing will be blocked.
     if (data.requireAltText !== undefined) pairs.push(['require_alt_text', String(data.requireAltText), true]);
+    if (data.sitemapExcludedPostTypes !== undefined) pairs.push(['sitemap_excluded_post_types', data.sitemapExcludedPostTypes, false]);
+    if (data.jobsOldestPendingAlertMinutes !== undefined) pairs.push(['jobs_oldest_pending_alert_minutes', String(data.jobsOldestPendingAlertMinutes), false]);
+    if (data.publicCacheSMaxAge !== undefined) pairs.push(['public_cache_s_maxage', String(data.publicCacheSMaxAge), false]);
+    if (data.pageCacheMaxEntries !== undefined) pairs.push(['page_cache_max_entries', String(data.pageCacheMaxEntries), false]);
+    if (data.pageCacheTtlMinutes !== undefined) pairs.push(['page_cache_ttl_minutes', String(data.pageCacheTtlMinutes), false]);
+    if (data.backupIntervalHours !== undefined) pairs.push(['backup_interval_hours', String(data.backupIntervalHours), false]);
+    if (data.backupRetentionCount !== undefined) pairs.push(['backup_retention_count', String(data.backupRetentionCount), false]);
+    if (data.jobHistoryRetentionDays !== undefined) pairs.push(['job_history_retention_days', String(data.jobHistoryRetentionDays), false]);
+    if (data.backupAgeAlertDays !== undefined) pairs.push(['backup_age_alert_days', String(data.backupAgeAlertDays), false]);
+    if (data.defaultCategoryId !== undefined) pairs.push(['default_category_id', data.defaultCategoryId, true]);
     if (data.timezone !== undefined) pairs.push(['timezone', data.timezone, true]);
     if (data.dateFormat !== undefined) pairs.push(['date_format', data.dateFormat, true]);
+    if (data.hiddenAdminMenus !== undefined) pairs.push(['hidden_admin_menus', data.hiddenAdminMenus, true]);
+    if (data.layoutLockedRoles !== undefined) pairs.push(['layout_locked_roles', data.layoutLockedRoles, false]);
+    if (data.auditRetentionDays !== undefined) pairs.push(['audit_retention_days', String(data.auditRetentionDays), false]);
 
     await execTransaction(db, async (tx) => {
       for (const [key, value, isPublic] of pairs) {
@@ -187,7 +250,10 @@ export function settingsRouter(): Router {
     });
 
     publicRouteCache.invalidateAll();
+    await applyPageCacheSettings(db).catch(() => undefined);
     resetIndexingCache();
+    resetPublicCacheSettingsCache();
+    if (data.settingsHistoryKeep !== undefined) await pruneSettingsHistory(data.settingsHistoryKeep);
     // Keys only: some settings are secrets.
     fireHook('updated_option', { keys: pairs.map(([key]) => key) });
     await recordAudit(db, { actorId: req.userSession?.user.id ?? null, action: 'settings.updated', targetType: 'settings', targetId: null, details: { keys: pairs.map(([key]) => key) } });
@@ -217,7 +283,7 @@ export function settingsRouter(): Router {
   router.put('/locales', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const schema = z.object({
       defaultLocale: z.string().regex(LOCALE_CODE_RE),
-      supportedLocales: z.array(z.string().regex(LOCALE_CODE_RE)).min(1),
+      supportedLocales: z.array(z.string().regex(LOCALE_CODE_RE)).min(1).max(50),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -231,6 +297,14 @@ export function settingsRouter(): Router {
     const { db } = getDatabase(getDbPath());
     const updated = await setLocaleConfig(db, parsed.data.defaultLocale, parsed.data.supportedLocales);
     publicRouteCache.invalidateAll();
+    fireHook('updated_option', { keys: ['default_locale', 'supported_locales'] });
+    await recordAudit(db, {
+      actorId: req.userSession?.user.id ?? null,
+      action: 'settings.locales_updated',
+      targetType: 'settings',
+      targetId: null,
+      details: { defaultLocale: updated.defaultLocale, supportedLocales: updated.supportedLocales },
+    });
     res.status(200).json({
       success: true,
       data: updated,
@@ -269,6 +343,13 @@ export function settingsRouter(): Router {
     }
     const { db } = getDatabase(getDbPath());
     const state = await setTelemetryEnabled(db, parsed.data.enabled, { resetId: parsed.data.resetId });
+    await recordAudit(db, {
+      actorId: req.userSession?.user.id ?? null,
+      action: 'settings.telemetry_updated',
+      targetType: 'settings',
+      targetId: null,
+      details: { enabled: parsed.data.enabled, resetId: parsed.data.resetId === true },
+    });
     const payload = await buildTelemetryPayload(db, state.installId ?? '(random id created when you opt in)');
     res.status(200).json({
       success: true,
@@ -295,13 +376,29 @@ export function settingsRouter(): Router {
   router.put('/server/:group', superAdminOnly, answer(async (req) => {
     await saveServerSettings(String(req.params.group), req.body);
     fireHook('updated_option', { keys: [`server_${String(req.params.group)}`] });
+    const values = (req.body as { values?: unknown } | undefined)?.values;
+    await recordAudit(getDatabase(getDbPath()).db, {
+      actorId: req.userSession?.user.id ?? null,
+      action: 'settings.server_updated',
+      targetType: 'settings',
+      targetId: String(req.params.group),
+      details: { keys: values && typeof values === 'object' ? Object.keys(values as Record<string, unknown>) : [] },
+    });
     return listServerSettings();
   }));
 
   /** POST /api/v1/settings/server/:group/test: a test email to the signed-in user, or a test file in the bucket. */
-  router.post('/server/:group/test', superAdminOnly, createRateLimiter({ name: 'settings-test', max: 5, windowMs: 60_000 }), answer(async (req) => ({
-    message: await testServerSettings(String(req.params.group), req.userSession!.user.email),
-  })));
+  router.post('/server/:group/test', superAdminOnly, createRateLimiter({ name: 'settings-test', max: 5, windowMs: 60_000 }), answer(async (req) => {
+    const message = await testServerSettings(String(req.params.group), req.userSession!.user.email);
+    await recordAudit(getDatabase(getDbPath()).db, {
+      actorId: req.userSession?.user.id ?? null,
+      action: 'settings.server_tested',
+      targetType: 'settings',
+      targetId: String(req.params.group),
+      details: {},
+    });
+    return { message };
+  }));
 
   /** GET /api/v1/settings/restart-required: config-file keys changed since boot; a restart applies them. */
   router.get('/restart-required', superAdminOnly, answer(() => restartRequiredSettings(getSiteDir())));
@@ -329,15 +426,31 @@ export function settingsRouter(): Router {
     return result;
   }));
 
-  /** POST /api/v1/settings/reset: defaults everywhere; a cleared account's saved password is forgotten with it. */
+  /**
+   * POST /api/v1/settings/reset { confirm: true }: defaults everywhere; a cleared account's saved
+   * password is forgotten with it. The explicit confirm keeps a stray empty POST (a retry, a probe,
+   * a mis-aimed script) from wiping every setting: without it the answer is 400 and nothing changes.
+   */
   router.post('/reset', superAdminOnly, answer(async (req) => {
+    if ((req.body as { confirm?: unknown } | undefined)?.confirm !== true) {
+      throw new ToolError('CONFIRM_REQUIRED', 'Resetting every setting needs { confirm: true } in the request body. Nothing was changed.', 400);
+    }
     const result = await resetSettings(getDatabase(getDbPath()).db, req.userSession?.user.id ?? null);
     await auditSettings(req, 'settings.reset', { keys: result.diff.map((d) => `${d.scope}:${d.key}`) });
     return result;
   }));
 
-  /** GET /api/v1/settings/history: the last settings changes, newest first (no snapshots). */
-  router.get('/history', superAdminOnly, answer(() => listSettingsHistory()));
+  /** GET /api/v1/settings/history?page=&limit=: settings changes, newest first (no snapshots). */
+  router.get('/history', superAdminOnly, async (req: Request, res: Response) => {
+    const params = pageParams(req.query as Record<string, unknown>);
+    if (!params) return sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
+    const { items, pagination } = paginate(await listSettingsHistory(), params);
+    setPaginationLinks(req, res, pagination);
+    sendOk(res, items, 200, { pagination });
+  });
+
+  /** GET /api/v1/settings/history/:id/diff: what that change did, and what reverting it would change now. */
+  router.get('/history/:id/diff', superAdminOnly, answer((req) => getSettingsHistoryDiff(getDatabase(getDbPath()).db, String(req.params.id))));
 
   /** POST /api/v1/settings/history/:id/revert: put back the snapshot from before that change. */
   router.post('/history/:id/revert', superAdminOnly, answer(async (req) => {

@@ -10,6 +10,7 @@ import { getSiteDir } from '../config/paths.js';
 import { requirePermission } from '../middleware/auth.js';
 import { auditActorNames, ensureAuditPermission, listAudit, verifyAuditLog } from '../services/audit/audit-log-service.js';
 import { API_VERSION } from '../http/api-version.js';
+import { applyFields, parseFields } from '../http/sparse-fields.js';
 
 function getDbPath(): string {
   return process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
@@ -33,24 +34,65 @@ export function auditRouter(): Router {
 
   /** GET /api/v1/audit?afterSeq=&limit= — entries oldest first (limit 1-500, default 100).
    *  With ?order=newest the newest come first and &beforeSeq= gives the next page. `names` has the people by user id. */
+  const AUDIT_FIELDS = ['seq', 'at', 'actorId', 'action', 'targetType', 'targetId', 'details', 'prevHash', 'hash'] as const;
+
   router.get('/', requirePermission('audit:read'), async (req: Request, res: Response) => {
-    const { db } = getDatabase(getDbPath());
-    const afterRaw = Number(req.query.afterSeq);
-    const afterSeq = Number.isFinite(afterRaw) && afterRaw >= 0 ? Math.trunc(afterRaw) : undefined;
-    const limit = Math.min(500, Math.max(1, Math.trunc(Number(req.query.limit)) || 100));
-    const newest = req.query.order === 'newest';
-    const beforeRaw = Number(req.query.beforeSeq);
-    const beforeSeq = newest && Number.isFinite(beforeRaw) && beforeRaw > 0 ? Math.trunc(beforeRaw) : undefined;
-    const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
-    const date = (v: unknown) => {
-      const t = str(v, 40);
-      return t && !Number.isNaN(Date.parse(t)) ? new Date(t).toISOString() : undefined;
+    // Junk query values are a 422 with details, not silently clamped/ignored.
+    const invalid = (field: string, message: string) => {
+      res.status(422).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message, details: [{ code: 'INVALID_QUERY', field, message }], httpStatus: 422 },
+        meta: meta(),
+      });
     };
-    const filter = { action: str(req.query.action, 80), actorId: str(req.query.actorId, 80), from: date(req.query.from), to: date(req.query.to) };
-    const items = await listAudit(db as never, { ...(newest ? { newest, beforeSeq, limit } : { afterSeq, limit }), ...filter });
+    const { fields, error: fieldError } = parseFields(req.query.fields, AUDIT_FIELDS, 'seq');
+    if (fieldError) return invalid(fieldError.field, fieldError.message);
+    if (req.query.order !== undefined && req.query.order !== 'newest' && req.query.order !== 'oldest') {
+      return invalid('order', "order must be 'oldest' or 'newest'.");
+    }
+    const intParam = (name: string, min: number, max: number): number | undefined | null => {
+      const raw = req.query[name];
+      if (raw === undefined) return undefined;
+      if (typeof raw !== 'string' || !/^\d+$/.test(raw)) return null;
+      const n = Number(raw);
+      return n >= min && n <= max ? n : null;
+    };
+    const limitParam = intParam('limit', 1, 500);
+    if (limitParam === null) return invalid('limit', 'limit must be a whole number from 1 to 500.');
+    const afterParam = intParam('afterSeq', 0, Number.MAX_SAFE_INTEGER);
+    if (afterParam === null) return invalid('afterSeq', 'afterSeq must be a whole number of 0 or more.');
+    const beforeParam = intParam('beforeSeq', 1, Number.MAX_SAFE_INTEGER);
+    if (beforeParam === null) return invalid('beforeSeq', 'beforeSeq must be a whole number of 1 or more.');
+    const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+    const date = (v: unknown): string | undefined | null => {
+      if (v === undefined) return undefined;
+      const t = str(v, 40);
+      return t && !Number.isNaN(Date.parse(t)) ? new Date(t).toISOString() : null;
+    };
+    const from = date(req.query.from);
+    if (from === null) return invalid('from', 'from must be a date.');
+    const to = date(req.query.to);
+    if (to === null) return invalid('to', 'to must be a date.');
+
+    const { db } = getDatabase(getDbPath());
+    const limit = limitParam ?? 100;
+    const newest = req.query.order === 'newest';
+    const filter = { action: str(req.query.action, 80), actorId: str(req.query.actorId, 80), from, to };
+    const items = await listAudit(db as never, {
+      ...(newest ? { newest, beforeSeq: beforeParam, limit } : { afterSeq: afterParam, limit }),
+      ...filter,
+    });
     const next = items.length === limit ? items[items.length - 1]!.seq : null;
     const names = await auditActorNames(db, items);
-    res.status(200).json({ success: true, data: { items, names, ...(newest ? { nextBeforeSeq: next } : { nextAfterSeq: next }) }, meta: meta() });
+    res.status(200).json({
+      success: true,
+      data: {
+        items: applyFields(items as unknown as Array<Record<string, unknown>>, fields),
+        names,
+        ...(newest ? { nextBeforeSeq: next } : { nextAfterSeq: next }),
+      },
+      meta: meta(),
+    });
   });
 
   /** GET /api/v1/audit/verify — re-computes the whole hash chain. */
@@ -63,6 +105,10 @@ export function auditRouter(): Router {
   /** GET /api/v1/audit/export?format=csv|ndjson — the full log, streamed page by page. */
   router.get('/export', requirePermission('audit:read'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
+    if (req.query.format !== undefined && req.query.format !== 'csv' && req.query.format !== 'ndjson') {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'format must be csv or ndjson.', httpStatus: 400 }, meta: meta() });
+      return;
+    }
     const csv = req.query.format !== 'ndjson';
     res.status(200);
     res.setHeader('Content-Type', csv ? 'text/csv; charset=utf-8' : 'application/x-ndjson; charset=utf-8');

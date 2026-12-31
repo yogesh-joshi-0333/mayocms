@@ -16,19 +16,48 @@ export interface DeprecationOptions {
 }
 
 function toDate(v: Date | string): Date {
-  const d = v instanceof Date ? v : new Date(v);
-  if (Number.isNaN(d.getTime())) throw new Error(`Invalid deprecation date: ${String(v)}`);
-  return d;
+  if (v instanceof Date) {
+    if (Number.isNaN(v.getTime())) throw new Error('Invalid deprecation date.');
+    return v;
+  }
+  // ISO only, and a real calendar date: `Jan 1 2027` and `2027-02-30` are refused, not reinterpreted.
+  const match = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2}))?$/.exec(v) : null;
+  if (!match) throw new Error('Invalid deprecation date: use an ISO date such as 2027-01-01.');
+  const [, y, mo, d, h, mi, sec] = match;
+  const day = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+  const realDay = day.getUTCFullYear() === Number(y) && day.getUTCMonth() === Number(mo) - 1 && day.getUTCDate() === Number(d);
+  const realTime = h === undefined || (Number(h) <= 23 && Number(mi) <= 59 && (sec === undefined || Number(sec) <= 59));
+  const parsed = new Date(h === undefined ? `${v}T00:00:00Z` : v);
+  if (!realDay || !realTime || Number.isNaN(parsed.getTime())) throw new Error('Invalid deprecation date: use an ISO date such as 2027-01-01.');
+  return parsed;
 }
 
 export function deprecationHeaders(opts: DeprecationOptions): Record<string, string> {
+  if (!opts || typeof opts !== 'object') throw new Error('Invalid deprecation options.');
+  const deprecatedAt = toDate(opts.deprecatedAt);
   const headers: Record<string, string> = {
-    Deprecation: `@${Math.floor(toDate(opts.deprecatedAt).getTime() / 1000)}`,
+    Deprecation: `@${Math.floor(deprecatedAt.getTime() / 1000)}`,
   };
-  if (opts.sunsetAt) headers.Sunset = toDate(opts.sunsetAt).toUTCString();
+  if (opts.sunsetAt) {
+    const sunsetAt = toDate(opts.sunsetAt);
+    if (sunsetAt.getTime() < deprecatedAt.getTime()) throw new Error('Invalid sunset date: it is before the deprecation date.');
+    headers.Sunset = sunsetAt.toUTCString();
+  }
   if (opts.successor) {
-    if (/[<>\r\n]/.test(opts.successor)) throw new Error('Invalid successor URL');
-    headers.Link = `<${opts.successor}>; rel="successor-version"`;
+    // A site path or an https address, with nothing that can break out of the Link header.
+    const successor = opts.successor;
+    const isPath = successor.startsWith('/') && !successor.startsWith('//');
+    let isHttps = false;
+    try {
+      const url = new URL(successor);
+      isHttps = url.protocol === 'https:' && !url.username && !url.password;
+    } catch {
+      isHttps = false;
+    }
+    if (typeof successor !== 'string' || successor.length > 2048 || /[\s<>"'\\\u0000-\u001f\u007f]/.test(successor) || (!isPath && !isHttps)) {
+      throw new Error('Invalid successor URL');
+    }
+    headers.Link = `<${successor}>; rel="successor-version"`;
   }
   return headers;
 }

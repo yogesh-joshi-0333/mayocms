@@ -20,6 +20,7 @@ import {
   saveDraft,
 } from '../services/themes/customizer-preview.js';
 import { API_VERSION } from '../http/api-version.js';
+import { unexpectedInput, type InputIssue } from '../http/unexpected-input.js';
 import { FONT_FAMILY_KEYS, isFontFamilyKey } from '../../shared/fonts.js';
 import { UI_BUTTONS, UI_CORNERS, UI_SPACING, readUiTokens } from '../../shared/ui-tokens.js';
 import { isValidLogoUrl, LOGO_URL_MESSAGE } from '../../shared/logo-url.js';
@@ -42,15 +43,33 @@ const DraftSchema = z
 
 const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
 
-function fail(res: Response, status: number, code: string, message: string): void {
-  res.status(status).json({ success: false, error: { code, message, httpStatus: status }, meta: meta() });
+function fail(res: Response, status: number, code: string, message: string, details?: InputIssue[]): void {
+  res.status(status).json({
+    success: false,
+    error: { code, message, ...(details ? { details } : {}), httpStatus: status },
+    meta: meta(),
+  });
+}
+
+/** True (and answered 400) when the request carries input this route does not declare. */
+function refused(req: Request, res: Response, bodyKeys?: string[] | 'none'): boolean {
+  const issues = unexpectedInput(req, { bodyKeys });
+  if (!issues.length) return false;
+  fail(res, 400, 'VALIDATION_ERROR', issues[0]!.message, issues);
+  return true;
 }
 
 export function customizerRouter(): Router {
   const router = Router();
   router.use(requirePermission('settings:manage'));
+  // Every answer carries this session's unpublished draft (or what it published): never shared-cached.
+  router.use((_req: Request, res: Response, next) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    next();
+  });
 
   router.get('/draft', async (req: Request, res: Response) => {
+    if (refused(req, res)) return;
     const { db } = getDatabase();
     const rows = await execAll(db.select().from(siteSettings).where(inArray(siteSettings.key, ['ui_corners', 'ui_buttons', 'ui_spacing', 'font_family'])));
     const fontRow = rows.find((r) => r.key === 'font_family');
@@ -59,16 +78,27 @@ export function customizerRouter(): Router {
   });
 
   router.put('/draft', async (req: Request, res: Response) => {
+    if (refused(req, res)) return;
     const parsed = DraftSchema.safeParse(req.body);
     if (!parsed.success) {
-      fail(res, 400, 'VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Invalid customiser values.');
+      const details = parsed.error.issues.map((i) => ({ path: i.path.join('.') || 'body', message: i.message }));
+      fail(res, 400, 'VALIDATION_ERROR', details[0]?.message ?? 'Invalid customiser values.', details);
       return;
     }
     const draft = parsed.data;
+    if (Object.keys(draft).length === 0) {
+      // An empty draft would publish nothing yet report success; refuse it instead.
+      fail(res, 400, 'VALIDATION_ERROR', 'Send at least one customiser value.', [
+        { path: 'body', message: 'Send at least one customiser value.' },
+      ]);
+      return;
+    }
     if (draft.headerMenuId) {
       const { db } = getDatabase();
       if (!(await execGet(db.select({ id: menus.id }).from(menus).where(eq(menus.id, draft.headerMenuId))))) {
-        fail(res, 400, 'VALIDATION_ERROR', 'That menu no longer exists.');
+        fail(res, 400, 'VALIDATION_ERROR', 'That menu no longer exists.', [
+          { path: 'headerMenuId', message: 'That menu no longer exists.' },
+        ]);
         return;
       }
     }
@@ -77,11 +107,13 @@ export function customizerRouter(): Router {
   });
 
   router.delete('/draft', (req: Request, res: Response) => {
+    if (refused(req, res, 'none')) return;
     clearDraft(draftKeyFor(req.userSession!));
     res.status(200).json({ success: true, data: { draft: null }, meta: meta() });
   });
 
   router.post('/publish', async (req: Request, res: Response) => {
+    if (refused(req, res, 'none')) return;
     const key = draftKeyFor(req.userSession!);
     const draft = readDraft(key);
     if (!draft) {
@@ -102,7 +134,9 @@ export function customizerRouter(): Router {
     ];
     if (draft.headerMenuId) {
       if (!(await execGet(db.select({ id: menus.id }).from(menus).where(eq(menus.id, draft.headerMenuId))))) {
-        fail(res, 400, 'VALIDATION_ERROR', 'That menu no longer exists.');
+        fail(res, 400, 'VALIDATION_ERROR', 'That menu no longer exists.', [
+          { path: 'headerMenuId', message: 'That menu no longer exists.' },
+        ]);
         return;
       }
     }

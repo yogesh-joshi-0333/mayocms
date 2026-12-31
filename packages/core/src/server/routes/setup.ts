@@ -11,9 +11,9 @@ import { updateEnvFile } from '../config/env-file.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { getEnvConfig } from '../config/env.js';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { secretKeyConfigured } from '../services/ai/secret-box.js';
-import { randomUUID } from 'node:crypto';
+
 import { dirname, join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -42,6 +42,7 @@ import { explainDatabaseError, hostKeepsNoFiles, SQLITE_NOT_HERE } from '../db/d
 import { plainValidationMessage } from '../http/validation-message.js';
 import { sendMail } from '../services/email/mailer.js';
 import { isValidLogoUrl, LOGO_URL_MESSAGE } from '../../shared/logo-url.js';
+import { isReservedAtSetup } from '../services/auth/reserved-usernames.js';
 
 const InstallInputSchema = z.object({
   siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
@@ -57,8 +58,10 @@ const InstallInputSchema = z.object({
     .trim()
     .min(3, 'Username must be at least 3 characters')
     .max(30)
-    .regex(/^[a-zA-Z0-9_-]+$/, 'Username may only contain letters, numbers, _ and -'),
-  adminEmail: z.string().trim().email('Valid email address is required'),
+    .regex(/^[a-zA-Z0-9_-]+$/, 'Username may only contain letters, numbers, _ and -')
+    // The owner may pick admin/support; route-collision names may not be picked.
+    .refine((name) => !isReservedAtSetup(name), 'That username is reserved for the site itself. Choose another one.'),
+  adminEmail: z.string().trim().max(254).email('Valid email address is required'),
   adminPassword: z
     .string()
     .min(8, 'Password must be at least 8 characters')
@@ -339,8 +342,8 @@ export function setupRouter(): Router {
       }
       const result = await sendMail({
         to: parsed.data.adminEmail,
-        subject: 'Test email from your new Mayo site',
-        text: 'It works: this server can send email for your Mayo site. Password resets and notices will arrive here.',
+        subject: 'Test email from your new site',
+        text: 'It works: this server can send email for your site. Password resets and notices will arrive here.',
       });
       if (result.sent) {
         res.status(200).json({
@@ -606,6 +609,87 @@ export function setupRouter(): Router {
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/setup/import-site
+   * "Start from an existing site" (HO14): a `mayo site:export` file becomes this site. Setup
+   * code + rate limit + locked once installed, like install; the guard runs before the upload
+   * is read. The database must still be empty: a site with content is never replaced here
+   * (that is `mayo site:import --yes` on the server, with its safety backup).
+   */
+  const importUpload = multer({
+    storage: multer.diskStorage({
+      destination: (_req, _file, cb) => {
+        const dir = join(getBaseDir(), 'data', 'import-tmp');
+        mkdirSync(dir, { recursive: true });
+        cb(null, dir);
+      },
+      filename: (_req, _file, cb) => cb(null, `site-${randomUUID()}.zip`),
+    }),
+    limits: { fileSize: 512 * 1024 * 1024, files: 1 },
+  });
+  router.post(
+    '/import-site',
+    createRateLimiter({ name: 'setup-import-site', max: () => Math.min(5, getEnvConfig().PUBLIC_RATE_LIMIT_MAX), windowMs: 60_000 }),
+    setupGuard,
+    importUpload.single('file'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      const baseDir = getBaseDir();
+      const fail = (status: number, code: string, message: string) => {
+        if (req.file) rmSync(req.file.path, { force: true });
+        res.status(status).json({ success: false, error: { code, message, httpStatus: status }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      };
+      if (!req.file) return fail(400, 'MISSING_FILE', 'Choose the site transfer file made by "mayo site:export".');
+      const release = acquireInstallLock(baseDir);
+      if (!release || isSystemInstalled(baseDir)) {
+        release?.();
+        return fail(release ? 403 : 409, release ? 'SETUP_LOCKED' : 'INSTALL_IN_PROGRESS',
+          release ? 'mayo is already installed. Setup is locked.' : 'Another installation is running. Wait for it to finish.');
+      }
+      try {
+        const transfer = await import('../services/db/site-transfer.js');
+        const passphrase = typeof req.body?.passphrase === 'string' && req.body.passphrase ? req.body.passphrase : undefined;
+        const manifest = await transfer.checkSiteTransfer(req.file.path, passphrase);
+        const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
+        const conn = getDatabase(dbPath);
+        await runDialectMigrations(conn);
+        if (await transfer.targetHasContent(conn)) {
+          release();
+          return fail(409, 'SITE_NOT_EMPTY', 'This database already holds a site, so nothing was replaced. Use "mayo site:import --yes" on the server to replace it (a safety backup is taken first).');
+        }
+        const { getBackupsDir } = await import('../services/db/backup-service.js');
+        const targetUrl = typeof req.body?.url === 'string' && req.body.url.trim() ? req.body.url.trim() : process.env.SITE_URL;
+        const done = await transfer.importSiteTransfer({
+          conn, siteDir: baseDir, backupsDir: getBackupsDir(baseDir), file: req.file.path, passphrase, targetUrl,
+        });
+        ensureSecretKey(baseDir);
+        const lockPath = getLockFilePath(baseDir);
+        mkdirSync(dirname(lockPath), { recursive: true });
+        writeFileSync(lockPath, JSON.stringify({ installedAt: new Date().toISOString(), version: '1.0.0', databaseType: conn.dialect, importedFrom: manifest.sourceUrl }, null, 2), { encoding: 'utf8', flag: 'wx' });
+        await scheduleNextPublishJob(conn.db).catch(() => undefined);
+        removeSetupToken(baseDir);
+        rmSync(req.file.path, { force: true });
+        release();
+        res.status(200).json({
+          success: true,
+          data: {
+            message: 'Your site was imported. Sign in with the same user name and password as on the old site, then set up two-factor, passkeys and app passwords again.',
+            files: done.files,
+            redirectUrl: '/admin/login',
+          },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+      } catch (err) {
+        release();
+        if (req.file) rmSync(req.file.path, { force: true });
+        const code = (err as { code?: string })?.code;
+        if (code && typeof code === 'string' && err instanceof Error && err.name === 'SiteTransferError') {
+          return fail(code === 'NEEDS_PASSPHRASE' ? 400 : 422, code, err.message);
+        }
         next(err);
       }
     }

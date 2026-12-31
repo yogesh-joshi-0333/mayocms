@@ -12,8 +12,9 @@ import { recordAudit } from '../services/audit/audit-log-service.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { eq } from 'drizzle-orm';
-import { readPluginHealth } from '../services/plugins/plugin-health.js';
-import { getPluginDiagnostics } from '../services/plugins/plugin-diagnostics.js';
+import { readPluginHealth, clearPluginHealth } from '../services/plugins/plugin-health.js';
+import { getPluginDiagnostics, resetPluginDiagnostics } from '../services/plugins/plugin-diagnostics.js';
+import { listJobs as listPluginJobs, listDeadJobs, discardDeadJob, retryDeadJob } from '../services/plugins/plugin-schedules.js';
 import { getDatabase, schemaFor, type MayoDB } from '../db/client.js';
 import { deletePluginData, describePluginData, dropApprovalRecords } from '../services/plugins/plugin-data.js';
 import { checkApprovedPermissions, getPermissionNotice, rememberApprovedPermissions } from '../services/plugins/plugin-approvals.js';
@@ -23,8 +24,13 @@ import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { retryPaymentHooksFor } from '../services/payments/payment-service.js';
 import { visiblePluginAdmin } from '../services/plugins/plugin-admin-pages.js';
 import { describePluginDeclarations } from '../services/plugins/plugin-declarations.js';
+import { allPluginMigrationStates, assertPluginMigrationsConfirmed, deletePluginMigrations, runPluginMigrations } from '../services/plugins/plugin-migrations.js';
+import { pluginOpenApiDoc } from '../services/plugins/plugin-openapi.js';
+import { answerNotModified, etagMatches, etagOf } from '../http/etag.js';
 import { availablePluginBlocks } from '../services/plugins/shortcodes.js';
 import { noticesFor } from '../services/plugins/plugin-notices.js';
+import { visibleDashboardWidgets } from '../services/plugins/plugin-widgets.js';
+
 import { deletePluginContent, ownedPluginContent, PluginContentError, syncPluginContent } from '../services/plugins/plugin-content.js';
 import { lifecycleFilterName } from '../services/shared/security-scanner.js';
 import { PluginCapabilityError, removePluginCapabilities, syncPluginCapabilities } from '../services/plugins/plugin-capabilities.js';
@@ -36,6 +42,7 @@ import {
   deleteCustomPlugin,
   getCustomPluginsDir,
   getPluginFailureCount,
+  resetPluginFailureCount,
   getRunningPluginPermissions,
   installPluginFromZip,
   rollbackCustomPlugin,
@@ -48,6 +55,9 @@ import {
   type DiscoveredPlugin,
 } from '../services/plugins/plugin-loader.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { mountPluginApiRouter, unmountPluginApiPrefix } from '../services/plugins/plugin-api-routers.js';
+
+export { dynamicPluginApiDispatcher } from '../services/plugins/plugin-api-routers.js';
 import { dependentsBlocking, missingRequirements, requirementOrder } from '../services/plugins/plugin-dependencies.js';
 import {
   describePermissionPlainEnglish,
@@ -59,8 +69,27 @@ import { ZipSecurityError } from '../services/shared/zip-utils.js';
 import { getSiteDir } from '../config/paths.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { API_VERSION } from '../http/api-version.js';
+import { sendPagedItems, rejectNonEmptyBody, sendError } from '../http/respond.js';
+
+import { sendInputError, unexpectedInput, type InputDetail } from '../http/strict-input.js';
 import { findRevocation } from '../services/marketplace/revocations.js';
 import { stripAllTags } from '../services/content/html-sanitizer.js';
+
+import {
+  applyFields,
+  parseBooleanFilter,
+  parseFields,
+  parseSearch,
+  parseSort,
+} from '../http/list-contract.js';
+
+const PLUGIN_FIELDS = [
+  'slug', 'name', 'version', 'description', 'author', 'isBuiltin', 'isActive',
+  'sandboxed', 'permissions', 'permissionDescriptions', 'security', 'adminPath',
+  'settings', 'uninstallPolicy', 'dataModels', 'dataContent', 'declarations',
+  'failureCount', 'lastFailureAt', 'crashes', 'notice',
+] as const;
+const PLUGIN_SORT_FIELDS = ['slug', 'name', 'version', 'failureCount'] as const;
 
 function getBaseDir(): string {
   return getSiteDir();
@@ -70,6 +99,32 @@ function getBaseDir(): string {
 function approvedPermissions(plugin: DiscoveredPlugin): string[] {
   if (plugin.isBuiltin) return plugin.manifest.permissions ?? [];
   return getRunningPluginPermissions(plugin.manifest.slug) ?? [];
+}
+
+/** Settings-page state exactly as the GET answers it (password values never included), for ETag/If-Match. */
+async function pluginSettingsState(
+  db: MayoDB,
+  slug: string,
+  fields: NonNullable<DiscoveredPlugin['manifest']['settings']>
+): Promise<{ fields: typeof fields; values: Record<string, string | number | boolean>; passwordsSet: string[] }> {
+  const values: Record<string, string | number | boolean> = {};
+  const passwordsSet: string[] = [];
+  for (const field of fields) {
+    if (field.type === 'password') {
+      values[field.key] = '';
+      if (await readPluginSecret(db, slug, field.key)) passwordsSet.push(field.key);
+      continue;
+    }
+    const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, `plugin_${slug}_${field.key}`)));
+    if (row) {
+      if (field.type === 'number') values[field.key] = Number(row.value);
+      else if (field.type === 'boolean') values[field.key] = row.value === 'true';
+      else values[field.key] = row.value;
+    } else {
+      values[field.key] = field.default ?? (field.type === 'boolean' ? false : field.type === 'number' ? 0 : '');
+    }
+  }
+  return { fields, values, passwordsSet };
 }
 
 function getDbPath(): string {
@@ -108,29 +163,6 @@ function handlePluginError(err: unknown, res: Response, next: NextFunction): voi
   next(err);
 }
 
-// Dynamic runtime router map for hot-mounted custom plugin APIs
-const mountedPluginRouters = new Map<string, Router>();
-
-export function dynamicPluginApiDispatcher(): Router {
-  const dispatcher = Router();
-  dispatcher.use((req: Request, res: Response, next: NextFunction) => {
-    for (const [prefix, subRouter] of mountedPluginRouters.entries()) {
-      const normalized = prefix.startsWith('/') ? prefix : `/${prefix}`;
-      if (req.path === normalized || req.path.startsWith(`${normalized}/`)) {
-        const origUrl = req.url;
-        req.url = req.url.slice(normalized.length) || '/';
-        subRouter(req, res, (err?: unknown) => {
-          req.url = origUrl;
-          next(err);
-        });
-        return;
-      }
-    }
-    next();
-  });
-  return dispatcher;
-}
-
 /** False (and the plugin is switched off, with a notice) when its plugin.json asks for more than was approved. */
 async function keepsApprovedPermissions(
   db: MayoDB,
@@ -156,9 +188,7 @@ export async function activateInstalledPlugins(onError: (slug: string, err: unkn
   for (const plugin of requirementOrder(await syncPluginsWithDatabase(db, getBaseDir()))) {
     if (!plugin.isActive || plugin.isBuiltin) continue;
     if (!(await keepsApprovedPermissions(db, plugin, onError))) continue;
-    await activatePluginRuntime(db, plugin, (prefix, subRouter) => {
-      mountedPluginRouters.set(prefix, subRouter);
-    }).catch((err: unknown) => onError(plugin.manifest.slug, err));
+    await activatePluginRuntime(db, plugin, mountPluginApiRouter).catch((err: unknown) => onError(plugin.manifest.slug, err));
   }
 }
 
@@ -184,12 +214,12 @@ export function syncPackages(onError: (slug: string, err: unknown) => void, forc
     const discovered = requirementOrder(await syncPluginsWithDatabase(db, getBaseDir())).filter((p) => !p.isBuiltin);
     const active = new Map(discovered.filter((p) => p.isActive).map((p) => [p.manifest.slug, p]));
     for (const slug of [...runningPlugins().keys()]) {
-      if (!active.has(slug)) await deactivatePluginRuntime(slug, (prefix) => mountedPluginRouters.delete(prefix));
+      if (!active.has(slug)) await deactivatePluginRuntime(slug, unmountPluginApiPrefix);
     }
     for (const [slug, plugin] of active) {
       if (runningPlugins().get(slug) === plugin.manifest.version && !changed.has(`plugins/${slug}`)) continue;
       if (!(await keepsApprovedPermissions(db, plugin, onError))) continue;
-      await activatePluginRuntime(db, plugin, (prefix, subRouter) => mountedPluginRouters.set(prefix, subRouter)).catch((err: unknown) => onError(slug, err));
+      await activatePluginRuntime(db, plugin, mountPluginApiRouter).catch((err: unknown) => onError(slug, err));
     }
     publicRouteCache.clearLocal();
     seenPackages = version;
@@ -219,12 +249,12 @@ export function startPluginDevWatcher(logger: {
     if (!plugin || !plugin.isActive || plugin.isBuiltin || !approved) return;
     const requested = plugin.manifest.permissions ?? [];
     if (!permissionSetsMatch(requested, approved)) {
-      await deactivatePluginRuntime(slug, (prefix) => mountedPluginRouters.delete(prefix));
+      await deactivatePluginRuntime(slug, unmountPluginApiPrefix);
       await execRun(db.update(plugins).set({ isActive: false }).where(eq(plugins.slug, slug)));
       logger.warn(`Plugin '${slug}' changed its permissions, so it was deactivated. Approve the new permissions in Admin → Plugins.`);
       return;
     }
-    await activatePluginRuntime(db, plugin, (prefix, subRouter) => mountedPluginRouters.set(prefix, subRouter), approved);
+    await activatePluginRuntime(db, plugin, mountPluginApiRouter, approved);
     logger.info(`Plugin '${slug}' reloaded after a file change.`);
   };
 
@@ -254,31 +284,214 @@ export function pluginsRouter(): Router {
   });
 
   /**
+   * POST /api/v1/plugins/:slug/toggle — flip the state.
+   * POST /api/v1/plugins/:slug/activate|deactivate — desired state: asking for
+   * the state the plugin is already in (and running, when on) is a no-op
+   * (`changed: false`, no fresh consent, no second audit entry), so a client
+   * can retry safely. Marked active but not running still activates for real.
+   * The body is strict: only `grantedPermissions` (unique strings, the consent
+   * for switching a third-party plugin on) and `confirmDataChanges` (boolean).
+   */
+  const setPluginState = (desired: boolean | null) => async (req: Request, res: Response, next: NextFunction) => {
+    const body = (req.body === undefined || req.body === null
+      ? {}
+      : typeof req.body === 'object' && !Array.isArray(req.body)
+        ? req.body
+        : null) as Record<string, unknown> | null;
+    const grantedRaw = body?.grantedPermissions;
+    const bodyOk =
+      body !== null &&
+      Object.keys(body).every((k) => k === 'grantedPermissions' || k === 'confirmDataChanges') &&
+      (grantedRaw === undefined ||
+        (Array.isArray(grantedRaw) &&
+          grantedRaw.length <= 100 &&
+          grantedRaw.every((g) => typeof g === 'string' && g.length >= 1 && g.length <= 200) &&
+          new Set(grantedRaw).size === grantedRaw.length)) &&
+      (body.confirmDataChanges === undefined || typeof body.confirmDataChanges === 'boolean');
+    if (!bodyOk) {
+      sendError(res, 400, 'VALIDATION_ERROR', 'Body may only carry grantedPermissions (unique permission strings) and confirmDataChanges (boolean).', [
+        { path: 'grantedPermissions', message: 'Unique permission strings only; no other fields.' },
+      ]);
+      return;
+    }
+    try {
+      const slug = String(req.params.slug);
+      const { db } = getDatabase(getDbPath());
+      const discovered = await syncPluginsWithDatabase(db, getBaseDir());
+      const target = discovered.find((p) => p.manifest.slug === slug);
+
+      if (!target) {
+        res.status(404).json({
+          success: false,
+          error: {
+            code: 'PLUGIN_NOT_FOUND',
+            message: `Plugin '${slug}' not found.`,
+            httpStatus: 404,
+          },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+
+      const nextState = desired ?? !target.isActive;
+      const running = runningPlugins().has(slug);
+      if (desired !== null && ((nextState && target.isActive && (target.isBuiltin || running)) || (!nextState && !target.isActive && !running))) {
+        res.status(200).json({
+          success: true,
+          data: { slug, isActive: nextState, changed: false },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+      let warning: string | undefined;
+      // plugin.json "requires": switch on only after its required plugins; a required plugin stays on.
+      const blocked = nextState ? missingRequirements(target, discovered) : dependentsBlocking(slug, discovered);
+      if (blocked) throw new PluginError(nextState ? 'PLUGIN_REQUIREMENTS_MISSING' : 'PLUGIN_REQUIRED_BY_OTHERS', blocked, 409);
+      const declaredPermissions = target.manifest.permissions ?? [];
+
+      if (nextState && !target.isBuiltin) {
+        // A plugin the marketplace withdrew (signed revocation list) stays off.
+        const revoked = await findRevocation(db, slug, target.manifest.version);
+        if (revoked) throw new PluginError('PLUGIN_REVOKED', `'${slug}' was withdrawn by the marketplace and cannot be switched on. ${stripAllTags(revoked.reason)}`, 409);
+        const granted = grantedRaw as string[] | undefined;
+        if (!granted || !permissionSetsMatch(granted, declaredPermissions)) {
+          res.status(400).json({
+            success: false,
+            error: {
+              code: 'PERMISSION_CONSENT_REQUIRED',
+              message: 'Activation requires grantedPermissions matching the plugin manifest permissions.',
+              httpStatus: 400,
+            },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+          });
+          return;
+        }
+        await rememberApprovedPermissions(db, slug, granted);
+        // Its capabilities (plugin.json "capabilities") become permissions in the roles editor.
+        await syncPluginCapabilities(db, slug, target.manifest.capabilities ?? []);
+        await syncPluginRoles(db, slug, target.manifest.roles ?? []);
+        if (granted.includes('content:types')) await syncPluginContent(db, slug, target.manifest.content);
+        // The plugin's own tables (plugin.json "models"), created or upgraded at consent time.
+        // Changes that can delete records need confirmDataChanges (a backup is taken first).
+        if (target.manifest.models?.length && granted.includes('models:own')) {
+          await syncPluginModels(getDatabase(getDbPath()), slug, pluginModelInputs(slug, target.manifest.models), {
+            confirm: req.body?.confirmDataChanges === true,
+          });
+        }
+        await activatePluginRuntime(
+          db,
+          target,
+          (prefix, subRouter) => {
+            mountPluginApiRouter(prefix, subRouter);
+          },
+          granted
+        );
+        // Payment hooks that waited while the plugin was off are delivered now.
+        if (granted.includes('payments:checkout')) void retryPaymentHooksFor(getDatabase(getDbPath()), slug).catch(() => undefined);
+        // Lifecycle: the plugin's activate({ version, previousVersion }) export, e.g. to upgrade its data.
+        const versionKey = `plugin_version:${slug}`;
+        const { siteSettings } = schemaFor(db);
+        const previousVersion = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, versionKey))))?.value ?? null;
+        const failed = await pluginEngine.runLifecycle(lifecycleFilterName(slug, 'activate'), { version: target.manifest.version, previousVersion });
+        if (failed) {
+          // The old version stays recorded, so activate() runs again next time.
+          warning = `The plugin is active, but its activate() step failed: ${failed.slice(0, 300)} Turn it off and on to try again.`;
+        } else {
+          const nowIso = new Date().toISOString();
+          await execRun(
+            db.insert(siteSettings)
+              .values({ key: versionKey, value: target.manifest.version, isPublic: false, updatedAt: nowIso })
+              .onConflictDoUpdate({ target: siteSettings.key, set: { value: target.manifest.version, updatedAt: nowIso } })
+          );
+        }
+      } else if (!nextState) {
+        await pluginEngine.filters.apply(lifecycleFilterName(slug, 'deactivate'), null, {}).catch(() => null);
+        await deactivatePluginRuntime(slug, (prefix) => {
+          unmountPluginApiPrefix(prefix);
+        });
+        if (target.manifest.apiPrefix) {
+          unmountPluginApiPrefix(target.manifest.apiPrefix);
+        }
+      }
+
+      await execRun(db.update(plugins).set({ isActive: nextState }).where(eq(plugins.slug, slug)));
+      await announcePackageChange();
+      // Plugins can change public pages (filters, site slots): drop cached HTML.
+      publicRouteCache.invalidateAll();
+
+      await recordAudit(db, { actorId: req.userSession?.user.id ?? null, action: nextState ? 'plugin.activated' : 'plugin.deactivated', targetType: 'plugin', targetId: slug, details: { version: target.manifest.version } });
+      void pluginEngine.hooks.emit(nextState ? 'activated_plugin' : 'deactivated_plugin', {
+        slug,
+        isBuiltin: target.isBuiltin,
+      });
+
+      res.status(200).json({
+        success: true,
+        data: { slug, isActive: nextState, changed: true, ...(warning ? { warning } : {}) },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+    } catch (err) {
+      handlePluginError(err, res, next);
+    }
+  };
+
+  /**
    * GET /api/v1/plugins
    */
 
   /** GET starter.zip?slug=my-starter — a working starter to build your own from. */
   router.get('/starter.zip', requirePermission('plugins:manage'), (req: Request, res: Response) => {
     const raw = String(req.query.slug ?? 'my-plugin').toLowerCase();
-    const slug = /^[a-z0-9-]{2,60}$/.test(raw) ? raw : 'my-plugin';
+    if (!/^[a-z0-9-]{2,60}$/.test(raw)) {
+      sendError(res, 400, 'VALIDATION_ERROR', 'slug must be 2-60 characters of lowercase letters, digits and "-".', [
+        { path: 'slug', message: 'Use 2-60 lowercase letters, digits and "-".' },
+      ]);
+      return;
+    }
+    const slug = raw;
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${slug}.zip"`);
     res.status(200).send(starterZip('plugin', slug));
   });
 
   /**
+   * The signed-in plugin surfaces below (admin-pages, blocks, notices) take one
+   * optional query parameter, `?plugin=<slug>`, and answer per user, so they
+   * are `private, no-cache` with an ETag: a shared cache must never serve one
+   * user's menus or notices to another, and `If-None-Match` revalidates.
+   * Returns the slug filter, null for "all plugins", or undefined after a 400.
+   */
+  const surfacePluginFilter = (req: Request, res: Response): string | null | undefined => {
+    const details: InputDetail[] = unexpectedInput(req, ['plugin'], true);
+    const raw = req.query.plugin;
+    if (raw !== undefined && (typeof raw !== 'string' || !/^[a-z0-9-]+$/.test(raw))) {
+      details.push({ path: 'plugin', message: "'plugin' must be one plugin slug (lowercase letters, digits and hyphens)." });
+    }
+    if (details.length > 0) {
+      sendInputError(res, details);
+      return undefined;
+    }
+    res.setHeader('Cache-Control', 'private, no-cache');
+    return typeof raw === 'string' ? raw : null;
+  };
+
+  /**
    * GET /api/v1/plugins/admin-pages
    * Menus and declarative pages of active plugins that the signed-in user may see.
    */
   router.get('/admin-pages', requireAuth(), async (req: Request, res: Response) => {
+    const only = surfacePluginFilter(req, res);
+    if (only === undefined) return;
     const { db } = getDatabase(getDbPath());
     const user = req.userSession!.user;
     const active = (await syncPluginsWithDatabase(db, getBaseDir()))
-      .filter((p) => p.isActive)
+      .filter((p) => p.isActive && (only === null || p.manifest.slug === only))
       .map((p) => ({ slug: p.manifest.slug, admin: p.manifest.admin }));
+    const data = visiblePluginAdmin(active, { roleId: user.roleId, permissions: user.permissions });
+    if (answerNotModified(req, res, data)) return;
     res.status(200).json({
       success: true,
-      data: visiblePluginAdmin(active, { roleId: user.roleId, permissions: user.permissions }),
+      data,
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
@@ -287,12 +500,16 @@ export function pluginsRouter(): Router {
    * GET /api/v1/plugins/blocks
    * Post-editor blocks of active plugins (each inserts one of the plugin's shortcodes).
    */
-  router.get('/blocks', requireAuth(), async (_req: Request, res: Response) => {
+  router.get('/blocks', requireAuth(), async (req: Request, res: Response) => {
+    const only = surfacePluginFilter(req, res);
+    if (only === undefined) return;
     const { db } = getDatabase(getDbPath());
     const active = (await syncPluginsWithDatabase(db, getBaseDir()))
-      .filter((p) => p.isActive)
+      .filter((p) => p.isActive && (only === null || p.manifest.slug === only))
       .map((p) => ({ slug: p.manifest.slug, name: p.manifest.name, blocks: p.manifest.blocks }));
-    res.status(200).json({ success: true, data: { items: availablePluginBlocks(active) }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    const data = { items: availablePluginBlocks(active) };
+    if (answerNotModified(req, res, data)) return;
+    res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
   /**
@@ -300,11 +517,33 @@ export function pluginsRouter(): Router {
    * Text notices from running plugins (ctx.admin.notice) that this user may see.
    */
   router.get('/notices', requireAuth(), (req: Request, res: Response) => {
+    const only = surfacePluginFilter(req, res);
+    if (only === undefined) return;
     const user = req.userSession!.user;
-    res.status(200).json({ success: true, data: { items: noticesFor({ roleId: user.roleId, permissions: user.permissions }) }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    const items = noticesFor({ roleId: user.roleId, permissions: user.permissions }).filter((n) => only === null || n.plugin === only);
+    const data = { items };
+    if (answerNotModified(req, res, data)) return;
+    res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
-  router.get('/', requirePermission('plugins:manage'), async (_req: Request, res: Response) => {
+  /**
+   * GET /api/v1/plugins/dashboard-widgets
+   * Dashboard cards declared by active plugins (task 155) that this user may see.
+   */
+  router.get('/dashboard-widgets', requireAuth(), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const user = req.userSession!.user;
+    const active = (await syncPluginsWithDatabase(db, getBaseDir()))
+      .filter((p) => p.isActive)
+      .map((p) => ({ slug: p.manifest.slug, name: p.manifest.name, adminPath: p.manifest.adminPath, dashboardWidgets: p.manifest.dashboardWidgets }));
+    res.status(200).json({
+      success: true,
+      data: { items: visibleDashboardWidgets(active, { roleId: user.roleId, permissions: user.permissions }) },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  router.get('/', requirePermission('plugins:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const discovered = await syncPluginsWithDatabase(db, getBaseDir());
     const conn = getDatabase(getDbPath());
@@ -318,6 +557,7 @@ export function pluginsRouter(): Router {
       ownedContent.set(p.manifest.slug, [...c.postTypes.map((t) => `post type ${t} (with its posts)`), ...c.taxonomies.map((t) => `taxonomy ${t} (with its terms)`)]);
     }
     const health = await readPluginHealth(db);
+    const migrationStates = await allPluginMigrationStates(db, discovered.map((p) => p.manifest));
     const notices = new Map<string, string | null>();
     for (const p of discovered) notices.set(p.manifest.slug, await getPermissionNotice(db, p.manifest.slug));
     const items = discovered.map((p) => ({
@@ -341,15 +581,118 @@ export function pluginsRouter(): Router {
       dataModels: owned.get(p.manifest.slug) ?? [],
       dataContent: ownedContent.get(p.manifest.slug) ?? [],
       declarations: describePluginDeclarations(p.manifest),
+      migrations: migrationStates.get(p.manifest.slug) ?? [],
       failureCount: Math.max(getPluginFailureCount(p.manifest.slug), health[p.manifest.slug]?.failures ?? 0),
       lastFailureAt: health[p.manifest.slug]?.lastFailureAt ?? null,
       crashes: health[p.manifest.slug]?.crashes ?? [],
       notice: notices.get(p.manifest.slug) ?? null,
     }));
 
+    const isActive = parseBooleanFilter(res, req.query.active, 'active');
+    if (isActive === null) return;
+    const isBuiltin = parseBooleanFilter(res, req.query.builtin, 'builtin');
+    if (isBuiltin === null) return;
+    const sort = parseSort(res, req.query.sort, PLUGIN_SORT_FIELDS);
+    if (sort === null) return;
+    const fields = parseFields(res, req.query.fields, PLUGIN_FIELDS, 'slug');
+    if (fields === null) return;
+    const search = parseSearch(req.query.search)?.toLowerCase();
+    let filtered = items.filter(
+      (item) =>
+        (isActive === undefined || item.isActive === isActive) &&
+        (isBuiltin === undefined || item.isBuiltin === isBuiltin) &&
+        (!search ||
+          item.slug.toLowerCase().includes(search) ||
+          item.name.toLowerCase().includes(search) ||
+          (item.description ?? '').toLowerCase().includes(search) ||
+          (item.author ?? '').toLowerCase().includes(search))
+    );
+    if (sort) {
+      const key = sort.field as (typeof PLUGIN_SORT_FIELDS)[number];
+      const sign = sort.direction === 'desc' ? -1 : 1;
+      filtered = [...filtered].sort((a, b) => {
+        const av = a[key];
+        const bv = b[key];
+        const cmp =
+          typeof av === 'number' && typeof bv === 'number'
+            ? av - bv
+            : String(av ?? '').localeCompare(String(bv ?? ''));
+        return cmp !== 0 ? sign * cmp : a.slug.localeCompare(b.slug);
+      });
+    }
+    const total = filtered.length;
+    // No page/limit = the whole list, as the admin has always received it.
+    const paged = req.query.page !== undefined || req.query.limit !== undefined;
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+    const limit = paged
+      ? Math.min(500, Math.max(1, Number.parseInt(String(req.query.limit ?? '100'), 10) || 100))
+      : Math.max(1, total);
+    const pageItems = paged ? filtered.slice((page - 1) * limit, page * limit) : filtered;
     res.status(200).json({
       success: true,
-      data: { items },
+      data: { items: applyFields(pageItems, fields) },
+      meta: {
+        timestamp: new Date().toISOString(),
+        version: API_VERSION,
+        pagination: { total, page: paged ? page : 1, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
+      },
+    });
+  });
+
+  /**
+   * GET /api/v1/plugins/:slug
+   * One plugin, same shape as a list item, with ETag revalidation.
+   * Declared after the fixed sub-routes (starter.zip, admin-pages, ...)
+   * so those names can never be read as a slug.
+   */
+  router.get('/:slug', requirePermission('plugins:manage'), async (req: Request, res: Response) => {
+    const slug = String(req.params.slug ?? '');
+    const { db } = getDatabase(getDbPath());
+    const plugin = (await syncPluginsWithDatabase(db, getBaseDir())).find((p) => p.manifest.slug === slug);
+    if (!plugin) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'PLUGIN_NOT_FOUND', message: 'Plugin not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const conn = getDatabase(getDbPath());
+    const ownedContent = await ownedPluginContent(db, slug);
+    const health = (await readPluginHealth(db))[slug];
+    const item = {
+      slug: plugin.manifest.slug,
+      name: plugin.manifest.name,
+      version: plugin.manifest.version,
+      description: plugin.manifest.description,
+      author: plugin.manifest.author,
+      isBuiltin: plugin.isBuiltin,
+      isActive: plugin.isActive,
+      sandboxed: plugin.sandboxed,
+      permissions: plugin.manifest.permissions ?? [],
+      permissionDescriptions: (plugin.manifest.permissions ?? []).map((perm) => ({
+        permission: perm,
+        description: describePermissionPlainEnglish(perm),
+      })),
+      security: plugin.security,
+      adminPath: plugin.manifest.adminPath ?? null,
+      settings: plugin.manifest.settings ?? [],
+      uninstallPolicy: plugin.manifest.uninstall ?? 'ask',
+      dataModels: await ownedPluginModels(conn, slug),
+      dataContent: [
+        ...ownedContent.postTypes.map((t) => `post type ${t} (with its posts)`),
+        ...ownedContent.taxonomies.map((t) => `taxonomy ${t} (with its terms)`),
+      ],
+      declarations: describePluginDeclarations(plugin.manifest),
+      failureCount: Math.max(getPluginFailureCount(slug), health?.failures ?? 0),
+      lastFailureAt: health?.lastFailureAt ?? null,
+      crashes: health?.crashes ?? [],
+      notice: await getPermissionNotice(db, slug),
+    };
+    if (answerNotModified(req, res, { plugin: item })) return;
+    res.status(200).json({
+      success: true,
+      data: { plugin: item },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
@@ -362,8 +705,37 @@ export function pluginsRouter(): Router {
    * GET /api/v1/plugins/:slug/diagnostics
    * Newest log lines (up to 50), host-call statistics and the failure record of one plugin.
    */
+  // One active plugin's declared routes as their own OpenAPI description (task 138).
+  // Public, like the merged /api/v1/openapi.json it also appears in; 404 when the
+  // plugin is inactive or declares no routes.
+  router.get('/:slug/openapi.json', (req: Request, res: Response) => {
+    const doc = pluginOpenApiDoc(String(req.params.slug));
+    if (!doc) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'This plugin publishes no API description.' } });
+      return;
+    }
+    if (answerNotModified(req, res, doc)) return;
+    res.type('application/json').send(JSON.stringify(doc));
+  });
+
   router.get('/:slug/diagnostics', requirePermission('plugins:manage'), async (req: Request, res: Response) => {
     const slug = String(req.params.slug ?? '');
+    const level = req.query.level === undefined ? undefined : String(req.query.level);
+    const search = req.query.search === undefined ? undefined : String(req.query.search).trim().toLowerCase();
+    const limitRaw = req.query.limit === undefined ? undefined : String(req.query.limit);
+    const limit = limitRaw === undefined ? undefined : Number(limitRaw);
+    if (
+      (level !== undefined && !['info', 'warn', 'error'].includes(level)) ||
+      (search !== undefined && search.length > 200) ||
+      (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 50))
+    ) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Use level=info|warn|error, search up to 200 characters, and limit 1-50.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     const { db } = getDatabase(getDbPath());
     const plugin = (await syncPluginsWithDatabase(db, getBaseDir())).find((p) => p.manifest.slug === slug);
     if (!plugin) {
@@ -375,18 +747,130 @@ export function pluginsRouter(): Router {
       return;
     }
     const health = (await readPluginHealth(db))[slug];
+    // Pending plugin jobs (task 134): count, next run and the most-retried one.
+    // Finished/dead plugin jobs are dropped by the scheduler, so there is no
+    // dead-letter history to show yet — pending + attempts is what exists.
+    const pendingJobs = await listPluginJobs(slug).catch(() => []);
+    const diagnostics = getPluginDiagnostics(slug);
+    let logs = diagnostics.logs;
+    if (level) logs = logs.filter((l) => l.level === level);
+    if (search) logs = logs.filter((l) => l.message.toLowerCase().includes(search));
+    if (limit !== undefined) logs = logs.slice(-limit);
+    const data = {
+      slug,
+      isActive: plugin.isActive,
+      failureCount: Math.max(getPluginFailureCount(slug), health?.failures ?? 0),
+      lastFailureAt: health?.lastFailureAt ?? null,
+      crashes: health?.crashes ?? [],
+      permissions: { declared: plugin.manifest.permissions ?? [], approved: approvedPermissions(plugin) },
+      jobs: { pending: pendingJobs.length, items: pendingJobs },
+      ...diagnostics,
+      logs,
+    };
+    if (answerNotModified(req, res, data)) return;
     res.status(200).json({
       success: true,
-      data: {
-        slug,
-        isActive: plugin.isActive,
-        failureCount: Math.max(getPluginFailureCount(slug), health?.failures ?? 0),
-        lastFailureAt: health?.lastFailureAt ?? null,
-        crashes: health?.crashes ?? [],
-        ...getPluginDiagnostics(slug),
-      },
+      data,
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
+  });
+
+  /** Clears the in-memory log lines and host-call counts (the saved failure record stays). */
+  router.delete('/:slug/diagnostics', requirePermission('plugins:manage'), async (req: Request, res: Response) => {
+    const slug = String(req.params.slug ?? '');
+    const { db } = getDatabase(getDbPath());
+    const plugin = (await syncPluginsWithDatabase(db, getBaseDir())).find((p) => p.manifest.slug === slug);
+    if (!plugin) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'PLUGIN_NOT_FOUND', message: 'Plugin not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    resetPluginDiagnostics(slug);
+    await recordAudit(db, { actorId: req.userSession?.user.id ?? null, action: 'plugin.diagnostics_cleared', targetType: 'plugin', targetId: slug, details: {} });
+    res.status(200).json({
+      success: true,
+      data: { slug, cleared: true },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * POST /api/v1/plugins/:slug/diagnostics/reset
+   * Forgets the failure record, crash history and in-memory diagnostics of one
+   * plugin, e.g. after fixing the cause. The plugin itself is not touched.
+   */
+  router.post('/:slug/diagnostics/reset', requirePermission('plugins:manage'), async (req: Request, res: Response) => {
+    const slug = String(req.params.slug ?? '');
+    const { db } = getDatabase(getDbPath());
+    const plugin = (await syncPluginsWithDatabase(db, getBaseDir())).find((p) => p.manifest.slug === slug);
+    if (!plugin) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'PLUGIN_NOT_FOUND', message: 'Plugin not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    await clearPluginHealth(db, slug);
+    resetPluginDiagnostics(slug);
+    resetPluginFailureCount(slug);
+    await recordAudit(db, { actorId: req.userSession?.user.id ?? null, action: 'plugin.diagnostics_reset', targetType: 'plugin', targetId: slug });
+    res.status(200).json({
+      success: true,
+      data: { slug, failureCount: 0, lastFailureAt: null, crashes: [], ...getPluginDiagnostics(slug) },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * POST /api/v1/plugins/:slug/diagnostics/dead-jobs/:id/retry
+   * Queues a dead-letter job again (due now, fresh attempts) and clears its record.
+   * DELETE on the same address discards the record without re-queueing.
+   */
+  router.post('/:slug/diagnostics/dead-jobs/:id/retry', requirePermission('plugins:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    const slug = String(req.params.slug ?? '');
+    const id = String(req.params.id ?? '');
+    try {
+      const { db } = getDatabase(getDbPath());
+      const plugin = (await syncPluginsWithDatabase(db, getBaseDir())).find((p) => p.manifest.slug === slug);
+      const queued = plugin ? await retryDeadJob(slug, id) : null;
+      if (!queued) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'DEAD_JOB_NOT_FOUND', message: 'Dead-letter job not found.', httpStatus: 404 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+      await recordAudit(db, { actorId: req.userSession?.user.id ?? null, action: 'plugin.dead_job_retried', targetType: 'plugin', targetId: slug, details: { deadJobId: id, jobId: queued.id, name: queued.name } });
+      res.status(200).json({ success: true, data: queued, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/:slug/diagnostics/dead-jobs/:id', requirePermission('plugins:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    const slug = String(req.params.slug ?? '');
+    const id = String(req.params.id ?? '');
+    try {
+      const { db } = getDatabase(getDbPath());
+      const plugin = (await syncPluginsWithDatabase(db, getBaseDir())).find((p) => p.manifest.slug === slug);
+      if (!plugin || !(await discardDeadJob(slug, id))) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'DEAD_JOB_NOT_FOUND', message: 'Dead-letter job not found.', httpStatus: 404 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+      await recordAudit(db, { actorId: req.userSession?.user.id ?? null, action: 'plugin.dead_job_discarded', targetType: 'plugin', targetId: slug, details: { deadJobId: id } });
+      res.status(200).json({ success: true, data: { discarded: true }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.get('/:slug/settings', requirePermission('plugins:manage'), async (req: Request, res: Response) => {
@@ -416,29 +900,11 @@ export function pluginsRouter(): Router {
       return;
     }
 
-    const values: Record<string, string | number | boolean> = {};
-    /** Password settings that have a value. The value itself never leaves the server. */
-    const passwordsSet: string[] = [];
-    for (const field of fields) {
-      const password = field.type === 'password';
-      if (password) {
-        values[field.key] = '';
-        if (await readPluginSecret(db, slug, field.key)) passwordsSet.push(field.key);
-        continue;
-      }
-      const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, `plugin_${slug}_${field.key}`)));
-      if (row) {
-        if (field.type === 'number') values[field.key] = Number(row.value);
-        else if (field.type === 'boolean') values[field.key] = row.value === 'true';
-        else values[field.key] = row.value;
-      } else {
-        values[field.key] = field.default ?? (field.type === 'boolean' ? false : field.type === 'number' ? 0 : '');
-      }
-    }
-
+    const data = await pluginSettingsState(db, slug, fields);
+    if (answerNotModified(req, res, data)) return;
     res.status(200).json({
       success: true,
-      data: { fields, values, passwordsSet },
+      data,
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
@@ -447,7 +913,7 @@ export function pluginsRouter(): Router {
    * PUT /api/v1/plugins/:slug/settings
    * Validates and stores declarative plugin settings into plugin options (`plugin_<slug>_<key>`).
    */
-  router.put('/:slug/settings', requirePermission('plugins:manage'), async (req: Request, res: Response) => {
+  const savePluginSettings = async (req: Request, res: Response): Promise<void> => {
     const slug = String(req.params.slug ?? '');
     const { db } = getDatabase(getDbPath());
     const plugin = (await syncPluginsWithDatabase(db, getBaseDir())).find((p) => p.manifest.slug === slug);
@@ -474,7 +940,24 @@ export function pluginsRouter(): Router {
       return;
     }
 
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>;
+    if (Object.keys(body).length === 0) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Send at least one declared setting.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const ifMatch = req.header('if-match');
+    if (ifMatch && !etagMatches(ifMatch, etagOf(await pluginSettingsState(db, slug, fields)))) {
+      res.status(412).json({
+        success: false,
+        error: { code: 'PRECONDITION_FAILED', message: 'These settings changed since they were read. Read them again, then save.', httpStatus: 412 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     const fieldByKey = new Map(fields.map((f) => [f.key, f]));
 
     for (const key of Object.keys(body)) {
@@ -508,12 +991,28 @@ export function pluginsRouter(): Router {
           });
           return;
         }
+        if (field.maxLength !== undefined && val.length > field.maxLength) {
+          res.status(400).json({
+            success: false,
+            error: { code: 'VALIDATION_ERROR', message: `'${key}' must be at most ${field.maxLength} characters.`, httpStatus: 400 },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+          });
+          return;
+        }
         validated.push({ key, raw: val, typed: val });
       } else if (field.type === 'number') {
         if (typeof val !== 'number' || !Number.isFinite(val)) {
           res.status(400).json({
             success: false,
             error: { code: 'VALIDATION_ERROR', message: `'${key}' must be a finite number.`, httpStatus: 400 },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+          });
+          return;
+        }
+        if ((field.min !== undefined && val < field.min) || (field.max !== undefined && val > field.max)) {
+          res.status(400).json({
+            success: false,
+            error: { code: 'VALIDATION_ERROR', message: `'${key}' must be between ${field.min ?? '-∞'} and ${field.max ?? '∞'}.`, httpStatus: 400 },
             meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
@@ -565,12 +1064,16 @@ export function pluginsRouter(): Router {
     // Settings change what a plugin shows on public pages (slots, shortcodes), so cached pages are stale.
     if (validated.length > 0) publicRouteCache.invalidateAll();
 
+    res.set('ETag', etagOf(await pluginSettingsState(db, slug, fields)));
     res.status(200).json({
       success: true,
       data: { saved: validated.map((v) => v.key) },
       meta: { timestamp: nowIso, version: API_VERSION },
     });
-  });
+  };
+
+  router.put('/:slug/settings', requirePermission('plugins:manage'), savePluginSettings);
+  router.patch('/:slug/settings', requirePermission('plugins:manage'), savePluginSettings);
 
   /**
    * POST /api/v1/plugins/upload
@@ -597,9 +1100,9 @@ export function pluginsRouter(): Router {
         const { db } = getDatabase(getDbPath());
         const installed = await installPluginFromZip(db, req.file.buffer, getBaseDir());
         // A replaced plugin must not keep running its old code with the old consent.
-        await deactivatePluginRuntime(installed.manifest.slug, (prefix) => {
-          mountedPluginRouters.delete(prefix);
-        });
+        await deactivatePluginRuntime(installed.manifest.slug, unmountPluginApiPrefix);
+        // Replacing a running plugin switches it off: cached pages still hold its output.
+        publicRouteCache.invalidateAll();
         await recordAudit(db, { actorId: req.userSession?.user.id ?? null, action: 'plugin.installed', targetType: 'plugin', targetId: installed.manifest.slug, details: { version: installed.manifest.version } });
         res.status(201).json({
           success: true,
@@ -631,13 +1134,13 @@ export function pluginsRouter(): Router {
     '/:slug/rollback',
     requirePermission('plugins:manage'),
     async (req: Request, res: Response, next: NextFunction) => {
+      if (rejectNonEmptyBody(req, res)) return;
       try {
         const slug = String(req.params.slug);
         const { db } = getDatabase(getDbPath());
         const restored = await rollbackCustomPlugin(db, slug, getBaseDir());
-        await deactivatePluginRuntime(slug, (prefix) => {
-          mountedPluginRouters.delete(prefix);
-        });
+        await deactivatePluginRuntime(slug, unmountPluginApiPrefix);
+        publicRouteCache.invalidateAll();
         res.status(200).json({
           success: true,
           data: {
@@ -653,125 +1156,12 @@ export function pluginsRouter(): Router {
     }
   );
 
-  /**
-   * POST /api/v1/plugins/:slug/toggle
-   */
-  router.post(
-    '/:slug/toggle',
-    requirePermission('plugins:manage'),
-    async (req: Request, res: Response, next: NextFunction) => {
-      try {
-        const slug = String(req.params.slug);
-        const { db } = getDatabase(getDbPath());
-        const discovered = await syncPluginsWithDatabase(db, getBaseDir());
-        const target = discovered.find((p) => p.manifest.slug === slug);
-
-        if (!target) {
-          res.status(404).json({
-            success: false,
-            error: {
-              code: 'PLUGIN_NOT_FOUND',
-              message: `Plugin '${slug}' not found.`,
-              httpStatus: 404,
-            },
-            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
-          });
-          return;
-        }
-
-        const nextState = !target.isActive;
-        let warning: string | undefined;
-        // plugin.json "requires": switch on only after its required plugins; a required plugin stays on.
-        const blocked = nextState ? missingRequirements(target, discovered) : dependentsBlocking(slug, discovered);
-        if (blocked) throw new PluginError(nextState ? 'PLUGIN_REQUIREMENTS_MISSING' : 'PLUGIN_REQUIRED_BY_OTHERS', blocked, 409);
-        const declaredPermissions = target.manifest.permissions ?? [];
-
-        if (nextState && !target.isBuiltin) {
-          // A plugin the marketplace withdrew (signed revocation list) stays off.
-          const revoked = await findRevocation(db, slug, target.manifest.version);
-          if (revoked) throw new PluginError('PLUGIN_REVOKED', `'${slug}' was withdrawn by the marketplace and cannot be switched on. ${stripAllTags(revoked.reason)}`, 409);
-          const granted = req.body?.grantedPermissions as unknown;
-          if (!Array.isArray(granted) || !permissionSetsMatch(granted.map(String), declaredPermissions)) {
-            res.status(400).json({
-              success: false,
-              error: {
-                code: 'PERMISSION_CONSENT_REQUIRED',
-                message: 'Activation requires grantedPermissions matching the plugin manifest permissions.',
-                httpStatus: 400,
-              },
-              meta: { timestamp: new Date().toISOString(), version: API_VERSION },
-            });
-            return;
-          }
-          await rememberApprovedPermissions(db, slug, granted.map(String));
-          // Its capabilities (plugin.json "capabilities") become permissions in the roles editor.
-          await syncPluginCapabilities(db, slug, target.manifest.capabilities ?? []);
-          await syncPluginRoles(db, slug, target.manifest.roles ?? []);
-          if (granted.map(String).includes('content:types')) await syncPluginContent(db, slug, target.manifest.content);
-          // The plugin's own tables (plugin.json "models"), created or upgraded at consent time.
-          // Changes that can delete records need confirmDataChanges (a backup is taken first).
-          if (target.manifest.models?.length && granted.map(String).includes('models:own')) {
-            await syncPluginModels(getDatabase(getDbPath()), slug, pluginModelInputs(slug, target.manifest.models), {
-              confirm: req.body?.confirmDataChanges === true,
-            });
-          }
-          await activatePluginRuntime(
-            db,
-            target,
-            (prefix, subRouter) => {
-              mountedPluginRouters.set(prefix, subRouter);
-            },
-            granted.map(String)
-          );
-          // Payment hooks that waited while the plugin was off are delivered now.
-          if (granted.map(String).includes('payments:checkout')) void retryPaymentHooksFor(getDatabase(getDbPath()), slug).catch(() => undefined);
-          // Lifecycle: the plugin's activate({ version, previousVersion }) export, e.g. to upgrade its data.
-          const versionKey = `plugin_version:${slug}`;
-          const { siteSettings } = schemaFor(db);
-          const previousVersion = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, versionKey))))?.value ?? null;
-          const failed = await pluginEngine.runLifecycle(lifecycleFilterName(slug, 'activate'), { version: target.manifest.version, previousVersion });
-          if (failed) {
-            // The old version stays recorded, so activate() runs again next time.
-            warning = `The plugin is active, but its activate() step failed: ${failed.slice(0, 300)} Turn it off and on to try again.`;
-          } else {
-            const nowIso = new Date().toISOString();
-            await execRun(
-              db.insert(siteSettings)
-                .values({ key: versionKey, value: target.manifest.version, isPublic: false, updatedAt: nowIso })
-                .onConflictDoUpdate({ target: siteSettings.key, set: { value: target.manifest.version, updatedAt: nowIso } })
-            );
-          }
-        } else if (!nextState) {
-          await pluginEngine.filters.apply(lifecycleFilterName(slug, 'deactivate'), null, {}).catch(() => null);
-          await deactivatePluginRuntime(slug, (prefix) => {
-            mountedPluginRouters.delete(prefix);
-          });
-          if (target.manifest.apiPrefix) {
-            mountedPluginRouters.delete(target.manifest.apiPrefix);
-          }
-        }
-
-        await execRun(db.update(plugins).set({ isActive: nextState }).where(eq(plugins.slug, slug)));
-        await announcePackageChange();
-        // Plugins can change public pages (filters, site slots): drop cached HTML.
-        publicRouteCache.invalidateAll();
-
-        await recordAudit(db, { actorId: req.userSession?.user.id ?? null, action: nextState ? 'plugin.activated' : 'plugin.deactivated', targetType: 'plugin', targetId: slug, details: { version: target.manifest.version } });
-        void pluginEngine.hooks.emit(nextState ? 'activated_plugin' : 'deactivated_plugin', {
-          slug,
-          isBuiltin: target.isBuiltin,
-        });
-
-        res.status(200).json({
-          success: true,
-          data: { slug, isActive: nextState, ...(warning ? { warning } : {}) },
-          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
-        });
-      } catch (err) {
-        handlePluginError(err, res, next);
-      }
-    }
-  );
+  // Flip a plugin on/off; req.body may carry grantedPermissions (consent) and confirmDataChanges.
+  router.post('/:slug/toggle', requirePermission('plugins:manage'), setPluginState(null));
+  // Switch a plugin on (desired state, safe to retry); req.body carries grantedPermissions consent.
+  router.post('/:slug/activate', requirePermission('plugins:manage'), setPluginState(true));
+  // Switch a plugin off (desired state, safe to retry); req.body takes no required fields.
+  router.post('/:slug/deactivate', requirePermission('plugins:manage'), setPluginState(false));
 
   /**
    * DELETE /api/v1/plugins/:slug
@@ -781,18 +1171,39 @@ export function pluginsRouter(): Router {
     requirePermission('plugins:manage'),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const { db } = getDatabase(getDbPath());
         const slug = String(req.params.slug);
+        // Validate everything before anything is switched off or deleted: a
+        // refused delete (bad input, unknown or built-in plugin, a plugin
+        // other plugins require) must leave the plugin and its kept data
+        // exactly as they were. `?deleteData` is only ever true or false.
+        const details: InputDetail[] = unexpectedInput(req, ['deleteData']);
+        if (req.query.deleteData !== undefined && req.query.deleteData !== 'true' && req.query.deleteData !== 'false') {
+          details.push({ path: 'deleteData', message: "'deleteData' must be true or false." });
+        }
+        if (details.length > 0) {
+          sendInputError(res, details);
+          return;
+        }
+        if (!/^[a-z0-9-]+$/.test(slug)) throw new PluginError('INVALID_PLUGIN_SLUG', `Invalid plugin slug '${slug}'.`, 400);
+        const { db } = getDatabase(getDbPath());
         const all = await syncPluginsWithDatabase(db, getBaseDir());
+        const target = all.find((p) => p.manifest.slug === slug);
+        if (!target) {
+          res.status(404).json({
+            success: false,
+            error: { code: 'PLUGIN_NOT_FOUND', message: `Plugin '${slug}' not found.`, httpStatus: 404 },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+          });
+          return;
+        }
+
         const blocked = dependentsBlocking(slug, all);
         if (blocked) throw new PluginError('PLUGIN_REQUIRED_BY_OTHERS', blocked, 409);
         // The manifest can fix the choice: "keep" never removes data, "drop" always does; "ask" follows ?deleteData.
-        const policy = all.find((p) => p.manifest.slug === slug)?.manifest.uninstall ?? 'ask';
+        const policy = target.manifest.uninstall ?? 'ask';
         const wantsData = policy === 'drop' || (policy === 'ask' && req.query.deleteData === 'true');
         await pluginEngine.filters.apply(lifecycleFilterName(slug, 'deactivate'), null, {}).catch(() => null);
-        await deactivatePluginRuntime(slug, (prefix) => {
-          mountedPluginRouters.delete(prefix);
-        });
+        await deactivatePluginRuntime(slug, unmountPluginApiPrefix);
         await execRun(db.delete(schemaFor(db).siteSettings).where(eq(schemaFor(db).siteSettings.key, `plugin_version:${slug}`)));
         // ?deleteData=true also drops the plugin's own tables (a backup is taken first); by default
         // they are kept, so reinstalling the plugin finds its records again.
@@ -801,15 +1212,24 @@ export function pluginsRouter(): Router {
         // What the plugin stored itself: removed with ?deleteData=true, otherwise kept and named in the answer.
         const dataDeleted = wantsData;
         const storedData = dataDeleted ? await deletePluginData(db, slug) : await describePluginData(db, slug);
+        // The migration ledger goes with the data; kept data keeps its ledger,
+        // so reinstalling does not re-run steps against data that stayed.
+        if (dataDeleted) await deletePluginMigrations(db, slug);
+        if (dataDeleted) await clearPluginHealth(db, slug);
         await dropApprovalRecords(db, slug);
         await deleteCustomPlugin(db, slug, getBaseDir());
         // Users of its roles become subscribers; then its roles and capabilities go.
         await removePluginRoles(db, slug);
         await removePluginCapabilities(db, slug);
+        publicRouteCache.invalidateAll();
         res.status(200).json({
           success: true,
           data: {
             deletedSlug: slug,
+            // What actually happened to the data, which the manifest policy
+            // may have decided over the caller's ?deleteData choice.
+            uninstallPolicy: policy,
+            dataDeleted,
             deletedModels,
             deletedContent,
             ...(dataDeleted

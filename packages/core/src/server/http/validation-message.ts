@@ -13,23 +13,62 @@ const LABELS: Record<string, string> = {
   timezone: 'Time zone',
 };
 
-function label(path: ReadonlyArray<PropertyKey>): string {
-  const key = String(path[path.length - 1] ?? '');
-  return LABELS[key] ?? (key ? key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()) : 'The form');
+/** Caller-controlled text (a field name, an unknown key) shown back safely and briefly. */
+function shown(text: string, max = 180): string {
+  return text.replace(/[^\x20-\x7e]/g, '?').slice(0, max);
 }
 
+function label(path: ReadonlyArray<PropertyKey>): string {
+  const key = String(path[path.length - 1] ?? '');
+  if (!key || /^\d+$/.test(key)) return 'The form';
+  const named = LABELS[key] ?? key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+  return shown(named, 60);
+}
+
+const TYPE_WORDS: Record<string, string> = {
+  string: 'text',
+  number: 'a number',
+  boolean: 'yes or no',
+  array: 'a list',
+  object: 'a set of fields',
+  date: 'a date',
+};
+
 export function plainIssueMessage(issue: ZodIssue): string {
-  const who = label(issue.path);
-  const i = issue as ZodIssue & { origin?: string; minimum?: number | bigint; maximum?: number | bigint; format?: string };
-  if (issue.code === 'too_small' && i.origin === 'string') {
-    return Number(i.minimum) <= 1 ? `${who} is required.` : `${who} must be at least ${i.minimum} characters.`;
+  if (!issue || typeof issue !== 'object') return 'The form: check the values and try again.';
+  const who = label(Array.isArray(issue.path) ? issue.path : []);
+  const i = issue as ZodIssue & {
+    origin?: string;
+    minimum?: number | bigint;
+    maximum?: number | bigint;
+    format?: string;
+    expected?: string;
+  };
+  if (issue.code === 'too_small') {
+    if (i.origin === 'string') {
+      return Number(i.minimum) <= 1 ? `${who} is required.` : `${who} must be at least ${i.minimum} characters.`;
+    }
+    if (i.origin === 'array' || i.origin === 'set') return `${who} must have at least ${i.minimum} items.`;
+    if (i.origin === 'number' || i.origin === 'bigint') return `${who} must be at least ${i.minimum}.`;
   }
-  if (issue.code === 'too_big' && i.origin === 'string') return `${who} must be at most ${i.maximum} characters.`;
+  if (issue.code === 'too_big') {
+    if (i.origin === 'string') return `${who} must be at most ${i.maximum} characters.`;
+    if (i.origin === 'array' || i.origin === 'set') return `${who} must have at most ${i.maximum} items.`;
+    if (i.origin === 'number' || i.origin === 'bigint') return `${who} must be at most ${i.maximum}.`;
+  }
   if (issue.code === 'invalid_format' && i.format === 'email') return `${who}: enter a valid email address, like name@example.com.`;
-  if (issue.code === 'invalid_type') return `${who} is required.`;
-  return /^[A-Z]/.test(issue.message) && !/^Invalid/.test(issue.message) ? issue.message : `${who}: ${issue.message}`;
+  if (issue.code === 'invalid_type') {
+    // Present but the wrong kind of value is not "required": say what was expected.
+    if (/received undefined/.test(issue.message)) return `${who} is required.`;
+    const word = i.expected ? TYPE_WORDS[i.expected] : undefined;
+    return word ? `${who} must be ${word}.` : `${who} has the wrong kind of value.`;
+  }
+  const message = typeof issue.message === 'string' ? shown(issue.message) : '';
+  if (!message) return `${who}: check the value and try again.`;
+  return /^[A-Z]/.test(message) && !/^Invalid/.test(message) ? message : `${who}: ${message}`;
 }
 
 export function plainValidationMessage(issues: readonly ZodIssue[], fallback: string): string {
-  return issues[0] ? plainIssueMessage(issues[0]) : fallback;
+  const first = Array.isArray(issues) ? issues[0] : undefined;
+  return first ? plainIssueMessage(first) : fallback;
 }

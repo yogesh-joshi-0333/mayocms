@@ -26,6 +26,10 @@ import { sendSchemaError } from './models.js';
 import { listRouteActions } from '../services/plugins/route-actions.js';
 import { routePluginFiles, zipFolder } from '../services/starters/starter-files.js';
 import { API_VERSION } from '../http/api-version.js';
+import { answerNotModified, etagMatches, etagOf } from '../http/etag.js';
+
+import { refuseUnexpectedInput, sendError } from '../http/respond.js';
+import { SchemaError } from '../services/schema/schema-service.js';
 
 const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
 
@@ -43,26 +47,29 @@ export function noCodeRoutesRouter(): Router {
   router.get(
     '/',
     handle(async (req, res) => {
+      if (refuseUnexpectedInput(req, res, { body: null, query: [] })) return;
       const conn = getDatabase();
-      res.json({
-        success: true,
-        data: {
-          items: await listNoCodeRoutes(conn),
-          views: listViews(),
-          models: await modelsFor(conn, actor(req)),
-          roles: (await sqlFor(conn).all('SELECT id FROM roles ORDER BY id')).map((r) => String(r.id)),
-          pluginActions: listRouteActions(),
-        },
-        meta: meta(),
-      });
+      const data = {
+        items: await listNoCodeRoutes(conn),
+        views: listViews(),
+        models: await modelsFor(conn, actor(req)),
+        roles: (await sqlFor(conn).all('SELECT id FROM roles ORDER BY id')).map((r) => String(r.id)),
+        pluginActions: listRouteActions(),
+      };
+      res.setHeader('Cache-Control', 'private, no-cache');
+      if (answerNotModified(req, res, data)) return;
+      res.json({ success: true, data, meta: meta() });
     })
   );
 
   /** GET /api/v1/routes/table: every route (core, developer, no-code, plugin) in serving order, with conflicts. */
   router.get(
     '/table',
-    handle(async (_req, res) => {
+    handle(async (req, res) => {
+      if (refuseUnexpectedInput(req, res, { body: null, query: [] })) return;
       const table = await listAllRoutes({ conn: getDatabase() });
+      res.setHeader('Cache-Control', 'private, no-cache');
+      if (answerNotModified(req, res, table)) return;
       res.json({ success: true, data: table, meta: meta() });
     })
   );
@@ -71,9 +78,21 @@ export function noCodeRoutesRouter(): Router {
   router.get(
     '/default-template',
     handle(async (req, res) => {
-      const action = String(req.query.action) as RouteAction;
-      const model = typeof req.query.model === 'string' ? await getModel(getDatabase(), req.query.model) : null;
-      res.json({ success: true, data: { template: ROUTE_ACTIONS.includes(action) ? defaultTemplate(action, model) : '' }, meta: meta() });
+      if (refuseUnexpectedInput(req, res, { body: null, query: ['action', 'model'] })) return;
+      const action = req.query.action;
+      if (typeof action !== 'string' || !(ROUTE_ACTIONS as readonly string[]).includes(action)) {
+        sendError(res, 400, 'VALIDATION_ERROR', 'Invalid template query.', [
+          { path: 'action', message: `Query parameter 'action' must be one of: ${ROUTE_ACTIONS.join(', ')}.` },
+        ]);
+        return;
+      }
+      let model = null;
+      if (typeof req.query.model === 'string') {
+        model = await getModel(getDatabase(), req.query.model);
+        if (!model) throw new SchemaError('MODEL_NOT_FOUND', `Model '${req.query.model}' not found.`, 404);
+      }
+      res.setHeader('Cache-Control', 'private, no-cache');
+      res.json({ success: true, data: { template: defaultTemplate(action as RouteAction, model) }, meta: meta() });
     })
   );
 
@@ -81,6 +100,8 @@ export function noCodeRoutesRouter(): Router {
   router.get(
     '/:id/plugin.zip',
     handle(async (req, res) => {
+      res.setHeader('Cache-Control', 'private, no-store');
+      if (refuseUnexpectedInput(req, res, { body: null, query: [] })) return;
       const route = (await listNoCodeRoutes(getDatabase())).find((r) => r.id === String(req.params.id));
       if (!route) {
         res.status(404).json({ success: false, error: { code: 'ROUTE_NOT_FOUND', message: 'Route not found.', httpStatus: 404 }, meta: meta() });
@@ -93,9 +114,44 @@ export function noCodeRoutesRouter(): Router {
     })
   );
 
+  /** GET /api/v1/routes/:id: one saved route, with an ETag for If-Match writes. */
+  router.get(
+    '/:id',
+    handle(async (req, res) => {
+      const route = (await listNoCodeRoutes(getDatabase())).find((r) => r.id === String(req.params.id));
+      if (!route) {
+        res.status(404).json({ success: false, error: { code: 'ROUTE_NOT_FOUND', message: 'Route not found.', httpStatus: 404 }, meta: meta() });
+        return;
+      }
+      if (answerNotModified(req, res, route)) return;
+      res.json({ success: true, data: route, meta: meta() });
+    })
+  );
+
+  /** With an If-Match header, the route must still be the version the caller read; answers 404/412 and returns false otherwise. */
+  async function ifMatchRoute(req: Request, res: Response): Promise<boolean> {
+    const header = req.header('if-match');
+    if (!header) return true;
+    const route = (await listNoCodeRoutes(getDatabase())).find((r) => r.id === String(req.params.id));
+    if (!route) {
+      res.status(404).json({ success: false, error: { code: 'ROUTE_NOT_FOUND', message: 'Route not found.', httpStatus: 404 }, meta: meta() });
+      return false;
+    }
+    if (!etagMatches(header, etagOf(route))) {
+      res.status(412).json({
+        success: false,
+        error: { code: 'PRECONDITION_FAILED', message: 'This route changed since you read it. Read it again and retry.', httpStatus: 412 },
+        meta: meta(),
+      });
+      return false;
+    }
+    return true;
+  }
+
   router.post(
     '/',
     handle(async (req, res) => {
+      if (refuseUnexpectedInput(req, res, { body: req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? Object.keys(req.body) : [], query: [] })) return;
       const route = await createNoCodeRoute(getDatabase(), req.body, actor(req));
       await invalidateNoCodeRoutes();
       res.status(201).json({ success: true, data: route, meta: meta() });
@@ -105,6 +161,8 @@ export function noCodeRoutesRouter(): Router {
   router.put(
     '/:id',
     handle(async (req, res) => {
+      if (!(await ifMatchRoute(req, res))) return;
+      if (refuseUnexpectedInput(req, res, { body: req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? Object.keys(req.body) : [], query: [] })) return;
       const route = await updateNoCodeRoute(getDatabase(), String(req.params.id), req.body, actor(req));
       await invalidateNoCodeRoutes();
       res.json({ success: true, data: route, meta: meta() });
@@ -114,6 +172,8 @@ export function noCodeRoutesRouter(): Router {
   router.delete(
     '/:id',
     handle(async (req, res) => {
+      if (!(await ifMatchRoute(req, res))) return;
+      if (refuseUnexpectedInput(req, res, { body: null, query: [] })) return;
       if (!(await deleteNoCodeRoute(getDatabase(), String(req.params.id)))) {
         res.status(404).json({ success: false, error: { code: 'ROUTE_NOT_FOUND', message: 'Route not found.', httpStatus: 404 }, meta: meta() });
         return;

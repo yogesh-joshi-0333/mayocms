@@ -3,37 +3,62 @@
  * @description WordPress-equivalent Comments & Moderation API (/api/v1/comments).
  */
 
-import { fireHook } from '../services/plugins/core-hooks.js';
-import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { randomUUID } from 'node:crypto';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { getEnvConfig } from '../config/env.js';
-import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
-import { and, count, desc, eq } from 'drizzle-orm';
+import { and, asc, count, desc, eq, lt, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun } from '../db/async-adapter.js';
 import { comments, posts, siteSettings, users } from '../db/schema.js';
 import { optionalAuth, requirePermission } from '../middleware/auth.js';
-import { publicRouteCache } from '../services/cache/route-cache.js';
-import { postPublicPath } from '../services/content/redirect-service.js';
 import { getSiteDir } from '../config/paths.js';
 import { lockedPostIds } from '../services/content/post-access.js';
+import { notify } from '../services/notifications/notification-service.js';
+import { getApprovedCommentsPage } from '../services/content/public-content-service.js';
 import { sendMail } from '../services/email/mailer.js';
+import { createComment, deleteComment, updateComment } from '../services/content/comment-service.js';
 import { API_VERSION } from '../http/api-version.js';
+import { applyFields, paginationMeta, parseListQuery, sendListQueryError } from '../http/list-query.js';
+import { setPaginationLinks } from '../http/respond.js';
+import { answerNotModified, ifMatchOk } from '../http/etag.js';
+import { cursorLinkHeader, decodeCursor, encodeCursor } from '../http/cursor.js';
+import { cleanAuthorUrl, commentAuthorUrls, deleteCommentAuthorUrl, saveCommentAuthorUrl } from '../services/content/comment-author-url.js';
+import { recordAudit } from '../services/audit/audit-log-service.js';
+import { getCommentsOpen } from '../services/content/content-lifecycle.js';
 
+import { fireHook } from '../services/plugins/core-hooks.js';
+import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { postPublicPath } from '../services/content/redirect-service.js';
+import { publicRouteCache } from '../services/cache/route-cache.js';
 const CreateCommentSchema = z.object({
   postId: z.string().min(1),
   authorName: z.string().trim().min(1).max(80),
   authorEmail: z.string().trim().email().max(120),
+  authorUrl: z.string().trim().max(300).optional(),
   content: z.string().trim().min(2).max(2000),
   parentId: z.string().optional(),
   _hp: z.string().optional(),
 });
 
+// A moderator may change the status, the words, or both in one call; at
+// least one field must be present (checked in the route, after stripping).
 const ModerateCommentSchema = z.object({
-  status: z.enum(['approved', 'pending', 'spam', 'trash']),
+  status: z.enum(['approved', 'pending', 'spam', 'trash']).optional(),
+  authorName: z.string().trim().min(1).max(80).optional(),
+  authorEmail: z.string().trim().email().max(120).optional(),
+  content: z.string().trim().min(2).max(2000).optional(),
+});
+
+const ReplyCommentSchema = z.object({
+  content: z.string().trim().min(2).max(2000),
+});
+
+const BulkCommentSchema = z.object({
+  action: z.enum(['approved', 'pending', 'spam', 'trash', 'delete']),
+  ids: z.array(z.string().min(1).max(64)).min(1).max(200),
 });
 
 type CommentStatus = 'pending' | 'approved' | 'spam';
@@ -57,6 +82,11 @@ async function getBoolSetting(key: string, fallback: boolean): Promise<boolean> 
 /** The public addresses a comment shows on: the post's own path, plus the language-suffix-free form a translation is served under. */
 function commentCachePaths(post: { slug: string; postTypeSlug: string; locale: string }): string[] {
   const paths = [postPublicPath(post.postTypeSlug, post.slug)];
+  // The comments feeds list this comment too: the site feed and the post's own, in every format.
+  for (const ext of ['xml', 'atom', 'json']) {
+    paths.push(`xml:feed:/comments/feed.${ext}`);
+    paths.push(`xml:feed:${postPublicPath(post.postTypeSlug, post.slug)}/comments/feed.${ext}`);
+  }
   const suffix = `-${post.locale}`;
   if (post.locale && post.slug.toLowerCase().endsWith(suffix.toLowerCase()) && post.slug.length > suffix.length) {
     paths.push(postPublicPath(post.postTypeSlug, post.slug.slice(0, -suffix.length)));
@@ -78,6 +108,27 @@ async function invalidateCommentPost(postId: string): Promise<void> {
   else publicRouteCache.invalidateAll();
 }
 
+/** One comment in the moderation-list shape; the single read and its ETag use exactly this. */
+async function commentShape(id: string) {
+  const { db } = getDatabase(getDbPath());
+  return execGet(db
+    .select({
+      id: comments.id,
+      postId: comments.postId,
+      postTitle: posts.title,
+      postSlug: posts.slug,
+      postTypeSlug: posts.postTypeSlug,
+      authorName: comments.authorName,
+      authorEmail: comments.authorEmail,
+      content: comments.content,
+      status: comments.status,
+      createdAt: comments.createdAt,
+    })
+    .from(comments)
+    .innerJoin(posts, eq(comments.postId, posts.id))
+    .where(eq(comments.id, id)));
+}
+
 export function commentsRouter(): Router {
   const router = Router();
 
@@ -92,11 +143,42 @@ export function commentsRouter(): Router {
       });
       return;
     }
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const postId = typeof req.query.postId === 'string' ? req.query.postId.trim() : '';
+    if (search.length > 200 || postId.length > 64) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Search is too long.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     // Paged like /api/v1/users: a busy site has thousands of comments, and a spam wave must not slow the admin.
+    // Cursor mode (task 140): ?cursor= from a previous answer's nextCursor walks the same
+    // newest-first order by keyset, so comments arriving mid-walk cannot repeat or hide rows.
     const page = Math.max(1, Math.trunc(Number(req.query.page)) || 1);
-    const perPage = Math.min(200, Math.max(1, Math.trunc(Number(req.query.perPage)) || 50));
+    const perPage = Math.min(200, Math.max(1, Math.trunc(Number(req.query.limit ?? req.query.perPage)) || 50));
     const { db } = getDatabase(getDbPath());
-    const filter = status !== 'all' ? eq(comments.status, status as 'approved' | 'pending' | 'spam' | 'trash') : undefined;
+    const postIdFilter = typeof req.query.postId === 'string' && req.query.postId ? eq(comments.postId, req.query.postId) : undefined;
+    const statusFilter = status !== 'all' ? eq(comments.status, status as 'approved' | 'pending' | 'spam' | 'trash') : undefined;
+    let cursorFilter;
+    if (req.query.cursor !== undefined) {
+      const cursor = decodeCursor(req.query.cursor, 2);
+      if (!cursor) {
+        res.status(422).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'That cursor is not valid. Start again from the first page.', httpStatus: 422 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+        return;
+      }
+      cursorFilter = or(lt(comments.createdAt, String(cursor[0])), and(eq(comments.createdAt, String(cursor[0])), lt(comments.id, String(cursor[1]))));
+    }
+    const likeEsc = (v: string) => v.toLowerCase().replace(/[\\%_]/g, (c) => '\\' + c);
+    const searchFilter = search ? or(
+      sql`lower(${comments.content}) like ${'%' + likeEsc(search) + '%'} escape '\\'`,
+      sql`lower(${comments.authorName}) like ${'%' + likeEsc(search) + '%'} escape '\\'`,
+      sql`lower(${comments.authorEmail}) like ${'%' + likeEsc(search) + '%'} escape '\\'`,
+    ) : undefined;
+    const parentFilter = typeof req.query.parentId === 'string' && req.query.parentId ? eq(comments.parentId, req.query.parentId) : undefined;
+    const parts = [postIdFilter, statusFilter, cursorFilter, searchFilter, parentFilter].filter(Boolean);
+    const filter = parts.length ? and(...parts) : undefined;
 
     const rows = await execAll(db
       .select({
@@ -105,6 +187,7 @@ export function commentsRouter(): Router {
         postTitle: posts.title,
         postSlug: posts.slug,
         postTypeSlug: posts.postTypeSlug,
+        parentId: comments.parentId,
         authorName: comments.authorName,
         authorEmail: comments.authorEmail,
         content: comments.content,
@@ -115,32 +198,157 @@ export function commentsRouter(): Router {
       .innerJoin(posts, eq(comments.postId, posts.id))
       .where(filter)
       .orderBy(desc(comments.createdAt), desc(comments.id))
-      .limit(perPage)
-      .offset((page - 1) * perPage));
-    const totalRow = await execGet(db.select({ total: count() }).from(comments).innerJoin(posts, eq(comments.postId, posts.id)).where(filter));
+      .limit(perPage + 1)
+      .offset(req.query.cursor !== undefined ? 0 : (page - 1) * perPage));
+    const totalParts = [postIdFilter, statusFilter, searchFilter, parentFilter].filter(Boolean);
+    const totalRow = await execGet(db.select({ total: count() }).from(comments).innerJoin(posts, eq(comments.postId, posts.id)).where(totalParts.length ? and(...totalParts) : undefined));
+    const items = rows.slice(0, perPage);
+    const last = items[items.length - 1];
+    const nextCursor = rows.length > perPage && last ? encodeCursor([last.createdAt, last.id]) : null;
+    if (nextCursor) res.set('Link', cursorLinkHeader('/api/v1/comments', req.query as Record<string, unknown>, nextCursor));
 
+    const total = Number(totalRow?.total ?? 0);
+    setPaginationLinks(req, res, paginationMeta(total, { page, limit: perPage }));
+    const authorUrls = await commentAuthorUrls(db, rows.map((r) => r.id));
+    const itemsWithUrl = items.map((r) => ({ ...r, authorUrl: authorUrls.get(r.id) ?? null }));
     res.status(200).json({
       success: true,
-      data: { items: rows, total: Number(totalRow?.total ?? 0), page, perPage },
+      data: { items: itemsWithUrl, total: Number(totalRow?.total ?? 0), page, perPage, nextCursor },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
-  router.post('/', optionalAuth(), createRateLimiter({ name: 'comments', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response) => {
-    if (!(await getBoolSetting('comments_enabled', true))) {
-      res.status(403).json({
+
+  // Bulk moderation for a spam wave: same rules, hooks and cache drops as the
+  // single-comment routes, with a per-item result instead of failing the batch.
+  router.post('/bulk', requirePermission('comments:moderate'), async (req: Request, res: Response) => {
+    const parsed = BulkCommentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
         success: false,
-        error: { code: 'COMMENTS_DISABLED', message: 'Comments are currently closed.', httpStatus: 403 },
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk request.', httpStatus: 400, details: parsed.error.flatten() },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
+    const { action } = parsed.data;
+    const ids = [...new Set(parsed.data.ids)];
+    const { db } = getDatabase(getDbPath());
+    const results: Array<{ id: string; ok: boolean; error?: string }> = [];
+    const cachePosts = new Set<string>();
+    for (const id of ids) {
+      const before = await execGet(db.select({ status: comments.status, postId: comments.postId }).from(comments).where(eq(comments.id, id)));
+      if (!before) { results.push({ id, ok: false, error: 'Not found.' }); continue; }
+      if (action === 'delete') {
+        await execRun(db.delete(comments).where(eq(comments.id, id)));
+        fireHook('delete_comment', { commentId: id, postId: before.postId });
+        if (before.status === 'approved') cachePosts.add(before.postId);
+      } else if (before.status !== action) {
+        await execRun(db.update(comments).set({ status: action }).where(eq(comments.id, id)));
+        fireHook('transition_comment_status', { commentId: id, postId: before.postId, oldStatus: before.status, newStatus: action });
+        if (before.status === 'approved' || action === 'approved') cachePosts.add(before.postId);
+      }
+      results.push({ id, ok: true });
+    }
+    for (const postId of cachePosts) await invalidateCommentPost(postId);
+    const okCount = results.filter((r) => r.ok).length;
+    await recordAudit(db, { actorId: req.userSession!.user.id, action: `comment.bulk.${action}`, targetType: 'comment', targetId: null, details: { requested: ids.length, ok: okCount, failed: ids.length - okCount, ids: ids.slice(0, 200) } });
+    res.status(200).json({
+      success: true,
+      data: { action, ok: okCount, failed: ids.length - okCount, results },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
 
+  // Tab badges in Admin -> Comments without four list calls.
+  router.get('/counts', requirePermission('comments:moderate'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const rows = await execAll(db.select({ status: comments.status, n: count() }).from(comments)
+      .innerJoin(posts, eq(comments.postId, posts.id)).groupBy(comments.status));
+    const data = { all: 0, pending: 0, approved: 0, spam: 0, trash: 0 };
+    for (const row of rows) {
+      const n = Number(row.n ?? 0);
+      data.all += n;
+      if (row.status in data) data[row.status as keyof typeof data] += n;
+    }
+    res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  // Approved comments of one post for visitors and theme scripts, paged. Same reading rule as
+  // posting: a draft, members-only or password post answers 404 to a visitor who may not read
+  // it, so its existence (and its comments) is not confirmed. Emails and IPs never leave here.
+  router.get('/public', optionalAuth(), createRateLimiter({ name: 'comments-public', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response) => {
+    const postId = typeof req.query.postId === 'string' ? req.query.postId.trim() : '';
+    if (!postId || postId.length > 100) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'A postId is required.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const isPrivileged =
+      req.userSession?.user.roleId === 'super-admin' || !!req.userSession?.user.permissions.includes('comments:moderate');
+    const post = await execGet(
+      db.select({ id: posts.id, status: posts.status, visibility: posts.visibility }).from(posts).where(eq(posts.id, postId))
+    );
+    const readable =
+      post &&
+      (isPrivileged ||
+        (post.status === 'published' &&
+          (await lockedPostIds([post], req.userSession?.user, req.cookies as Record<string, string | undefined>)).size === 0));
+    if (!post || !readable) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const page = Math.max(1, Math.trunc(Number(req.query.page)) || 1);
+    const perPage = Math.min(100, Math.max(1, Math.trunc(Number(req.query.perPage)) || 20));
+    const result = await getApprovedCommentsPage(post.id, page, perPage);
+    // A public post's approved comments are the same for everyone and may be cached briefly;
+    // anything a signed-in viewer unlocked stays private.
+    res.setHeader('Cache-Control', post.visibility === 'public' && post.status === 'published' ? 'public, max-age=60' : 'private, no-store');
+    res.status(200).json({
+      success: true,
+      data: { items: result.items, total: result.total, page: result.page, perPage: result.perPage, totalPages: Math.max(1, Math.ceil(result.total / result.perPage)) },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  router.get('/:id', requirePermission('comments:moderate'), async (req: Request, res: Response) => {
+    const comment = await commentShape(String(req.params.id));
+    if (!comment) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'COMMENT_NOT_FOUND', message: 'Comment not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    if (answerNotModified(req, res, comment)) return;
+    res.status(200).json({ success: true, data: comment, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  router.post('/', optionalAuth(), createRateLimiter({ name: 'comments', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response) => {
     const parsed = CreateCommentSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Invalid comment submission.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+
+    const authorUrl = parsed.data.authorUrl ? cleanAuthorUrl(parsed.data.authorUrl) : null;
+    if (parsed.data.authorUrl && !authorUrl) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Website must be a plain http:// or https:// address.', httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
@@ -155,130 +363,101 @@ export function commentsRouter(): Router {
       });
       return;
     }
-
     const { db } = getDatabase(getDbPath());
-    const isPrivileged =
-      req.userSession?.user.roleId === 'super-admin' || !!req.userSession?.user.permissions.includes('comments:moderate');
-    const post = await execGet(
-      db
-        .select({ id: posts.id, title: posts.title, authorId: posts.authorId, status: posts.status, visibility: posts.visibility, slug: posts.slug, postTypeSlug: posts.postTypeSlug, locale: posts.locale })
-        .from(posts)
-        .where(eq(posts.id, parsed.data.postId))
-    );
-    // Only a post this visitor could read may be commented on: published, and not locked for them.
-    // Editors and above may also comment on posts they are still working on. One answer for every refusal, so the
-    // existence of a draft is not revealed.
-    const readable = post && (isPrivileged || (post.status === 'published' && (await lockedPostIds([post], req.userSession?.user, req.cookies as Record<string, string | undefined>)).size === 0));
-    if (!post || !readable) {
-      res.status(404).json({
+    const result = await createComment(db, {
+      postId: parsed.data.postId,
+      authorName: parsed.data.authorName,
+      authorEmail: parsed.data.authorEmail,
+      content: parsed.data.content,
+      parentId: parsed.data.parentId ?? null,
+      user: req.userSession?.user ?? null,
+      cookies: req.cookies as Record<string, string | undefined>,
+      ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
+    });
+    if (!result.ok) {
+      const [status, code, message] =
+        result.reason === 'disabled'
+          ? [403, 'COMMENTS_DISABLED', 'Comments are currently closed.']
+          : result.reason === 'parent-invalid'
+            ? [400, 'VALIDATION_ERROR', 'You can only reply to an approved comment on this post.']
+            : [404, 'POST_NOT_FOUND', 'Post not found.'];
+      res.status(status).json({
         success: false,
-        error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
+        error: { code, message, httpStatus: status },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
-    // A reply goes under an approved comment of this same post.
-    if (parsed.data.parentId) {
-      const parent = await execGet(
-        db.select({ id: comments.id }).from(comments).where(and(eq(comments.id, parsed.data.parentId), eq(comments.postId, post.id), eq(comments.status, 'approved')))
-      );
-      if (!parent) {
-        res.status(400).json({
-          success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'You can only reply to an approved comment on this post.', httpStatus: 400 },
-          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
-        });
-        return;
-      }
+    if (!(await getCommentsOpen(db, parsed.data.postId))) {
+      // The service already saved it; a closed post must not keep it.
+      await execRun(db.delete(comments).where(eq(comments.id, result.comment.id)));
+      res.status(403).json({
+        success: false,
+        error: { code: 'COMMENTS_CLOSED', message: 'Comments are closed on this post.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
     }
-
-    const requiresModeration = await getBoolSetting('comment_moderation', true);
-
-    const defaultStatus: CommentStatus = requiresModeration && !isPrivileged ? 'pending' : 'approved';
-    // pre_comment_approved: a plugin (spam filter, word list) may decide the status before the comment is saved.
-    // The context has no email and no IP address. Anything but pending/approved/spam keeps Mayo's choice.
-    const filtered = await pluginEngine.filters
-      .apply<unknown>('pre_comment_approved', defaultStatus, {
-        postId: post.id,
-        authorName: parsed.data.authorName,
-        content: parsed.data.content,
-        parentId: parsed.data.parentId ?? null,
-        userId: req.userSession?.user.id ?? null,
-      })
-      .catch(() => defaultStatus);
-    const status: CommentStatus = isNewCommentStatus(filtered) ? filtered : defaultStatus;
-    const id = randomUUID();
-    const nowIso = new Date().toISOString();
-
-    await execRun(db.insert(comments)
-      .values({
-        id,
-        postId: parsed.data.postId,
-        authorName: parsed.data.authorName,
-        authorEmail: parsed.data.authorEmail,
-        userId: req.userSession?.user.id ?? null,
-        content: parsed.data.content,
-        status,
-        parentId: parsed.data.parentId ?? null,
-        ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
-        createdAt: nowIso,
-      }));
-
-    if (status === 'approved') {
-      publicRouteCache.invalidatePaths(commentCachePaths(post));
-    }
-    // The commenter's email is personal data: not sent to plugins.
-    fireHook('comment_post', { commentId: id, postId: parsed.data.postId, status, authorName: parsed.data.authorName, userId: req.userSession?.user.id ?? null, parentId: parsed.data.parentId ?? null, content: parsed.data.content });
-
-    // Tell the post's author, unless they wrote the comment or it was marked as spam. Mail never delays or fails the comment.
-    if (status !== 'spam' && req.userSession?.user.id !== post.authorId) {
-      const author = await execGet(db.select({ email: users.email }).from(users).where(eq(users.id, post.authorId)));
-      if (author?.email) {
-        void sendMail({
-          to: author.email,
-          subject: `New comment on "${post.title}"`,
-          text: [
-            `${parsed.data.authorName} commented on "${post.title}":`,
-            '',
-            parsed.data.content,
-            '',
-            status === 'pending'
-              ? 'It is waiting for your approval in Admin → Comments.'
-              : 'It is already visible on your site.',
-          ].join('\n'),
-        }).catch(() => undefined);
-      }
-    }
-
+    if (authorUrl) await saveCommentAuthorUrl(db, result.comment.id, authorUrl);
+    const comment = result.comment;
     res.status(201).json({
       success: true,
-      // A spam verdict is not shown to the sender: it reads like any comment waiting for approval.
       data: {
-        id,
-        status: status === 'spam' ? 'pending' : status,
-        message:
-          status !== 'approved'
-            ? 'Your comment is awaiting moderation.'
-            : 'Comment published!',
+        id: comment.id,
+        status: comment.status === 'spam' ? 'pending' : comment.status,
+        message: comment.status !== 'approved' ? 'Your comment is awaiting moderation.' : 'Comment published!',
       },
-      meta: { timestamp: nowIso, version: API_VERSION },
+      meta: { timestamp: comment.createdAt, version: API_VERSION },
+    });
+  });
+
+  // Empty one moderation bucket for good (spam or trash only; approved and
+  // pending comments are never bulk-deleted). Hooks fire per comment, like
+  // the single delete; neither bucket is visitor-visible, so no cache drop.
+  router.post('/empty', requirePermission('comments:moderate'), async (req: Request, res: Response) => {
+    const parsed = z.object({ status: z.enum(['spam', 'trash']) }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Only spam or trash can be emptied.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const rows = await execAll(db.select({ id: comments.id, postId: comments.postId }).from(comments).where(eq(comments.status, parsed.data.status)));
+    if (rows.length > 0) {
+      await execRun(db.delete(comments).where(eq(comments.status, parsed.data.status)));
+      for (const row of rows) fireHook('delete_comment', { commentId: row.id, postId: row.postId });
+    }
+    res.status(200).json({
+      success: true,
+      data: { deleted: rows.length, status: parsed.data.status },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
   router.patch('/:id', requirePermission('comments:moderate'), async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const parsed = ModerateCommentSchema.safeParse(req.body);
-    if (!parsed.success) {
+    if (!parsed.success || Object.keys(parsed.data).length === 0) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid status.', httpStatus: 400 },
+        error: { code: 'VALIDATION_ERROR', message: 'Give a status, author name, author email or content to change.', httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
-
     const { db } = getDatabase(getDbPath());
-    const before = await execGet(db.select({ status: comments.status, postId: comments.postId }).from(comments).where(eq(comments.id, id)));
+    const before = await execGet(
+      db
+        .select({
+          status: comments.status, postId: comments.postId,
+          authorName: comments.authorName, authorEmail: comments.authorEmail, content: comments.content,
+        })
+        .from(comments)
+        .where(eq(comments.id, id))
+    );
     if (!before) {
       res.status(404).json({
         success: false,
@@ -287,26 +466,164 @@ export function commentsRouter(): Router {
       });
       return;
     }
-    await execRun(db.update(comments).set({ status: parsed.data.status }).where(eq(comments.id, id)));
-    // Only a change into or out of `approved` changes what visitors see on the post.
-    if (before.status !== parsed.data.status && (before.status === 'approved' || parsed.data.status === 'approved')) {
+    if (req.header('if-match') && !ifMatchOk(req, res, await commentShape(id), 'comment')) return;
+    const after = { ...before, ...parsed.data };
+    await execRun(db.update(comments).set(parsed.data).where(eq(comments.id, id)));
+    const statusChanged = before.status !== after.status;
+    const wordsChanged =
+      before.authorName !== after.authorName || before.authorEmail !== after.authorEmail || before.content !== after.content;
+    // What visitors see changes when approval flips, or when an approved
+    // comment's words/name are edited under them.
+    if ((statusChanged && (before.status === 'approved' || after.status === 'approved')) || (wordsChanged && after.status === 'approved')) {
       await invalidateCommentPost(before.postId);
     }
-    if (before && before.status !== parsed.data.status) {
-      fireHook('transition_comment_status', { commentId: id, postId: before.postId, oldStatus: before.status, newStatus: parsed.data.status });
+    if (statusChanged) {
+      fireHook('transition_comment_status', { commentId: id, postId: before.postId, oldStatus: before.status, newStatus: after.status });
+    }
+    if (wordsChanged) {
+      // No email in the payload, like comment_post.
+      fireHook('edit_comment', { commentId: id, postId: before.postId, status: after.status, authorName: after.authorName, content: after.content });
     }
 
     res.status(200).json({
       success: true,
-      data: { id, status: parsed.data.status },
+      data: { id, status: after.status, authorName: after.authorName, authorEmail: after.authorEmail, content: after.content },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  // A moderator answers a comment as their own signed-in account (the name
+  // and email come from the account, never from the request body). Replying
+  // to a pending comment approves it too, like WordPress, so the reply is
+  // never shown under a parent visitors cannot see.
+  router.post('/:id/reply', requirePermission('comments:moderate'), async (req: Request, res: Response) => {
+    const parentId = String(req.params.id);
+    const parsed = ReplyCommentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Write a reply of 2 to 2000 characters.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const parent = await execGet(
+      db.select({ postId: comments.postId, status: comments.status }).from(comments).where(eq(comments.id, parentId))
+    );
+    if (!parent) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'COMMENT_NOT_FOUND', message: 'Comment not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    if (parent.status !== 'approved' && parent.status !== 'pending') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'You can only reply to an approved or pending comment.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const user = req.userSession!.user;
+    const authorName = (user.displayName || user.username).slice(0, 80);
+    const id = randomUUID();
+    const nowIso = new Date().toISOString();
+    if (parent.status === 'pending') {
+      await execRun(db.update(comments).set({ status: 'approved' }).where(eq(comments.id, parentId)));
+      fireHook('transition_comment_status', { commentId: parentId, postId: parent.postId, oldStatus: 'pending', newStatus: 'approved' });
+    }
+    await execRun(db.insert(comments).values({
+      id,
+      postId: parent.postId,
+      authorName,
+      authorEmail: user.email,
+      userId: user.id,
+      content: parsed.data.content,
+      status: 'approved',
+      parentId,
+      ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
+      createdAt: nowIso,
+    }));
+    await invalidateCommentPost(parent.postId);
+    fireHook('comment_post', { commentId: id, postId: parent.postId, status: 'approved', authorName, userId: user.id, parentId, content: parsed.data.content });
+
+    // Tell the post's author, unless they wrote the reply. Mail never delays or fails the reply.
+    const post = await execGet(db.select({ title: posts.title, authorId: posts.authorId }).from(posts).where(eq(posts.id, parent.postId)));
+    if (post && post.authorId !== user.id) {
+      const author = await execGet(db.select({ email: users.email }).from(users).where(eq(users.id, post.authorId)));
+      if (author?.email) {
+        void sendMail({
+          to: author.email,
+          subject: `New comment on "${post.title}"`,
+          text: [`${authorName} replied to a comment on "${post.title}":`, '', parsed.data.content].join('\n'),
+        }).catch(() => undefined);
+      }
+    }
+
+    res.status(201).json({
+      success: true,
+      data: { id, parentId, postId: parent.postId, status: 'approved', authorName, authorEmail: user.email, content: parsed.data.content },
+      meta: { timestamp: nowIso, version: API_VERSION },
+    });
+  });
+
+  /**
+   * POST /api/v1/comments/:id/move { postId }: move a comment (and its replies)
+   * to another post. A reply moved without its parent becomes top-level.
+   */
+  router.post('/:id/move', requirePermission('comments:moderate'), async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const parsed = z.object({ postId: z.string().min(1).max(64) }).safeParse(req.body);
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'postId is required.', httpStatus: 400 }, meta });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const comment = await execGet(db.select({ id: comments.id, postId: comments.postId, parentId: comments.parentId, status: comments.status }).from(comments).where(eq(comments.id, id)));
+    if (!comment) {
+      res.status(404).json({ success: false, error: { code: 'COMMENT_NOT_FOUND', message: 'Comment not found.', httpStatus: 404 }, meta });
+      return;
+    }
+    const target = await execGet(db.select({ id: posts.id, status: posts.status }).from(posts).where(eq(posts.id, parsed.data.postId)));
+    if (!target) {
+      res.status(404).json({ success: false, error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 }, meta });
+      return;
+    }
+    if (target.status === 'trash') {
+      res.status(400).json({ success: false, error: { code: 'POST_TRASHED', message: 'Cannot move a comment to a trashed post.', httpStatus: 400 }, meta });
+      return;
+    }
+    const replies = await execAll(db.select({ id: comments.id }).from(comments).where(eq(comments.parentId, id)));
+    const fromPostId = comment.postId;
+    await execRun(db.update(comments).set({ postId: target.id, parentId: null }).where(eq(comments.id, id)));
+    for (const reply of replies) {
+      await execRun(db.update(comments).set({ postId: target.id }).where(eq(comments.id, reply.id)));
+    }
+    if (comment.status === 'approved') {
+      await invalidateCommentPost(fromPostId);
+      await invalidateCommentPost(target.id);
+    }
+    res.status(200).json({
+      success: true,
+      data: { id, postId: target.id, fromPostId, movedReplies: replies.length },
+      meta,
     });
   });
 
   router.delete('/:id', requirePermission('comments:moderate'), async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
-    const gone = await execGet(db.select({ postId: comments.postId, status: comments.status }).from(comments).where(eq(comments.id, id)));
+    const shape = await commentShape(id);
+    if (!shape) {
+      res.status(404).json({ success: false, error: { code: 'COMMENT_NOT_FOUND', message: 'Comment not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    if (req.header('if-match') && !ifMatchOk(req, res, shape, 'comment')) return;
+    const gone = await deleteComment(db, id);
     if (!gone) {
       res.status(404).json({
         success: false,
@@ -316,6 +633,7 @@ export function commentsRouter(): Router {
       return;
     }
     await execRun(db.delete(comments).where(eq(comments.id, id)));
+    await deleteCommentAuthorUrl(db, id);
     fireHook('delete_comment', { commentId: id, postId: gone.postId });
     if (gone.status === 'approved') await invalidateCommentPost(gone.postId);
 

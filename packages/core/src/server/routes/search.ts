@@ -1,7 +1,9 @@
 /**
  * @module routes/search.ts
- * @description Public FTS5 Full-Text Search API (/api/v1/search?q=...) and the signed-in admin
- * global search behind the command palette (/api/v1/search/admin?q=...).
+ * @description Public FTS5 Full-Text Search API (/api/v1/search?q=...), title suggestions for
+ * a search box (/api/v1/search/suggest?q=...) and the signed-in admin global search behind
+ * the command palette (/api/v1/search/admin?q=...). Public answers only ever name published,
+ * public posts, each with its canonical path so a theme or app need not guess the address.
  */
 
 import { createRateLimiter } from '../middleware/rate-limit.js';
@@ -9,7 +11,10 @@ import { getEnvConfig } from '../config/env.js';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { getDatabase } from '../db/client.js';
+import { getDatabase, schemaFor } from '../db/client.js';
+import { execAll } from '../db/async-adapter.js';
+import { inArray } from 'drizzle-orm';
+import { postPublicPath } from '../services/content/redirect-service.js';
 import { requireAuth } from '../middleware/auth.js';
 import { searchPublished } from '../services/content/search-service.js';
 import { adminSearch } from '../services/content/admin-search.js';
@@ -28,12 +33,83 @@ function getDbPath(): string {
 export function searchRouter(): Router {
   const router = Router();
 
-  router.get('/', createRateLimiter({ name: 'search', max: () => getEnvConfig().SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response) => {
-    const q = typeof req.query.q === 'string' ? req.query.q : '';
-    const limit = Number.parseInt(String(req.query.limit ?? '20'), 10) || 20;
-    const connection = getDatabase(getDbPath());
-    const items = await searchPublished(connection, q, limit);
+  const searchLimit = createRateLimiter({ name: 'search', max: () => getEnvConfig().SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 });
 
+  // One validated query word for both public routes; anything else is a plain 400, not a search.
+  const readQuery = (req: Request, res: Response): string | null => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (q.length > 200) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Search word must be at most 200 characters.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return null;
+    }
+    return q;
+  };
+
+  // Hits enriched with the post's type, excerpt, date and canonical path (the MySQL/PostgreSQL
+  // engines return only id/title/slug; the FTS snippet rides along where there is one).
+  const enrich = async (hits: Awaited<ReturnType<typeof searchPublished>>) => {
+    if (hits.length === 0) return [];
+    const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
+    const rows = await execAll(
+      db
+        .select({
+          id: posts.id,
+          postTypeSlug: posts.postTypeSlug,
+          slug: posts.slug,
+          excerpt: posts.excerpt,
+          publishedAt: posts.publishedAt,
+        })
+        .from(posts)
+        .where(inArray(posts.id, hits.map((h) => h.id)))
+    );
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return hits.flatMap((hit) => {
+      const row = byId.get(hit.id);
+      if (!row) return [];
+      return [
+        {
+          id: hit.id,
+          title: hit.title,
+          slug: row.slug,
+          postType: row.postTypeSlug,
+          path: postPublicPath(row.postTypeSlug, row.slug),
+          excerpt: row.excerpt,
+          publishedAt: row.publishedAt,
+          ...(hit.snippet ? { snippet: hit.snippet } : {}),
+        },
+      ];
+    });
+  };
+
+  router.get('/', searchLimit, async (req: Request, res: Response) => {
+    const q = readQuery(req, res);
+    if (q === null) return;
+    const limit = Math.min(50, Math.max(1, Math.trunc(Number(req.query.limit)) || 20));
+    // Paging reads limit+offset ranked hits (engines cap at 100), so offset is capped with it.
+    const offset = Math.min(100 - limit, Math.max(0, Math.trunc(Number(req.query.offset)) || 0));
+    const connection = getDatabase(getDbPath());
+    const hits = q ? await searchPublished(connection, q, limit + offset + 1) : [];
+    const items = await enrich(hits.slice(offset, offset + limit));
+
+    res.status(200).json({
+      success: true,
+      data: { query: q, items, limit, offset, hasNextPage: hits.length > offset + limit },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  // GET /api/v1/search/suggest?q= — up to 8 titles for a search box, same public-only rule.
+  router.get('/suggest', searchLimit, async (req: Request, res: Response) => {
+    const q = readQuery(req, res);
+    if (q === null) return;
+    const connection = getDatabase(getDbPath());
+    const hits = q.length >= 2 ? await searchPublished(connection, q, 8) : [];
+    const items = (await enrich(hits)).map(({ title, path, postType }) => ({ title, path, postType }));
     res.status(200).json({
       success: true,
       data: { query: q, items },

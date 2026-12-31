@@ -41,6 +41,19 @@ export function createRateLimiter(options: RateLimitOptions): RequestHandler {
     const key = options.key?.(req) ?? req.ip ?? req.socket.remoteAddress ?? 'unknown';
     const { count, resetAt } = await getSharedState().hit(`rl:${options.name}`, key, options.windowMs, now);
 
+    // RateLimit-* on every counted answer (pass or 429) so clients can pace
+    // themselves. Stacked limiters (e.g. AI per-minute + per-day) keep the
+    // tightest budget: the smallest remaining fraction wins the headers.
+    const remaining = Math.max(0, max - count);
+    const reset = Math.max(0, Math.ceil((resetAt - now) / 1000));
+    const shown = (res.locals as Record<string, unknown>).mayoRateLimit as { fraction: number } | undefined;
+    if (!shown || remaining / max <= shown.fraction) {
+      (res.locals as Record<string, unknown>).mayoRateLimit = { fraction: remaining / max };
+      res.setHeader('RateLimit-Limit', String(max));
+      res.setHeader('RateLimit-Remaining', String(remaining));
+      res.setHeader('RateLimit-Reset', String(reset));
+    }
+
     if (count > max) {
       const retryAfter = Math.max(1, Math.ceil((resetAt - now) / 1000));
       res.setHeader('Retry-After', String(retryAfter));

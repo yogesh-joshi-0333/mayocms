@@ -6,12 +6,13 @@
  * Related: TASK-304, FR-CPT-001, FR-CPT-002, architecture/api-design.md
  */
 
-import { redirectOnSlugChange } from '../services/content/redirect-service.js';
+import { redirectOnSlugChange, postPublicPath } from '../services/content/redirect-service.js';
+import { normalizeCanonicalOverride, normalizeSeoRobots, SEO_ROBOTS_VALUES } from '../../shared/seo.js';
 import { expandShortcodes } from '../services/plugins/shortcodes.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
-import { and, asc, desc, eq, isNull, or, sql, type SQL, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, ne, or, sql, type SQL, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase, schemaFor } from '../db/client.js';
 import { execAll, execGet, execRun, execTransaction, execUpdateReturning } from '../db/async-adapter.js';
@@ -29,6 +30,7 @@ import {
   getPostRevision,
   listPostRevisions,
   parseRevisionContent,
+  pruneOldRevisions,
 } from '../services/content/revision-service.js';
 import {
   acquirePostLock,
@@ -36,22 +38,33 @@ import {
   clearAssignment,
   clearAutosave,
   clearPostLifecycle,
+  deleteReviewComment,
   clearScheduledChange,
   getAssignment,
   getAutosave,
+  closedCommentPostIds,
+  getCommentsOpen,
+  setCommentsOpen,
   getPostLock,
   getScheduledChange,
+  listDueAssignments,
+  listAssignments,
   listReviewComments,
+  patchReviewComment,
   releasePostLock,
   saveAutosave,
   setAssignment,
-  setReviewCommentResolved,
   setScheduledChange,
 } from '../services/content/content-lifecycle.js';
+import { notifyReviewComment } from '../services/content/review-comment-notice.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
+import { invalidatePostEdit, invalidatePostEdits, invalidatePostPaths, postCachePathsFor } from '../services/cache/post-cache.js';
+import { notifyAssignee } from '../services/content/assignment-notice.js';
+import { applyMenuAutoAdd } from '../services/content/menu-meta.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
 import { validateContentBlocks } from '../services/content/block-validator.js';
+import { layoutLockViolation } from '../services/system/brand.js';
 import { sanitizePluginHtml, stripAllTags } from '../services/content/html-sanitizer.js';
 import {
   getPostTranslations,
@@ -61,6 +74,7 @@ import {
 import { getSiteDir } from '../config/paths.js';
 import { mediaPublicUrl } from '../services/media/storage-provider.js';
 import { lockedPostIds } from '../services/content/post-access.js';
+import { getDefaultCategoryId } from '../services/content/default-category.js';
 import {
   POST_PASSWORD_MAX,
   POST_PASSWORD_MIN,
@@ -83,19 +97,32 @@ import { API_VERSION } from '../http/api-version.js';
 import { setPaginationLinks } from '../http/respond.js';
 import { answerNotModified } from '../http/etag.js';
 import { slugifyText } from '../services/slugify.js';
+import { appendMenuOrder, MENU_ORDER_MAX, MENU_ORDER_MIN, reorderInGroup } from '../services/content/ordering-service.js';
 
 
 const BulkSchema = z.object({
-  action: z.enum(['publish', 'unpublish', 'trash', 'restore', 'delete', 'author', 'add-terms', 'remove-terms']),
+  action: z.enum(['publish', 'unpublish', 'pending', 'private', 'trash', 'restore', 'delete', 'author', 'add-terms', 'remove-terms', 'set-terms', 'schedule', 'set-locale', 'embeds', 'duplicate', 'set-parent', 'set-featured-image', 'visibility', 'archive', 'unarchive', 'stick', 'unstick']),
   ids: z.array(z.string().min(1).max(64)).min(1).max(200),
   /** For action `author`: the user who becomes the author. */
   authorId: z.string().min(1).max(64).optional(),
   /** For actions `add-terms` / `remove-terms`. */
-  termIds: z.array(z.string().min(1).max(64)).min(1).max(50).optional(),
+  termIds: z.array(z.string().min(1).max(64)).max(50).optional(),
+  /** For action `set-parent`: the new parent, or null for the top level. The key itself is required. */
+  parentId: z.string().min(1).max(64).nullable().optional(),
+  /** For action `set-featured-image`: the media id, or null to clear. The key itself is required. */
+  featuredImageId: z.string().min(1).max(64).nullable().optional(),
+  /** For action `schedule`: when the items go live (must be in the future). */
+  publishedAt: z.string().min(1).max(64).optional(),
+  /** For action `set-locale`: the new language code. */
+  locale: z.string().min(1).max(16).optional(),
+  /** For action `embeds`: click-to-load override; null follows the site setting. Key required. */
+  embedsClickToLoad: z.boolean().nullable().optional(),
+  visibility: z.enum(['public','members','password']).optional(),
 });
 
 const LIST_STATUSES = ['all', 'draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'];
-const LIST_SORTS = ['createdAt', 'updatedAt', 'publishedAt', 'title'];
+const LIST_SORTS = ['createdAt', 'updatedAt', 'publishedAt', 'title', 'menuOrder'];
+const LIST_FIELDS = ['id','postTypeSlug','title','slug','excerpt','featuredImageId','seoTitle','seoDescription','ogImage','canonicalUrl','seoRobots','contentBlocks','parentId','isSticky','menuOrder','commentsOpen','embedsClickToLoad','locale','status','visibility','author','publishedAt','createdAt','updatedAt','customFields'];
 
 /** A `from`/`to` list bound: a date (whole day) or a date-time, as ISO text; null when unreadable. */
 function listDateBound(value: string, endOfDay: boolean): string | null {
@@ -131,6 +158,10 @@ const PostFieldsSchema = z.object({
     .optional()
     .nullable(),
   isSticky: z.boolean().optional(),
+  /** Manual (drag) order within the post type and parent; lower shows first. */
+  menuOrder: z.number().int().min(MENU_ORDER_MIN).max(MENU_ORDER_MAX).optional(),
+  /** Whether visitors may comment on this post; omitted = open (the global comments switch still applies). */
+  commentsOpen: z.boolean().optional(),
   /** Embed click-to-load override for this post/page; null (default) follows the global setting. */
   embedsClickToLoad: z.boolean().optional().nullable(),
   status: STATUS.optional(),
@@ -140,6 +171,10 @@ const PostFieldsSchema = z.object({
   seoTitle: z.string().trim().max(160).optional().nullable(),
   seoDescription: z.string().trim().max(320).optional().nullable(),
   ogImage: z.string().trim().max(500).optional().nullable(),
+  /** Canonical override (task 116): absolute http(s) address or same-site path. */
+  canonicalUrl: z.string().trim().max(500).refine((v) => normalizeCanonicalOverride(v) !== null, 'Enter an http(s) address or a path starting with /.').transform((v) => normalizeCanonicalOverride(v)).optional().nullable(),
+  /** Per-post robots (task 116); null follows the site default. */
+  seoRobots: z.enum(SEO_ROBOTS_VALUES).optional().nullable(),
   locale: z.string().regex(LOCALE_CODE_RE, 'Invalid locale code').optional(),
   translationGroupId: z.string().optional().nullable(),
   customFields: z.record(z.string(), z.unknown()).optional(),
@@ -201,8 +236,8 @@ export async function checkPostReferences(
     }
   }
   if (input.featuredImageId) {
-    const image = await execGet(db.select({ id: mediaAssets.id }).from(mediaAssets).where(eq(mediaAssets.id, input.featuredImageId)));
-    if (!image) return { code: 'FEATURED_IMAGE_INVALID', message: 'Featured image not found.' };
+    const image = await execGet(db.select({ id: mediaAssets.id, deletedAt: mediaAssets.deletedAt }).from(mediaAssets).where(eq(mediaAssets.id, input.featuredImageId)));
+    if (!image || image.deletedAt) return { code: 'FEATURED_IMAGE_INVALID', message: 'Featured image not found.' };
   }
   if (input.termIds && input.termIds.length > 0) {
     const wanted = [...new Set(input.termIds)];
@@ -231,7 +266,7 @@ async function ftsSyncById(conn: ReturnType<typeof getDatabase>, posts: any, id:
 
 function slugifyTitle(title: string): string {
   const base = slugifyText(title);
-  return base || `item-${Date.now()}`;
+  return base || `item-${randomUUID().slice(0, 8)}`;
 }
 
 async function hydrateCustomFieldsForPosts(
@@ -272,12 +307,15 @@ function canMutatePost(req: Request, authorId: string): boolean {
 function listOrderBy(posts: any, field: string, order: string): SQL[] {
   const dir = order === 'asc' ? asc : desc;
   const primary =
-    field === 'title' ? dir(sql`lower(${posts.title})`)
+    field === 'menuOrder' ? dir(posts.menuOrder)
+    : field === 'title' ? dir(sql`lower(${posts.title})`)
     : field === 'publishedAt' ? dir(posts.publishedAt)
     : field === 'updatedAt' ? dir(posts.updatedAt)
     : dir(posts.createdAt);
   const nullsLast = field === 'publishedAt' ? [sql`case when ${posts.publishedAt} is null then 1 else 0 end`] : [];
-  return [...nullsLast, primary, asc(posts.id)];
+  // Manual order falls back to the title for rows never reordered (all 0).
+  const tiebreak = field === 'menuOrder' ? [asc(sql`lower(${posts.title})`), asc(posts.id)] : [asc(posts.id)];
+  return [...nullsLast, primary, ...tiebreak];
 }
 
 export function contentDynamicRouter(): Router {
@@ -287,6 +325,30 @@ export function contentDynamicRouter(): Router {
    * GET /api/v1/content/:postType
    * Lists posts for a registered post type with pagination, status, and search filters.
    */
+  // Editorial assignments with due dates (task 70), for the calendar. Before
+  // /:postType so "assignments" is never read as a post type.
+  router.get('/assignments', requirePermission('posts:update'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
+    const dueBefore = typeof req.query.dueBefore === 'string' && Number.isFinite(Date.parse(req.query.dueBefore))
+      ? new Date(req.query.dueBefore).toISOString() : null;
+    const mine = req.query.mine === '1' || req.query.mine === 'true';
+    const all = await listAssignments(db);
+    const filtered = all.filter((a) =>
+      (!mine || a.assigneeId === req.userSession!.user.id) &&
+      (!dueBefore || (a.dueAt !== null && a.dueAt !== undefined && a.dueAt <= dueBefore)));
+    const ids = filtered.map((a) => a.postId);
+    const rows = ids.length
+      ? await execAll(db.select({ id: posts.id, title: posts.title, slug: posts.slug, postTypeSlug: posts.postTypeSlug, status: posts.status }).from(posts).where(inArray(posts.id, ids)))
+      : [];
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const items = filtered.flatMap((a) => {
+      const post = byId.get(a.postId);
+      return post ? [{ ...a, title: post.title, slug: post.slug, postType: post.postTypeSlug, status: post.status }] : [];
+    });
+    res.status(200).json({ success: true, data: { items }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
   router.get('/:postType', optionalAuth(), async (req: Request, res: Response) => {
     const postTypeSlug = String(req.params.postType);
     const { db } = getDatabase(getDbPath());
@@ -310,10 +372,15 @@ export function contentDynamicRouter(): Router {
     const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit ?? '20'), 10) || 20));
     const requestedStatus = String(req.query.status ?? 'published');
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
-    const sortField = String(req.query.sort ?? 'createdAt');
-    const sortOrder = String(req.query.order ?? 'desc');
+    // Shared list contract (task 140): `-title`/`+title` prefix form as well as sort+order.
+    const sortRaw = String(req.query.sort ?? 'createdAt');
+    const sortField = sortRaw.replace(/^[+-]/, '');
+    const sortOrder = req.query.order !== undefined ? String(req.query.order) : sortRaw.startsWith('+') ? 'asc' : 'desc';
+    const fieldsRaw = req.query.fields === undefined ? null : String(req.query.fields).split(',').map((s) => s.trim()).filter(Boolean);
+    const unknownFields = fieldsRaw ? fieldsRaw.filter((name) => !LIST_FIELDS.includes(name)) : [];
     const requestedLocale = typeof req.query.locale === 'string' ? req.query.locale.trim() : '';
     const stickyRaw = typeof req.query.sticky === 'string' ? req.query.sticky : '';
+    const visibilityRaw = typeof req.query.visibility === 'string' ? req.query.visibility.trim() : '';
     const fromRaw = typeof req.query.from === 'string' ? req.query.from.trim() : '';
     const toRaw = typeof req.query.to === 'string' ? req.query.to.trim() : '';
     const fromBound = fromRaw ? listDateBound(fromRaw, false) : null;
@@ -341,12 +408,30 @@ export function contentDynamicRouter(): Router {
       }
     }
 
+    if (fieldsRaw && (fieldsRaw.length === 0 || fieldsRaw.length > 50 || unknownFields.length > 0)) {
+      const message =
+        unknownFields.length > 0
+          ? `Unknown field(s): ${unknownFields.join(', ')}. Use one of: ${LIST_FIELDS.join(', ')}.`
+          : 'fields= needs 1-50 comma-separated field names.';
+      res.status(422).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message,
+          httpStatus: 422,
+          details: [{ path: 'fields', code: unknownFields.length > 0 ? 'unknown_field' : 'invalid_fields', message }],
+        },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     const badFilter =
       !LIST_STATUSES.includes(requestedStatus) ? 'Unknown status filter.'
-      : !LIST_SORTS.includes(sortField) ? 'Unknown sort field. Use createdAt, updatedAt, publishedAt or title.'
+      : !LIST_SORTS.includes(sortField) ? 'Unknown sort field. Use createdAt, updatedAt, publishedAt, title or menuOrder.'
       : !['asc', 'desc'].includes(sortOrder) ? 'Unknown sort order. Use asc or desc.'
       : requestedLocale && !LOCALE_CODE_RE.test(requestedLocale) ? 'Invalid locale code.'
       : stickyRaw && !['1', '0', 'true', 'false'].includes(stickyRaw) ? 'sticky must be 1 or 0.'
+      : visibilityRaw && !['public', 'members', 'password'].includes(visibilityRaw) ? 'Unknown visibility filter. Use public, members or password.'
       : fromRaw && !fromBound ? 'from must be a date or date-time.'
       : toRaw && !toBound ? 'to must be a date or date-time.'
       : fromBound && toBound && fromBound > toBound ? 'from must not be after to.'
@@ -374,6 +459,7 @@ export function contentDynamicRouter(): Router {
     if (parentId === 'root') conditions.push(isNull(posts.parentId));
     else if (parentId) conditions.push(eq(posts.parentId, parentId));
     if (stickyRaw) conditions.push(eq(posts.isSticky, stickyRaw === '1' || stickyRaw === 'true'));
+    if (visibilityRaw) conditions.push(eq(posts.visibility, visibilityRaw as 'public' | 'members' | 'password'));
     // created_at may be ISO text or the database default 'YYYY-MM-DD HH:MM:SS'; compare in ISO shape.
     if (fromBound) conditions.push(sql`replace(${posts.createdAt}, ' ', 'T') >= ${fromBound}`);
     if (toBound) conditions.push(sql`replace(${posts.createdAt}, ' ', 'T') <= ${toBound}`);
@@ -394,7 +480,7 @@ export function contentDynamicRouter(): Router {
     if (search) {
       // % and _ typed by the user are literal characters, not wildcards.
       const pattern = `%${search.replace(/[!%_]/g, '!$&')}%`;
-      conditions.push(sql`(${posts.title} LIKE ${pattern} ESCAPE '!' OR ${posts.slug} LIKE ${pattern} ESCAPE '!')`);
+      conditions.push(sql`(${posts.title} LIKE ${pattern} ESCAPE '!' OR ${posts.slug} LIKE ${pattern} ESCAPE '!' OR ${posts.excerpt} LIKE ${pattern} ESCAPE '!')`);
     }
 
     // ?summary=1: list rows without the text blocks (they are not read from the database at all).
@@ -419,15 +505,20 @@ export function contentDynamicRouter(): Router {
           title: posts.title,
           slug: posts.slug,
           excerpt: posts.excerpt,
+          featuredImageId: posts.featuredImageId,
           contentBlocks: summaryOnly ? sql<string>`'[]'` : posts.contentBlocks,
           parentId: posts.parentId,
           isSticky: posts.isSticky,
+          menuOrder: posts.menuOrder,
           embedsClickToLoad: posts.embedsClickToLoad,
+          locale: posts.locale,
           status: posts.status,
           visibility: posts.visibility,
           seoTitle: posts.seoTitle,
           seoDescription: posts.seoDescription,
           ogImage: posts.ogImage,
+          canonicalUrl: posts.canonicalUrl,
+          seoRobots: posts.seoRobots,
           publishedAt: posts.publishedAt,
           createdAt: posts.createdAt,
           updatedAt: posts.updatedAt,
@@ -448,6 +539,7 @@ export function contentDynamicRouter(): Router {
     );
 
     const lockedIds = await lockedPostIds(rows, req.userSession?.user, req.cookies as Record<string, string | undefined>);
+    const commentsClosed = await closedCommentPostIds(db, rows.map((r) => r.id));
     const items = rows.map((row) => {
       const locked = lockedIds.has(row.id);
       return {
@@ -456,10 +548,22 @@ export function contentDynamicRouter(): Router {
         title: row.title,
         slug: row.slug,
         excerpt: row.excerpt,
+        // Featured image and SEO fields were already read for the list but
+        // dropped from the answer; a locked post keeps them hidden, like
+        // its blocks and custom fields.
+        featuredImageId: locked ? null : row.featuredImageId,
+        seoTitle: locked ? null : row.seoTitle,
+        seoDescription: locked ? null : row.seoDescription,
+        ogImage: locked ? null : row.ogImage,
         contentBlocks: locked ? [] : (JSON.parse(row.contentBlocks) as unknown[]),
         parentId: row.parentId,
         isSticky: row.isSticky,
+        menuOrder: row.menuOrder ?? 0,
+        commentsOpen: !commentsClosed.has(row.id),
         embedsClickToLoad: row.embedsClickToLoad ?? null,
+        canonicalUrl: row.canonicalUrl ?? null,
+        seoRobots: normalizeSeoRobots(row.seoRobots),
+        locale: row.locale,
         status: row.status,
         visibility: row.visibility,
         author: { id: row.authorId, displayName: row.authorName },
@@ -470,11 +574,15 @@ export function contentDynamicRouter(): Router {
       };
     });
 
+    const kept = fieldsRaw ? [...new Set(['id', ...fieldsRaw])] : null;
+    const visibleItems = kept
+      ? items.map((item) => Object.fromEntries(kept.filter((name) => name in item).map((name) => [name, item[name as keyof typeof item]])))
+      : items;
     setPaginationLinks(req, res, { page, totalPages });
     res.status(200).json({
       success: true,
       data: {
-        items,
+        items: visibleItems,
         pagination: { total, page, limit, totalPages },
         sort: { field: sortField, order: sortOrder },
       },
@@ -554,6 +662,9 @@ export function contentDynamicRouter(): Router {
       return;
     }
 
+    // A future date with status published would go live at once (public
+    // queries filter by status); it is a scheduled post.
+    if (input.status === 'published' && input.publishedAt && input.publishedAt > new Date().toISOString()) input.status = 'scheduled';
     let slug = input.slug || slugifyTitle(input.title);
     const duplicate = await execGet(
       db
@@ -575,7 +686,7 @@ export function contentDynamicRouter(): Router {
         });
         return;
       }
-      slug = `${slug}-${Date.now().toString(36)}`;
+      slug = `${slug.slice(0, 190)}-${randomUUID().slice(0, 8)}`;
     }
 
     if (!canPublish(req.userSession!.user) && PUBLISH_STATUSES.includes(input.status)) {
@@ -611,12 +722,24 @@ export function contentDynamicRouter(): Router {
     if (refusal) return refuseReference(res, refusal);
     const postPasswordHash = input.visibility === 'password' && input.password ? await hashPostPassword(input.password) : null;
 
+    // New items append to their parent group unless an order was given.
+    let menuOrder = input.menuOrder;
+    if (menuOrder === undefined) {
+      const top = await execGet(
+        db.select({ top: sql<number>`max(${posts.menuOrder})` }).from(posts)
+          .where(and(eq(posts.postTypeSlug, postTypeSlug), input.parentId ? eq(posts.parentId, input.parentId) : isNull(posts.parentId)))
+      );
+      menuOrder = appendMenuOrder(top?.top === null || top?.top === undefined ? null : Number(top.top));
+    }
     const postId = randomUUID();
     const nowIso = new Date().toISOString();
+    // A future publish date means scheduled, whatever status was asked for:
+    // public queries filter on status, so 'published' + future date would be live now.
+    const effectiveStatus = input.status === 'published' && input.publishedAt && input.publishedAt > nowIso ? 'scheduled' : input.status;
     const publishedAt =
-      input.status === 'published'
+      effectiveStatus === 'published'
         ? input.publishedAt ?? nowIso
-        : input.status === 'scheduled'
+        : effectiveStatus === 'scheduled'
           ? input.publishedAt!
           : null;
 
@@ -632,15 +755,18 @@ export function contentDynamicRouter(): Router {
           featuredImageId: input.featuredImageId ?? null,
           parentId: input.parentId ?? null,
           isSticky: input.isSticky ?? false,
+          menuOrder,
           embedsClickToLoad: input.embedsClickToLoad ?? null,
           authorId: req.userSession!.user.id,
-          status: input.status,
+          status: effectiveStatus,
           visibility: input.visibility ?? 'public',
           postPasswordHash,
           publishedAt,
           seoTitle: input.seoTitle ?? null,
           seoDescription: input.seoDescription ?? null,
           ogImage: input.ogImage ?? null,
+          canonicalUrl: input.canonicalUrl ?? null,
+          seoRobots: input.seoRobots ?? null,
           locale: input.locale ?? 'en',
           translationGroupId: input.translationGroupId ?? null,
           createdAt: nowIso,
@@ -658,13 +784,24 @@ export function contentDynamicRouter(): Router {
         );
       }
 
-      if (input.termIds && input.termIds.length > 0) {
-        for (const termId of input.termIds) {
-          await execRun(tx.insert(postTerms).values({ postId, termId }).onConflictDoNothing());
+      const termIds = [...new Set(input.termIds ?? [])];
+      // A new post with no category gets the default category (Settings → Reading).
+      if (postTypeSlug === 'post') {
+        const { terms: termsTable } = schemaFor(db);
+        const chosen = termIds.length > 0
+          ? await execAll(db.select({ taxonomySlug: termsTable.taxonomySlug }).from(termsTable).where(inArray(termsTable.id, termIds)))
+          : [];
+        if (!chosen.some((row) => row.taxonomySlug === 'category')) {
+          const fallback = await getDefaultCategoryId(db);
+          if (fallback && !termIds.includes(fallback)) termIds.push(fallback);
         }
+      }
+      for (const termId of termIds) {
+        await execRun(tx.insert(postTerms).values({ postId, termId }).onConflictDoNothing());
       }
     });
 
+    if (input.commentsOpen === false) await setCommentsOpen(db, postId, false);
     const hydrated = (await hydrateCustomFieldsForPosts([postId], cpt.fields)).get(postId) ?? {};
     const searchConnection = getDatabase(getDbPath());
     if (searchConnection.dialect === 'sqlite') syncPostToFts(searchConnection.sqlite!, {
@@ -674,12 +811,17 @@ export function contentDynamicRouter(): Router {
       title: input.title,
       excerpt: input.excerpt ?? null,
       contentBlocks: JSON.stringify(input.contentBlocks),
-      status: input.status,
+      status: effectiveStatus,
       visibility: input.visibility ?? 'public',
     });
-    publicRouteCache.invalidateAll();
+    // Only a published post changes anything a visitor can see; a draft save keeps the cache warm.
+    if (input.status === 'published') await invalidatePostEdit(db, postId);
     void pluginEngine.hooks.emit('save_post', { postId, postTypeSlug, title: input.title, status: input.status, isNew: true, actorId: req.userSession?.user.id ?? null, source: 'rest' });
     void pluginEngine.hooks.emit('transition_post_status', { postId, postTypeSlug, oldStatus: null, newStatus: input.status, actorId: req.userSession?.user.id ?? null, source: 'rest' });
+    // Menus that opted into auto-add gain a new top-level public page.
+    if (postTypeSlug === 'page' && input.status === 'published' && !input.parentId && (input.visibility ?? 'public') === 'public') {
+      await applyMenuAutoAdd(db, { id: postId, title: input.title }).catch(() => 0);
+    }
 
     res.status(201).json({
       success: true,
@@ -693,7 +835,11 @@ export function contentDynamicRouter(): Router {
           contentBlocks: input.contentBlocks,
           parentId: input.parentId ?? null,
           isSticky: input.isSticky ?? false,
+          menuOrder,
+          commentsOpen: input.commentsOpen ?? true,
           embedsClickToLoad: input.embedsClickToLoad ?? null,
+          canonicalUrl: input.canonicalUrl ?? null,
+          seoRobots: input.seoRobots ?? null,
           status: input.status,
           publishedAt,
           createdAt: nowIso,
@@ -706,9 +852,154 @@ export function contentDynamicRouter(): Router {
   });
 
   /**
+   * GET /api/v1/content/:postType/counts - how many items sit in each status,
+   * for the admin list filter. Same gate and scoping as a non-published list:
+   * authors/contributors count everyone's published items but only their own
+   * in every other status. Registered before /:id, so a post slugged
+   * "counts" is reached by id, like "bulk" for writes.
+   */
+  router.get('/:postType/counts', requireAuth(), async (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const user = req.userSession!.user;
+    const canViewNonPublished =
+      user.roleId === 'super-admin' || user.permissions.includes('posts:update') || user.permissions.includes('posts:create');
+    if (!canViewNonPublished) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'AUTH_FORBIDDEN', message: 'Viewing draft or archived posts requires editor permissions.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
+    if (!(await getPostTypeBySlug(db, postTypeSlug))) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_TYPE_NOT_FOUND', message: `Post type '${postTypeSlug}' does not exist.`, httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const scoped = !can(user, 'posts:edit-others');
+    const rows = await execAll(
+      db
+        .select({ status: posts.status, count: sql<number>`count(*)` })
+        .from(posts)
+        .where(
+          scoped
+            ? and(eq(posts.postTypeSlug, postTypeSlug), or(eq(posts.status, 'published'), eq(posts.authorId, user.id)))
+            : eq(posts.postTypeSlug, postTypeSlug)
+        )
+        .groupBy(posts.status)
+    );
+    const counts: Record<string, number> = { all: 0, draft: 0, pending: 0, published: 0, private: 0, scheduled: 0, archived: 0, trash: 0 };
+    for (const row of rows) {
+      if (row.status in counts) counts[row.status] = Number(row.count);
+      counts.all += Number(row.count);
+    }
+    res.status(200).json({ success: true, data: counts, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  /**
+   * POST /api/v1/content/:postType/empty-trash - permanently deletes every
+   * trashed item of this type the caller may delete (own only without
+   * posts:edit-others). Same per-item hooks/FTS/reparenting as bulk delete.
+   */
+  router.post('/:postType/empty-trash', requirePermission('posts:delete'), async (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const user = req.userSession!.user;
+    const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
+    if (!(await getPostTypeBySlug(db, postTypeSlug))) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_TYPE_NOT_FOUND', message: `Post type '${postTypeSlug}' does not exist.`, httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const rows = await execAll(
+      db
+        .select({ id: posts.id, authorId: posts.authorId, parentId: posts.parentId })
+        .from(posts)
+        .where(and(eq(posts.postTypeSlug, postTypeSlug), eq(posts.status, 'trash')))
+    );
+    let deleted = 0;
+    const conn = getDatabase(getDbPath());
+    for (const row of rows) {
+      if (!canMutatePost(req, row.authorId) || !canSavePostStatus(user, 'trash')) continue;
+      await pluginEngine.hooks.emit('before_delete_post', { postId: row.id, postTypeSlug });
+      await execRun(db.update(posts).set({ parentId: row.parentId }).where(eq(posts.parentId, row.id)));
+      await execRun(db.delete(posts).where(eq(posts.id, row.id)));
+      if (conn.dialect === 'sqlite') deletePostFromFts(conn.sqlite!, row.id);
+      void pluginEngine.hooks.emit('deleted_post', { postId: row.id, postTypeSlug });
+      deleted += 1;
+    }
+    if (deleted > 0) publicRouteCache.invalidateAll();
+    await recordAudit(db, { actorId: user.id, action: 'content.empty-trash', targetType: postTypeSlug, targetId: null, details: { deleted, skipped: rows.length - deleted } });
+    res.status(200).json({
+      success: true,
+      data: { deleted, skipped: rows.length - deleted },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * GET /api/v1/content/:postType/slug-check?slug=&excludeId=
+   * Editor slug availability within the post type (same scope as create/update
+   * conflict checks). Registered before /:id, so a post slugged "slug-check"
+   * is reached by id. Signed-in editors only: taken slugs of drafts stay private.
+   */
+  router.get('/:postType/slug-check', requireAuth(), async (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const user = req.userSession!.user;
+    if (!can(user, 'posts:create') && !can(user, 'posts:update')) {
+      res.status(403).json({ success: false, error: { code: 'AUTH_FORBIDDEN', message: 'Your role cannot do this.', httpStatus: 403 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const slug = typeof req.query.slug === 'string' ? req.query.slug.trim() : '';
+    if (!/^[a-z0-9-]{1,200}$/.test(slug)) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Slug may only contain lowercase letters, numbers, and hyphens.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    if (!(await getPostTypeBySlug(db, postTypeSlug))) {
+      res.status(404).json({ success: false, error: { code: 'POST_TYPE_NOT_FOUND', message: `Post type '${postTypeSlug}' does not exist.`, httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const { posts } = schemaFor(db);
+    const excludeId = typeof req.query.excludeId === 'string' ? req.query.excludeId : '';
+    const taken = await execGet(
+      db.select({ id: posts.id }).from(posts)
+        .where(and(eq(posts.postTypeSlug, postTypeSlug), eq(posts.slug, slug), ...(excludeId ? [ne(posts.id, excludeId)] : [])))
+    );
+    res.status(200).json({ success: true, data: { slug, available: !taken }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  /**
    * GET /api/v1/content/:postType/:id
    * Fetches a single post by ID (or slug).
    */
+  /** GET /api/v1/content/:postType/assignments - due assignments for the calendar (task 70). */
+  router.get('/:postType/assignments', requirePermission('posts:update'), async (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
+    const due = await listDueAssignments(db);
+    const items = [];
+    for (const { postId, assignment } of due.slice(0, 500)) {
+      const row = await execGet(
+        db.select({ id: posts.id, title: posts.title, status: posts.status, authorId: posts.authorId })
+          .from(posts).where(and(eq(posts.id, postId), eq(posts.postTypeSlug, postTypeSlug)))
+      );
+      if (!row || row.status === 'trash' || !canMutatePost(req, row.authorId)) continue;
+      items.push({ id: row.id, title: row.title, status: row.status, dueAt: assignment.dueAt, assigneeName: assignment.assigneeName });
+      if (items.length >= 100) break;
+    }
+    res.status(200).json({ success: true, data: { items }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
   router.get('/:postType/:id', optionalAuth(), async (req: Request, res: Response) => {
     const postTypeSlug = String(req.params.postType);
     const idOrSlug = String(req.params.id);
@@ -736,12 +1027,16 @@ export function contentDynamicRouter(): Router {
           contentBlocks: posts.contentBlocks,
           parentId: posts.parentId,
           isSticky: posts.isSticky,
+          menuOrder: posts.menuOrder,
           embedsClickToLoad: posts.embedsClickToLoad,
+          locale: posts.locale,
           status: posts.status,
           visibility: posts.visibility,
           seoTitle: posts.seoTitle,
           seoDescription: posts.seoDescription,
           ogImage: posts.ogImage,
+          canonicalUrl: posts.canonicalUrl,
+          seoRobots: posts.seoRobots,
           featuredImageId: posts.featuredImageId,
           featuredImageFileName: mediaAssets.fileName,
           publishedAt: posts.publishedAt,
@@ -841,12 +1136,17 @@ export function contentDynamicRouter(): Router {
         contentBlocks: finalContentBlocks,
         parentId: row.parentId,
         isSticky: row.isSticky,
+        menuOrder: row.menuOrder ?? 0,
+        commentsOpen: await getCommentsOpen(db, row.id),
         embedsClickToLoad: row.embedsClickToLoad ?? null,
+        locale: row.locale,
         status: row.status,
         visibility: row.visibility,
         seoTitle: row.seoTitle,
         seoDescription: row.seoDescription,
         ogImage: row.ogImage,
+        canonicalUrl: row.canonicalUrl ?? null,
+        seoRobots: normalizeSeoRobots(row.seoRobots),
         featuredImageId: row.featuredImageId,
         featuredImageUrl: row.featuredImageFileName ? mediaPublicUrl(row.featuredImageFileName) : null,
         author: { id: row.authorId, displayName: row.authorName },
@@ -925,6 +1225,8 @@ export function contentDynamicRouter(): Router {
     }
 
     const input = parsed.data;
+    // Old archives (terms/slug/author before the edit) must be dropped too; captured while they still stand.
+    const beforeCachePaths = existing.status === 'published' ? ((await postCachePathsFor(db, id)) ?? []) : [];
     if (input.baseUpdatedAt !== undefined && input.baseUpdatedAt !== existing.updatedAt) {
       res.status(409).json({
         success: false,
@@ -957,6 +1259,10 @@ export function contentDynamicRouter(): Router {
         return;
       }
     }
+    // Publishing with a future date schedules instead of going live now.
+    const effectiveDate = input.publishedAt === undefined ? existing.publishedAt : input.publishedAt;
+    if ((input.status === 'published' || (input.status === undefined && existing.status === 'published' && input.publishedAt !== undefined))
+      && effectiveDate && effectiveDate > new Date().toISOString()) input.status = 'scheduled';
     const denial = checkStatusChange(req.userSession!.user, existing.status, input.status ?? existing.status);
     if (denial) {
       const invalid = denial.code === 'INVALID_TRANSITION';
@@ -1039,16 +1345,28 @@ export function contentDynamicRouter(): Router {
         });
         return;
       }
+      const layoutViolation = await layoutLockViolation(db, req.userSession!.user.roleId, existing.contentBlocks, input.contentBlocks);
+      if (layoutViolation) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'LAYOUT_LOCKED', message: layoutViolation, httpStatus: 403 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
       updateValues.contentBlocks = JSON.stringify(input.contentBlocks);
     }
     if (input.featuredImageId !== undefined) updateValues.featuredImageId = input.featuredImageId;
     if (input.parentId !== undefined) updateValues.parentId = input.parentId;
     if (input.isSticky !== undefined) updateValues.isSticky = input.isSticky;
+    if (input.menuOrder !== undefined) updateValues.menuOrder = input.menuOrder;
     if (input.embedsClickToLoad !== undefined) updateValues.embedsClickToLoad = input.embedsClickToLoad;
     if (input.publishedAt !== undefined) updateValues.publishedAt = input.publishedAt;
     if (input.seoTitle !== undefined) updateValues.seoTitle = input.seoTitle;
     if (input.seoDescription !== undefined) updateValues.seoDescription = input.seoDescription;
     if (input.ogImage !== undefined) updateValues.ogImage = input.ogImage;
+    if (input.canonicalUrl !== undefined) updateValues.canonicalUrl = input.canonicalUrl;
+    if (input.seoRobots !== undefined) updateValues.seoRobots = input.seoRobots;
     if (input.locale !== undefined) updateValues.locale = input.locale;
     if (input.translationGroupId !== undefined) updateValues.translationGroupId = input.translationGroupId;
     if (input.visibility !== undefined) updateValues.visibility = input.visibility;
@@ -1069,6 +1387,13 @@ export function contentDynamicRouter(): Router {
       if (input.status === 'published' && !existing.publishedAt && input.publishedAt === undefined) {
         updateValues.publishedAt = nowIso;
       }
+    }
+    // Moving the date into the future takes a published post back to scheduled
+    // (and asking for 'published' with a future date schedules it): it must not stay live.
+    {
+      const nextStatus = updateValues.status ?? existing.status;
+      const nextDate = updateValues.publishedAt !== undefined ? updateValues.publishedAt : existing.publishedAt;
+      if (nextStatus === 'published' && nextDate && nextDate > nowIso) updateValues.status = 'scheduled';
     }
 
     const saveConflict = new Error('POST_CONFLICT');
@@ -1143,7 +1468,10 @@ export function contentDynamicRouter(): Router {
         wasPublic: existing.status === 'published' && existing.visibility === 'public',
       }).catch(() => false);
     }
-    publicRouteCache.invalidateAll();
+    if (input.commentsOpen !== undefined) await setCommentsOpen(db, id, input.commentsOpen);
+    if (existing.status === 'published' || (updateValues.status ?? existing.status) === 'published') {
+      await invalidatePostEdit(db, id, [postPublicPath(postTypeSlug, existing.slug)]);
+    }
     // A real save supersedes this user's autosave of the same post.
     await clearAutosave(db, id, req.userSession!.user.id).catch(() => undefined);
     void pluginEngine.hooks.emit('save_post', {
@@ -1155,18 +1483,26 @@ export function contentDynamicRouter(): Router {
       actorId: req.userSession?.user.id ?? null,
       source: 'rest',
     });
-    if (input.status !== undefined && (input.status === 'published') !== (existing.status === 'published')) {
-      await recordAudit(db, { actorId: req.userSession!.user.id, action: input.status === 'published' ? 'content.published' : 'content.unpublished', targetType: postTypeSlug, targetId: id, details: { from: existing.status, to: input.status } });
+    const finalStatus = updateValues.status ?? existing.status;
+    if ((finalStatus === 'published') !== (existing.status === 'published')) {
+      await recordAudit(db, { actorId: req.userSession!.user.id, action: finalStatus === 'published' ? 'content.published' : 'content.unpublished', targetType: postTypeSlug, targetId: id, details: { from: existing.status, to: finalStatus } });
     }
-    if (input.status !== undefined && input.status !== existing.status) {
+    if (finalStatus !== existing.status) {
       void pluginEngine.hooks.emit('transition_post_status', {
         postId: id,
         postTypeSlug,
         oldStatus: existing.status,
-        newStatus: input.status,
+        newStatus: finalStatus,
         actorId: req.userSession?.user.id ?? null,
         source: 'rest',
       });
+    }
+    if (
+      postTypeSlug === 'page' && input.status === 'published' && existing.status !== 'published' &&
+      !(input.parentId !== undefined ? input.parentId : existing.parentId) &&
+      (input.visibility ?? existing.visibility) === 'public'
+    ) {
+      await applyMenuAutoAdd(db, { id, title: updateValues.title ?? existing.title }).catch(() => 0);
     }
     const { postPasswordHash: _hash, ...existingPublic } = existing;
     const { postPasswordHash: _newHash, ...updatedPublic } = updateValues;
@@ -1179,6 +1515,7 @@ export function contentDynamicRouter(): Router {
           contentBlocks: JSON.parse(
             updateValues.contentBlocks ?? existing.contentBlocks
           ) as unknown[],
+          commentsOpen: input.commentsOpen ?? (await getCommentsOpen(db, id)),
           customFields,
         },
       },
@@ -1430,6 +1767,10 @@ export function contentDynamicRouter(): Router {
         });
         return;
       }
+      if (Date.parse(parsed.data.at) <= Date.now()) {
+        res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Choose an end date in the future.', httpStatus: 400 }, meta: meta() });
+        return;
+      }
       await setPostExpiry(db, row.id, { at: new Date(parsed.data.at).toISOString(), action: parsed.data.action });
     } else if (req.method === 'DELETE') {
       await clearPostExpiry(db, row.id);
@@ -1588,7 +1929,17 @@ export function contentDynamicRouter(): Router {
     if (!mayScheduleChange(req, res, found.row.status)) return;
     const parsed = ScheduledChangeSchema.safeParse(req.body ?? {});
     if (!parsed.success) return badRequest(res, 'Give a date and time (ISO) and the fields to change then.');
+    if (Date.parse(parsed.data.at) <= Date.now()) return badRequest(res, 'Choose a date and time in the future.');
+    const { at: _at, ...fields } = parsed.data;
+    if (Object.keys(fields).length === 0) return badRequest(res, 'Choose at least one field to change then.');
     if (!blocksOk(res, parsed.data.contentBlocks)) return;
+    if (parsed.data.contentBlocks !== undefined) {
+      const layoutViolation = await layoutLockViolation(found.db, req.userSession!.user.roleId, found.row.contentBlocks, parsed.data.contentBlocks);
+      if (layoutViolation) {
+        res.status(403).json({ success: false, error: { code: 'LAYOUT_LOCKED', message: layoutViolation, httpStatus: 403 }, meta: lifecycleMeta() });
+        return;
+      }
+    }
     const change = {
       ...parsed.data,
       at: new Date(parsed.data.at).toISOString(),
@@ -1622,7 +1973,7 @@ export function contentDynamicRouter(): Router {
     if (!parsed.success) return badRequest(res, 'Choose who this is assigned to.');
     const { users } = schemaFor(found.db);
     const assignee = await execGet(
-      found.db.select({ id: users.id, displayName: users.displayName }).from(users).where(eq(users.id, parsed.data.assigneeId))
+      found.db.select({ id: users.id, displayName: users.displayName, email: users.email, status: users.status }).from(users).where(eq(users.id, parsed.data.assigneeId))
     );
     if (!assignee) return badRequest(res, 'That person does not exist.');
     const assignment = {
@@ -1633,8 +1984,16 @@ export function contentDynamicRouter(): Router {
       assignedBy: req.userSession!.user.id,
       assignedAt: new Date().toISOString(),
     };
+    const previous = await getAssignment(found.db, found.row.id);
     await setAssignment(found.db, found.row.id, assignment);
-    res.status(200).json({ success: true, data: { assignment }, meta: lifecycleMeta() });
+    const notification = notifyAssignee({
+      previous,
+      next: assignment,
+      actor: { id: req.userSession!.user.id, displayName: req.userSession!.user.displayName },
+      assignee,
+      post: { id: found.row.id, title: found.row.title, postTypeSlug: found.row.postTypeSlug },
+    });
+    res.status(200).json({ success: true, data: { assignment, notification }, meta: lifecycleMeta() });
   });
   // Who can be assigned: active people, name only (never email), for the
   // editor picker. Same edit-access rule as the assignment itself, so a
@@ -1664,12 +2023,27 @@ export function contentDynamicRouter(): Router {
   router.post('/:postType/:id/review-comments', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
-    const parsed = z.object({ body: z.string().trim().min(1).max(2000) }).safeParse(req.body ?? {});
+    const parsed = z.object({
+      body: z.string().trim().min(1).max(2000),
+      parentId: z.string().trim().min(1).max(64).nullish(),
+    }).safeParse(req.body ?? {});
     if (!parsed.success) return badRequest(res, 'Write a comment (up to 2000 characters).');
+    if (parsed.data.parentId) {
+      const parent = (await listReviewComments(found.db, found.row.id)).find((c) => c.id === parsed.data.parentId);
+      if (!parent || parent.parentId) return badRequest(res, 'Reply to a top-level review comment on this post.');
+    }
     const user = req.userSession!.user;
-    const comment = await addReviewComment(found.db, found.row.id, { id: user.id, displayName: user.displayName }, parsed.data.body);
+    const comment = await addReviewComment(found.db, found.row.id, { id: user.id, displayName: user.displayName }, parsed.data.body, parsed.data.parentId ?? null);
     if (!comment) return badRequest(res, 'This post already has the maximum number of review comments.');
-    res.status(201).json({ success: true, data: { comment }, meta: lifecycleMeta() });
+    // Tell the author and the assignee (never the writer) in the background;
+    // the answer says whether mail was queued so the editor can word it.
+    const notification = await notifyReviewComment(
+      found.db,
+      { id: found.row.id, title: found.row.title, authorId: found.row.authorId, postTypeSlug: found.row.postTypeSlug },
+      { id: user.id, displayName: user.displayName },
+      parsed.data.body
+    ).catch(() => 'not-configured' as const);
+    res.status(201).json({ success: true, data: { comment, notification }, meta: lifecycleMeta() });
   });
   router.get('/:postType/:id/review-comments', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
@@ -1679,9 +2053,16 @@ export function contentDynamicRouter(): Router {
   router.patch('/:postType/:id/review-comments/:commentId', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const found = await loadEditable(req, res);
     if (!found) return;
-    const parsed = z.object({ resolved: z.boolean() }).safeParse(req.body ?? {});
-    if (!parsed.success) return badRequest(res, 'Say whether the comment is resolved.');
-    const comment = await setReviewCommentResolved(found.db, found.row.id, String(req.params.commentId), parsed.data.resolved);
+    const parsed = z.object({
+      body: z.string().trim().min(1).max(2000).optional(),
+      resolved: z.boolean().optional(),
+    }).refine((p) => p.body !== undefined || p.resolved !== undefined).safeParse(req.body ?? {});
+    if (!parsed.success) return badRequest(res, 'Edit the comment words and/or say whether it is resolved.');
+    const comment = await patchReviewComment(found.db, found.row.id, String(req.params.commentId), parsed.data, req.userSession!.user.id);
+    if (comment === 'forbidden') {
+      res.status(403).json({ success: false, error: { code: 'AUTH_FORBIDDEN', message: 'Only the author can edit a review comment.', httpStatus: 403 }, meta: lifecycleMeta() });
+      return;
+    }
     if (!comment) {
       res.status(404).json({ success: false, error: { code: 'COMMENT_NOT_FOUND', message: 'Review comment not found.', httpStatus: 404 }, meta: lifecycleMeta() });
       return;
@@ -1689,7 +2070,30 @@ export function contentDynamicRouter(): Router {
     res.status(200).json({ success: true, data: { comment }, meta: lifecycleMeta() });
   });
 
+  router.delete('/:postType/:id/review-comments/:commentId', requirePermission('posts:update'), async (req: Request, res: Response) => {
+    const found = await loadEditable(req, res);
+    if (!found) return;
+    const user = req.userSession!.user;
+    const commentId = String(req.params.commentId);
+    const result = await deleteReviewComment(found.db, found.row.id, commentId, {
+      id: user.id,
+      canEditOthers: user.roleId === 'super-admin' || user.permissions.includes('posts:edit-others'),
+    });
+    if (result === 'not-found') {
+      res.status(404).json({ success: false, error: { code: 'COMMENT_NOT_FOUND', message: 'Review comment not found.', httpStatus: 404 }, meta: lifecycleMeta() });
+      return;
+    }
+    if (result === 'forbidden') {
+      res.status(403).json({ success: false, error: { code: 'AUTH_FORBIDDEN', message: 'Only the person who wrote this review comment, or someone who may edit other people\'s posts, can delete it.', httpStatus: 403 }, meta: lifecycleMeta() });
+      return;
+    }
+    res.status(200).json({ success: true, data: { deletedId: commentId }, meta: lifecycleMeta() });
+  });
+
   router.get('/:postType/:id/revisions', requirePermission('posts:update'), async (req: Request, res: Response) => {
+    // Revision snapshots are private working copies: never indexed, never stored by a cache.
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Cache-Control', 'private, no-store');
     const postTypeSlug = String(req.params.postType);
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
@@ -1737,10 +2141,41 @@ export function contentDynamicRouter(): Router {
   });
 
   /**
+   * POST /api/v1/content/:postType/:id/revisions/prune { keep }
+   * Deletes all but the newest `keep` revisions of one post.
+   */
+  router.post('/:postType/:id/revisions/prune', requirePermission('posts:update'), async (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const id = String(req.params.id);
+    const parsed = z.object({ keep: z.number().int().min(1).max(500) }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'keep must be a whole number from 1 to 500.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
+    const existing = await execGet(db.select({ id: posts.id, authorId: posts.authorId }).from(posts).where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug))));
+    if (!existing) {
+      res.status(404).json({ success: false, error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    if (!canMutatePost(req, existing.authorId)) {
+      res.status(403).json({ success: false, error: { code: 'AUTH_FORBIDDEN', message: 'You can only edit your own content.', httpStatus: 403 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const deleted = await pruneOldRevisions(db, id, parsed.data.keep);
+    const kept = await countPostRevisions(db, id);
+    await recordAudit(db, { actorId: req.userSession!.user.id, action: 'content.revisions_pruned', targetType: postTypeSlug, targetId: id, details: { keep: parsed.data.keep, deleted } });
+    res.status(200).json({ success: true, data: { kept, deleted }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  /**
    * GET /api/v1/content/:postType/:id/revisions/:a/compare/:b
    * Block-by-block comparison of two revisions. `b` may be `current` for the live post.
    */
   router.get('/:postType/:id/revisions/:a/compare/:b', requirePermission('posts:update'), async (req: Request, res: Response) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Cache-Control', 'private, no-store');
     const postTypeSlug = String(req.params.postType);
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
@@ -1803,6 +2238,44 @@ export function contentDynamicRouter(): Router {
   });
 
   /**
+   * DELETE /api/v1/content/:postType/:id/revisions/:revisionId
+   * Removes one archived revision for good; the post itself is untouched.
+   */
+  router.delete(
+    '/:postType/:id/revisions/:revisionId',
+    requirePermission('posts:update'),
+    async (req: Request, res: Response) => {
+      const postTypeSlug = String(req.params.postType);
+      const id = String(req.params.id);
+      const revisionId = String(req.params.revisionId);
+      const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+      const { db } = getDatabase(getDbPath());
+      const { posts, postRevisions } = schemaFor(db);
+      const existing = await execGet(
+        db.select({ id: posts.id, authorId: posts.authorId, status: posts.status })
+          .from(posts)
+          .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
+      );
+      if (!existing) {
+        res.status(404).json({ success: false, error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 }, meta });
+        return;
+      }
+      if (!canMutatePost(req, existing.authorId) || !canSavePostStatus(req.userSession!.user, existing.status)) {
+        res.status(403).json({ success: false, error: { code: 'AUTH_FORBIDDEN', message: 'You can only delete revisions on your own content.', httpStatus: 403 }, meta });
+        return;
+      }
+      const revision = await getPostRevision(db, id, revisionId);
+      if (!revision) {
+        res.status(404).json({ success: false, error: { code: 'REVISION_NOT_FOUND', message: 'Revision not found.', httpStatus: 404 }, meta });
+        return;
+      }
+      await execRun(db.delete(postRevisions).where(and(eq(postRevisions.id, revisionId), eq(postRevisions.postId, id))));
+      await recordAudit(db, { actorId: req.userSession!.user.id, action: 'content.revision_deleted', targetType: postTypeSlug, targetId: id, details: { revisionId } });
+      res.status(200).json({ success: true, data: { deletedId: revisionId }, meta });
+    }
+  );
+
+  /**
    * POST /api/v1/content/:postType/:id/revisions/:revisionId/restore
    * Restores a post's title and contentBlocks from an archived revision.
    */
@@ -1810,6 +2283,8 @@ export function contentDynamicRouter(): Router {
     '/:postType/:id/revisions/:revisionId/restore',
     requirePermission('posts:update'),
     async (req: Request, res: Response) => {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader('Cache-Control', 'private, no-store');
       const postTypeSlug = String(req.params.postType);
       const id = String(req.params.id);
       const revisionId = String(req.params.revisionId);
@@ -1849,6 +2324,7 @@ export function contentDynamicRouter(): Router {
         return;
       }
 
+      const beforeRestorePaths = existing.status === 'published' ? ((await postCachePathsFor(db, id)) ?? []) : [];
       const revision = await getPostRevision(db, id, revisionId);
       if (!revision) {
         res.status(404).json({
@@ -1873,8 +2349,38 @@ export function contentDynamicRouter(): Router {
         if (!taken || taken.id === id) restoreSlug = snap.slug;
       }
       const { postTerms, postCustomFields, terms, mediaAssets } = schemaFor(db);
+      // A snapshot may name a featured image or parent that is gone (or now
+      // forms a cycle); those parts restore as empty, never as a 500/dangle.
+      let restoreFeatured: string | null = snap?.featuredImageId ?? null;
+      if (restoreFeatured) {
+        const image = await execGet(db.select({ id: mediaAssets.id, deletedAt: mediaAssets.deletedAt }).from(mediaAssets).where(eq(mediaAssets.id, restoreFeatured)));
+        if (!image || image.deletedAt) restoreFeatured = null;
+      }
+      let restoreParent: string | null = snap && snap.parentId !== id ? snap.parentId : null;
+      if (restoreParent) {
+        const bad = await checkPostReferences(db, postTypeSlug, { parentId: restoreParent }, id);
+        if (bad) restoreParent = null;
+      }
       const cpt = await getPostTypeBySlug(db, postTypeSlug);
       await execTransaction(db, async (tx) => {
+        // A snapshot may point at a featured image since deleted/trashed (FK 500)
+        // or a parent since deleted, moved to another type, or now forming a cycle.
+        // Like terms/custom fields, a reference that no longer holds is dropped, not
+        // an error. Checked inside the transaction, so a delete racing the restore
+        // cannot turn the check stale before the write lands.
+        let restoreFeatured: string | null = null;
+        let restoreParent: string | null = null;
+        if (snap?.featuredImageId) {
+          const image = await execGet(
+            tx.select({ id: mediaAssets.id }).from(mediaAssets)
+              .where(and(eq(mediaAssets.id, snap.featuredImageId), isNull(mediaAssets.deletedAt)))
+          );
+          restoreFeatured = image ? snap.featuredImageId : null;
+        }
+        if (snap?.parentId && snap.parentId !== id) {
+          const refusal = await checkPostReferences(tx as unknown as typeof db, postTypeSlug, { parentId: snap.parentId }, id);
+          restoreParent = refusal ? null : snap.parentId;
+        }
         await archivePostRevision(tx as unknown as typeof db, {
           postId: id,
           authorId: req.userSession!.user.id,
@@ -1889,36 +2395,12 @@ export function contentDynamicRouter(): Router {
         if (snap) {
           values.excerpt = snap.excerpt;
           values.slug = restoreSlug;
-          // A featured image or parent deleted since the snapshot (or a parent
-          // that would now make a cycle) restores as null, like a deleted term
-          // below: both are foreign keys, so writing the stale id would fail
-          // the whole restore instead of just losing that one link.
-          values.featuredImageId =
-            snap.featuredImageId &&
-            (await execGet(tx.select({ id: mediaAssets.id }).from(mediaAssets).where(eq(mediaAssets.id, snap.featuredImageId))))
-              ? snap.featuredImageId
-              : null;
+          values.featuredImageId = restoreFeatured;
           values.isSticky = snap.isSticky;
           values.seoTitle = snap.seoTitle;
           values.seoDescription = snap.seoDescription;
           values.ogImage = snap.ogImage;
-          values.parentId = null;
-          if (snap.parentId && snap.parentId !== id) {
-            const parent = await execGet(
-              tx.select({ id: posts.id, parentId: posts.parentId }).from(posts)
-                .where(and(eq(posts.id, snap.parentId), eq(posts.postTypeSlug, postTypeSlug)))
-            );
-            if (parent) {
-              let cursor: string | null = parent.parentId;
-              let cycle = false;
-              for (let depth = 0; cursor && depth < 50; depth++) {
-                if (cursor === id) { cycle = true; break; }
-                const row = await execGet(tx.select({ parentId: posts.parentId }).from(posts).where(eq(posts.id, cursor)));
-                cursor = row?.parentId ?? null;
-              }
-              if (!cycle && !cursor) values.parentId = snap.parentId;
-            }
-          }
+          values.parentId = restoreParent;
           values.locale = snap.locale;
           // Never restore password visibility without a stored password.
           if (snap.visibility !== 'password' || existing.postPasswordHash) {
@@ -1966,7 +2448,7 @@ export function contentDynamicRouter(): Router {
         status: existing.status,
         visibility: existing.visibility,
       });
-      publicRouteCache.invalidateAll();
+      if (existing.status === 'published') await invalidatePostEdit(db, id, beforeRestorePaths);
 
       res.status(200).json({
         success: true,
@@ -1985,6 +2467,43 @@ export function contentDynamicRouter(): Router {
    * POST /api/v1/content/:postType/bulk  { action, ids[] }
    * Each id is checked and applied on its own; one forbidden or invalid item never blocks the rest.
    */
+  /**
+   * POST /api/v1/content/:postType/reorder
+   * Manual (drag) order: renumber the listed items 10, 20, 30, ... inside
+   * one parent group. Every id must be in that group and movable by the
+   * caller, or nothing changes. updatedAt is left alone on purpose, so a
+   * reorder never makes an open editor look stale.
+   */
+  router.post('/:postType/reorder', requirePermission('posts:update'), async (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const parsed = z.object({
+      ids: z.array(z.string().min(1).max(64)).min(1).max(500),
+      parentId: z.string().min(1).max(64).nullable().optional(),
+    }).safeParse(req.body);
+    if (!parsed.success || new Set(parsed.data.ids).size !== parsed.data.ids.length) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Send ids once each, between 1 and 500 of them.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const conn = getDatabase(getDbPath());
+    const cpt = await getPostTypeBySlug(conn.db, postTypeSlug);
+    if (!cpt) {
+      res.status(404).json({ success: false, error: { code: 'POST_TYPE_NOT_FOUND', message: `Post type '${postTypeSlug}' does not exist.`, httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const user = req.userSession!.user;
+    const result = await reorderInGroup(conn, {
+      table: 'posts', scopeColumn: 'post_type_slug', scopeValue: postTypeSlug,
+      parentId: parsed.data.parentId ?? null,
+      mayMove: (row) => canMutatePostRule(user, String(row.author_id)),
+    }, parsed.data.ids);
+    if (!result.ok) {
+      res.status(422).json({ success: false, error: { code: result.code, message: result.message, httpStatus: 422 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    publicRouteCache.invalidateAll();
+    res.status(200).json({ success: true, data: { items: result.items }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
   router.post('/:postType/bulk', requireAuth(), async (req: Request, res: Response) => {
     const postTypeSlug = String(req.params.postType);
     const parsed = BulkSchema.safeParse(req.body);
@@ -1999,7 +2518,7 @@ export function contentDynamicRouter(): Router {
     const { action } = parsed.data;
     const ids = [...new Set(parsed.data.ids)];
     const user = req.userSession!.user;
-    const needed = action === 'delete' || action === 'trash' ? 'posts:delete' : action === 'author' ? 'posts:edit-others' : 'posts:update';
+    const needed = action === 'delete' || action === 'trash' ? 'posts:delete' : action === 'author' ? 'posts:edit-others' : action === 'duplicate' ? 'posts:create' : 'posts:update';
     if (!can(user, needed)) {
       res.status(403).json({
         success: false,
@@ -2009,7 +2528,7 @@ export function contentDynamicRouter(): Router {
       return;
     }
     const { db } = getDatabase(getDbPath());
-    const { posts, postTerms, terms, users } = schemaFor(db);
+    const { posts, postTerms, terms, users, mediaAssets } = schemaFor(db);
     // The new author / terms must exist before anything changes.
     const bulkBad = async (): Promise<string | null> => {
       if (action === 'author') {
@@ -2017,9 +2536,39 @@ export function contentDynamicRouter(): Router {
         const found = await execGet(db.select({ id: users.id }).from(users).where(eq(users.id, parsed.data.authorId)));
         return found ? null : 'That author does not exist.';
       }
-      if (action === 'add-terms' || action === 'remove-terms') {
-        if (!parsed.data.termIds?.length) return 'termIds is required for term actions.';
-        const found = await execAll(db.select({ id: terms.id }).from(terms).where(inArray(terms.id, parsed.data.termIds)));
+      if (action === 'set-parent') {
+        if (parsed.data.parentId === undefined) return 'parentId is required for the set-parent action (null clears it).';
+        if (!parsed.data.parentId) return null;
+        const found = await execGet(db.select({ id: posts.id }).from(posts).where(and(eq(posts.id, parsed.data.parentId), eq(posts.postTypeSlug, postTypeSlug))));
+        return found ? null : 'That parent does not exist in this post type.';
+      }
+      if (action === 'set-featured-image') {
+        if (parsed.data.featuredImageId === undefined) return 'featuredImageId is required for the set-featured-image action (null clears it).';
+        if (!parsed.data.featuredImageId) return null;
+        const found = await execGet(db.select({ id: mediaAssets.id, deletedAt: mediaAssets.deletedAt }).from(mediaAssets).where(eq(mediaAssets.id, parsed.data.featuredImageId)));
+        if (!found) return 'That featured image does not exist.';
+        return found.deletedAt ? 'That featured image is in the media trash.' : null;
+      }
+      if (action === 'schedule') {
+        if (!parsed.data.publishedAt) return 'publishedAt is required for the schedule action.';
+        const when = Date.parse(parsed.data.publishedAt);
+        if (Number.isNaN(when)) return 'publishedAt must be a valid date and time.';
+        return when > Date.now() ? null : 'publishedAt must be in the future to schedule.';
+      }
+      if (action === 'set-locale') {
+        if (!parsed.data.locale) return 'locale is required for the set-locale action.';
+        return LOCALE_CODE_RE.test(parsed.data.locale) ? null : 'Invalid locale code.';
+      }
+      if (action === 'embeds') {
+        return 'embedsClickToLoad' in (req.body ?? {}) ? null : 'embedsClickToLoad is required for the embeds action (null follows the site setting).';
+      }
+      if (action === 'visibility') {
+        return parsed.data.visibility && parsed.data.visibility !== 'password' ? null : 'visibility must be public or members for the visibility action.';
+      }
+      if (action === 'add-terms' || action === 'remove-terms' || action === 'set-terms') {
+        if (action === 'set-terms' && !parsed.data.termIds) return 'termIds is required for term actions.';
+        if (action !== 'set-terms' && !parsed.data.termIds?.length) return 'termIds is required for term actions.';
+        const found = parsed.data.termIds!.length ? await execAll(db.select({ id: terms.id }).from(terms).where(inArray(terms.id, parsed.data.termIds!))) : [];
         return found.length === new Set(parsed.data.termIds).size ? null : 'One of those terms does not exist.';
       }
       return null;
@@ -2033,12 +2582,12 @@ export function contentDynamicRouter(): Router {
       });
       return;
     }
-    const target: Record<string, string> = { publish: 'published', unpublish: 'draft', trash: 'trash', restore: 'draft' };
-    const results: Array<{ id: string; ok: boolean; error?: string }> = [];
+    const target: Record<string, string> = { publish: 'published', unpublish: 'draft', pending: 'pending', private: 'private', trash: 'trash', restore: 'draft', archive: 'archived', unarchive: 'draft' };
+    const results: Array<{ id: string; ok: boolean; error?: string; newId?: string }> = [];
     for (const id of ids) {
       try {
         const row = await execGet(
-          db.select({ id: posts.id, authorId: posts.authorId, status: posts.status, publishedAt: posts.publishedAt, parentId: posts.parentId })
+          db.select({ id: posts.id, authorId: posts.authorId, status: posts.status, publishedAt: posts.publishedAt, parentId: posts.parentId, featuredImageId: posts.featuredImageId, visibility: posts.visibility, title: posts.title, contentBlocks: posts.contentBlocks })
             .from(posts)
             .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
         );
@@ -2050,23 +2599,107 @@ export function contentDynamicRouter(): Router {
           await pluginEngine.hooks.emit('before_delete_post', { postId: id, postTypeSlug });
           await execRun(db.update(posts).set({ parentId: row.parentId }).where(eq(posts.parentId, id)));
           await execRun(db.delete(posts).where(eq(posts.id, id)));
+          await clearPostLifecycle(db, id).catch(() => undefined);
+          await clearPostExpiry(db, id).catch(() => undefined);
+          await clearScheduleFailure(db, id).catch(() => undefined);
           const conn = getDatabase(getDbPath());
           if (conn.dialect === 'sqlite') deletePostFromFts(conn.sqlite!, id);
           void pluginEngine.hooks.emit('deleted_post', { postId: id, postTypeSlug });
           results.push({ id, ok: true });
           continue;
         }
-        if (action === 'author' || action === 'add-terms' || action === 'remove-terms') {
+        if (action === 'set-parent' || action === 'set-featured-image') {
+          if (row.status === 'trash') { results.push({ id, ok: false, error: 'Restore it from the trash first.' }); continue; }
           if (!canSavePostStatus(user, row.status)) { results.push({ id, ok: false, error: 'Your role cannot do this.' }); continue; }
           const nowIso = new Date().toISOString();
           let changed = false;
-          if (action === 'author') {
+          if (action === 'set-parent') {
+            const nextParent = parsed.data.parentId ?? null;
+            if (nextParent === id) { results.push({ id, ok: false, error: 'A post cannot be its own parent.' }); continue; }
+            // Walk the new parent's ancestors: meeting this post would make a cycle.
+            let cursor: string | null = nextParent;
+            let cycle = false;
+            for (let depth = 0; cursor && depth < 50; depth++) {
+              if (cursor === id) { cycle = true; break; }
+              const up = await execGet(db.select({ parentId: posts.parentId }).from(posts).where(eq(posts.id, cursor)));
+              cursor = up?.parentId ?? null;
+            }
+            if (cycle || cursor) { results.push({ id, ok: false, error: 'A post cannot be its own ancestor.' }); continue; }
+            changed = (row.parentId ?? null) !== nextParent;
+            if (changed) await execRun(db.update(posts).set({ parentId: nextParent, updatedAt: nowIso }).where(eq(posts.id, id)));
+          } else {
+            const nextImage = parsed.data.featuredImageId ?? null;
+            changed = (row.featuredImageId ?? null) !== nextImage;
+            if (changed) await execRun(db.update(posts).set({ featuredImageId: nextImage, updatedAt: nowIso }).where(eq(posts.id, id)));
+          }
+          if (changed) void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, status: row.status, isNew: false, actorId: user.id, source: 'rest' });
+          results.push({ id, ok: true });
+          continue;
+        }
+        if (action === 'stick' || action === 'unstick') {
+          if (row.status === 'trash') { results.push({ id, ok: false, error: 'Restore it from the trash first.' }); continue; }
+          if (!canSavePostStatus(user, row.status)) { results.push({ id, ok: false, error: 'Your role cannot do this.' }); continue; }
+          await execRun(db.update(posts).set({ isSticky: action === 'stick', updatedAt: new Date().toISOString() }).where(eq(posts.id, id)));
+          results.push({ id, ok: true });
+          continue;
+        }
+        if (action === 'duplicate') {
+          if (row.status === 'trash') { results.push({ id, ok: false, error: 'Restore it from the trash first.' }); continue; }
+          const { postCustomFields } = schemaFor(db);
+          const src = await execGet(db.select().from(posts).where(eq(posts.id, id)));
+          if (!src) { results.push({ id, ok: false, error: 'Not found.' }); continue; }
+          const newId = randomUUID();
+          const nowIso = new Date().toISOString();
+          const copyTitle = `${src.title.slice(0, 243)} (Copy)`;
+          const featured = src.featuredImageId ? await execGet(db.select({ id: mediaAssets.id, deletedAt: mediaAssets.deletedAt }).from(mediaAssets).where(eq(mediaAssets.id, src.featuredImageId))) : null;
+          const slug = `${src.slug}-copy-${newId.slice(0, 6)}`;
+          const top = await execGet(db.select({ top: sql<number>`max(${posts.menuOrder})` }).from(posts)
+            .where(and(eq(posts.postTypeSlug, postTypeSlug), src.parentId ? eq(posts.parentId, src.parentId) : isNull(posts.parentId))));
+          const termRows = await execAll(db.select().from(postTerms).where(eq(postTerms.postId, id)));
+          const fieldRows = await execAll(db.select().from(postCustomFields).where(eq(postCustomFields.postId, id)));
+          const { execTransaction } = await import('../db/async-adapter.js');
+          await execTransaction(db, async (tx) => {
+            await execRun(tx.insert(posts).values({
+              ...src, id: newId, wpId: null, title: copyTitle, slug, status: 'draft', publishedAt: null,
+              postPasswordHash: null, visibility: src.visibility === 'password' ? 'members' : src.visibility,
+              isSticky: false, featuredImageId: featured && !featured.deletedAt ? src.featuredImageId : null,
+              authorId: user.id, translationGroupId: null,
+              menuOrder: appendMenuOrder(top?.top === null || top?.top === undefined ? null : Number(top.top)),
+              createdAt: nowIso, updatedAt: nowIso,
+            } as typeof src));
+            for (const t of termRows) await execRun(tx.insert(postTerms).values({ postId: newId, termId: t.termId }));
+            for (const f of fieldRows) await execRun(tx.insert(postCustomFields).values({ postId: newId, fieldDefinitionId: f.fieldDefinitionId, fieldValue: f.fieldValue }));
+          });
+          const conn = getDatabase(getDbPath());
+          if (conn.dialect === 'sqlite') await ftsSyncById(conn, posts, newId);
+          void pluginEngine.hooks.emit('save_post', { postId: newId, postTypeSlug, title: copyTitle, status: 'draft', isNew: true, actorId: user.id, source: 'rest' });
+          results.push({ id, ok: true, newId });
+          continue;
+        }
+        if (action === 'author' || action === 'add-terms' || action === 'remove-terms' || action === 'set-terms' || action === 'visibility') {
+          if (action === 'visibility' && row.status === 'trash') { results.push({ id, ok: false, error: 'Restore it from the trash first.' }); continue; }
+          if (!canSavePostStatus(user, row.status)) { results.push({ id, ok: false, error: 'Your role cannot do this.' }); continue; }
+          const nowIso = new Date().toISOString();
+          let changed = false;
+          if (action === 'visibility') {
+            changed = row.visibility !== parsed.data.visibility!;
+            // Leaving password visibility clears the stored password, like a single save.
+            if (changed) await execRun(db.update(posts).set({ visibility: parsed.data.visibility!, postPasswordHash: null, updatedAt: nowIso }).where(eq(posts.id, id)));
+          } else if (action === 'author') {
             changed = row.authorId !== parsed.data.authorId;
             if (changed) await execRun(db.update(posts).set({ authorId: parsed.data.authorId, updatedAt: nowIso }).where(eq(posts.id, id)));
           } else if (action === 'add-terms') {
             const have = new Set((await execAll(db.select({ termId: postTerms.termId }).from(postTerms).where(eq(postTerms.postId, id)))).map((t) => t.termId));
             for (const termId of new Set(parsed.data.termIds)) {
               if (!have.has(termId)) { await execRun(db.insert(postTerms).values({ postId: id, termId })); changed = true; }
+            }
+          } else if (action === 'set-terms') {
+            const want = [...new Set(parsed.data.termIds!)];
+            const have = (await execAll(db.select({ termId: postTerms.termId }).from(postTerms).where(eq(postTerms.postId, id)))).map((t) => t.termId);
+            changed = have.length !== want.length || want.some((t) => !have.includes(t));
+            if (changed) {
+              await execRun(db.delete(postTerms).where(eq(postTerms.postId, id)));
+              for (const termId of want) await execRun(db.insert(postTerms).values({ postId: id, termId }));
             }
           } else {
             const before = (await execAll(db.select({ termId: postTerms.termId }).from(postTerms).where(and(eq(postTerms.postId, id), inArray(postTerms.termId, parsed.data.termIds!))))).length;
@@ -2075,26 +2708,61 @@ export function contentDynamicRouter(): Router {
               changed = true;
             }
           }
-          if (changed && action !== 'author') await execRun(db.update(posts).set({ updatedAt: nowIso }).where(eq(posts.id, id)));
+          if (changed && action !== 'author' && action !== 'visibility') await execRun(db.update(posts).set({ updatedAt: nowIso }).where(eq(posts.id, id)));
           if (changed) void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, status: row.status, isNew: false, actorId: user.id, source: 'rest' });
+          results.push({ id, ok: true });
+          continue;
+        }
+        if (action === 'schedule' || action === 'set-locale' || action === 'embeds') {
+          if (row.status === 'trash') { results.push({ id, ok: false, error: 'Restore from the trash first.' }); continue; }
+          const nowIso = new Date().toISOString();
+          if (action === 'schedule') {
+            const denial = checkStatusChange(user, row.status, 'scheduled');
+            if (denial) { results.push({ id, ok: false, error: denial.code === 'FORBIDDEN' ? 'Your role cannot do this.' : `Cannot move from ${row.status} to scheduled.` }); continue; }
+            const when = new Date(parsed.data.publishedAt!).toISOString();
+            await execRun(db.update(posts).set({ status: 'scheduled', publishedAt: when, updatedAt: nowIso }).where(eq(posts.id, id)));
+            const conn = getDatabase(getDbPath());
+            if (conn.dialect === 'sqlite') await ftsSyncById(conn, posts, id);
+            void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, status: 'scheduled', isNew: false, actorId: user.id, source: 'rest' });
+          } else {
+            if (!canSavePostStatus(user, row.status)) { results.push({ id, ok: false, error: 'Your role cannot do this.' }); continue; }
+            const values = action === 'set-locale' ? { locale: parsed.data.locale!, updatedAt: nowIso } : { embedsClickToLoad: parsed.data.embedsClickToLoad ?? null, updatedAt: nowIso };
+            await execRun(db.update(posts).set(values).where(eq(posts.id, id)));
+            void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, status: row.status, isNew: false, actorId: user.id, source: 'rest' });
+          }
           results.push({ id, ok: true });
           continue;
         }
         const next = target[action]!;
         if (action === 'restore' && row.status !== 'trash') { results.push({ id, ok: false, error: 'Not in the trash.' }); continue; }
+        if (action === 'archive' && row.status === 'trash') { results.push({ id, ok: false, error: 'Restore from trash before archiving.' }); continue; }
+        if (action === 'unarchive' && row.status !== 'archived') { results.push({ id, ok: false, error: 'Not archived.' }); continue; }
         if (action === 'unpublish' && !['published', 'private', 'scheduled'].includes(row.status)) { results.push({ id, ok: false, error: 'Not published.' }); continue; }
         const denial = row.status === next ? null : checkStatusChange(user, row.status, next);
         if (denial) { results.push({ id, ok: false, error: denial.code === 'FORBIDDEN' ? 'Your role cannot do this.' : `Cannot move from ${row.status} to ${next}.` }); continue; }
         const nowIso = new Date().toISOString();
         const values: Record<string, unknown> = { status: next, updatedAt: nowIso };
-        if (next === 'published' && !row.publishedAt) values.publishedAt = nowIso;
+        // Bulk publish means publish now, even for a future-dated post.
+        if (next === 'published' && (!row.publishedAt || row.publishedAt > nowIso)) values.publishedAt = nowIso;
+        if (row.status === 'published' && next !== 'published') {
+          await archivePostRevision(db, { postId: id, authorId: user.id, title: row.title, contentBlocksJson: row.contentBlocks }).catch(() => undefined);
+        }
         await execRun(db.update(posts).set(values).where(eq(posts.id, id)));
+        if (next === 'trash' || next === 'draft') {
+          await clearScheduledChange(db, id).catch(() => undefined);
+          await clearPostExpiry(db, id).catch(() => undefined);
+          await clearScheduleFailure(db, id).catch(() => undefined);
+        }
+        if (next !== 'scheduled') await clearScheduleFailure(db, id).catch(() => undefined);
         const conn = getDatabase(getDbPath());
         if (conn.dialect === 'sqlite') {
           if (next === 'trash') deletePostFromFts(conn.sqlite!, id);
           else await ftsSyncById(conn, posts, id);
         }
         void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, status: next, isNew: false, actorId: user.id, source: 'rest' });
+        if (row.status !== next) {
+          void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug, oldStatus: row.status, newStatus: next, actorId: user.id, source: 'rest' });
+        }
         results.push({ id, ok: true });
       } catch (err) {
         results.push({ id, ok: false, error: err instanceof Error ? err.message : 'Failed.' });
@@ -2102,7 +2770,7 @@ export function contentDynamicRouter(): Router {
     }
     publicRouteCache.invalidateAll();
     const okCount = results.filter((r) => r.ok).length;
-    await recordAudit(db, { actorId: user.id, action: `content.bulk.${action}`, targetType: postTypeSlug, targetId: null, details: { requested: ids.length, ok: okCount, failed: ids.length - okCount, ids: ids.slice(0, 200), ...(parsed.data.authorId ? { authorId: parsed.data.authorId } : {}), ...(parsed.data.termIds ? { termIds: parsed.data.termIds } : {}) } });
+    await recordAudit(db, { actorId: user.id, action: `content.bulk.${action}`, targetType: postTypeSlug, targetId: null, details: { requested: ids.length, ok: okCount, failed: ids.length - okCount, ids: ids.slice(0, 200), ...(parsed.data.authorId ? { authorId: parsed.data.authorId } : {}), ...(parsed.data.termIds ? { termIds: parsed.data.termIds } : {}), ...(parsed.data.publishedAt ? { publishedAt: parsed.data.publishedAt } : {}), ...(parsed.data.locale ? { locale: parsed.data.locale } : {}), ...(action === 'embeds' ? { embedsClickToLoad: parsed.data.embedsClickToLoad ?? null } : {}) } });
     res.status(200).json({
       success: true,
       data: { action, ok: okCount, failed: ids.length - okCount, results },
@@ -2117,7 +2785,7 @@ export function contentDynamicRouter(): Router {
     const postTypeSlug = String(req.params.postType);
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
-    const { posts, postTerms, postCustomFields } = schemaFor(db);
+    const { posts, postTerms, postCustomFields, mediaAssets } = schemaFor(db);
     const src = await execGet(db.select().from(posts).where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug))));
     if (!src) {
       res.status(404).json({
@@ -2138,7 +2806,11 @@ export function contentDynamicRouter(): Router {
     }
     const newId = randomUUID();
     const nowIso = new Date().toISOString();
+    const copyTitle = `${src.title.slice(0, 243)} (Copy)`;
+    const featured = src.featuredImageId ? await execGet(db.select({ id: mediaAssets.id, deletedAt: mediaAssets.deletedAt }).from(mediaAssets).where(eq(mediaAssets.id, src.featuredImageId))) : null;
     const slug = `${src.slug}-copy-${newId.slice(0, 6)}`;
+    const top = await execGet(db.select({ top: sql<number>`max(${posts.menuOrder})` }).from(posts)
+      .where(and(eq(posts.postTypeSlug, postTypeSlug), src.parentId ? eq(posts.parentId, src.parentId) : isNull(posts.parentId))));
     const termRows = await execAll(db.select().from(postTerms).where(eq(postTerms.postId, id)));
     const fieldRows = await execAll(db.select().from(postCustomFields).where(eq(postCustomFields.postId, id)));
     await execTransaction(db, async (tx) => {
@@ -2147,12 +2819,19 @@ export function contentDynamicRouter(): Router {
           ...src,
           id: newId,
           wpId: null,
-          title: `${src.title} (Copy)`,
+          title: copyTitle,
           slug,
           status: 'draft',
           publishedAt: null,
+          // A copy never inherits the password (or its hash), the sticky flag, or a trashed image.
+          // Password visibility without a password would be invalid, so it stays restricted as members-only.
+          postPasswordHash: null,
+          visibility: src.visibility === 'password' ? 'members' : src.visibility,
+          isSticky: false,
+          featuredImageId: featured && !featured.deletedAt ? src.featuredImageId : null,
           authorId: req.userSession!.user.id,
           translationGroupId: null,
+          menuOrder: appendMenuOrder(top?.top === null || top?.top === undefined ? null : Number(top.top)),
           createdAt: nowIso,
           updatedAt: nowIso,
         } as typeof src)
@@ -2160,8 +2839,12 @@ export function contentDynamicRouter(): Router {
       for (const t of termRows) await execRun(tx.insert(postTerms).values({ postId: newId, termId: t.termId }));
       for (const f of fieldRows) await execRun(tx.insert(postCustomFields).values({ postId: newId, fieldDefinitionId: f.fieldDefinitionId, fieldValue: f.fieldValue }));
     });
+    if (!(await getCommentsOpen(db, id))) await setCommentsOpen(db, newId, false);
     const conn = getDatabase(getDbPath());
     if (conn.dialect === 'sqlite') await ftsSyncById(conn, posts, newId);
+    publicRouteCache.invalidateAll();
+    void pluginEngine.hooks.emit('save_post', { postId: newId, postTypeSlug, title: copyTitle, status: 'draft', isNew: true, actorId: req.userSession!.user.id, source: 'rest' });
+    void pluginEngine.hooks.emit('transition_post_status', { postId: newId, postTypeSlug, oldStatus: null, newStatus: 'draft', actorId: req.userSession!.user.id, source: 'rest' });
     res.status(201).json({
       success: true,
       data: { id: newId, slug, status: 'draft' },
@@ -2180,7 +2863,7 @@ export function contentDynamicRouter(): Router {
 
     const existing = await execGet(
       db
-        .select({ id: posts.id, authorId: posts.authorId, status: posts.status, parentId: posts.parentId })
+        .select({ id: posts.id, authorId: posts.authorId, status: posts.status, parentId: posts.parentId, slug: posts.slug })
         .from(posts)
         .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
     );
@@ -2215,15 +2898,21 @@ export function contentDynamicRouter(): Router {
       return;
     }
 
+    const deletedCachePaths = existing.status === 'published' ? ((await postCachePathsFor(db, id)) ?? []) : [];
     // Awaited, like WordPress: listeners still see the post (e.g. to clean up their own records).
     await pluginEngine.hooks.emit('before_delete_post', { postId: id, postTypeSlug });
     // Children move up one level instead of pointing at a post that is gone.
     await execRun(db.update(posts).set({ parentId: existing.parentId }).where(eq(posts.parentId, id)));
     await execRun(db.delete(posts).where(eq(posts.id, id)));
     await clearPostLifecycle(db, id).catch(() => undefined);
+    await clearPostExpiry(db, id).catch(() => undefined);
+    await clearScheduleFailure(db, id).catch(() => undefined);
     const searchConnection = getDatabase(getDbPath());
     if (searchConnection.dialect === 'sqlite') deletePostFromFts(searchConnection.sqlite!, id);
-    publicRouteCache.invalidateAll();
+    if (existing.status === 'published') {
+      if (deletedCachePaths.length > 0) await invalidatePostPaths(db, deletedCachePaths, [postPublicPath(postTypeSlug, existing.slug)]);
+      else publicRouteCache.invalidateAll();
+    }
     void pluginEngine.hooks.emit('deleted_post', { postId: id, postTypeSlug });
 
     res.status(200).json({
@@ -2281,7 +2970,7 @@ export function contentDynamicRouter(): Router {
         return;
       }
       const result = await linkPostTranslation(db, String(req.params.id ?? ''), targetId);
-      publicRouteCache.invalidateAll();
+      await invalidatePostEdits(db, [String(req.params.id ?? ''), targetId]);
       res.status(200).json({
         success: true,
         data: result,

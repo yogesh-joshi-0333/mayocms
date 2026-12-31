@@ -7,6 +7,7 @@
 import { Pool, type PoolConfig } from 'pg';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as pgSchema from './pg-schema.js';
+import { getEnvConfig } from '../config/env.js';
 import { readPoolSettings } from './pool-settings.js';
 import { instrumentSlowQueries, logSlowQuery, readSlowQueryMs } from './slow-query-log.js';
 
@@ -58,7 +59,8 @@ export function createPostgresDatabase(
   const pool: PgPoolLike = poolFactory ? poolFactory(poolConfig) : new Pool(poolConfig);
   // Hosted databases close idle connections. Without a listener that ends the whole process; the pool opens a new one.
   if (pool instanceof Pool) pool.on('error', (err) => console.error('[db] idle connection closed:', err.message));
-  instrumentSlowQueries(pool, readSlowQueryMs(env), logSlowQuery);
+  readSlowQueryMs(env); // a wrong value fails here, at startup, not on the first query
+  instrumentSlowQueries(pool, () => (env === process.env ? getEnvConfig().DATABASE_LOG_SLOW_MS : readSlowQueryMs(env)), logSlowQuery);
   const db = drizzle(pool as unknown as Pool, { schema: pgSchema });
 
   return {
@@ -77,7 +79,7 @@ export function createPostgresDatabase(
       const res = await pool.query(
         `SELECT id, title, slug
          FROM posts
-         WHERE status = 'published' AND visibility = 'public'
+         WHERE status = 'published' AND visibility = 'public' AND (published_at IS NULL OR published_at <= now())
            AND mayo_post_search_doc(title, excerpt, content_blocks) @@ plainto_tsquery('english', $1)
          ORDER BY ts_rank(mayo_post_search_doc(title, excerpt, content_blocks), plainto_tsquery('english', $1)) DESC
          LIMIT $2`,

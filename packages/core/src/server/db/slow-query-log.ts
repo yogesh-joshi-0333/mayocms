@@ -3,6 +3,8 @@
  * @description Optional slow query log. `DATABASE_LOG_SLOW_MS=200` logs each PostgreSQL or MySQL query that takes
  * 200 ms or longer. A line holds the time and the SQL shape only: literal values are removed and bound values
  * (the second argument) are never read, so no password, e-mail address or token reaches the log. 0 (default) = off.
+ * The threshold is a server setting (Admin → Settings → Database): the pool wrappers take a
+ * getter and read it per query, so a saved value applies at once, including turning it on.
  */
 
 export interface SlowQueryEntry {
@@ -43,15 +45,18 @@ function textOf(arg: unknown): string {
 }
 
 /**
- * Wraps `query` (and `execute`, when it exists) of a pool so a slow call is reported. A limit of 0 changes nothing.
- * The wrapped call returns exactly what the original returns.
+ * Wraps `query` (and `execute`, when it exists) of a pool so a slow call is reported.
+ * `limitMs` may be a getter, read per query, so the setting can change (or turn on)
+ * without a restart; a limit of 0 reports nothing. The wrapped call returns exactly
+ * what the original returns.
  */
 export function instrumentSlowQueries(
   pool: object,
-  limitMs: number,
+  limitMs: number | (() => number),
   log: (entry: SlowQueryEntry) => void
 ): void {
-  if (limitMs <= 0) return;
+  const limit = () => (typeof limitMs === 'function' ? limitMs() : limitMs);
+  if (typeof limitMs === 'number' && limitMs <= 0) return;
   const target = pool as Record<string, unknown>;
   for (const name of ['query', 'execute']) {
     const original = target[name];
@@ -60,7 +65,8 @@ export function instrumentSlowQueries(
       const started = Date.now();
       const done = () => {
         const ms = Date.now() - started;
-        if (ms >= limitMs) {
+        const threshold = limit();
+        if (threshold > 0 && ms >= threshold) {
           try {
             log({ ms, shape: queryShape(textOf(args[0])) });
           } catch { /* a log problem never breaks a query */ }

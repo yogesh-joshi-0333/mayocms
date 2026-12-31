@@ -13,6 +13,7 @@ import { createRateLimiter } from '../middleware/rate-limit.js';
 import { SchemaError } from '../services/schema/schema-service.js';
 import {
   canAccessModel,
+  canSeePrivateFields,
   createRecord,
   deleteRecord,
   getModel,
@@ -97,11 +98,10 @@ export function modelsRouter(): Router {
     handle(async (req, res) => {
       const user = req.userSession?.user;
       const items = (await listModels(getDatabase())).filter((m) => canAccessModel(m, user, 'read'));
-      res.json({
-        success: true,
-        data: {
+      const data = {
           items: items.map((m) => ({
             ...m,
+            fields: canSeePrivateFields(m, { actor: user ?? null }) ? m.fields : m.fields.filter((f) => f.access !== 'private'),
             can: {
               create: canAccessModel(m, user, 'create'),
               update: canAccessModel(m, user, 'update'),
@@ -109,9 +109,11 @@ export function modelsRouter(): Router {
               publish: canAccessModel(m, user, 'publish'),
             },
           })),
-        },
-        meta: meta(),
-      });
+        };
+      const etag = etagOf(data);
+      res.set('ETag', etag);
+      if (etagMatches(req.header('if-none-match'), etag)) { res.status(304).end(); return; }
+      res.json({ success: true, data, meta: meta() });
     })
   );
 
@@ -134,12 +136,20 @@ export function modelsRouter(): Router {
         publishedOnly: publishedOnlyFor(model, req.userSession?.user),
         actor: req.userSession?.user ?? null,
         fields: fieldsParam(req),
+        ...(typeof req.query.cursor === 'string' ? { cursor: req.query.cursor } : {}),
       });
       const data = {
         items: result.items,
-        pagination: { total: result.total, page: result.page, limit: result.limit, totalPages: Math.max(1, Math.ceil(result.total / result.limit)) },
+        pagination: { total: result.total, page: result.page, limit: result.limit, totalPages: Math.max(1, Math.ceil(result.total / result.limit)), nextCursor: result.nextCursor },
       };
-      setPaginationLinks(req, res, data.pagination);
+      if (result.nextCursor) {
+        const params = new URLSearchParams();
+        for (const [k, v] of Object.entries(req.query)) if (typeof v === 'string' && k !== 'cursor' && k !== 'page') params.set(k, v);
+        params.set('cursor', result.nextCursor);
+        res.set('Link', `<${req.baseUrl}${req.path}?${params.toString()}>; rel="next"`);
+      } else if (req.query.cursor === undefined) {
+        setPaginationLinks(req, res, data.pagination);
+      }
       const etag = etagOf(data);
       res.set('ETag', etag);
       if (etagMatches(req.header('if-none-match'), etag)) { res.status(304).end(); return; }
@@ -205,33 +215,13 @@ export function modelsRouter(): Router {
     })
   );
 
-  /** With an If-Match header, the record must still be the version the caller read; answers 404/412 and returns false otherwise. */
-  const ifMatchOk = async (req: Request, res: Response, model: ModelDefinition): Promise<boolean> => {
-    const header = req.header('if-match');
-    if (!header) return true;
-    const current = await getRecord(getDatabase(), model.slug, String(req.params.id), { actor: req.userSession?.user ?? null });
-    if (!current) {
-      res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Record not found.', httpStatus: 404 }, meta: meta() });
-      return false;
-    }
-    if (!etagMatches(header, etagOf(current))) {
-      res.status(412).json({
-        success: false,
-        error: { code: 'PRECONDITION_FAILED', message: 'This record changed since you read it. Read it again and retry.', httpStatus: 412 },
-        meta: meta(),
-      });
-      return false;
-    }
-    return true;
-  };
-
   const update = handle(async (req, res) => {
     const model = await authorize(req, res, 'update');
     if (!model) return;
-    if (!(await ifMatchOk(req, res, model))) return;
     const record = await updateRecord(getDatabase(), model.slug, String(req.params.id), req.body, {
       canPublish: canAccessModel(model, req.userSession?.user, 'publish'),
       actor: req.userSession?.user ?? null,
+      ifMatch: req.header('if-match'),
     });
     if (!record) {
       res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Record not found.', httpStatus: 404 }, meta: meta() });
@@ -248,8 +238,7 @@ export function modelsRouter(): Router {
     handle(async (req, res) => {
       const model = await authorize(req, res, 'delete');
       if (!model) return;
-      if (!(await ifMatchOk(req, res, model))) return;
-      if (!(await deleteRecord(getDatabase(), model.slug, String(req.params.id), { actor: req.userSession?.user ?? null }))) {
+      if (!(await deleteRecord(getDatabase(), model.slug, String(req.params.id), { actor: req.userSession?.user ?? null, ifMatch: req.header('if-match') }))) {
         res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Record not found.', httpStatus: 404 }, meta: meta() });
         return;
       }

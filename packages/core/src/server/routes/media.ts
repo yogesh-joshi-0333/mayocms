@@ -21,20 +21,26 @@ import {
   cropMediaAsset,
   deleteMediaAsset,
   listMediaAssets,
+  getMediaAsset,
   getMediaStats,
   getMediaUsage,
   MediaError,
   processAndStoreMedia,
   replaceMediaAsset,
   restoreMediaAsset,
+  transformMediaAsset,
   trashMediaAsset,
   updateMediaMetadata,
 } from '../services/media/media-service.js';
+import { can } from '../services/auth/policy.js';
 import { ensureMediaPermission } from '../services/media/media-permission.js';
 import { createMediaFolder, deleteMediaFolder, listMediaFolders, moveMediaToFolder, updateMediaFolder } from '../services/media/media-folders.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
+import { pageParams, paginate, sendError, setPaginationLinks } from '../http/respond.js';
+import { applyFields, parseListQuery, sendListQueryError } from '../http/list-query.js';
+import { answerNotModified } from '../http/etag.js';
 
 const FolderSchema = z.object({
   name: z.string().min(1).max(200),
@@ -43,6 +49,9 @@ const FolderSchema = z.object({
 const FolderPatchSchema = z.object({
   name: z.string().min(1).max(200).optional(),
   parentId: z.string().min(1).nullable().optional(),
+});
+const BulkFolderDeleteSchema = z.object({
+  ids: z.array(z.string().min(1).max(64)).min(1).max(100),
 });
 const MoveSchema = z.object({
   ids: z.array(z.string().min(1)).min(1).max(100),
@@ -71,10 +80,25 @@ const CropMediaSchema = z.object({
   height: z.number().gt(0).max(1),
 });
 
+const TransformMediaSchema = z.object({
+  rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
+  flipHorizontal: z.boolean().optional(),
+  flipVertical: z.boolean().optional(),
+});
+
 const BulkAltSchema = z.object({
   ids: z.array(z.string().min(1)).min(1).max(100),
   altText: z.string().trim().max(300),
 });
+
+const BulkMetadataSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(100),
+  altText: z.string().trim().max(300).optional(),
+  title: z.string().trim().max(200).optional(),
+  caption: z.string().trim().max(500).optional(),
+  description: z.string().trim().max(2000).optional(),
+  decorative: z.boolean().optional(),
+}).refine((v) => ['altText', 'title', 'caption', 'description', 'decorative'].some((k) => v[k as keyof typeof v] !== undefined), { message: 'Nothing to change.' });
 
 const BulkDeleteSchema = z.object({
   ids: z.array(z.string().min(1)).min(1).max(100),
@@ -117,10 +141,10 @@ export function mediaRouter(): Router {
   router.use((_req: Request, _res: Response, next: NextFunction) => {
     ensureMediaPermission(getDatabase(getDbPath())).then(() => next(), next);
   });
-  // The biggest of the two caps; the media service then applies the right one for images/PDF or audio.
+  // The biggest of the caps; the media service then applies the right one for images/PDF, audio or video.
   // Read for each upload: Settings → Upload limits can change them while Mayo runs.
   const uploadFile = (req: Request, res: Response, next: NextFunction): void => {
-    const maxBytes = Math.max(getEnvConfig().MAX_UPLOAD_SIZE_MB, getEnvConfig().MAX_AUDIO_UPLOAD_SIZE_MB) * 1024 * 1024;
+    const maxBytes = Math.max(getEnvConfig().MAX_UPLOAD_SIZE_MB, getEnvConfig().MAX_AUDIO_UPLOAD_SIZE_MB, getEnvConfig().MAX_VIDEO_UPLOAD_SIZE_MB) * 1024 * 1024;
     void multer({ storage: multer.memoryStorage(), limits: { fileSize: maxBytes } }).single('file')(req, res, (err?: unknown) => {
       if (!err && req.file) req.file.originalname = fixUploadFileName(req.file.originalname);
       next(err);
@@ -128,9 +152,13 @@ export function mediaRouter(): Router {
   };
 
   /** GET /api/v1/media/folders */
-  router.get('/folders', requireAnyPermission(['media:read', 'posts:read']), async (_req: Request, res: Response) => {
+  router.get('/folders', requireAnyPermission(['media:read', 'posts:read']), async (req: Request, res: Response) => {
+    const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
+    if (!params) return sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
     const { db } = getDatabase(getDbPath());
-    res.status(200).json({ success: true, data: { folders: await listMediaFolders(db) }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    const { items, pagination } = paginate(await listMediaFolders(db), params);
+    setPaginationLinks(req, res, pagination);
+    res.status(200).json({ success: true, data: { folders: items }, meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination } });
   });
 
   /** POST /api/v1/media/folders */
@@ -171,6 +199,32 @@ export function mediaRouter(): Router {
       const { db } = getDatabase(getDbPath());
       const moved = await deleteMediaFolder(db, String(req.params.id));
       res.status(200).json({ success: true, data: { deletedId: String(req.params.id), ...moved }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      handleMediaError(err, res, next);
+    }
+  });
+
+  /** POST /api/v1/media/folders/bulk-delete: removes selected folders; files/subfolders move up, nothing is deleted. */
+  router.post('/folders/bulk-delete', requirePermission('media:delete'), async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = BulkFolderDeleteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk folder delete payload.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    try {
+      const { db } = getDatabase(getDbPath());
+      const results: Array<{ id: string; ok: boolean; error?: string }> = [];
+      const known = new Set((await listMediaFolders(db)).map((f) => f.id));
+      for (const id of [...new Set(parsed.data.ids)]) {
+        if (!known.has(id)) { results.push({ id, ok: false, error: 'That media folder does not exist.' }); continue; }
+        try {
+          await deleteMediaFolder(db, id);
+          results.push({ id, ok: true });
+        } catch (err) {
+          results.push({ id, ok: false, error: err instanceof MediaError ? err.message : 'Failed.' });
+        }
+      }
+      res.status(200).json({ success: true, data: { deleted: results.filter((r) => r.ok).length, results }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       handleMediaError(err, res, next);
     }
@@ -225,7 +279,7 @@ export function mediaRouter(): Router {
     const badDate = (v?: string) => v !== undefined && !/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?$/.test(v) || (v !== undefined && Number.isNaN(Date.parse(v)));
     const invalid =
       (sort !== undefined && !['newest', 'oldest', 'name', 'size'].includes(sort)) ||
-      (type !== undefined && !['image', 'pdf', 'audio'].includes(type.toLowerCase()) && !/^[a-z]+\/[a-z0-9.+-]+$/i.test(type)) ||
+      (type !== undefined && !['image', 'pdf', 'audio', 'video'].includes(type.toLowerCase()) && !/^[a-z]+\/[a-z0-9.+-]+$/i.test(type)) ||
       badDate(from) || badDate(to) ||
       (req.query.unused !== undefined && bool('unused') === undefined) ||
       (req.query.duplicate !== undefined && bool('duplicate') === undefined) ||
@@ -234,6 +288,20 @@ export function mediaRouter(): Router {
     if (invalid) {
       res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Unknown media list filter value.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
+    }
+    let fields: string[] | null = null;
+    try {
+      fields = parseListQuery(
+        { fields: req.query.fields },
+        {
+          sorts: ['newest'],
+          defaultSort: 'newest',
+          fields: ['id', 'fileName', 'originalName', 'mimeType', 'fileSize', 'width', 'height', 'altText', 'url', 'variants', 'focalPoint', 'decorative', 'title', 'caption', 'description', 'checksum', 'duplicateOf', 'uploadedBy', 'folderId', 'deletedAt', 'createdAt'],
+        }
+      ).fields;
+    } catch (err) {
+      if (sendListQueryError(res, err)) return;
+      throw err;
     }
     const { db } = getDatabase(getDbPath());
     const result = await listMediaAssets(db, {
@@ -252,11 +320,30 @@ export function mediaRouter(): Router {
       sort: sort as 'newest' | 'oldest' | 'name' | 'size' | undefined,
     });
 
+    setPaginationLinks(req, res, result.pagination);
     res.status(200).json({
       success: true,
-      data: result,
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      data: { items: applyFields(result.items as unknown as Array<Record<string, unknown>>, fields), pagination: result.pagination },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination: result.pagination },
     });
+  });
+
+  /** GET /api/v1/media/:id — one asset, ETag/304 (task 141). */
+  router.get('/:id', requireAnyPermission(['media:read', 'posts:read']), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const asset = await getMediaAsset(db, String(req.params.id));
+    // A trashed file is only for people who can restore or purge it (same rule as the trash list).
+    const canSeeTrash = req.userSession?.user.permissions.includes('media:delete') || req.userSession?.user.roleId === 'super-admin';
+    if (asset?.deletedAt && !canSeeTrash) {
+      res.status(404).json({ success: false, error: { code: 'MEDIA_NOT_FOUND', message: 'Media not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    if (!asset) {
+      res.status(404).json({ success: false, error: { code: 'MEDIA_NOT_FOUND', message: 'Media not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    if (answerNotModified(req, res, asset)) return;
+    res.status(200).json({ success: true, data: asset, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
   /**
@@ -312,6 +399,21 @@ export function mediaRouter(): Router {
       }
     }
   );
+
+  /** GET /api/v1/media/:id: one asset; a trashed asset is only for people who can restore or purge it. */
+  router.get('/:id', requireAnyPermission(['media:read', 'posts:read']), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { db } = getDatabase(getDbPath());
+      const asset = await getMediaAsset(db, String(req.params.id));
+      if (asset.deletedAt && !can(req.userSession!.user, 'media:delete')) {
+        res.status(404).json({ success: false, error: { code: 'MEDIA_NOT_FOUND', message: 'Media asset not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+        return;
+      }
+      res.status(200).json({ success: true, data: asset, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      handleMediaError(err, res, next);
+    }
+  });
 
   /** GET /api/v1/media/:id/usage: where this file is still used. */
   router.get('/:id/usage', requireAnyPermission(['media:read', 'posts:read']), async (req: Request, res: Response, next: NextFunction) => {
@@ -427,6 +529,30 @@ export function mediaRouter(): Router {
     }
   );
 
+  /** POST /api/v1/media/:id/transform: a turned/flipped copy; the original is kept. */
+  router.post(
+    '/:id/transform',
+    requirePermission('media:upload'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      const parsed = TransformMediaSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Choose a turn of 90, 180 or 270 degrees, or a flip.', httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+      try {
+        const { db } = getDatabase(getDbPath());
+        const asset = await transformMediaAsset(db, String(req.params.id), parsed.data, req.userSession!.user.id, getUploadsDir());
+        res.status(201).json({ success: true, data: { asset }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      } catch (err) {
+        handleMediaError(err, res, next);
+      }
+    }
+  );
+
   /**
    * POST /api/v1/media/bulk-alt
    */
@@ -448,6 +574,42 @@ export function mediaRouter(): Router {
       res.status(200).json({
         success: true,
         data: { updated },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+    }
+  );
+
+  /**
+   * POST /api/v1/media/bulk-metadata: set the same words on many files;
+   * per-item results, owner scope matches single edit / bulk-alt.
+   */
+  router.post(
+    '/bulk-metadata',
+    requirePermission('media:upload'),
+    async (req: Request, res: Response) => {
+      const parsed = BulkMetadataSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk metadata payload.', httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+      const { ids, ...patch } = parsed.data;
+      const { db } = getDatabase(getDbPath());
+      const results: Array<{ id: string; ok: boolean; error?: string }> = [];
+      for (const id of [...new Set(ids)]) {
+        try {
+          await updateMediaMetadata(db, id, patch, editableOwnerId(req));
+          results.push({ id, ok: true });
+        } catch (err) {
+          results.push({ id, ok: false, error: err instanceof MediaError ? err.code : 'Failed.' });
+        }
+      }
+      res.status(200).json({
+        success: true,
+        data: { updated: results.filter((r) => r.ok).length, results },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     }
@@ -482,6 +644,38 @@ export function mediaRouter(): Router {
         res.status(200).json({
           success: true,
           data: { deleted, trashed, results },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+      } catch (err) {
+        handleMediaError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/media/empty-trash: permanently purges every trashed file.
+   * Files still in use are kept and reported per item unless { force: true }.
+   */
+  router.post(
+    '/empty-trash',
+    requirePermission('media:delete'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      const parsed = z.object({ force: z.boolean().optional() }).safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid empty-trash payload.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+        return;
+      }
+      try {
+        const { db } = getDatabase(getDbPath());
+        const trashed = await listMediaAssets(db, { trashed: true, page: 1, limit: 100 });
+        const ids = trashed.items.map((a) => a.id);
+        const { deleted, results } = ids.length
+          ? await bulkDeleteMediaAssets(db, ids, getUploadsDir(), undefined, { permanent: true, force: parsed.data.force === true })
+          : { deleted: 0, results: [] as Array<{ id: string; deleted: boolean; code?: string }> };
+        for (const r of results) if (r.deleted) fireHook('delete_attachment', { mediaId: r.id });
+        res.status(200).json({
+          success: true,
+          data: { deleted, kept: results.length - deleted, truncated: trashed.pagination.total > ids.length, results },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
