@@ -34,6 +34,7 @@ import { designRouter } from './design.js';
 import { toolsRouter } from './tools.js';
 import { importGenericRouter } from './import-generic.js';
 import { usersRouter } from './users.js';
+import { notificationsRouter } from './notifications.js';
 import { auditRouter } from './audit.js';
 import { webhooksRouter } from './webhooks.js';
 import { paymentsRouter } from './payments.js';
@@ -70,6 +71,7 @@ export function apiRouter(): Router {
   router.use('/auth', authRouter());
   router.use('/settings', settingsRouter());
   router.use('/users', usersRouter());
+  router.use('/notifications', notificationsRouter());
   router.use('/audit', auditRouter());
 
   // Dynamic Schema & Content endpoints (Phase 3)

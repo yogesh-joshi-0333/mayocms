@@ -17,5 +17,6 @@
   "0015_job_unique_key_lease.sql": "03ab8590a65d8b5676e1d83ac959d6ecfe82cf111ad9332bdadfb5602cd8a5ba",
   "0016_idempotency_keys.sql": "d3bf1b872f90757902a71547ce4952ec37d84626d9dda4c519f9970c704f7eb0",
   "0017_media_trash.sql": "bc5e4dc63f113ce357120bf6e7d616c78fabb553a2201c3cf6e7bf520173e195",
-  "0018_posts_parent_fk.sql": "0998ae3d20095123cf1b372f91f024449504e57c1e371a8a3a6e48a102a9eeb0"
+  "0018_posts_parent_fk.sql": "0998ae3d20095123cf1b372f91f024449504e57c1e371a8a3a6e48a102a9eeb0",
+  "0019_notifications.sql": "8d8b6d33240d00be3f7a182b40254e419d7b6bd334c4dfb0fe5f9e11caa1b49b"
 }

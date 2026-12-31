@@ -374,6 +374,7 @@ describe('Feature 2: Background Job Infrastructure', () => {
       setMailTransport(null);
       resetDeadJobNotices();
     }
-    expect(await notifyDeadJob(db, 'test:notice', 3, 'boom')).toBe(false); // no mail configured
+    // No mail configured: the bell row is still created (tasks 79/80), only email is skipped.
+    expect(await notifyDeadJob(db, 'test:notice', 3, 'boom')).toBe(true);
   });
 });

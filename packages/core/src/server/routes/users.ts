@@ -443,19 +443,31 @@ export function usersRouter(): Router {
   });
 
   /**
-   * GET /api/v1/users?page=&perPage=&search=
+   * GET /api/v1/users?page=&perPage=&search=&roleId=
    * Lists users (excluding password hashes), oldest first, 50 a page (at most 200).
+   * An unknown roleId is refused (400), never silently treated as "all roles".
    */
   router.get('/', requirePermission('users:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const page = Math.max(1, Math.trunc(Number(req.query.page)) || 1);
     const perPage = Math.min(200, Math.max(1, Math.trunc(Number(req.query.perPage)) || 50));
     const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase().slice(0, 100) : '';
+    const roleId = typeof req.query.roleId === 'string' ? req.query.roleId.trim().slice(0, 64) : '';
+    if (roleId && !(await execGet(db.select({ id: roles.id }).from(roles).where(eq(roles.id, roleId))))) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Unknown role filter.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     // "!" escapes LIKE wildcards the same way on SQLite, PostgreSQL and MySQL.
     const pattern = `%${search.replace(/[!%_]/g, '!$&')}%`;
-    const filter = search
-      ? or(...[users.username, users.email, users.displayName].map((column) => sql`lower(${column}) like ${pattern} escape '!'`))
-      : undefined;
+    const conditions = [
+      ...(search ? [or(...[users.username, users.email, users.displayName].map((column) => sql`lower(${column}) like ${pattern} escape '!'`))] : []),
+      ...(roleId ? [eq(users.roleId, roleId)] : []),
+    ];
+    const filter = conditions.length ? and(...conditions) : undefined;
     const [totalRow] = await execAll(db.select({ total: count() }).from(users).where(filter));
     const items = await execAll(db
       .select({

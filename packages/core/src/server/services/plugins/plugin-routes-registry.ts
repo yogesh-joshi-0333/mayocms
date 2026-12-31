@@ -8,7 +8,7 @@
 export const CORE_API_PREFIXES: ReadonlySet<string> = new Set([
   'setup', 'auth', 'settings', 'users', 'schema', 'routes', 'plugins', 'themes', 'content', 'models', 'taxonomies',
   'comments', 'menus', 'customizer', 'redirects', 'tools', 'webhooks', 'payments', 'search', 'mcp', 'ai', 'media',
-  'design', 'marketplace', 'forms', 'downloads', 'audit',
+  'design', 'marketplace', 'forms', 'downloads', 'audit', 'notifications',
 ]);
 
 const GLOBAL_KEY = '__mayo_plugin_routes__';

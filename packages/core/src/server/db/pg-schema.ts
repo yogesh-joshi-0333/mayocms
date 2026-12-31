@@ -519,3 +519,35 @@ export const pgSharedState = pgTable(
   },
   (table) => [index('idx_shared_state_expires_at').on(table.expiresAt)]
 );
+
+export const pgNotifications = pgTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    category: text('category').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull().default(''),
+    link: text('link'),
+    emailState: text('email_state').notNull().default('none'),
+    readAt: text('read_at'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_notifications_user_created').on(table.userId, table.createdAt),
+    index('idx_notifications_user_read').on(table.userId, table.readAt),
+    index('idx_notifications_email_state').on(table.emailState),
+  ]
+);
+
+export const pgNotificationPreferences = pgTable(
+  'notification_preferences',
+  {
+    userId: text('user_id').notNull(),
+    category: text('category').notNull(),
+    inApp: boolean('in_app').notNull().default(true),
+    emailMode: text('email_mode').notNull().default('instant'),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.category] })]
+);

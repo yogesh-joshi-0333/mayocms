@@ -95,17 +95,16 @@ describe.skipIf(!onSqlite)('db:rollback only undoes a migration that ships a dow
   it('undoes the newest migration when a down file exists, and it can be applied again', async () => {
     const folder = join(dir, 'm');
     cpSync(MIGRATIONS, folder, { recursive: true });
-    // The down file must undo the newest migration (0032_posts_parent_fk);
-    // update this fixture when a newer migration lands. Dropping the parent
-    // index is enough here: re-applying rebuilds the table and recreates it.
-    writeFileSync(join(folder, `${lastTag(folder)}.down.sql`), 'DROP INDEX `idx_posts_parent`;');
+    // The down file must undo the newest migration (0033_notifications);
+    // update this fixture when a newer migration lands.
+    writeFileSync(join(folder, `${lastTag(folder)}.down.sql`), 'DROP TABLE `notification_preferences`;--> statement-breakpoint\nDROP TABLE `notifications`;');
     const conn = createDatabase(join(dir, 'b.db'));
     await runDialectMigrations(conn, { sqlite: folder });
     const undone = await rollbackLastMigration(conn, { sqlite: folder });
     expect(undone).toBe(lastTag(folder));
     const sqlite = requireSqlite(conn);
     const hasTable = () =>
-      (sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_posts_parent'").all() as Array<{ name: string }>).length > 0;
+      sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'notifications'").get() !== undefined;
     expect(hasTable()).toBe(false);
     expect((sqlite.prepare('SELECT status FROM mayo_migration_state WHERE id = 1').get() as { status: string }).status).toBe('ok');
     await runDialectMigrations(conn, { sqlite: folder });

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { failureMessage } from '../ui';
 import { Check, Loader2, MessageSquare, ShieldAlert, Trash2 } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState';
+import { BulkBar, BulkResultNotice, PageSizeSelect, bulkResultSummary, type AdminPageSize } from '../components/AdminList';
+import { confirmDialog } from '../components/Dialog';
 
 interface CommentRow {
   id: string;
@@ -22,13 +24,16 @@ export function CommentsView() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState('');
-  const PER_PAGE = 50;
+  const [perPage, setPerPage] = useState<AdminPageSize>(50);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkAction, setBulkAction] = useState('');
+  const [bulkResult, setBulkResult] = useState<string | null>(null);
 
   const loadComments = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`/api/v1/comments?status=${filter}&page=${page}&perPage=${PER_PAGE}`);
+      const res = await fetch(`/api/v1/comments?status=${filter}&page=${page}&perPage=${perPage}`);
       const json = (await res.json()) as { success: boolean; data?: { items: CommentRow[]; total: number }; error?: { message?: string } };
       if (res.ok && json.success && json.data) {
         setItems(json.data.items);
@@ -43,7 +48,7 @@ export function CommentsView() {
     } finally {
       setLoading(false);
     }
-  }, [filter, page]);
+  }, [filter, page, perPage]);
 
   useEffect(() => {
     void loadComments();
@@ -71,6 +76,35 @@ export function CommentsView() {
     await loadComments();
   };
 
+  const bulkActions = [
+    { value: 'approved', label: 'Approve' },
+    { value: 'pending', label: 'Move to pending' },
+    { value: 'spam', label: 'Mark as spam' },
+    { value: 'trash', label: 'Move to trash' },
+    { value: 'delete', label: 'Delete for good' },
+  ];
+  const runBulk = async () => {
+    const action = bulkAction || bulkActions[0]!.value;
+    const label = bulkActions.find((a) => a.value === action)?.label ?? action;
+    const sure = await confirmDialog({
+      title: `${label}: ${selected.length} comment${selected.length === 1 ? '' : 's'}?`,
+      message: action === 'delete' ? 'They cannot be restored after this.' : undefined,
+      confirmText: label,
+      danger: action === 'delete' || action === 'trash' || action === 'spam',
+    });
+    if (!sure) return;
+    const res = await fetch('/api/v1/comments/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ids: selected }),
+    });
+    if (!res.ok) { setError(await failureMessage(res, 'Bulk action failed.')); return; }
+    const json = (await res.json()) as { data: { results: Array<{ id: string; ok: boolean; error?: string }> } };
+    setBulkResult(bulkResultSummary(json.data.results));
+    setSelected([]);
+    await loadComments();
+  };
+
   const tabs = ['all', 'pending', 'approved', 'spam', 'trash'] as const;
 
   return (
@@ -92,6 +126,8 @@ export function CommentsView() {
             onClick={() => {
               setFilter(tab);
               setPage(1);
+              setSelected([]);
+              setBulkResult(null);
             }}
             className={`px-3.5 py-1.5 rounded text-xs font-semibold capitalize transition ${
               filter === tab
@@ -103,6 +139,29 @@ export function CommentsView() {
           </button>
         ))}
       </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="inline-flex items-center gap-2 text-sm text-slate-300">
+          <input
+            type="checkbox"
+            aria-label="Select all comments on this page"
+            checked={items.length > 0 && items.every((c) => selected.includes(c.id))}
+            onChange={(e) => setSelected(e.target.checked ? items.map((c) => c.id) : [])}
+          />
+          Select page
+        </label>
+        <PageSizeSelect value={perPage} onChange={(size) => { setPerPage(size); setPage(1); setSelected([]); }} />
+      </div>
+      <BulkBar
+        selectedCount={selected.length}
+        total={total}
+        actions={bulkActions}
+        action={bulkAction}
+        onAction={setBulkAction}
+        onApply={() => void runBulk()}
+        onClear={() => setSelected([])}
+      />
+      <BulkResultNotice result={bulkResult} />
 
       {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
 
@@ -119,7 +178,13 @@ export function CommentsView() {
               key={c.id}
               className="rounded-3xl glass p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
             >
-              <div className="space-y-1">
+              <input
+                type="checkbox"
+                aria-label={`Select comment by ${c.authorName}`}
+                checked={selected.includes(c.id)}
+                onChange={(e) => setSelected((prev) => (e.target.checked ? [...new Set([...prev, c.id])] : prev.filter((x) => x !== c.id)))}
+              />
+              <div className="space-y-1 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-semibold text-sm text-slate-100">{c.authorName}</span>
                   <span className="text-xs text-slate-400">({c.authorEmail})</span>
@@ -167,7 +232,7 @@ export function CommentsView() {
         </div>
       )}
 
-      {total > PER_PAGE && (
+      {total > perPage && (
         <nav aria-label="Comment pages" className="flex items-center justify-between text-sm text-slate-300">
           <button
             type="button"
@@ -178,11 +243,11 @@ export function CommentsView() {
             Previous
           </button>
           <span>
-            Page {page} of {Math.max(1, Math.ceil(total / PER_PAGE))} ({total} comments)
+            Page {page} of {Math.max(1, Math.ceil(total / perPage))} ({total} comments)
           </span>
           <button
             type="button"
-            disabled={page * PER_PAGE >= total || loading}
+            disabled={page * perPage >= total || loading}
             onClick={() => setPage((p) => p + 1)}
             className="px-3.5 py-1.5 rounded bg-slate-800 disabled:opacity-50"
           >

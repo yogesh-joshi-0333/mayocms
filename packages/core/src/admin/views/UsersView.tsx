@@ -5,6 +5,7 @@ import { RolesSection } from '../components/RolesSection';
 import { confirmDialog, formDialog } from '../components/Dialog';
 import type { AdminUser, ManagedUser, RoleOption, SiteBrandingSettings } from '../types';
 import { searchParamFromUrl } from '../command-palette';
+import { PageSizeSelect, type AdminPageSize } from '../components/AdminList';
 
 interface UsersViewProps {
   currentUser: AdminUser;
@@ -15,6 +16,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState<AdminPageSize>(50);
+  const [roleFilter, setRoleFilter] = useState('');
   // A command palette link lands here with ?search=<username>.
   const [search, setSearch] = useState(() => searchParamFromUrl(window.location.search));
   // While someone types a search, an older answer can arrive last; only the newest one is shown.
@@ -50,7 +53,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     const request = ++latestRequest.current;
     try {
       const [usersRes, rolesRes] = await Promise.all([
-        fetch(`/api/v1/users?${new URLSearchParams({ page: String(page), search })}`),
+        fetch(`/api/v1/users?${new URLSearchParams({ page: String(page), perPage: String(perPage), search, ...(roleFilter ? { roleId: roleFilter } : {}) })}`),
         fetch('/api/v1/users/roles'),
       ]);
 
@@ -83,7 +86,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     } finally {
       setLoading(false);
     }
-  }, [page, search]);
+  }, [page, perPage, roleFilter, search]);
 
   useEffect(() => {
     void loadData();
@@ -309,6 +312,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         </div>
       )}
 
+      <div className="flex flex-col sm:flex-row gap-3">
       <input
         type="search"
         value={search}
@@ -320,6 +324,19 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         placeholder="Search by name, username or email"
         className="w-full sm:max-w-sm px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
       />
+        <select
+          aria-label="Filter by role"
+          value={roleFilter}
+          onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}
+          className="px-3.5 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 text-sm"
+        >
+          <option value="">All roles</option>
+          {roles.map((r) => (
+            <option key={r.id} value={r.id}>{r.name}</option>
+          ))}
+        </select>
+        <PageSizeSelect value={perPage} onChange={(size) => { setPerPage(size); setPage(1); }} />
+      </div>
 
       {loading && users.length === 0 ? (
         <div className="flex items-center justify-center py-12 text-slate-400">
@@ -390,16 +407,16 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               ))}
             </tbody>
           </table>
-          {total > 50 && (
+          {total > perPage && (
             <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-slate-800 text-xs text-slate-400">
               <span>
-                {total} users · page {page} of {Math.ceil(total / 50)}
+                {total} users · page {page} of {Math.ceil(total / perPage)}
               </span>
               <span className="flex gap-2">
                 <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)} className="px-3 py-1.5 rounded bg-slate-800 text-slate-100 disabled:opacity-40">
                   Previous
                 </button>
-                <button type="button" disabled={page * 50 >= total} onClick={() => setPage(page + 1)} className="px-3 py-1.5 rounded bg-slate-800 text-slate-100 disabled:opacity-40">
+                <button type="button" disabled={page * perPage >= total} onClick={() => setPage(page + 1)} className="px-3 py-1.5 rounded bg-slate-800 text-slate-100 disabled:opacity-40">
                   Next
                 </button>
               </span>

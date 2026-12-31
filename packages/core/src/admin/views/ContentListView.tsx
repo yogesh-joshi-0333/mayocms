@@ -6,6 +6,7 @@ import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../t
 import { confirmDialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { ContentCalendar, type CalendarItem } from './ContentCalendar';
+import { BulkBar, BulkResultNotice, PageSizeSelect, SortableHeader, bulkResultSummary, canSelectAllMatching, nextSort, parsePageSize, type AdminPageSize } from '../components/AdminList';
 
 interface ContentListViewProps {
   postType: CustomPostType;
@@ -20,7 +21,6 @@ interface ContentListViewProps {
   canDelete?: boolean;
 }
 
-const PAGE_SIZE = 50;
 
 export type ContentListSort = 'createdAt-desc' | 'createdAt-asc' | 'updatedAt-desc' | 'publishedAt-desc' | 'title-asc' | 'title-desc';
 export const CONTENT_LIST_SORTS: Array<{ value: ContentListSort; label: string }> = [
@@ -33,8 +33,8 @@ export const CONTENT_LIST_SORTS: Array<{ value: ContentListSort; label: string }
 ];
 export const CONTENT_LIST_STATUSES = ['all', 'published', 'draft', 'pending', 'private', 'scheduled', 'archived', 'trash'];
 
-export interface ContentListState { status: string; search: string; page: number; sort: ContentListSort }
-const DEFAULT_LIST_STATE: ContentListState = { status: 'all', search: '', page: 1, sort: 'createdAt-desc' };
+export interface ContentListState { status: string; search: string; page: number; sort: ContentListSort; perPage: AdminPageSize }
+const DEFAULT_LIST_STATE: ContentListState = { status: 'all', search: '', page: 1, sort: 'createdAt-desc', perPage: 50 };
 
 /** List state from the address (?status=&search=&page=&sort=), so a reload or a shared link keeps the view. */
 export function parseContentListSearch(search: string): ContentListState {
@@ -47,6 +47,7 @@ export function parseContentListSearch(search: string): ContentListState {
     search: params.get('search') ?? '',
     page: Number.isInteger(page) && page >= 1 ? page : 1,
     sort: CONTENT_LIST_SORTS.some((o) => o.value === sort) ? (sort as ContentListSort) : DEFAULT_LIST_STATE.sort,
+    perPage: parsePageSize(params.get('perPage')),
   };
 }
 
@@ -57,13 +58,14 @@ export function contentListSearch(state: ContentListState): string {
   if (state.search.trim()) params.set('search', state.search.trim());
   if (state.page > 1) params.set('page', String(state.page));
   if (state.sort !== DEFAULT_LIST_STATE.sort) params.set('sort', state.sort);
+  if (state.perPage !== DEFAULT_LIST_STATE.perPage) params.set('perPage', String(state.perPage));
   const query = params.toString();
   return query ? `?${query}` : '';
 }
 
 /** Query string for one page of the list (the API caps `limit` at 100). */
-export function contentListQuery(status: string, search: string, page: number, sort?: ContentListSort): string {
-  const params = new URLSearchParams({ status, limit: String(PAGE_SIZE), summary: '1', page: String(Math.max(1, page)) });
+export function contentListQuery(status: string, search: string, page: number, sort?: ContentListSort, perPage: AdminPageSize = DEFAULT_LIST_STATE.perPage): string {
+  const params = new URLSearchParams({ status, limit: String(perPage), summary: '1', page: String(Math.max(1, page)) });
   if (search.trim()) params.set('search', search.trim());
   if (sort) {
     const [field, order] = sort.split('-');
@@ -175,6 +177,7 @@ export function ContentListView({
   const [search, setSearch] = useState<string>(initial.search);
   const [page, setPage] = useState(initial.page);
   const [sort, setSort] = useState<ContentListSort>(initial.sort);
+  const [perPage, setPerPage] = useState<AdminPageSize>(initial.perPage);
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkAction, setBulkAction] = useState<string>('');
   const [bulkResult, setBulkResult] = useState<string | null>(null);
@@ -201,11 +204,11 @@ export function ContentListView({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const query = contentListSearch({ status: statusFilter, search, page, sort });
+    const query = contentListSearch({ status: statusFilter, search, page, sort, perPage });
     if (window.location.search !== query) {
       window.history.replaceState({}, '', `${window.location.pathname}${query}`);
     }
-  }, [statusFilter, search, page, sort]);
+  }, [statusFilter, search, page, sort, perPage]);
 
   const resetList = () => { setPage(1); setSelected([]); setBulkResult(null); };
 
@@ -215,7 +218,7 @@ export function ContentListView({
     setError(null);
     setLoadFailed(false);
     try {
-      const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, page, sort)}`);
+      const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, page, sort, perPage)}`);
       const json = (await res.json()) as {
         success: boolean;
         data?: { items: ContentPostItem[]; pagination?: { total: number; totalPages: number } };
@@ -240,7 +243,7 @@ export function ContentListView({
     } finally {
       if (gate.current.isLatest(ticket)) setLoading(false);
     }
-  }, [postType.slug, statusFilter, search, page, sort]);
+  }, [postType.slug, statusFilter, search, page, sort, perPage]);
 
   useEffect(() => {
     void loadPosts();
@@ -325,11 +328,30 @@ export function ContentListView({
       setError(await failureMessage(res, 'Bulk action failed.'));
       return;
     }
-    const json = (await res.json()) as { data: { ok: number; failed: number; results: Array<{ ok: boolean; error?: string }> } };
-    const firstError = json.data.results.find((r) => !r.ok)?.error;
-    setBulkResult(`${json.data.ok} done${json.data.failed ? `, ${json.data.failed} failed${firstError ? ` (${firstError})` : ''}` : ''}.`);
+    const json = (await res.json()) as { data: { ok: number; failed: number; results: Array<{ id: string; ok: boolean; error?: string }> } };
+    setBulkResult(bulkResultSummary(json.data.results));
     setSelected([]);
     await loadPosts();
+  };
+
+  const [sortField, sortDirection] = sort.split('-') as [string, 'asc' | 'desc'];
+  const sortByHeader = (field: string) => {
+    const next = nextSort({ field: sortField, direction: sortDirection }, field);
+    const value = `${next.field}-${next.direction}` as ContentListSort;
+    if (CONTENT_LIST_SORTS.some((o) => o.value === value)) { setSort(value); resetList(); }
+  };
+  // Select every row matching the current filter, up to the bulk endpoint's
+  // 200-id cap; the bar says so plainly when more than 200 match.
+  const selectAllMatching = async () => {
+    const ids: string[] = [];
+    for (let p = 1; ids.length < 200; p += 1) {
+      const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, p, sort, 100)}`);
+      if (!res.ok) { setError(await failureMessage(res, 'Could not select all matching items.')); return; }
+      const json = (await res.json()) as { data: { items: Array<{ id: string }> } };
+      ids.push(...json.data.items.map((i) => i.id));
+      if (json.data.items.length < 100) break;
+    }
+    setSelected([...new Set(ids)].slice(0, 200));
   };
 
   return (
@@ -411,34 +433,20 @@ export function ContentListView({
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
+        <PageSizeSelect value={perPage} onChange={(size) => { setPerPage(size); resetList(); }} />
       </div>
 
-      {selected.length > 0 && bulkActions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-3 p-3.5 rounded border border-slate-800 bg-slate-900 text-sm text-slate-200">
-          <span>{selected.length} selected</span>
-          <select
-            aria-label="Bulk action"
-            value={bulkAction || bulkActions[0]!.value}
-            onChange={(e) => setBulkAction(e.target.value)}
-            className="px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-200 text-sm"
-          >
-            {bulkActions.map((a) => (
-              <option key={a.value} value={a.value}>{a.label}</option>
-            ))}
-          </select>
-          <button type="button" onClick={() => void runBulk()} className="px-3 py-1.5 rounded bg-slate-100 text-slate-900 font-semibold">
-            Apply
-          </button>
-          <button type="button" onClick={() => setSelected([])} className="underline text-slate-400">
-            Clear selection
-          </button>
-        </div>
-      )}
-      {bulkResult && (
-        <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
-          {bulkResult}
-        </div>
-      )}
+      <BulkBar
+        selectedCount={selected.length}
+        total={pagination.total}
+        actions={bulkActions}
+        action={bulkAction}
+        onAction={setBulkAction}
+        onApply={() => void runBulk()}
+        onClear={() => setSelected([])}
+        onSelectAllMatching={canSelectAllMatching(selected, items.map((i) => i.id), pagination.total) ? () => void selectAllMatching() : undefined}
+      />
+      <BulkResultNotice result={bulkResult} />
 
       {undoItem && !error && (
         <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm flex items-center justify-between gap-3">
@@ -506,10 +514,10 @@ export function ContentListView({
                     />
                   </th>
                 )}
-                <th className="px-5 py-3.5">Title</th>
+                <SortableHeader field="title" label="Title" sort={{ field: sortField, direction: sortDirection }} onSort={sortByHeader} />
                 <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5 hidden md:table-cell">Author</th>
-                <th className="px-5 py-3.5 hidden md:table-cell">Updated</th>
+                <SortableHeader field="updatedAt" label="Updated" sort={{ field: sortField, direction: sortDirection }} onSort={sortByHeader} className="hidden md:table-cell" />
                 <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
