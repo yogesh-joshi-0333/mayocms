@@ -25,6 +25,7 @@ import { parseEmbedsClickToLoad, resolveEmbedsClickToLoad } from './embeds.js';
 import { sanitizeHref } from './tiptap-html.js';
 import { DEFAULT_DATE_FORMAT, isValidTimeZone } from '../../../shared/site-date.js';
 import { getCommentsOpen } from './content-lifecycle.js';
+import { termTreeIds } from './term-service.js';
 
 /**
  * A published post dated in the future is not public yet: listings, archives, search and
@@ -411,13 +412,13 @@ export async function getPublishedPostsByTerm(
         featuredImageWidth: mediaAssets.width,
         featuredImageHeight: mediaAssets.height,
       })
-      .from(postTerms)
-      .innerJoin(posts, eq(postTerms.postId, posts.id))
+      .from(posts)
       .innerJoin(users, eq(posts.authorId, users.id))
       .leftJoin(mediaAssets, eq(posts.featuredImageId, mediaAssets.id))
       .where(
         and(
-          eq(postTerms.termId, termRow.id),
+          // A sub-select, not a join: a post in both the parent and the child is listed once.
+          inArray(posts.id, db.select({ id: postTerms.postId }).from(postTerms).where(inArray(postTerms.termId, await termTreeIds(db, termRow.id)))),
           eq(posts.status, 'published'),
           notFuture(posts),
           options.type ? eq(posts.postTypeSlug, options.type) : undefined,

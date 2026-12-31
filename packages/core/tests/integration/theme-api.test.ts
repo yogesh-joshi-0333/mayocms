@@ -163,4 +163,19 @@ describe('mayocms/theme data API', () => {
     expect((await send('PATCH', `/api/v1/content/post/${postId}`, { commentsOpen: false })).status).toBe(200);
     expect((await getPost('post', 'launch-day'))?.commentsOpen).toBe(false);
   });
+
+  it('a parent category lists the posts of its child categories, once each, on its page and in its feed', async () => {
+    const make = async (path: string, body: unknown) => (await (await send('POST', path, body)).json()) as { data: { term: { id: string } } };
+    const parent = (await make('/api/v1/taxonomies/category/terms', { name: 'Garden', slug: 'garden' })).data.term.id;
+    const child = (await make('/api/v1/taxonomies/category/terms', { name: 'Indoor', slug: 'indoor', parentId: parent })).data.term.id;
+    // The empty archive is cached first: publishing into the child has to refresh it.
+    expect(await (await fetch(`${baseUrl}/category/garden`)).text()).not.toContain('Water less');
+    await make('/api/v1/content/post', { title: 'Water less', slug: 'water-less', status: 'published', termIds: [child] });
+    await make('/api/v1/content/post', { title: 'In both', slug: 'in-both', status: 'published', termIds: [parent, child] });
+    const titles = async (slug: string) => (await getPosts({ term: { taxonomy: 'category', slug } })).map((p) => p.title).sort();
+    expect(await titles('garden')).toEqual(['In both', 'Water less']);
+    expect(await titles('indoor')).toEqual(['In both', 'Water less']);
+    expect(await (await fetch(`${baseUrl}/category/garden`)).text()).toContain('Water less');
+    expect(await (await fetch(`${baseUrl}/category/garden/feed`)).text()).toContain('Water less');
+  });
 });

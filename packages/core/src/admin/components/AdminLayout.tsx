@@ -102,7 +102,7 @@ export function isNavItemVisible(
 export const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/taxonomies/category', label: 'Categories', icon: FolderTree, requiredPermission: 'posts:create' },
   { path: '/admin/taxonomies/post_tag', label: 'Tags', icon: Tag, requiredPermission: 'posts:create' },
-  { path: '/admin/media', label: 'Media', icon: ImageIcon, title: 'Media Library', requiredPermission: 'posts:read' },
+  { path: '/admin/media', label: 'Media', icon: ImageIcon, title: 'Media Library', requiredPermission: 'media:read' },
   { path: '/admin/comments', label: 'Comments', icon: MessageSquare, requiredPermission: 'comments:moderate' },
   { path: '/admin/forms', label: 'Forms', icon: ClipboardList, title: 'Form Builder', requiredPermission: 'forms:manage' },
   { path: '/admin/themes', label: 'Themes', icon: Paintbrush, requiredPermission: 'settings:manage' },

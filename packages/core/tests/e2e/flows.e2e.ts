@@ -80,6 +80,16 @@ test('upload an image in the media library', async ({ page }) => {
   await expect(page.getByText('e2e-pixel', { exact: false }).first()).toBeVisible();
 });
 
+test('the button that inserts the chosen picture is on screen at once', async ({ page }) => {
+  await page.goto('/admin/content/post/new');
+  await waitForAdmin(page);
+  await page.getByRole('button', { name: 'Image', exact: true }).click();
+  const library = page.getByRole('dialog', { name: 'Media Library' });
+  await library.locator('img').first().click();
+  // Without scrolling: it used to sit under all the file details, below the fold.
+  await expect(library.getByRole('button', { name: 'Insert Selected Asset' })).toBeInViewport({ ratio: 1 });
+});
+
 test('change the site colour in Customise and see it on the site', async ({ page }) => {
   await page.goto('/admin/customise');
   await waitForAdmin(page);

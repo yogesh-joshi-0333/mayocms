@@ -21,6 +21,7 @@ import { absolutizeHtmlUrls, FEED_PAGE_SIZE, feedPageUrls, dateFeedPeriod, uniqu
 import { blocksToHtml, extractPlainText, type TipTapNode } from './tiptap-html.js';
 import { parseBlocks } from './public-content-service.js';
 import { mediaPublicUrl } from '../media/storage-provider.js';
+import { termTreeIds } from './term-service.js';
 
 import { comments, customPostTypes, mediaAssets } from '../../db/schema.js';
 const escapeXml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -217,7 +218,7 @@ export async function feedDocument(
   } else {
     rows = await execAll(
       (termId
-        ? query.innerJoin(postTerms, eq(postTerms.postId, posts.id)).where(and(...conditions, eq(postTerms.termId, termId)))
+        ? query.where(and(...conditions, inArray(posts.id, db.select({ id: postTerms.postId }).from(postTerms).where(inArray(postTerms.termId, await termTreeIds(db, termId))))))
         : query.where(and(...conditions))
       )
         .orderBy(desc(posts.publishedAt), desc(posts.createdAt))

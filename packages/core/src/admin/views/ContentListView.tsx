@@ -631,6 +631,11 @@ export function ContentListView({
                     >
                       {statusLabel(item.status)}
                     </span>
+                    {(item.visibility === 'password' || item.visibility === 'members') && (
+                      <span className="block mt-1 text-xs text-slate-400">
+                        {item.visibility === 'password' ? 'Password protected' : 'Members only'}
+                      </span>
+                    )}
                   </td>
                   <td className="px-2.5 sm:px-5 py-3.5 text-slate-300 hidden md:table-cell">{item.author.displayName}</td>
                   <td className="px-2.5 sm:px-5 py-3.5 text-slate-400 text-xs whitespace-nowrap hidden md:table-cell">

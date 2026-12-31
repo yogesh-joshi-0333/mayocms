@@ -7,7 +7,7 @@
  * so that case still clears everything, as does a post that can no longer be found.
  */
 
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
 import { postPublicPath } from '../content/redirect-service.js';
@@ -67,7 +67,7 @@ export async function postCachePathsFor(db: Db, postId: string): Promise<string[
     execGet(db.select({ username: users.username }).from(users).where(eq(users.id, post.authorId))),
     execAll(
       db
-        .select({ taxonomy: terms.taxonomySlug, slug: terms.slug })
+        .select({ taxonomy: terms.taxonomySlug, slug: terms.slug, parentId: terms.parentId })
         .from(postTerms)
         .innerJoin(terms, eq(postTerms.termId, terms.id))
         .where(eq(postTerms.postId, postId))
@@ -81,6 +81,17 @@ export async function postCachePathsFor(db: Db, postId: string): Promise<string[
         )
       : Promise.resolve([] as Array<{ slug: string; postTypeSlug: string }>),
   ]);
+  // The pages of the parent categories list this post too.
+  const seen = new Set<string>();
+  let parents = termRows.flatMap((t) => t.parentId ?? []);
+  while ((parents = parents.filter((id) => !seen.has(id))).length > 0) {
+    for (const id of parents) seen.add(id);
+    const rows = await execAll(
+      db.select({ taxonomy: terms.taxonomySlug, slug: terms.slug, parentId: terms.parentId }).from(terms).where(inArray(terms.id, parents))
+    );
+    termRows.push(...rows);
+    parents = rows.flatMap((t) => t.parentId ?? []);
+  }
   return postEditCachePaths({
     postTypeSlug: post.postTypeSlug,
     slug: post.slug,

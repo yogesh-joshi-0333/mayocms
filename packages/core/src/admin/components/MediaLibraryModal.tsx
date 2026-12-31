@@ -959,16 +959,6 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
               {trashOnly && selected.deletedAt && (
                 <p className="text-xs text-slate-400">In the trash since {adminDateTime(selected.deletedAt)}.</p>
               )}
-              {selectable && onSelect && !trashOnly && (
-                <button
-                  type="button"
-                  onClick={() => onSelect(selected)}
-                  className="w-full py-2 rounded text-sm font-semibold text-white"
-                  style={brandStyle(settings.adminColor)}
-                >
-                  Insert Selected Asset
-                </button>
-              )}
             </>
           ) : (
             <p className="text-xs text-slate-400 py-8 text-center">
@@ -977,6 +967,20 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
           )}
         </div>
       </div>
+      {/* Stays at the bottom of the window: under the file details it was out of sight on most screens. */}
+      {selectable && onSelect && selected && !trashOnly && (
+        <div className="sticky bottom-0 z-10 flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 shadow-2xl">
+          <span className="min-w-0 truncate text-sm text-slate-200">{selected.originalName}</span>
+          <button
+            type="button"
+            onClick={() => onSelect(selected)}
+            className="shrink-0 px-5 py-2 rounded text-sm font-semibold text-white"
+            style={brandStyle(settings.adminColor)}
+          >
+            Insert Selected Asset
+          </button>
+        </div>
+      )}
     </div>
   );
 }

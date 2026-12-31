@@ -243,7 +243,10 @@ export function toolsRouter(): Router {
     res.json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
-  router.get('/dashboard-stats', requirePermission('posts:read'), async (_req: Request, res: Response) => {
+  router.get('/dashboard-stats', requirePermission('posts:read'), async (req: Request, res: Response) => {
+    const viewer = req.userSession!.user;
+    // Each number only for people who may open that screen: every public member can read posts.
+    const may = (permission: string) => viewer.roleId === 'super-admin' || viewer.permissions.includes(permission);
     const { db } = getDatabase(getDbPath());
 
     const postCount = Number(
@@ -282,13 +285,11 @@ export function toolsRouter(): Router {
       data: {
         posts: postCount,
         pages: pageCount,
-        pendingComments,
-        totalComments,
-        users: userCount,
-        media: mediaCount,
-        forms: formCount,
-        health: checkSystemHealth(getBaseDir()),
-        emailConfigured: isEmailConfigured(),
+        ...(may('comments:moderate') ? { pendingComments, totalComments } : {}),
+        ...(may('users:manage') ? { users: userCount } : {}),
+        ...(may('media:read') ? { media: mediaCount } : {}),
+        ...(may('forms:manage') ? { forms: formCount } : {}),
+        ...(may('settings:manage') ? { health: checkSystemHealth(getBaseDir()), emailConfigured: isEmailConfigured() } : {}),
       },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });

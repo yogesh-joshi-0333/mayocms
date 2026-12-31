@@ -463,7 +463,10 @@ export function contentDynamicRouter(): Router {
     // created_at may be ISO text or the database default 'YYYY-MM-DD HH:MM:SS'; compare in ISO shape.
     if (fromBound) conditions.push(sql`replace(${posts.createdAt}, ' ', 'T') >= ${fromBound}`);
     if (toBound) conditions.push(sql`replace(${posts.createdAt}, ' ', 'T') <= ${toBound}`);
-    if (requestedStatus !== 'all') {
+    if (requestedStatus === 'all') {
+      // "All" is everything that is not thrown away; status=trash lists the trash.
+      conditions.push(ne(posts.status, 'trash'));
+    } else {
       conditions.push(
         eq(posts.status, requestedStatus as 'draft' | 'published' | 'scheduled' | 'archived' | 'trash')
       );
@@ -896,7 +899,7 @@ export function contentDynamicRouter(): Router {
     const counts: Record<string, number> = { all: 0, draft: 0, pending: 0, published: 0, private: 0, scheduled: 0, archived: 0, trash: 0 };
     for (const row of rows) {
       if (row.status in counts) counts[row.status] = Number(row.count);
-      counts.all += Number(row.count);
+      if (row.status !== 'trash') counts.all += Number(row.count);
     }
     res.status(200).json({ success: true, data: counts, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });

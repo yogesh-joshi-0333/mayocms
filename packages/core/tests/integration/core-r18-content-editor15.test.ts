@@ -69,7 +69,7 @@ describe('content counts, empty trash and comment empty (R18)', () => {
     expect(counts.published).toBeGreaterThanOrEqual(1);
     expect(counts.draft).toBeGreaterThanOrEqual(2);
     expect(counts.trash).toBe(1);
-    expect(counts.all).toBe(counts.published + counts.draft + counts.pending + counts.private + counts.scheduled + counts.archived + counts.trash);
+    expect(counts.all).toBe(counts.published + counts.draft + counts.pending + counts.private + counts.scheduled + counts.archived);
 
     // Contributor: published counts everyone, other statuses only their own.
     const w = ((await (await send('writer', 'GET', '/api/v1/content/post/counts')).json()) as { data: Record<string, number> }).data;

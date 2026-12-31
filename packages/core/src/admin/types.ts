@@ -144,6 +144,7 @@ export interface ContentPostItem {
   excerpt: string | null;
   contentBlocks: Array<Record<string, unknown>>;
   status: 'draft' | 'published' | 'scheduled' | 'archived' | 'trash';
+  visibility?: 'public' | 'members' | 'password';
   author: { id: string; displayName: string };
   publishedAt: string | null;
   createdAt: string;

@@ -178,7 +178,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
       <div className="rounded-3xl glass p-7">
         <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-50">Welcome back, {user.displayName}</h1>
         <p className="text-base text-slate-300 mt-2">
-          Managing <strong className="text-slate-200">{settings.siteTitle}</strong>
+          {can('posts:create') ? 'Managing' : 'Signed in to'} <strong className="text-slate-200">{settings.siteTitle}</strong>
           {settings.siteTagline ? ` — ${settings.siteTagline}` : ''}
         </p>
       </div>
@@ -326,6 +326,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
 
       {/* At a Glance */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {can('posts:create') && (
         <button
           type="button"
           onClick={() => onNavigate('/admin/content/post')}
@@ -337,7 +338,9 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
           <p className="text-4xl font-extrabold text-slate-50 mt-3">{stats?.posts ?? '—'}</p>
           <p className="text-sm text-slate-300 mt-2">Published articles</p>
         </button>
+        )}
 
+        {can('posts:create') && (
         <button
           type="button"
           onClick={() => onNavigate('/admin/content/page')}
@@ -349,7 +352,9 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
           <p className="text-4xl font-extrabold text-slate-50 mt-3">{stats?.pages ?? '—'}</p>
           <p className="text-sm text-slate-300 mt-2">Static pages</p>
         </button>
+        )}
 
+        {can('comments:moderate') && (
         <button
           type="button"
           onClick={() => onNavigate('/admin/comments')}
@@ -365,7 +370,9 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
               : 'None waiting for approval'}
           </p>
         </button>
+        )}
 
+        {(canSeeUsers || can('media:read')) && (
         <button
           type="button"
           onClick={() => onNavigate(canSeeUsers ? '/admin/users' : '/admin/media')}
@@ -377,6 +384,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
           <p className="text-4xl font-extrabold text-slate-50 mt-3">{canSeeUsers ? (stats?.users ?? '—') : (stats?.media ?? '—')}</p>
           <p className="text-sm text-slate-300 mt-2">{canSeeUsers ? `${stats?.media ?? 0} media files` : 'files in the library'}</p>
         </button>
+        )}
       </div>
 
       {/* Quick Draft + Quick Actions */}
