@@ -79,6 +79,9 @@ describe('core round 7 auth/users leftovers', () => {
     resetLoginRateLimits();
     for (let i = 0; i < 6; i++) await login('editor1', 'wrong-password');
     expect((await login('editor1', 'EditorPass123!')).status).toBe(429);
+    // The people list says who is paused, and only them.
+    const paused = async () => ((await (await call('GET', '/api/v1/users')).json()) as { data: { items: { username: string; signInPaused: boolean }[] } }).data.items.filter((u) => u.signInPaused).map((u) => u.username);
+    expect(await paused()).toEqual(['editor1']);
     // A spent two-factor ticket budget must be cleared by the same unlock.
     await getSharedState().hit('totp-ticket', `user:${editorId}`, 60_000, Date.now());
 
@@ -89,6 +92,7 @@ describe('core round 7 auth/users leftovers', () => {
     expect(res.headers.get('cache-control')).toContain('no-store');
     const json = (await res.json()) as { data: { unlocked: boolean; username: string } };
     expect(json.data).toMatchObject({ unlocked: true, username: 'editor1' });
+    expect(await paused()).toEqual([]);
     expect(await getSharedState().peek('totp-ticket', `user:${editorId}`)).toBeNull();
     expect((await login('editor1', 'EditorPass123!')).status).toBe(200);
   });

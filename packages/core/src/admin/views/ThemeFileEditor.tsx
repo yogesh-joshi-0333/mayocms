@@ -112,7 +112,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
       const res = await fetch(`/api/v1/themes/${slug}/rebuild`, { method: 'POST' });
       const json = await res.json();
       if (!res.ok) {
-        setMessage({ kind: 'error', text: `Build failed; the site keeps the previous version. ${json.error?.message ?? ''}`, log: json.error?.log });
+        setMessage({ kind: 'error', text: json.error?.code === 'THEME_BUILD_BUSY' ? json.error.message : `Build failed; the site keeps the previous version. ${json.error?.message ?? ''}`, log: json.error?.log });
         return;
       }
       setNeedsBuild(false);

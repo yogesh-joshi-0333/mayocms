@@ -346,6 +346,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       if (!res.ok) throw new Error(json.error?.message ?? 'Could not unlock this account.');
       setError(null);
       setNotice(`${u.displayName || u.username} can sign in again.`);
+      await loadData();
     } catch (err) {
       setError(plainErrorMessage(err, 'Could not unlock this account.'));
     }
@@ -715,6 +716,9 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                     <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${u.status === 'active' ? 'bg-emerald-500/10 text-emerald-400' : u.status === 'pending' ? 'bg-amber-500/10 text-amber-400' : 'bg-red-500/10 text-red-400'}`}>
                       {u.status === 'active' ? 'Active' : u.status === 'pending' ? (u.selfSignUp ? 'Email not confirmed' : 'Invitation waiting') : 'Switched off'}
                     </span>
+                    {u.signInPaused && (
+                      <span className="ml-1.5 inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400">Sign-in paused</span>
+                    )}
                     {u.status === 'pending' && (
                       <span className="block text-xs text-slate-400 mt-1">{u.pendingLinkExpiresAt ? `Link works until ${adminDate(u.pendingLinkExpiresAt)}` : 'No working link'}</span>
                     )}
@@ -746,7 +750,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                     >
                       <Pencil className="w-4 h-4" />
                     </BusyButton>
-                    <BusyButton
+                    {u.signInPaused && <BusyButton
                       type="button"
                       onClick={() => handleUnlock(u)}
                       className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/40 transition"
@@ -754,7 +758,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                       title="Unlock sign-in (clear too-many-wrong-passwords pause)"
                     >
                       <LockOpen className="w-4 h-4" />
-                    </BusyButton>
+                    </BusyButton>}
                     {u.id !== currentUser.id && (
                       <BusyButton type="button" onClick={() => handleSecurity(u)} className="p-1.5 rounded text-slate-400 hover:text-amber-300 hover:bg-slate-700/40 transition" aria-label={`Sign-in help for ${u.username}`} title="Lost authenticator or stolen sign-in help">
                         <ShieldAlert className="w-4 h-4" />

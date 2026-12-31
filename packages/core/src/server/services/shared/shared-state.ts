@@ -11,11 +11,11 @@
 
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { and, eq, lte, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, lte, or, sql } from 'drizzle-orm';
 import { getEnvConfig } from '../../config/env.js';
 import { getSiteDir } from '../../config/paths.js';
 import { dialectOf, getDatabase, schemaFor, type MayoDB } from '../../db/client.js';
-import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
+import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { isSystemInstalled } from '../installer/health-check.js';
 
 export interface SharedState {
@@ -25,6 +25,8 @@ export interface SharedState {
   put(space: string, key: string, value: string, ttlMs: number, now?: number): Promise<void>;
   /** Reads a value without changing it; null when missing or expired. */
   peek(space: string, key: string, now?: number): Promise<string | null>;
+  /** Hit counts of the live keys among `keys`, without counting a hit; a missing or expired key is left out. */
+  counts(space: string, keys: string[], now?: number): Promise<Map<string, number>>;
   /** Removes and returns the value atomically: of two concurrent callers only one gets it. */
   take(space: string, key: string, now?: number): Promise<string | null>;
   /** True when `holder` now holds the lease (newly acquired, renewed, or taken over after expiry). */
@@ -98,6 +100,14 @@ export class MemorySharedState implements SharedState {
   async peek(space: string, key: string, now: number = Date.now()) {
     const entry = this.space(space).get(key);
     return entry && entry.expiresAt > now ? entry.value : null;
+  }
+
+  async counts(space: string, keys: string[], now: number = Date.now()) {
+    const map = this.space(space);
+    return new Map(keys.flatMap((key) => {
+      const entry = map.get(key);
+      return entry && entry.expiresAt > now ? [[key, entry.count] as const] : [];
+    }));
   }
 
   async take(space: string, key: string, now: number = Date.now()) {
@@ -195,6 +205,13 @@ export class DbSharedState implements SharedState {
     const t = this.table;
     const row = await execGet(this.db.select({ value: t.value, expiresAt: t.expiresAt }).from(t).where(eq(t.key, `${space}:${key}`)));
     return row && Number(row.expiresAt) > now ? row.value : null;
+  }
+
+  async counts(space: string, keys: string[], now: number = Date.now()) {
+    if (keys.length === 0) return new Map<string, number>();
+    const t = this.table;
+    const rows = await execAll(this.db.select({ key: t.key, count: t.count }).from(t).where(and(inArray(t.key, keys.map((key) => `${space}:${key}`)), gt(t.expiresAt, now))));
+    return new Map(rows.map((r) => [r.key.slice(space.length + 1), Number(r.count)] as const));
   }
 
   async take(space: string, key: string, now: number = Date.now()) {

@@ -102,6 +102,8 @@ describe.each(backends)('B10 shared state across two servers (%s)', (_name, open
     const third = await pair.a.hit('rl:t', '1.2.3.4', 60_000, now + 2);
     expect(third).toEqual({ count: 3, resetAt: now + 60_000 });
     expect((await pair.b.hit('rl:t', '5.6.7.8', 60_000, now)).count).toBe(1);
+    expect(Object.fromEntries(await pair.b.counts('rl:t', ['1.2.3.4', '5.6.7.8', '9.9.9.9'], now + 3))).toEqual({ '1.2.3.4': 3, '5.6.7.8': 1 });
+    expect((await pair.a.counts('rl:t', ['1.2.3.4'], now + 60_000)).size).toBe(0);
     expect((await pair.b.hit('rl:t', '1.2.3.4', 60_000, now + 60_000)).count).toBe(1);
   });
 

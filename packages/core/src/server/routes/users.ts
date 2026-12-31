@@ -43,7 +43,7 @@ import { answerNotModified, etagOf, ifMatchFailed } from '../http/etag.js';
 import { plainValidationMessage } from '../http/validation-message.js';
 import { erasePersonalData, exportPersonalData, PrivacyError } from '../services/privacy/personal-data.js';
 import { isReservedUsername, RESERVED_USERNAME_MESSAGE } from '../services/auth/reserved-usernames.js';
-import { clearLoginLockout } from '../services/auth/login-lockout.js';
+import { clearLoginLockout, pausedSignIns } from '../services/auth/login-lockout.js';
 import { importUsers, MAX_IMPORT_USERS } from '../services/auth/user-import.js';
 
 const InviteUserSchema = z.object({
@@ -2486,7 +2486,8 @@ export function usersRouter(): Router {
       for (const l of links) if (l.purpose === 'email_verification') signUps.add(l.userId);
       for (const l of links) if (!linkExpiry.has(l.userId) || l.expiresAt > linkExpiry.get(l.userId)!) linkExpiry.set(l.userId, l.expiresAt);
     }
-    const enriched = items.map((i) => ({ ...i, pendingLinkExpiresAt: i.status === 'pending' ? (linkExpiry.get(i.id) ?? null) : null, selfSignUp: signUps.has(i.id), twoFactorEnabled: totpOn.has(i.id), passkeyCount: passkeyCounts.get(i.id) ?? 0, appPasswordCount: appCounts.get(i.id) ?? 0, sessionCount: sessionCounts.get(i.id) ?? 0 }));
+    const paused = await pausedSignIns(items);
+    const enriched = items.map((i) => ({ ...i, signInPaused: paused.has(i.id), pendingLinkExpiresAt: i.status === 'pending' ? (linkExpiry.get(i.id) ?? null) : null, selfSignUp: signUps.has(i.id), twoFactorEnabled: totpOn.has(i.id), passkeyCount: passkeyCounts.get(i.id) ?? 0, appPasswordCount: appCounts.get(i.id) ?? 0, sessionCount: sessionCounts.get(i.id) ?? 0 }));
     res.status(200).json({
       success: true,
       data: { items: enriched, total: Number(totalRow?.total ?? 0), page, perPage },

@@ -204,7 +204,7 @@ export async function buildAstroTheme(
   opts?: { siteDir?: string; timeoutMs?: number; memoryMb?: number }
 ): Promise<AstroThemeBuild> {
   if (buildRunning) {
-    throw new ThemeBuildError('THEME_BUILD_BUSY', 'Another theme build is already running.', 409);
+    throw new ThemeBuildError('THEME_BUILD_BUSY', 'Another theme is being built right now. Wait a minute, then try again.', 409);
   }
 
   buildRunning = true;

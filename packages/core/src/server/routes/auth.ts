@@ -63,7 +63,7 @@ import {
   validateScopes,
   deleteExpiredApplicationPasswords,
 } from '../services/auth/app-passwords.js';
-import { clearLoginFailures, clearLoginLockout } from '../services/auth/login-lockout.js';
+import { MAX_TOTP_TICKETS, clearLoginFailures, clearLoginLockout } from '../services/auth/login-lockout.js';
 import { exportPersonalData } from '../services/privacy/personal-data.js';
 import {
   createPasskeyChallenge,
@@ -95,8 +95,6 @@ const LoginInputSchema = z
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 /** Attempts allowed per address in a window, as a multiple of the per-account limit. */
 const IP_BUDGET_FACTOR = 4;
-/** Two-factor code tickets per account per window (each allows 5 code guesses). */
-const MAX_TOTP_TICKETS = 10;
 const TOTP_TICKET_WINDOW_MS = 15 * 60_000;
 
 function getDbPath(): string {

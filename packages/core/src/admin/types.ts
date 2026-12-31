@@ -82,6 +82,7 @@ export interface ManagedUser {
   passkeyCount?: number;
   appPasswordCount?: number;
   sessionCount?: number;
+  signInPaused?: boolean;
 }
 
 export interface RoleOption {
