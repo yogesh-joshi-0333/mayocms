@@ -9,6 +9,7 @@ import type { Server } from 'node:http';
 import express from 'express';
 import multer from 'multer';
 import { globalErrorHandler } from '../../src/server/middleware/error-handler.js';
+import { API_VERSION } from '../../src/server/http/api-version.js';
 
 const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() };
 let server: Server;
@@ -87,9 +88,11 @@ describe('B16: client errors are 4xx, not 500', () => {
     await new Promise<void>((r) => s.once('listening', () => r()));
     logger.error.mockClear();
     const res = await fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/boom`);
-    const body = (await res.json()) as { error: { code: string; message: string } };
+    const body = (await res.json()) as { error: { code: string; message: string }; meta: { version: string } };
     await new Promise<void>((r) => s.close(() => r()));
     expect(res.status).toBe(500);
+    // Same API version as every other error answer, not the package version.
+    expect(body.meta.version).toBe(API_VERSION);
     expect(body.error.code).toBe('INTERNAL_SERVER_ERROR');
     expect(body.error.message).not.toContain('db exploded');
     expect(logger.error).toHaveBeenCalled();
