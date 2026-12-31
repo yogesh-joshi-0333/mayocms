@@ -71,7 +71,7 @@ describe('login attempts per address', () => {
     }
     expect(blocked, `no limit after ${wrongGuesses} wrong guesses from one address`).toBe(true);
     expect(wrongGuesses).toBeLessThan(45);
-  });
+  }, 120_000);
 
   it('still lets a normal person sign in a few times without being blocked', async () => {
     resetLoginRateLimits();

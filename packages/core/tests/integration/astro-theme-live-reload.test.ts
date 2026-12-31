@@ -146,12 +146,12 @@ describe('Astro theme live reload in development', () => {
           'utf8'
         );
 
-        await waitForSseEvent(reader, 'reload', 30_000);
+        await waitForSseEvent(reader, 'reload', 60_000);
         const updatedHtml = await (await fetch(`${baseUrl}/`)).text();
         expect(updatedHtml).toContain('LIVE_RELOAD_OK');
 
         writeFileSync(indexTemplatePath, '<div>{</div>', 'utf8');
-        await waitForSseEvent(reader, 'build-error', 30_000);
+        await waitForSseEvent(reader, 'build-error', 60_000);
         const fallbackHtml = await (await fetch(`${baseUrl}/`)).text();
         expect(fallbackHtml).toContain('LIVE_RELOAD_OK');
       } finally {

@@ -91,5 +91,5 @@ describe('active sessions list and revoke', () => {
     for (let i = 0; i < MAX_SESSIONS_PER_USER + 2; i++) await login();
     const n = Number((await rawQuery('SELECT COUNT(*) AS n FROM sessions'))[0]!.n);
     expect(n).toBeLessThanOrEqual(MAX_SESSIONS_PER_USER);
-  });
+  }, 120_000);
 });

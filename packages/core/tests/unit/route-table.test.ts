@@ -15,7 +15,8 @@ afterEach(() => {
 describe('reserved paths cover the core mounts', () => {
   it('every core route prefix is reserved', () => {
     for (const route of CORE_ROUTES) {
-      const probe = route.path.replace(/\/\*.*$/, '/x').replace(/:page/g, '2').replace(/:[A-Za-z_]+/g, 'x');
+      // Date-archive params only match digits in app.ts, so probe them with a real period.
+      const probe = route.path.replace(/\/\*.*$/, '/x').replace(/:page/g, '2').replace(/:year/g, '2026').replace(/:month/g, '12').replace(/:day/g, '31').replace(/:[A-Za-z_]+/g, 'x');
       expect(isReservedPath(probe), `${route.method} ${route.path}`).toBe(true);
     }
   });

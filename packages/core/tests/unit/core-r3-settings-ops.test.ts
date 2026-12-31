@@ -16,11 +16,12 @@ describe('config cross-field validation (156/158)', () => {
     expect(validateEnvConfig(env({ SITE_URL: 'https://example.com', NODE_ENV: 'production' }))).toEqual([]);
   });
   it('names the variable for a wrong site address, wildcard CORS and junk proxy', () => {
+    // Wildcard CORS is refused at schema parse, naming the variable.
+    expect(() => env({ CORS_ORIGIN: '*' })).toThrow(/CORS_ORIGIN/);
     const issues = validateEnvConfig(env({
-      SITE_URL: 'https://example.com/blog', CORS_ORIGIN: '*', TRUST_PROXY: 'yes please',
+      SITE_URL: 'https://example.com/blog', TRUST_PROXY: 'yes please',
     }));
     expect(issues.join(' ')).toMatch(/SITE_URL/);
-    expect(issues.join(' ')).toMatch(/CORS_ORIGIN/);
     expect(issues.join(' ')).toMatch(/TRUST_PROXY/);
   });
   it('refuses a database client without a matching address, and the public bucket for backups', () => {

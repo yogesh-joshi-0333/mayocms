@@ -8,7 +8,7 @@
 export const CORE_API_PREFIXES: ReadonlySet<string> = new Set([
   'setup', 'auth', 'settings', 'users', 'schema', 'routes', 'plugins', 'themes', 'content', 'models', 'taxonomies',
   'comments', 'menus', 'customizer', 'redirects', 'tools', 'webhooks', 'payments', 'search', 'mcp', 'ai', 'media',
-  'design', 'marketplace', 'forms', 'downloads', 'audit',
+  'design', 'marketplace', 'forms', 'downloads', 'audit', 'notifications', 'widgets', 'embed', 'editor-patterns',
   // Also served by the core, outside routes/api.ts: GET /health, POST /jobs/run, GET /openapi.json.
   'health', 'jobs', 'openapi',
 ]);
