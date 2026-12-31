@@ -779,7 +779,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   }
   // Live reload while building plugins (never in production; see startPluginDevWatcher).
   if (env.NODE_ENV === 'development') startPluginDevWatcher(config.logger);
-  void pluginEngine.hooks.emit('init', { version: '0.1.0' });
+  void pluginEngine.hooks.emit('init', { version: getMayoVersion() });
   void pluginEngine.hooks.emit('rest_api_init', { namespaces: ['mayo/v1', 'wp/v2'] });
 
   // ---------------------------------------------------------------------------

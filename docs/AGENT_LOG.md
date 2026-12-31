@@ -8365,3 +8365,8 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Checked: 30 admin screens at 1440 (with axe), 390 and 720x450 px, 5 public pages at 4 widths, 22 browser behaviour checks, all screens with failing API; 73 admin test files (359 tests), typecheck, lint 0 errors.
 - Still open: axe `landmark-unique` (moderate) on Customise; no page size on Media, Audit and model records; no sort on Comments, Categories and Tags; date format and page width differ between some screens. Not checked: dark theme, screen readers, Firefox and Safari.
 - Verified by: local browser suites flows, accessibility, editor-phone, editor-text-styles and setup-wizard (55 passed), admin unit tests, typecheck and lint.
+
+## 2027-01-01 — version hard-codes fixed ahead of the 0.2.0 bump
+- Plugin `init` hook now carries `getMayoVersion()` (from `package.json`) instead of the literal `0.1.0`; the canonical error answer now carries `API_VERSION` like the other error answers instead of `0.1.0`. No version bump, tag or publish in this change.
+- Verified: new/updated tests failed before the fix (2 failures), then targeted error-handler + version-hardcodes tests pass (3 files, 8 tests); server typecheck clean; lint on changed files 0 errors (2 pre-existing warnings in app.ts). Full suite is CI proof.
+- Still open: the 0.2.0 bump itself (both package.json files, lockfile, changelog dating) and any tag/npm/Docker publish each need the owner's explicit YES; the live demo still runs an old build (`/author/demo` 404) and needs a rebuild/redeploy decision.

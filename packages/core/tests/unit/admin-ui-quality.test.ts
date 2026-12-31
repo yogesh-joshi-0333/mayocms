@@ -22,10 +22,19 @@ describe('admin UI quality', () => {
   });
 
   it('never shows a JSON parser message to the user', () => {
-    for (const raw of [`Unexpected token '<', "<html>" is not valid JSON`, 'Unexpected end of JSON input', "Failed to execute 'json' on 'Response'"]) {
+    for (const raw of [
+      `Unexpected token '<', "<html>" is not valid JSON`,
+      'Unexpected end of JSON input',
+      "Failed to execute 'json' on 'Response'",
+      "JSON Parse error: Unrecognized token '<'",
+    ]) {
       expect(plainErrorMessage(new Error(raw), 'Could not load the list.')).toBe('Could not load the list.');
     }
     expect(plainErrorMessage(new Error('This name is already used.'), 'x')).toBe('This name is already used.');
+    // The server's own plain sentence about a broken file is kept, not hidden.
+    expect(plainErrorMessage(new Error('The sample content file is not valid JSON.'), 'Could not use the sample content.')).toBe(
+      'The sample content file is not valid JSON.',
+    );
   });
 
   it('list search finds every typed word in any order and ignores case', () => {
