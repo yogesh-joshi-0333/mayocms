@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildBreadcrumbJsonLd, buildJsonLd, jsonLdScript, ogLocales, pagedLinks, robotsTxt, toOgLocale, withXDefault } from '../../src/shared/seo.js';
+import { buildBreadcrumbJsonLd, buildJsonLd, jsonLdScript, ogLocales, pagedLinks, parseBlockedAiCrawlers, robotsTxt, toOgLocale, withXDefault } from '../../src/shared/seo.js';
 
 describe('robots.txt', () => {
   it('keeps crawlers out of the admin, the API and setup, and names the sitemap', () => {
@@ -18,7 +18,18 @@ describe('robots.txt', () => {
     }
     expect(off).toContain('Sitemap: https://example.com/sitemap.xml');
     // Indexing off still disallows everything, AI switch or not.
-    expect(robotsTxt('https://example.com', false, true)).toBe('User-agent: *\nDisallow: /\n');
+    expect(robotsTxt('https://example.com', false, true)).toBe(
+      'User-agent: *\nContent-Signal: search=no, ai-input=no, ai-train=no\nDisallow: /\n'
+    );
+  });
+
+  it('blocks AI crawlers one by one; unknown names are dropped (128)', () => {
+    const text = robotsTxt('https://example.com', true, true, ['GPTBot', 'NotABot']);
+    expect(text).toContain('User-agent: GPTBot\nDisallow: /');
+    expect(text).not.toContain('ClaudeBot');
+    expect(text).not.toContain('NotABot');
+    expect(parseBlockedAiCrawlers('ClaudeBot, GPTBot, ClaudeBot, junk')).toEqual(['GPTBot', 'ClaudeBot']);
+    expect(parseBlockedAiCrawlers(undefined)).toEqual([]);
   });
 });
 
@@ -46,7 +57,10 @@ describe('structured data', () => {
   it('describes the site with a search action', () => {
     expect(buildJsonLd({ ...base, type: 'website', url: 'https://example.com/' })).toMatchObject({
       '@type': 'WebSite',
-      potentialAction: { '@type': 'SearchAction', target: 'https://example.com/search?q={search_term_string}' },
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: { '@type': 'EntryPoint', urlTemplate: 'https://example.com/search?q={search_term_string}' },
+      },
     });
   });
 

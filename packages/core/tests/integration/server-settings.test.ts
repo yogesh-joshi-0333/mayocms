@@ -132,10 +132,10 @@ describe('server settings in the admin', () => {
     expect(res.text).not.toContain('very-secret');
   });
 
-  it('explains every setting and offers no database, key or payment setting', async () => {
+  it('explains every setting and offers no database connection, key or payment setting', async () => {
     const groups = await listServerSettings();
     for (const f of groups.flatMap((g) => g.fields)) expect(f.help.length, f.key).toBeGreaterThan(10);
-    expect(groups.flatMap((g) => g.fields).map((f) => f.key).join()).not.toMatch(/DATABASE|SECRET_KEY\b|MARKETPLACE|STRIPE|RAZORPAY|PAYMENT/);
+    expect(groups.flatMap((g) => g.fields).map((f) => f.key).join()).not.toMatch(/DATABASE_(URL|CLIENT|PATH)|SECRET_KEY\b|MARKETPLACE|STRIPE|RAZORPAY|PAYMENT/);
   });
 
   it('email: sends through the saved server at once and never shows the password', async () => {

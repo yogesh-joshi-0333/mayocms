@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { rawQuery } from '../helpers/dialect.js';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase } from '../../src/server/db/client.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
-import { getDatabase } from '../../src/server/db/client.js';
+
 import { cleanupExpiredSessions, resolveSession, startSessionCleanup } from '../../src/server/services/auth/auth-service.js';
 
 describe('expired sessions are removed', () => {

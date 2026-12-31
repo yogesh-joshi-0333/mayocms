@@ -233,7 +233,8 @@ describe('B2: redirects manager (C21)', () => {
     expect(second.data.items).toHaveLength(1);
     expect(second.data.items[0]!.id).not.toBe(first.data.items[0]!.id);
     const csv = await (await send('GET', '/api/v1/redirects/export.csv')).text();
-    expect(csv).toContain('/page-a,/a,301,0');
+    // /a already redirects to /b, so the new rule is flattened to the final address.
+    expect(csv).toContain('/page-a,/b,301,0');
     expect(csv).toContain('/page-b,/b,301,0');
   });
 
@@ -327,5 +328,78 @@ describe('B2: redirects manager (C21)', () => {
     // A line can also be dismissed.
     expect((await send('DELETE', '/api/v1/redirects/not-found?path=%2Falso-missing-xyz')).status).toBe(200);
     expect((await list()).some((i) => i.path === '/also-missing-xyz')).toBe(false);
+  });
+
+  it('serves regex redirects with captures, exact rules first (task 118)', async () => {
+    const created = await send('POST', '/api/v1/redirects', {
+      fromPath: '^/legacy/(\\d+)-([a-z-]+)$', toUrl: '/post/$2-$1', statusCode: 301, isRegex: true,
+    });
+    expect(created.status).toBe(201);
+    const item = ((await created.json()) as { data: { id: string; isRegex: boolean } }).data;
+    expect(item.isRegex).toBe(true);
+
+    const hit = await fetch(`${baseUrl}/legacy/42-hello-world`, { redirect: 'manual' });
+    expect(hit.status).toBe(301);
+    expect(hit.headers.get('location')).toBe('/post/hello-world-42');
+
+    // An exact rule for the same address wins over the pattern.
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '/legacy/42-hello-world', toUrl: '/special', statusCode: 302 })).status).toBe(201);
+    const exact = await fetch(`${baseUrl}/legacy/42-hello-world`, { redirect: 'manual' });
+    expect(exact.status).toBe(302);
+    expect(exact.headers.get('location')).toBe('/special');
+
+    // A capture cannot inject a query or choose the host.
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '^/go/(.*)$', toUrl: '/landing/$1', statusCode: 302, isRegex: true })).status).toBe(201);
+    const injected = await fetch(`${baseUrl}/go/x%3Fadmin%3D1`, { redirect: 'manual' });
+    expect(injected.headers.get('location')).toBe('/landing/x%3Fadmin%3D1');
+  });
+
+  it('refuses unsafe, reserved and looping regex redirects (task 118)', async () => {
+    const create = (fromPath: string, toUrl: string) =>
+      send('POST', '/api/v1/redirects', { fromPath, toUrl, statusCode: 301, isRegex: true });
+    expect((await create('/old/(.*)', '/new/$1')).status).toBe(400); // not anchored
+    expect((await create('^/admin/(.*)$', '/new/$1')).status).toBe(400); // reserved
+    expect((await create('^/(a+)+$', '/new/$1')).status).toBe(400); // nested quantifier
+    expect((await create('^/loop/(.*)$', '/loop/$1')).status).toBe(400); // target matches own pattern
+    expect((await create('^/host/(.*)$', '/$1')).status).toBe(400); // capture could choose the host
+    expect((await create('^/gone/(.*)$', '/new/$2')).status).toBe(400); // no such capture
+  });
+
+  it('answers 410 for a regex family and toggles a rule between exact and regex (task 118)', async () => {
+    const created = await send('POST', '/api/v1/redirects', { fromPath: '^/retired/(.*)$', statusCode: 410, isRegex: true });
+    expect(created.status).toBe(201);
+    const id = ((await created.json()) as { data: { id: string } }).data.id;
+    const gone = await fetch(`${baseUrl}/retired/anything`, { redirect: 'manual' });
+    expect(gone.status).toBe(410);
+    expect(gone.headers.get('x-robots-tag')).toContain('noindex');
+
+    const exact = await send('PATCH', `/api/v1/redirects/${id}`, { fromPath: '/retired-one', toUrl: '/back', statusCode: 301, isRegex: false });
+    expect(exact.status).toBe(200);
+    expect((await fetch(`${baseUrl}/retired-one`, { redirect: 'manual' })).headers.get('location')).toBe('/back');
+    expect((await fetch(`${baseUrl}/retired/anything`, { redirect: 'manual' })).status).not.toBe(410);
+  });
+
+  it('imports and exports regex rules in CSV (task 118)', async () => {
+    const csv = 'from,to,status,regex\n^/csv-old/(.*)$,/csv-new/$1,301,true\n^/(a+)+$,/x,301,true\n';
+    const dry = (await (await send('POST', '/api/v1/redirects/import', { csv, dryRun: true })).json()) as {
+      data: { created: number; createdRegex: number; errors: Array<{ code: string }> };
+    };
+    expect(dry.data.created).toBe(1);
+    expect(dry.data.createdRegex).toBe(1);
+    expect(dry.data.errors.map((e) => e.code)).toEqual(['INVALID_REGEX_PATTERN']);
+    expect((await fetch(`${baseUrl}/csv-old/page`, { redirect: 'manual' })).status).not.toBe(301);
+
+    const real = (await (await send('POST', '/api/v1/redirects/import', { csv, dryRun: false })).json()) as {
+      data: { created: number; createdRegex: number };
+    };
+    expect(real.data).toMatchObject({ created: 1, createdRegex: 1 });
+    const hit = await fetch(`${baseUrl}/csv-old/page`, { redirect: 'manual' });
+    expect(hit.status).toBe(301);
+    expect(hit.headers.get('location')).toBe('/csv-new/page');
+
+    const exported = await (await send('GET', '/api/v1/redirects/export.csv')).text();
+    expect(exported).toContain('from,to,status,hits,regex');
+    expect(exported).toContain('^/csv-old/(.*)$,/csv-new/$1,301,');
+    expect(exported).toContain(',true');
   });
 });

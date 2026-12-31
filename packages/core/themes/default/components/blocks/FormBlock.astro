@@ -34,10 +34,8 @@ const form = await getFormForBlock(formSlug);
             <div>
               <label
                 for={id}
-                style="display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 0.25rem;"
-              >
+                style="display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 0.25rem;">
                 {field.label} {field.required && <span style="color: #dc2626;">*</span>}
-              </label>
               {field.type === 'textarea' ? (
                 <textarea
                   id={id}
@@ -57,25 +55,23 @@ const form = await getFormForBlock(formSlug);
               ) : (
                 <input
                   id={id}
-                  type={field.type === 'email' ? 'email' : 'text'}
                   name={field.key}
+                  type={field.type === 'email' ? 'email' : 'text'}
                   required={field.required}
                   placeholder={field.placeholder ?? ''}
                   style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem; background: #fff;"
                 />
               )}
+              </label>
             </div>
           );
         })}
 
-        <div>
           <button
             type="submit"
-            style={`padding: 0.65rem 1.25rem; border: none; border-radius: 8px; color: var(--mayo-on-accent, #fff); font-weight: 600; font-size: 0.9rem; cursor: pointer; background-color: ${accentColor};`}
-          >
+            style={`padding: 0.65rem 1.25rem; border: none; border-radius: 8px; color: var(--mayo-on-accent, #fff); font-weight: 600; font-size: 0.9rem; cursor: pointer; background-color: ${accentColor};`}>
             Submit
           </button>
-        </div>
         <p data-ap-form-status style="font-size: 0.88rem; display: none;"></p>
       </form>
     </section>

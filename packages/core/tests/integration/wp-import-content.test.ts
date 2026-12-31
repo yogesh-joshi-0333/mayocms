@@ -147,4 +147,19 @@ describe('WordPress import: tags, pictures, galleries, links, and a site that st
     const { posts } = schemaFor(db);
     expect(await execGet(db.select({ status: posts.status, publishedAt: posts.publishedAt }).from(posts).where(eq(posts.slug, 'no-date-yet')))).toEqual({ status: 'draft', publishedAt: null });
   });
+
+  it('copies attachments no post points at into the library, with their alt text', async () => {
+    const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#0c0' } }).png().toBuffer();
+    const xml = file(item(21, 'post', 'plain-post', '<p>No pictures here.</p>') + picture(22, 'orphan'));
+    const { db, sqlite } = handle();
+    const report = await importWxrXml(db, xml, userId, {
+      sqlite,
+      pictures: true,
+      fetchPicture: async () => png,
+    });
+    expect(report).toMatchObject({ importedPosts: 1, pictures: 1, picturesFailed: [] });
+    const { mediaAssets } = schemaFor(db);
+    const row = await execGet(db.select({ altText: mediaAssets.altText }).from(mediaAssets).where(eq(mediaAssets.altText, 'orphan alt')));
+    expect(row?.altText).toBe('orphan alt');
+  });
 });

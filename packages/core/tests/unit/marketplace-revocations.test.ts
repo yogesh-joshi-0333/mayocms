@@ -6,7 +6,7 @@ import { loadEnvConfig } from '../../src/server/config/env.js';
 import { createDatabase, requireSqlite } from '../../src/server/db/client.js';
 import { runMigrations } from '../../src/server/db/migrate.js';
 import { generateMarketplaceKeypair } from '../../src/server/services/marketplace/package-signing.js';
-import { applyRevocations, findRevocation, runRevocationCheck, signRevocationList, verifiedRevocations } from '../../src/server/services/marketplace/revocations.js';
+import { applyRevocations, findRevocation, revocationStatus, runRevocationCheck, signRevocationList, verifiedRevocationList, verifiedRevocations } from '../../src/server/services/marketplace/revocations.js';
 import { onSqlite } from '../helpers/dialect.js';
 
 const URL_ = 'https://catalog.example/c.json';
@@ -115,6 +115,43 @@ describe.skipIf(!onSqlite)('applying revocations', () => {
     expect(await findRevocation(conn.db, 'bad-theme', '1.0.0')).toBeNull(); // not a plugin
     const row = raw.prepare("SELECT value FROM site_settings WHERE key='active_theme'").get() as { value: string };
     expect(row.value).toBe('default');
+    conn.close();
+  });
+  it('a newer empty signed list lifts every withdrawal; an unsigned empty list does not', async () => {
+    const { conn } = setup();
+    await applyRevocations(conn.db, [{ slug: 'bad-plugin', kind: 'plugin', versions: [], reason: 'Malware' }], '2026-12-25T00:00:00Z');
+    expect(await findRevocation(conn.db, 'bad-plugin', '1.2.0')).not.toBeNull();
+    const emptyList = { issuedAt: '2026-12-27T00:00:00Z', revocations: [] as Array<Record<string, unknown>> };
+    const emptyDoc = { items: [], revocations: [], revocationsIssuedAt: emptyList.issuedAt, revocationsKeyId: 'rev-key', revocationsSignature: signRevocationList(emptyList, pair.privateKeyPem) };
+    expect(verifiedRevocationList(emptyDoc, URL_)).toEqual({ revocations: [], issuedAt: emptyList.issuedAt });
+    expect(verifiedRevocationList({ ...emptyDoc, revocationsSignature: undefined }, URL_)).toBeNull();
+    const fetchEmpty = (async () => new Response(JSON.stringify(emptyDoc), { status: 200 })) as typeof fetch;
+    await runRevocationCheck(conn.db, { registryUrl: URL_, fetchFn: fetchEmpty });
+    expect(await findRevocation(conn.db, 'bad-plugin', '1.2.0')).toBeNull();
+    const status = await revocationStatus(conn.db, new Date('2026-12-29T00:00:00Z'));
+    expect(status).toMatchObject({ count: 0, issuedAt: emptyList.issuedAt, ageDays: 2, stale: false });
+    expect((await revocationStatus(conn.db, new Date('2027-02-01T00:00:00Z'))).stale).toBe(true);
+    conn.close();
+  });
+  it('installing a withdrawn package is refused before any download', async () => {
+    const { conn } = setup();
+    const { installOrUpdateFromMarketplace } = await import('../../src/server/services/marketplace/marketplace-service.js');
+    const list = { issuedAt: '2026-12-26T00:00:00Z', revocations: [{ slug: 'bad-plugin', versions: ['1.2.0'], reason: 'Malware' }] };
+    const catalog = {
+      items: [{ slug: 'bad-plugin', kind: 'plugin', name: 'Bad', version: '1.2.0', downloadUrl: 'https://example.test/bad.zip' }],
+      revocations: list.revocations, revocationsIssuedAt: list.issuedAt, revocationsKeyId: 'rev-key',
+      revocationsSignature: signRevocationList(list, pair.privateKeyPem),
+    };
+    let downloads = 0;
+    const fetchFn = (async (url: unknown) => {
+      if (String(url).includes('catalog')) return new Response(JSON.stringify(catalog), { status: 200 });
+      downloads++;
+      return new Response('zip', { status: 200 });
+    }) as unknown as typeof fetch;
+    await expect(
+      installOrUpdateFromMarketplace(conn.db, 'bad-plugin', 'plugin', dir, { registryUrl: 'https://catalog.example/catalog.json', fetchFn }),
+    ).rejects.toMatchObject({ code: 'PACKAGE_REVOKED' });
+    expect(downloads).toBe(0);
     conn.close();
   });
   it('a theme entry does not switch off a plugin with the same slug', async () => {

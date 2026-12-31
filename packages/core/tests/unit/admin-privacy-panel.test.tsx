@@ -6,7 +6,7 @@ import { PrivacyPanel, PrivacyPanelView } from '../../src/admin/components/Priva
 describe('admin privacy panel', () => {
   it('shows the AI crawler switch, retention days and the person field with labels', () => {
     const html = renderToStaticMarkup(createElement(PrivacyPanelView, {
-      settings: { aiCrawlersAllowed: false, formSubmissionRetentionDays: 30 },
+      settings: { aiCrawlersAllowed: false, aiCrawlersBlocked: ['GPTBot'], formSubmissionRetentionDays: 30, commentIpRetentionDays: 90, commentSpamRetentionDays: 7, embedsClickToLoad: true },
       email: 'person@example.com',
       status: null,
     }));
@@ -16,6 +16,10 @@ describe('admin privacy panel', () => {
     expect(html).toContain('for="privacy-email"');
     expect(html).toContain('person@example.com');
     expect(html).toContain('cannot be undone');
+    expect(html).toContain('Block these AI crawlers one by one');
+    expect(html).toContain('GPTBot');
+    expect(html).toContain('for="privacy-comment-ip-days"');
+    expect(html).toContain('for="privacy-comment-spam-days"');
   });
 
   it('offers erase only to a super-admin', () => {

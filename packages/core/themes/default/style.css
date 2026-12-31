@@ -116,3 +116,13 @@ body:has(main .mv) .ap-container { max-width: 84rem; }
 .mayo-embed { margin: 1rem 0; }
 .mayo-embed iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px; }
 .mayo-embed-load { font: inherit; cursor: pointer; padding: 0.6rem 1rem; border-radius: 8px; }
+
+/* Footnotes + code colours (renderer emits mayo-footnotes / tok-* spans) */
+.mayo-footnotes { border-top: 1px solid currentColor; margin-top: 2em; padding-top: 0.5em; font-size: 0.9em; opacity: 0.9; }
+.tok-keyword { color: #c792ea; }
+.tok-string { color: #c3e88d; }
+.tok-comment { color: #7f8c98; font-style: italic; }
+.tok-number { color: #f78c6c; }
+.mayo-widget { margin-bottom: 1.5em; }
+.mayo-widget-title { margin-bottom: 0.5em; }
+.ap-footer-widgets { padding-top: 1em; }

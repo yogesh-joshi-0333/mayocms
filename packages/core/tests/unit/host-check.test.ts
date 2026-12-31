@@ -6,13 +6,15 @@ type Row = { name: string; ok: boolean; detail: string };
 
 function fakeSite(options: { broken?: string; differ?: boolean; setupOpen?: boolean } = {}) {
   let n = 0;
-  const secure = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY' };
+  const secure = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'strict-transport-security': 'max-age=31536000', 'content-security-policy': "default-src 'self'; script-src 'self'; frame-ancestors 'none'" };
   return async (url: string | URL, init?: RequestInit) => {
     const u = new URL(String(url));
     const path = u.pathname;
     if (path === options.broken) return new Response('boom', { status: 500 });
     const html = (body: string, headers = {}) => new Response(`<html><body>${body}</body></html>`, { status: 200, headers });
-    if (path === '/readyz') return new Response('{"ok":true}', { status: 200 });
+    if (path === '/readyz' || path === '/healthz') return new Response('{"ok":true}', { status: 200 });
+    if (path === '/feed.xml') return new Response('<rss version="2.0"><channel></channel></rss>');
+    if (path === '/.well-known/security.txt') return new Response('Contact: mailto:security@x.test\n');
     if (path === '/') return html(`<link href="/assets/a.css">home${options.differ ? n++ : ''}`, secure);
     if (path === '/sitemap.xml') return new Response('<urlset><url><loc>https://x.test/</loc></url><url><loc>https://x.test/about</loc></url><url><loc>https://x.test/blog/hello</loc></url></urlset>');
     if (path === '/about' || path === '/blog/hello' || path === '/search' || path === '/admin/') return html(path);

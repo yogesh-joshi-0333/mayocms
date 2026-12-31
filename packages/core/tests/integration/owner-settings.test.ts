@@ -151,7 +151,10 @@ describe('owner settings defaults', () => {
     const del = await send('DELETE', `/api/v1/content/post/${id}?permanent=true`);
     expect([200, 204]).toContain(del.status);
     publicRouteCache.invalidateAll();
-    expect((await send('GET', '/post/gone-soon')).status).toBe(404);
+    const gone = await send('GET', '/post/gone-soon');
+    expect(gone.status).toBe(404);
+    // Task 119 acceptance: the missing page is not for search engines' indexes.
+    expect(gone.headers.get('x-robots-tag')).toContain('noindex');
   });
 
   /** Seeds `exhausted` used-up failures plus one delivery on its last attempt, then fails it. */

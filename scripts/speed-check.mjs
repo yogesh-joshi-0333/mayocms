@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Times the main pages of a throwaway site with many posts, and fails when one is over its budget.
-// Run after `npm run build`:  npm run speed [-- --posts 100000]
+// Run after `npm run build`:  npm run speed [-- --posts 100000] [-- --runs 3] [-- --json]
 // Budgets are generous (several times a normal desktop) so only real regressions fail.
+// Each address is timed --runs times (default 3, first is warm-up) and judged on the
+// median, so one hiccup cannot fail a weekly job (tasks 123-125). --json prints one
+// machine-readable line for CI to keep and compare week to week.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -11,6 +14,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const core = join(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'core');
 const flag = process.argv.indexOf('--posts');
 const total = flag > 0 ? Math.max(1000, Number(process.argv[flag + 1]) || 0) : 20_000;
+const runsFlag = process.argv.indexOf('--runs');
+const runs = Math.min(10, Math.max(1, runsFlag > 0 ? Number(process.argv[runsFlag + 1]) || 3 : 3));
+const asJson = process.argv.includes('--json');
 const site = mkdtempSync(join(tmpdir(), 'mayo-speed-'));
 process.env.MAYO_SITE_DIR = site;
 process.env.DATABASE_PATH = join(site, 'data', 'mayo.db');
@@ -52,17 +58,30 @@ ensureFtsIndex(conn.sqlite);
 const budgets = [['/', 1500], ['/post', 800], ['/post/speed-5', 500], ['/search?q=coffee', 1500], ['/feed.xml', 500], ['/sitemap.xml', 2000], ['/api/v1/content/post', 800], ['/wp-json/wp/v2/posts', 500]];
 const scale = Math.max(1, total / 20_000);
 let slow = 0;
-console.log(`${total} posts`);
+const rssBefore = process.memoryUsage().rss;
+const results = [];
+if (!asJson) console.log(`${total} posts, ${runs} run(s) per address, median judged`);
 for (const [path, budget] of budgets) {
   const limit = Math.round(budget * scale);
-  const started = performance.now();
-  const res = await fetch(base + path);
-  await res.arrayBuffer();
-  const took = Math.round(performance.now() - started);
-  const ok = res.ok && took <= limit;
+  const times = [];
+  let status = 0;
+  for (let run = 0; run < runs; run++) {
+    const started = performance.now();
+    const res = await fetch(base + path);
+    await res.arrayBuffer();
+    status = res.status;
+    times.push(Math.round(performance.now() - started));
+  }
+  const sorted = [...times].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  const ok = status >= 200 && status < 300 && median <= limit;
   if (!ok) slow += 1;
-  console.log(`${ok ? 'ok  ' : 'SLOW'} ${String(took).padStart(6)} ms  (limit ${limit})  ${res.status}  ${path}`);
+  results.push({ path, status, timesMs: times, medianMs: median, limitMs: limit, ok });
+  if (!asJson) console.log(`${ok ? 'ok  ' : 'SLOW'} ${String(median).padStart(6)} ms median ${JSON.stringify(times)}  (limit ${limit})  ${status}  ${path}`);
 }
+const rssGrowthPct = Math.round(((process.memoryUsage().rss - rssBefore) / rssBefore) * 1000) / 10;
+if (asJson) console.log(JSON.stringify({ posts: total, runs, rssGrowthPct, slow, results }));
+else console.log(`RSS growth during checks: ${rssGrowthPct}%`);
 server.close();
 closeDatabase();
 rmSync(site, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

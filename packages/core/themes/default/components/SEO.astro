@@ -2,19 +2,32 @@
 /**
  * SEO.astro — Automated OpenGraph, Twitter Cards & Schema.org JSON-LD (TASK-504)
  */
-import { buildBreadcrumbJsonLd, buildJsonLd, jsonLdScript, ogLocales } from '../../../src/shared/seo';
+import { buildBreadcrumbJsonLd, buildJsonLd, cleanMetaDescription, jsonLdScript, ogLocales, twitterCardType, cleanMetaText, appHeadMeta, ogImageSecureUrl, ogImageType, dublinCoreMeta, externalImageOrigin, archiveFeedLinks, cleanAuthorMeta, twitterDomain } from '../../../src/shared/seo';
 
 interface Props {
   title: string;
   description?: string;
   siteTitle: string;
   url: string;
-  type?: 'website' | 'article';
+  type?: 'website' | 'article' | 'profile';
   publishedAt?: string | null;
   modifiedAt?: string | null;
   logoUrl?: string | null;
   authorName?: string;
+  authorUrl?: string | null;
+  keywords?: string[];
+  section?: string | null;
+  wordCount?: number | null;
+  themeColor?: string | null;
   image?: string | null;
+  imageWidth?: number | null;
+  imageHeight?: number | null;
+  imageAlt?: string | null;
+  /** Alt text of the shared picture (`og:image:alt`). */
+  /** Category printed as `article:section`. */
+  articleSection?: string | null;
+  /** Tags printed as `article:tag`. */
+  articleTags?: string[];
   /** Translations of this page: one <link rel="alternate" hreflang> each. */
   alternates?: Array<{ locale: string; href: string }>;
   /** Language of this page (e.g. `pt-BR`), printed as `og:locale`. */
@@ -26,11 +39,32 @@ interface Props {
   next?: string;
   /** Product JSON-LD core built from a plugin page's plain fields. */
   productJsonLd?: Record<string, unknown>;
+  /** Robots directive from getRouteSeo() (preview / empty archive), printed only when set. */
+  robots?: string;
+  /** This archive's own feed addresses from getRouteSeo(), beside the site feeds. */
+  feed?: { rss: string; atom: string; json: string };
+  /** Robots directive (search/missing/private pages); printed as meta robots. */
+  /** CollectionPage/ProfilePage JSON-LD core built for an archive. */
+  pageJsonLd?: Record<string, unknown>;
+  /** Meta robots for an indexable public page. */
+  /** Shortlink of a public post or page. */
+  shortlink?: string;
+  /** Comments feed address of a public post or page. */
+  commentsFeed?: string;
+  /** Author archive username, for og:type=profile. */
+  profileUsername?: string;
+  /** Approved comments, printed in the article JSON-LD. */
+  commentCount?: number;
+  /** Site colour (Settings primary colour); printed as the Windows tile colour when it is a checked hex colour. */
+  tileColor?: string;
+  /** Request path and query, for archive feed autodiscovery (the canonical drops the search word). */
+  path?: string;
+  search?: string;
 }
 
 const {
   title,
-  description = '',
+  description: givenDescription = '',
   siteTitle,
   url,
   type = 'website',
@@ -38,17 +72,52 @@ const {
   modifiedAt,
   logoUrl,
   authorName,
+  authorUrl,
+  keywords = [],
+  section,
+  wordCount,
+  themeColor,
   image,
+  imageWidth,
+  imageHeight,
+  imageAlt,
+  articleSection,
+  articleTags = [],
   alternates = [],
   locale,
   breadcrumbs = [],
   prev,
   next,
   productJsonLd,
+  robots,
+  feed,
+  pageJsonLd,
+  shortlink,
+  commentsFeed,
+  profileUsername,
+  commentCount,
+  tileColor,
+  path,
+  search,
 } = Astro.props;
+const description = cleanMetaDescription(givenDescription);
+const app = appHeadMeta(siteTitle, tileColor);
 const breadcrumbLd = buildBreadcrumbJsonLd(breadcrumbs);
+// On a category/tag/author/date/search archive, also advertise that archive's own feed.
+const archiveFeed = (() => {
+  try {
+    const parsed = new URL(url);
+    return archiveFeedLinks(path ?? parsed.pathname, search ?? parsed.search);
+  } catch {
+    return null;
+  }
+})();
+const authorMeta = cleanAuthorMeta(authorName);
 
 const og = ogLocales(locale, alternates);
+const cleanSection = type === 'article' ? cleanMetaText(articleSection, 100) : null;
+const cleanTags = type === 'article' ? articleTags.map((t) => cleanMetaText(t, 100)).filter((t): t is string => t !== null).slice(0, 10) : [];
+const domain = twitterDomain(url);
 
 let absoluteImage: string | null = null;
 if (image && image.trim()) {
@@ -62,10 +131,18 @@ if (image && image.trim()) {
   }
 }
 
+const cleanImageAlt = absoluteImage ? cleanMetaText(imageAlt) : null;
+const imageType = ogImageType(absoluteImage);
+const imageSecureUrl = ogImageSecureUrl(absoluteImage);
+
 const fullTitle = title === siteTitle ? siteTitle : `${title} | ${siteTitle}`;
 
+const dcMeta = dublinCoreMeta({ title, description, authorName, publishedAt, language: locale, url, siteTitle, type: type === 'article' ? 'article' : 'website' });
+// A picture kept on another host (cloud storage, a CDN): warm that connection early.
+const imageOrigin = externalImageOrigin(absoluteImage, url);
+
 const jsonLd = buildJsonLd({
-  type,
+  type: type === 'article' ? 'article' : 'website',
   title,
   description,
   url,
@@ -73,20 +150,56 @@ const jsonLd = buildJsonLd({
   publishedAt,
   modifiedAt,
   authorName,
+  authorUrl,
+  keywords,
+  section,
+  wordCount,
+  language: locale,
   image: absoluteImage,
+  imageWidth,
+  imageHeight,
+  imageAlt,
   logoUrl: logoUrl && logoUrl.trim() ? new URL(logoUrl.trim(), url).href : null,
+  commentCount,
 });
 ---
 
 <title>{fullTitle}</title>
 <link rel="canonical" href={url} />
+{robots && <meta name="robots" content={robots} />}
+{shortlink && <link rel="shortlink" href={shortlink} />}
+{commentsFeed && <link rel="alternate" type="application/rss+xml" title="Comments feed" href={commentsFeed} />}
+{type === 'article' && absoluteImage && image && <link rel="preload" as="image" href={absoluteImage} fetchpriority="high" />}
 {alternates.map((a) => <link rel="alternate" hreflang={a.locale} href={a.href} />)}
 {prev && <link rel="prev" href={prev} />}
 {next && <link rel="next" href={next} />}
 <link rel="alternate" type="application/rss+xml" title="RSS feed" href="/feed.xml" />
 <link rel="alternate" type="application/atom+xml" title="Atom feed" href="/feed.atom" />
 <link rel="alternate" type="application/feed+json" title="JSON feed" href="/feed.json" />
+<link rel="search" type="application/opensearchdescription+xml" title={siteTitle} href="/opensearch.xml" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="alternate" type="application/json+oembed" title="oEmbed" href={`/oembed?url=${encodeURIComponent(url)}&format=json`} />
+{themeColor && /^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/.test(themeColor.trim()) && (
+  <meta name="theme-color" content={themeColor.trim().toLowerCase()} />
+)}
+{feed && <link rel="alternate" type="application/rss+xml" title="Archive RSS feed" href={feed.rss} />}
+{feed && <link rel="alternate" type="application/atom+xml" title="Archive Atom feed" href={feed.atom} />}
+{feed && <link rel="alternate" type="application/feed+json" title="Archive JSON feed" href={feed.json} />}
+{archiveFeed && <link rel="alternate" type="application/rss+xml" title={`${title} feed`} href={archiveFeed.rss} />}
+{archiveFeed && <link rel="alternate" type="application/atom+xml" title={`${title} feed`} href={archiveFeed.atom} />}
+{archiveFeed && <link rel="alternate" type="application/feed+json" title={`${title} feed`} href={archiveFeed.json} />}
+<link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+{authorMeta && <meta name="author" content={authorMeta} />}
+<link rel="search" href="/search" title={`Search ${siteTitle}`} />
 {description && <meta name="description" content={description} />}
+{app.appName && <meta name="application-name" content={app.appName} />}
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+{app.appName && <meta name="apple-mobile-web-app-title" content={app.appName} />}
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+{app.tileColor && <meta name="msapplication-TileColor" content={app.tileColor} />}
+<meta name="msapplication-config" content="/browserconfig.xml" />
+<meta name="msapplication-starturl" content="/" />
 <meta property="og:type" content={type} />
 <meta property="og:title" content={fullTitle} />
 {description && <meta property="og:description" content={description} />}
@@ -95,14 +208,37 @@ const jsonLd = buildJsonLd({
 {og.locale && <meta property="og:locale" content={og.locale} />}
 {og.alternates.map((l) => <meta property="og:locale:alternate" content={l} />)}
 {absoluteImage && <meta property="og:image" content={absoluteImage} />}
+{absoluteImage && imageWidth && <meta property="og:image:width" content={String(imageWidth)} />}
+{absoluteImage && imageHeight && <meta property="og:image:height" content={String(imageHeight)} />}
+{cleanImageAlt && <meta property="og:image:alt" content={cleanImageAlt} />}
+{imageSecureUrl && <meta property="og:image:secure_url" content={imageSecureUrl} />}
+{imageType && <meta property="og:image:type" content={imageType} />}
+{(modifiedAt || publishedAt) && <meta property="og:updated_time" content={modifiedAt ?? publishedAt ?? ''} />}
 {type === 'article' && publishedAt && <meta property="article:published_time" content={publishedAt} />}
 {type === 'article' && (modifiedAt || publishedAt) && <meta property="article:modified_time" content={modifiedAt ?? publishedAt ?? ''} />}
+{type === 'article' && authorName && <meta property="article:author" content={authorUrl ?? authorName} />}
+{type === 'article' && section && <meta property="article:section" content={section} />}
+{type === 'article' && keywords.map((tag) => <meta property="article:tag" content={tag} />)}
+{type === 'profile' && profileUsername && <meta property="profile:username" content={profileUsername} />}
+{cleanSection && <meta property="article:section" content={cleanSection} />}
+{cleanTags.map((t) => <meta property="article:tag" content={t} />)}
 
+{/* Dates and numbers in text must not turn into phone links on iOS; a real tel: link still works. */}
+<meta name="format-detection" content="telephone=no" />
 <meta name="twitter:card" content="summary_large_image" />
+{domain && <meta name="twitter:domain" content={domain} />}
+<meta name="twitter:url" content={url} />
 <meta name="twitter:title" content={fullTitle} />
 {description && <meta name="twitter:description" content={description} />}
 {absoluteImage && <meta name="twitter:image" content={absoluteImage} />}
+{absoluteImage && imageAlt && <meta name="twitter:image:alt" content={imageAlt} />}
+{cleanImageAlt && <meta name="twitter:image:alt" content={cleanImageAlt} />}
+
+{dcMeta.map((entry) => <meta name={entry.name} content={entry.content} />)}
+{imageOrigin && <link rel="preconnect" href={imageOrigin} crossorigin />}
+{imageOrigin && <link rel="dns-prefetch" href={imageOrigin} />}
 
 <script type="application/ld+json" set:html={jsonLdScript(jsonLd)} />
 {breadcrumbLd && <script type="application/ld+json" set:html={jsonLdScript(breadcrumbLd)} />}
 {productJsonLd && <script type="application/ld+json" set:html={jsonLdScript(productJsonLd)} />}
+{pageJsonLd && <script type="application/ld+json" set:html={jsonLdScript(pageJsonLd)} />}

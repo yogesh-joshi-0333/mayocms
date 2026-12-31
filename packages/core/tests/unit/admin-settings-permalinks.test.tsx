@@ -33,6 +33,11 @@ describe('settings API has no permalink structure leftover', () => {
     expect(src).not.toMatch(/permalinkStructure/);
     expect(src).not.toMatch(/permalink_structure/);
   });
+
+  it('the installer no longer seeds a permalink_structure nothing reads (task 82)', () => {
+    const src = readFileSync('src/server/services/installer/seeder.ts', 'utf8');
+    expect(src).not.toMatch(/permalink_structure/);
+  });
 });
 
 describe('settings groups and transfer tab (phase 9, 158/159)', () => {

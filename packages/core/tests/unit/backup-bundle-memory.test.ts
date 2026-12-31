@@ -20,7 +20,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // (AGENTS.md: build before testing; CI builds first), once unmeasured as the warm-up
 // after a tiny encrypted bundle, and the second, steady-state pass is measured: sampled
 // peak +26-41 MiB, maxrss +0-1.4 MiB over three runs. File size and budget are unchanged.
-const SIZE = 128 * 1024 * 1024;
+// Default 128 MiB for every run; the 500 MB acceptance run (task 26) is the same test with
+// MAYO_BACKUP_MEMORY_MB=500, for CI or a PC with the disk and time for it. The growth budget
+// does not scale: streaming means peak RSS stays near the baseline at either size.
+const SIZE_MB = Math.min(2048, Math.max(16, Number(process.env.MAYO_BACKUP_MEMORY_MB) || 128));
+const SIZE = SIZE_MB * 1024 * 1024;
 const BUDGET = 64 * 1024 * 1024;
 const MARKERS = [
   { offset: 0, text: 'MAYO-BACKUP-MARKER-START-0123456789' },
@@ -48,8 +52,7 @@ function expectMarkers(path: string): void {
 /** The measuring child: tiny warm-up, one full unmeasured pass, one measured pass. Prints one JSON line. */
 function childScript(): string {
   return `
-import { closeSync, mkdirSync, openSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+
 const [bundleUrl, root, passphrase] = process.argv.slice(2);
 const { createBackupBundle, checkBackupBundle, restoreBackupBundle } = await import(bundleUrl);
 const SIZE = ${SIZE};

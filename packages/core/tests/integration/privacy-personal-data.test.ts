@@ -10,7 +10,7 @@ import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/clien
 import { execRun } from '../../src/server/db/async-adapter.js';
 import { sqlFor } from '../../src/server/services/schema/model-service.js';
 import { pluginEngine } from '../../src/server/services/plugins/plugin-engine.js';
-import { purgeOldFormSubmissions } from '../../src/server/services/privacy/personal-data.js';
+import { anonymiseOldCommentIps, purgeOldFormSubmissions, purgeOldSpamComments } from '../../src/server/services/privacy/personal-data.js';
 import { runCli } from '../../src/server/cli.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
@@ -224,6 +224,49 @@ describe('privacy: personal data, retention, AI crawlers', () => {
     expect(await purgeOldFormSubmissions(db, 30)).toBe(1);
     expect(await sql().all("SELECT id FROM form_submissions WHERE id = 's-old'")).toHaveLength(0);
     expect(await sql().all("SELECT id FROM form_submissions WHERE id = 's1'")).toHaveLength(1);
+  });
+
+  it('comment retention clears old IPs and deletes old spam/trash only; per-crawler setting works (120/127/128)', async () => {
+    const s = sql();
+    await s.run("INSERT INTO comments (id, post_id, author_name, author_email, content, status, ip_address, created_at) VALUES ('c-old-ip', 'p1', 'Old', 'old@example.com', 'old words', 'approved', '203.0.113.7', '2020-01-01T00:00:00.000Z')");
+    await s.run("INSERT INTO comments (id, post_id, author_name, author_email, content, status, created_at) VALUES ('c-old-spam', 'p1', 'Spam', 'spam@example.com', 'spam', 'spam', '2020-01-01T00:00:00.000Z')");
+    await s.run("INSERT INTO comments (id, post_id, author_name, author_email, content, status, created_at) VALUES ('c-old-pending', 'p1', 'Wait', 'wait@example.com', 'wait', 'pending', '2020-01-01T00:00:00.000Z')");
+    const db = getDatabase(process.env.DATABASE_PATH!).db;
+    expect(await anonymiseOldCommentIps(db, 0)).toBe(0);
+    expect(await purgeOldSpamComments(db, 0)).toBe(0);
+    expect(await anonymiseOldCommentIps(db, 30)).toBeGreaterThanOrEqual(1);
+    const kept = (await s.all("SELECT ip_address, content FROM comments WHERE id = 'c-old-ip'"))[0] as Record<string, unknown>;
+    expect(kept).toMatchObject({ ip_address: null, content: 'old words' });
+    expect(await purgeOldSpamComments(db, 30)).toBe(1);
+    expect(await s.all("SELECT id FROM comments WHERE id = 'c-old-spam'")).toHaveLength(0);
+    expect(await s.all("SELECT id FROM comments WHERE id = 'c-old-pending'")).toHaveLength(1);
+
+    const put = await send('PATCH', '/api/v1/settings', { aiCrawlersAllowed: true, aiCrawlersBlocked: ['GPTBot'], commentIpRetentionDays: 90, commentSpamRetentionDays: 7 });
+    expect(put.status).toBe(200);
+    const settings = ((await (await send('GET', '/api/v1/settings')).json()) as { data: Record<string, unknown> }).data;
+    expect(settings).toMatchObject({ aiCrawlersBlocked: ['GPTBot'], commentIpRetentionDays: 90, commentSpamRetentionDays: 7 });
+    const robots = await (await fetch(`${base}/robots.txt`)).text();
+    expect(robots).toContain('User-agent: GPTBot');
+    expect(robots).not.toContain('ClaudeBot');
+    expect((await send('PATCH', '/api/v1/settings', { aiCrawlersBlocked: ['NotABot'] })).status).toBe(422);
+    await send('PATCH', '/api/v1/settings', { aiCrawlersBlocked: [] });
+  });
+
+  it('plugin export/erase failures are reported, not silent (126/127)', async () => {
+    pluginEngine.filters.on('privacy_export_data', async () => { throw new Error('export broke'); }, 20, 'privacy-broken');
+    pluginEngine.hooks.on('privacy_erase', async () => { throw new Error('erase broke'); }, 20, 'privacy-broken');
+    try {
+      const exported = await send('POST', '/api/v1/users/privacy/export', { email: 'guest@example.com' });
+      expect(exported.status).toBe(200);
+      const edata = ((await exported.json()) as { data: { pluginFailures: Array<{ plugin: string }> } }).data;
+      expect(edata.pluginFailures).toEqual([{ plugin: 'privacy-broken', error: 'export broke' }]);
+      const erased = await send('POST', '/api/v1/users/privacy/erase', { email: 'nobody@example.com', confirm: true });
+      expect(erased.status).toBe(200);
+      const rdata = ((await erased.json()) as { data: { pluginFailures: Array<{ plugin: string }> } }).data;
+      expect(rdata.pluginFailures).toEqual([{ plugin: 'privacy-broken', error: 'erase broke' }]);
+    } finally {
+      pluginEngine.removeAllForPlugin('privacy-broken');
+    }
   });
 
   it('erase needs confirm, refuses the caller, then anonymises and revokes (127)', async () => {

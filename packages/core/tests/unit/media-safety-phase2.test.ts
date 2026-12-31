@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { deflateSync } from 'node:zlib';
 import {
   checkDeclaredUpload,
   findPdfActions,
   looksLikeSvg,
   pdfHasTrailingData,
+  pdfUnscannableReason,
+  scanPdfActiveContent,
 } from '../../src/server/services/media/upload-validator.js';
-import { uploadResponseHeaders } from '../../src/server/services/media/upload-headers.js';
+import { storageContentDisposition, uploadResponseHeaders } from '../../src/server/services/media/upload-headers.js';
 
 // Phase 2 (#29, SEC-009/010): upload content checks and safe serving headers.
 describe('findPdfActions (wider key set)', () => {
@@ -73,5 +76,42 @@ describe('uploadResponseHeaders', () => {
     const h = uploadResponseHeaders('2026/12/ep.m4a');
     expect(h['Content-Security-Policy']).toBeUndefined();
     expect(h['Content-Disposition']).toBeUndefined();
+  });
+});
+
+describe('compressed PDF streams (task 29 leftover)', () => {
+  const pdfWithStream = (dict: string, body: Buffer) =>
+    Buffer.concat([
+      Buffer.from(`%PDF-1.5\n5 0 obj\n<< ${dict} /Length ${body.length} >>\nstream\n`),
+      body,
+      Buffer.from('\nendstream\nendobj\n%%EOF\n'),
+    ]);
+  it('finds actions hidden in a FlateDecode object stream', () => {
+    const hidden = deflateSync(Buffer.from('6 0 << /OpenAction 7 0 R /S /JavaScript /JS (app.alert(1)) >>'));
+    const pdf = pdfWithStream('/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode', hidden);
+    expect(pdf.includes('/OpenAction')).toBe(false); // really hidden from a raw scan
+    expect(findPdfActions(pdf)).toEqual(expect.arrayContaining(['JavaScript', 'JS', 'OpenAction']));
+    expect(pdfUnscannableReason(pdf)).toBeNull();
+  });
+  it('a clean compressed content stream passes, hex-escaped names inside still count', () => {
+    const clean = pdfWithStream('/Filter /FlateDecode', deflateSync(Buffer.from('BT /F1 12 Tf (Hello) Tj ET')));
+    expect(scanPdfActiveContent(clean)).toEqual({ actions: [], unscannable: null });
+    const escaped = pdfWithStream('/Type /ObjStm /Filter /FlateDecode', deflateSync(Buffer.from('<< /Open#41ction 1 0 R >>')));
+    expect(findPdfActions(escaped)).toContain('OpenAction');
+  });
+  it('reports object streams it cannot open instead of waving them through', () => {
+    const broken = pdfWithStream('/Type /ObjStm /Filter /FlateDecode', Buffer.from('not zlib at all'));
+    expect(pdfUnscannableReason(broken)).toMatch(/cannot be opened/);
+    const other = pdfWithStream('/Type /ObjStm /Filter /LZWDecode', Buffer.from('whatever'));
+    expect(pdfUnscannableReason(other)).toMatch(/cannot open/);
+    // An image stream with another filter hides no dictionaries: no complaint.
+    const image = pdfWithStream('/Type /XObject /Subtype /Image /Filter /DCTDecode', Buffer.from('jpegbytes'));
+    expect(pdfUnscannableReason(image)).toBeNull();
+  });
+  it('storage disposition: PDF inline, SVG attachment, images untouched', () => {
+    expect(storageContentDisposition('2026/12/doc.pdf')).toBe('inline');
+    expect(storageContentDisposition('2026/12/logo.svg')).toBe('attachment');
+    expect(storageContentDisposition('2026/12/pic.webp')).toBeNull();
+    expect(uploadResponseHeaders('x.svg')['Content-Disposition']).toBe('attachment');
   });
 });

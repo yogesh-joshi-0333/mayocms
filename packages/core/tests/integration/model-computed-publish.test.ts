@@ -146,9 +146,9 @@ describe(`F12 computed fields and publishing (${testDialect})`, () => {
 
     // Writes of computed fields are refused with a clear message.
     const write = await send('POST', '/api/v1/models/item', { name: 'x', total: 1 });
-    expect(write.status).toBe(400);
+    expect(write.status).toBe(422);
     expect(write.json.error!.details).toEqual([{ path: 'total', message: '"total" is a computed field and cannot be set.' }]);
-    expect((await send('PATCH', `/api/v1/models/item/${id}`, { title: 'hacked' })).status).toBe(400);
+    expect((await send('PATCH', `/api/v1/models/item/${id}`, { title: 'hacked' })).status).toBe(422);
     const patched = await send('PATCH', `/api/v1/models/item/${id}`, { qty: 4 });
     expect(patched.json.data).toMatchObject({ total: 10, title: 'MUG (10)' });
 
@@ -204,7 +204,7 @@ describe(`F12 computed fields and publishing (${testDialect})`, () => {
     const live = await send('POST', '/api/v1/models/article', { title: 'Live one', slug: 'live-one', status: 'published' });
     expect(live.status, JSON.stringify(live.json)).toBe(201);
     expect(live.json.data.status).toBe('published');
-    expect((await send('POST', '/api/v1/models/article', { title: 'Bad', status: 'archived' })).status).toBe(400);
+    expect((await send('POST', '/api/v1/models/article', { title: 'Bad', status: 'archived' })).status).toBe(422);
 
     // A writer with read/create/update but no publish.
     const role = await send('POST', '/api/v1/users/roles', { name: 'Writer', permissions: ['model:article:read', 'model:article:create', 'model:article:update'] });

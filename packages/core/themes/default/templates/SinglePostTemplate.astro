@@ -3,7 +3,7 @@ import ThemeLayout from '../layouts/ThemeLayout.astro';
 import FeaturedImage from '../components/FeaturedImage.astro';
 import LockBox from '../components/LockBox.astro';
 import BlockRenderer from '../components/blocks/BlockRenderer.astro';
-import { formatSiteDate, getComments, getDesignPart, getSlot } from 'mayocms/theme';
+import { formatSiteDate, getCanonicalUrl, getComments, getDesignPart, getSlot, shareLinks, threadComments } from 'mayocms/theme';
 import type {
   PublicPostDTO,
   PublicSiteSettings,
@@ -21,6 +21,17 @@ const { post, settings, isMembersLocked = false, design = null } = Astro.props;
 const customFieldEntries = isMembersLocked ? [] : Object.entries(post.customFields ?? {});
 const designAfterPost = isMembersLocked ? null : await getDesignPart('after-post');
 const approvedComments = await getComments(post.id, { cookie: Astro.request.headers.get('cookie') });
+const threadedComments = threadComments(approvedComments);
+const shares = isMembersLocked ? [] : shareLinks(getCanonicalUrl(Astro.url.pathname), post.title);
+const countWords = (node: unknown): number => {
+  if (!node || typeof node !== 'object') return 0;
+  const n = node as { text?: unknown; content?: unknown };
+  let total = typeof n.text === 'string' ? n.text.trim().split(/\s+/).filter(Boolean).length : 0;
+  if (Array.isArray(n.content)) for (const child of n.content) total += countWords(child);
+  return total;
+};
+const wordCount = isMembersLocked ? 0 : (Array.isArray(post.contentBlocks) ? post.contentBlocks.reduce((sum: number, b: unknown) => sum + countWords(b), 0) : 0);
+const readingMinutes = wordCount > 0 ? Math.max(1, Math.ceil(wordCount / 200)) : 0;
 const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.pathname, post: { ...post, locked: isMembersLocked } });
 ---
 
@@ -32,6 +43,7 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
   modifiedAt={post.updatedAt}
   authorName={post.authorName}
   image={post.ogImage || post.featuredImageUrl}
+  commentCount={isMembersLocked ? undefined : approvedComments.length}
 >
   {design ? (
     <div class="mayo-designed">
@@ -40,19 +52,20 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
       <Fragment set:html={design.after} />
     </div>
   ) : (
-  <article class="ap-card" style="padding: 2rem;">
+  <article class="ap-card h-entry" style="padding: 2rem;">
     <header style="margin-bottom: 1.75rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 1.25rem;">
       <span
         style={`font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--mayo-accent-text, ${settings.primaryColor});`}
       >
         {post.postTypeSlug}
       </span>
-      <h1 style="font-size: 2.1rem; font-weight: 800; color: #0f172a; margin-top: 0.25rem;">
+      <h1 class="p-name" style="font-size: 2.1rem; font-weight: 800; color: #0f172a; margin-top: 0.25rem;">
         {post.title}
       </h1>
       <p style="font-size: 0.85rem; color: #64748b; margin-top: 0.5rem;">
-        By {post.authorName}
-        {post.publishedAt && <> • <time datetime={post.publishedAt}>{formatSiteDate(post.publishedAt, settings)}</time></>}
+        By <span class="p-author h-card"><span class="p-name">{post.authorName}</span></span>
+        {post.publishedAt && <> • <time class="dt-published" datetime={post.publishedAt}>{formatSiteDate(post.publishedAt, settings)}</time></>}
+        {readingMinutes > 0 && <> • {readingMinutes} min read</>}
       </p>
     </header>
     <FeaturedImage post={post} />
@@ -60,7 +73,7 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
     {isMembersLocked ? (
       <LockBox settings={settings} excerpt={post.excerpt} what="article" />
     ) : (
-      <BlockRenderer blocks={post.contentBlocks} accentColor={settings.primaryColor} embedsClickToLoad={post.embedsClickToLoad !== false} />
+      <div class="e-content"><BlockRenderer blocks={post.contentBlocks} accentColor={settings.primaryColor} embedsClickToLoad={post.embedsClickToLoad !== false} /></div>
     )}
     {afterContentHtml && <div class="mayo-slot-after-content"><Fragment set:html={afterContentHtml} /></div>}
 
@@ -88,25 +101,54 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
   </article>
   )}
 
+  {shares.length > 0 && (
+    <nav aria-label="Share this post" style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.5rem;">
+      <span style="font-size: 0.85rem; font-weight: 700; color: #0f172a; align-self: center;">Share</span>
+      {shares.map((link) => (
+        <a
+          href={link.href}
+          {...(link.id === 'email' ? {} : { target: '_blank', rel: 'noopener noreferrer' })}
+          style="font-size: 0.85rem; padding: 0.35rem 0.8rem; border: 1px solid #cbd5e1; border-radius: 999px; color: #334155; text-decoration: none; background: #fff;"
+        >
+          {link.label}
+        </a>
+      ))}
+    </nav>
+  )}
+
   {designAfterPost && <div class="ap-after-post"><Fragment set:html={designAfterPost} /></div>}
 
   {!isMembersLocked && (settings.commentsEnabled || approvedComments.length > 0) && (
-    <section class="ap-card" style="padding: 2rem; margin-top: 1.5rem;">
+    <section id="comments" class="ap-card" style="padding: 2rem; margin-top: 1.5rem;">
       <h2 style="font-size: 1.25rem; font-weight: 700; color: #0f172a; margin-bottom: 1rem;">
         Comments ({approvedComments.length})
       </h2>
 
       {approvedComments.length > 0 && (
         <div style="display: grid; gap: 1rem; margin-bottom: 1.75rem;">
-          {approvedComments.map((c) => (
-            <div style="padding: 1rem; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0;">
+          {threadedComments.map(({ comment: c, depth }) => (
+            <div
+              id={`comment-${c.id}`}
+              style={`padding: 1rem; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; margin-left: ${depth * 1.5}rem;`}
+            >
               <p style="font-size: 0.85rem; font-weight: 700; color: #0f172a;">
                 {c.authorName}
                 <span style="font-weight: 400; color: #64748b; margin-left: 0.5rem;">
                   <time datetime={c.createdAt}>{formatSiteDate(c.createdAt, settings)}</time>
                 </span>
+                <a href={`#comment-${c.id}`} style="font-weight: 400; color: #64748b; margin-left: 0.5rem;">#</a>
               </p>
               <p style="font-size: 0.92rem; color: #334155; margin-top: 0.35rem;">{c.content}</p>
+              {settings.commentsEnabled && (
+                <button
+                  type="button"
+                  data-ap-comment-reply={c.id}
+                  data-ap-comment-reply-name={c.authorName}
+                  style="margin-top: 0.5rem; font-size: 0.8rem; font-weight: 600; color: #334155; background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline;"
+                >
+                  Reply
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -118,6 +160,8 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
             Leave a Comment
           </h3>
           <form data-ap-comment-form={post.id} style="display: grid; gap: 0.85rem;">
+            <input type="hidden" name="parentId" value="" />
+            <p data-ap-comment-replying style="font-size: 0.85rem; color: #475569; display: none;"></p>
             <div style="position: absolute; left: -9999px; opacity: 0;" aria-hidden="true">
               <input type="text" name="_hp" tabindex="-1" autocomplete="off" />
             </div>
@@ -161,6 +205,20 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
 
   {settings.commentsEnabled && (
     <script>
+      document.querySelectorAll<HTMLButtonElement>('button[data-ap-comment-reply]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const form = document.querySelector<HTMLFormElement>('form[data-ap-comment-form]');
+          if (!form) return;
+          const parent = form.querySelector<HTMLInputElement>('input[name="parentId"]');
+          const note = form.querySelector<HTMLElement>('[data-ap-comment-replying]');
+          if (parent) parent.value = btn.getAttribute('data-ap-comment-reply') ?? '';
+          if (note) {
+            note.style.display = 'block';
+            note.textContent = `Replying to ${btn.getAttribute('data-ap-comment-reply-name') ?? 'this comment'} — clear the reply by reloading the page.`;
+          }
+          form.querySelector<HTMLTextAreaElement>('textarea[name="content"]')?.focus();
+        });
+      });
       document.querySelectorAll<HTMLFormElement>('form[data-ap-comment-form]').forEach((el) => {
         if (el.dataset.bound === '1') return;
         el.dataset.bound = '1';
@@ -170,6 +228,7 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
           const statusEl = el.querySelector<HTMLElement>('[data-ap-comment-status]');
           const data = Object.fromEntries(new FormData(el).entries());
           data.postId = postId;
+          if (!data.parentId) delete data.parentId;
 
           const res = await fetch('/api/v1/comments', {
             method: 'POST',
