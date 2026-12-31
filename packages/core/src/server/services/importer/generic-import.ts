@@ -9,7 +9,8 @@
  * so scripts and unsafe links never reach the stored blocks.
  */
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import AdmZip from 'adm-zip';
 import type Database from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
 import { schemaFor, type DatabaseConnection, type MayoDB } from '../../db/client.js';
@@ -18,11 +19,11 @@ import { publicRouteCache } from '../cache/route-cache.js';
 import { validateContentBlocks } from '../content/block-validator.js';
 import { syncPostToFts } from '../content/search-service.js';
 import { sanitizeHref } from '../content/tiptap-html.js';
-import { slugifyText } from '../slugify.js';
+import { slugifyImportedSlug, slugifyText } from '../slugify.js';
 import { createRecord, getModel, recordSchema, type ModelActor } from '../schema/model-service.js';
 import { parseGutenbergToTipTap } from './gutenberg-parser.js';
 
-export type GenericImportFormat = 'csv' | 'json' | 'markdown' | 'rss' | 'ghost';
+export type GenericImportFormat = 'csv' | 'json' | 'markdown' | 'rss' | 'ghost' | 'html';
 export type GenericStatus = 'draft' | 'pending' | 'published' | 'private' | 'scheduled' | 'archived';
 export type GenericVisibility = 'public' | 'members';
 
@@ -96,7 +97,7 @@ function makePost(input: Partial<GenericPost> & { title: string }): GenericPost 
   const title = input.title.trim().slice(0, 1000);
   return {
     title,
-    slug: slugifyText(input.slug || title) || `imported-${randomUUID().slice(0, 8)}`,
+    slug: slugifyImportedSlug(input.slug, title) || `imported-${randomUUID().slice(0, 8)}`,
     excerpt: input.excerpt?.trim() ? input.excerpt.trim().slice(0, 5000) : null,
     contentBlocks: input.contentBlocks ?? [],
     // Scheduled without a date would go live at once, so it waits as a draft.
@@ -197,7 +198,7 @@ type InlineNode = { type: 'text'; text: string; marks?: Array<{ type: string; at
 /** Inline Markdown: `code`, **bold**, *italic*, [text](url). Unsafe link targets become plain text. */
 function inlineMarkdown(text: string): InlineNode[] {
   const out: InlineNode[] = [];
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(\[[^\]]*\]\([^)\s]+\))/g;
+  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(\*[^*]+\*)|(\[[^\]]*\]\([^)\s]+\))/g;
   let last = 0;
   const plain = (s: string) => { if (s) out.push({ type: 'text', text: s }); };
   for (let m = re.exec(text); m; m = re.exec(text)) {
@@ -205,6 +206,7 @@ function inlineMarkdown(text: string): InlineNode[] {
     const token = m[0];
     if (token.startsWith('`')) out.push({ type: 'text', text: token.slice(1, -1), marks: [{ type: 'code' }] });
     else if (token.startsWith('**')) out.push({ type: 'text', text: token.slice(2, -2), marks: [{ type: 'bold' }] });
+    else if (token.startsWith('~~')) out.push({ type: 'text', text: token.slice(2, -2), marks: [{ type: 'strike' }] });
     else if (token.startsWith('*')) out.push({ type: 'text', text: token.slice(1, -1), marks: [{ type: 'italic' }] });
     else {
       const link = /^\[([^\]]*)\]\(([^)\s]+)\)$/.exec(token)!;
@@ -249,6 +251,27 @@ export function markdownToBlocks(markdown: string): Array<Record<string, unknown
       i++;
       continue;
     }
+    const tableHead = line.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1]!) && lines[i + 1]!.includes('-');
+    if (tableHead) {
+      const cells = (row: string) => row.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+      const aligns = cells(lines[i + 1]!).map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : 'left'));
+      const head = cells(line);
+      const rows: Array<Record<string, unknown>> = [{
+        type: 'tableRow',
+        content: head.map((c, n) => ({ type: 'tableHeader', attrs: { align: aligns[n] ?? 'left' }, content: [para(c)] })),
+      }];
+      i += 2;
+      while (i < lines.length && lines[i]!.includes('|') && lines[i]!.trim()) {
+        const row = cells(lines[i++]!);
+        rows.push({
+          type: 'tableRow',
+          content: head.map((_, n) => ({ type: 'tableCell', attrs: { align: aligns[n] ?? 'left' }, content: [para(row[n] ?? '')] })),
+        });
+        if (rows.length > 500) break;
+      }
+      blocks.push({ type: 'table', content: rows });
+      continue;
+    }
     if (/^\s*>\s?/.test(line)) {
       const body: string[] = [];
       while (i < lines.length && /^\s*>\s?/.test(lines[i]!)) body.push(lines[i++]!.replace(/^\s*>\s?/, ''));
@@ -262,7 +285,7 @@ export function markdownToBlocks(markdown: string): Array<Record<string, unknown
       while (i < lines.length) {
         const m = listItem.exec(lines[i]!);
         if (!m || (m[1] !== undefined) !== ordered) break;
-        items.push({ type: 'listItem', content: [para(m[2]!.trim())] });
+        items.push({ type: 'listItem', content: [para(m[2]!.trim().replace(/^\[([ xX])\]\s+/, (_w, c: string) => (c.toLowerCase() === 'x' ? '☑ ' : '☐ ')))] });
         i++;
       }
       blocks.push({ type: ordered ? 'orderedList' : 'bulletList', content: items });
@@ -286,7 +309,21 @@ export function parseMarkdownPost(text: string, filename?: string): GenericPost 
     body = body.replace(/\r\n/g, '\n').slice(front[0].length);
     for (const line of front[1]!.split('\n')) {
       const m = /^([\w-]+):\s*(.*)$/.exec(line);
-      if (m) meta[m[1]!.toLowerCase()] = m[2]!.trim().replace(/^["']|["']$/g, '');
+      if (m) {
+        const raw = m[2]!.trim();
+        // A double-quoted value is read with its escapes (the Markdown export writes
+        // titles that way), so a quote or colon in a title survives the round trip.
+        let value = raw.replace(/^["']|["']$/g, '');
+        if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+          try {
+            const parsed: unknown = JSON.parse(raw);
+            if (typeof parsed === 'string') value = parsed;
+          } catch {
+            // Not a quoted string after all: keep the plain reading above.
+          }
+        }
+        meta[m[1]!.toLowerCase()] = value;
+      }
     }
   }
   const blocks = markdownToBlocks(body);
@@ -415,6 +452,80 @@ export function parseGhostExport(jsonText: string): GenericPost[] {
   }));
 }
 
+
+// ---------------------------------------------------------------------------
+// HTML / Medium export (one post per file)
+// ---------------------------------------------------------------------------
+
+const HTML_ENTITIES: Record<string, string> = {
+  ...XML_ENTITIES, nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“',
+  hellip: '…', mdash: '—', ndash: '–', copy: '©', reg: '®', trade: '™',
+  eacute: 'é', agrave: 'à', ccedil: 'ç', ouml: 'ö', uuml: 'ü', auml: 'ä',
+};
+
+function decodeHtml(raw: string): string {
+  return raw.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, ent: string) => {
+    if (ent[0] === '#') {
+      const code = ent[1] === 'x' || ent[1] === 'X' ? Number.parseInt(ent.slice(2), 16) : Number.parseInt(ent.slice(1), 10);
+      return Number.isFinite(code) && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    }
+    return HTML_ENTITIES[ent.toLowerCase()] ?? whole;
+  });
+}
+
+function htmlText(html: string): string {
+  return decodeHtml(stripTags(html)).replace(/\s+/g, ' ').trim();
+}
+
+function metaContent(html: string, key: string): string {
+  const m = new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]*>`, 'i').exec(html);
+  const content = m ? /content=["']([^"']*)["']/i.exec(m[0])?.[1] ?? '' : '';
+  return decodeHtml(content).trim();
+}
+
+/**
+ * One HTML post: a Medium export file (`h-entry` / `e-content`), or any page
+ * with an `<article>`. Title, subtitle, date, canonical slug and tag links
+ * are read; header/footer/navigation and scripts never become content.
+ * Imported as a draft, like feeds.
+ */
+export function parseHtmlPost(html: string, filename?: string): GenericPost {
+  const canonical = /<link[^>]+rel=["']canonical["'][^>]*>/i.exec(html)?.[0] ?? '';
+  const canonicalUrl = /href=["']([^"']+)["']/i.exec(canonical)?.[1] ?? metaContent(html, 'og:url');
+  const h1 = /<h1(?:\s[^>]*)?>([\s\S]*?)<\/h1>/i.exec(html)?.[1] ?? '';
+  const titleTag = /<title(?:\s[^>]*)?>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '';
+  const title = htmlText(h1) || metaContent(html, 'og:title') || htmlText(titleTag).replace(/\s*[|\u2013-]\s*Medium\s*$/i, '')
+    || (filename ? filename.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') : 'Untitled');
+  const subtitle = /<section[^>]+class=["'][^"']*p-summary[^"']*["'][^>]*>([\s\S]*?)<\/section>/i.exec(html)?.[1] ?? '';
+  const excerpt = htmlText(subtitle) || metaContent(html, 'og:description') || metaContent(html, 'description') || null;
+  const publishedAt = toIso(/<time[^>]+datetime=["']([^"']+)["']/i.exec(html)?.[1] ?? metaContent(html, 'article:published_time'));
+  const tags = [...html.matchAll(/<a\s[^>]*href=["'][^"']*\/tag\/([^"'/?#]+)[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi)]
+    .map((m) => htmlText(m[2]!) || decodeURIComponent(m[1]!).replace(/-/g, ' '))
+    .filter(Boolean)
+    .slice(0, 50);
+
+  let body = /<section[^>]+class=["'][^"']*e-content[^"']*["'][^>]*>([\s\S]*?)<\/section>/i.exec(html)?.[1]
+    ?? /<article(?:\s[^>]*)?>([\s\S]*?)<\/article>/i.exec(html)?.[1]
+    ?? /<body(?:\s[^>]*)?>([\s\S]*?)<\/body>/i.exec(html)?.[1]
+    ?? html;
+  body = body
+    .replace(/<(script|style|nav|header|footer|form|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(/<section[^>]+class=["'][^"']*p-summary[^"']*["'][^>]*>[\s\S]*?<\/section>/i, ' ');
+  // The title heading is the post title, not body content.
+  body = body.replace(/<h1(?:\s[^>]*)?>([\s\S]*?)<\/h1>/i, (whole, inner: string) => (htmlText(inner) === title ? ' ' : whole));
+  // Medium wraps images in figure/figcaption; the block parser keeps the image.
+  const slug = slugFromLink(canonicalUrl).replace(/-[0-9a-f]{8,}$/i, '');
+  return makePost({
+    title,
+    slug,
+    excerpt: excerpt ? excerpt.slice(0, 500) : null,
+    contentBlocks: bodyToBlocks(body),
+    status: 'draft',
+    publishedAt,
+    tags: [...new Set(tags)],
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Format detection + parse dispatch
 // ---------------------------------------------------------------------------
@@ -422,6 +533,7 @@ export function parseGhostExport(jsonText: string): GenericPost[] {
 export function detectGenericFormat(content: string, filename?: string): GenericImportFormat | null {
   const name = (filename ?? '').toLowerCase();
   if (name.endsWith('.csv')) return 'csv';
+  if (/\.(html|htm)$/.test(name)) return 'html';
   if (/\.(md|markdown)$/.test(name)) return 'markdown';
   const trimmed = content.trimStart();
   if (trimmed.includes('wordpress.org/export')) return null; // WXR has its own importer
@@ -436,6 +548,7 @@ export function detectGenericFormat(content: string, filename?: string): Generic
   }
   if (/^<(rss|feed)[\s>]/i.test(trimmed) || trimmed.startsWith('<?xml')) return 'rss';
   if (/^---\n/.test(trimmed) || /^#{1,6}\s/.test(trimmed)) return 'markdown';
+  if (/^<!doctype html|^<html[\s>]/i.test(trimmed) || trimmed.includes('e-content')) return 'html';
   return null;
 }
 
@@ -463,7 +576,147 @@ export function parseGenericImport(
     }
     case 'ghost':
       return { posts: parseGhostExport(content), errors: [] };
+    case 'html':
+      return { posts: [parseHtmlPost(content, filename)], errors: [] };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Zip archives (a folder of Markdown posts, a Medium-style export without the HTML)
+// ---------------------------------------------------------------------------
+
+const ZIP_MAX_ENTRIES = 500;
+const ZIP_MAX_ENTRY_BYTES = 5 * 1024 * 1024;
+const ZIP_MAX_TOTAL_BYTES = 25 * 1024 * 1024;
+const ZIP_IMPORTABLE = /\.(md|markdown|csv|json|xml|rss|atom)$/i;
+
+/**
+ * Posts from a zip archive: every Markdown/CSV/JSON/feed/Ghost entry is parsed on its
+ * own, in name order so numbering is the same on every run. Entries are only read in
+ * memory (never written to disk, so a crafted name cannot escape anywhere); images and
+ * other files are ignored, a zip inside the zip is reported, and the entry/size caps
+ * keep a zip bomb from expanding past the upload limit.
+ */
+export function parseGenericZipImport(buffer: Buffer): {
+  posts: GenericPost[];
+  errors: GenericImportReport['errors'];
+  files: number;
+} {
+  let entries;
+  try {
+    entries = new AdmZip(buffer).getEntries();
+  } catch {
+    throw new Error('This file is not a readable zip archive.');
+  }
+  if (entries.length > ZIP_MAX_ENTRIES) {
+    throw new Error(`This zip has more than ${ZIP_MAX_ENTRIES} files. Split it into smaller archives.`);
+  }
+  const posts: GenericPost[] = [];
+  const errors: GenericImportReport['errors'] = [];
+  let files = 0;
+  let totalBytes = 0;
+  const sorted = [...entries].sort((a, b) => a.entryName.localeCompare(b.entryName));
+  for (const entry of sorted) {
+    const name = entry.entryName.replace(/\\/g, '/');
+    const base = name.split('/').pop() ?? '';
+    if (entry.isDirectory || name.startsWith('__MACOSX/') || base.startsWith('.')) continue;
+    if (/\.zip$/i.test(base)) {
+      errors.push({ item: name, error: 'A zip inside a zip is not imported. Unzip it and import its files.' });
+      continue;
+    }
+    if (!ZIP_IMPORTABLE.test(base)) continue;
+    const size = entry.header.size;
+    if (size > ZIP_MAX_ENTRY_BYTES) {
+      errors.push({ item: name, error: 'This file is larger than 5 MB and was skipped.' });
+      continue;
+    }
+    totalBytes += size;
+    if (totalBytes > ZIP_MAX_TOTAL_BYTES) {
+      errors.push({ item: name, error: 'The archive expands past 25 MB; the rest was skipped.' });
+      break;
+    }
+    try {
+      const content = entry.getData().toString('utf8');
+      const format = detectGenericFormat(content, base);
+      if (!format) {
+        errors.push({ item: name, error: 'This file was not recognised as Markdown, CSV, JSON, a feed or a Ghost export.' });
+        continue;
+      }
+      const parsed = parseGenericImport(content, format, base);
+      files += 1;
+      posts.push(...parsed.posts);
+      errors.push(...parsed.errors.map((e) => ({ item: `${name}: ${e.item}`, error: e.error })));
+      if (posts.length > GENERIC_IMPORT_MAX_ROWS) {
+        throw new Error(`This archive carries more than ${GENERIC_IMPORT_MAX_ROWS} posts. Split it into smaller archives.`);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('Split it into smaller')) throw err;
+      errors.push({ item: name, error: err instanceof Error ? err.message : 'This file could not be read.' });
+    }
+  }
+  if (files === 0 && errors.length === 0) {
+    throw new Error('No Markdown, CSV, JSON, feed or Ghost files were found in this zip.');
+  }
+  return { posts, errors, files };
+}
+
+// ---------------------------------------------------------------------------
+// Same-title posts: numbering by content, not by title alone
+// ---------------------------------------------------------------------------
+
+export interface ImportSlugCandidate {
+  title: string;
+  excerpt: string | null;
+  contentBlocks: Array<Record<string, unknown>>;
+  publishedAt: string | null;
+}
+
+function importFingerprint(post: ImportSlugCandidate): string {
+  return createHash('sha256')
+    .update(JSON.stringify([post.title, post.excerpt ?? null, post.contentBlocks]))
+    .digest('hex');
+}
+
+function sameImportedPost(a: ImportSlugCandidate, b: ImportSlugCandidate): boolean {
+  if (importFingerprint(a) !== importFingerprint(b)) return false;
+  // The same words on a different day are a different post; a missing date never proves a difference
+  // (an undated import is stamped with the import time when it is written).
+  return !a.publishedAt || !b.publishedAt || a.publishedAt === b.publishedAt;
+}
+
+/**
+ * Picks the address for one imported post, or null when this exact post is already here.
+ * Distinct posts that share a title (two Gujarati posts called the same thing slugify
+ * alike) are numbered `slug`, `slug-2`, ... in file order, so a repeat run finds each
+ * one at its numbered address and skips it instead of importing a copy.
+ */
+export async function resolveImportSlug(
+  post: GenericPost,
+  seen: Map<string, ImportSlugCandidate>,
+  lookup: (slug: string) => Promise<ImportSlugCandidate | null>,
+): Promise<string | null> {
+  const wanted = post.slug;
+  for (let n = 1; n <= 1000; n++) {
+    const slug = n === 1 ? wanted : `${wanted}-${n}`;
+    const key = `${post.postTypeSlug}/${slug}`;
+    const inFile = seen.get(key);
+    if (inFile) {
+      if (sameImportedPost(inFile, post)) return null;
+      continue;
+    }
+    const onSite = await lookup(slug);
+    if (onSite) {
+      if (sameImportedPost(onSite, post)) {
+        seen.set(key, post);
+        return null;
+      }
+      continue;
+    }
+    seen.set(key, post);
+    post.slug = slug;
+    return slug;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -512,7 +765,7 @@ export async function importGenericPosts(
     return id;
   };
 
-  const seen = new Map<string, string>();
+  const seen = new Map<string, ImportSlugCandidate>();
   let done = 0;
   for (const post of posts) {
     try {
@@ -525,15 +778,28 @@ export async function importGenericPosts(
         report.errors.push({ item: post.title, error: `There is no post type "${post.postTypeSlug}" on this site.` });
         continue;
       }
-      // Another post of this file took the address: number this one the same way on every run, so a repeat run still finds it.
-      const keyOf = () => `${post.postTypeSlug}/${post.slug}`;
-      const wanted = post.slug;
-      for (let n = 2; seen.has(keyOf()) && seen.get(keyOf()) !== post.title; n++) post.slug = `${wanted}-${n}`;
-      const repeated = seen.has(keyOf());
-      seen.set(keyOf(), post.title);
-      const existing = repeated || await execGet(db.select({ id: postsTable.id }).from(postsTable)
-        .where(and(eq(postsTable.postTypeSlug, post.postTypeSlug), eq(postsTable.slug, post.slug))));
-      if (existing) { report.skippedDuplicates += 1; continue; }
+      // Distinct posts sharing a title are numbered; only the exact same post is a duplicate.
+      const allocated = await resolveImportSlug(post, seen, async (slug) => {
+        const row = await execGet(
+          db.select({
+            title: postsTable.title,
+            excerpt: postsTable.excerpt,
+            contentBlocks: postsTable.contentBlocks,
+            publishedAt: postsTable.publishedAt,
+          }).from(postsTable)
+            .where(and(eq(postsTable.postTypeSlug, post.postTypeSlug), eq(postsTable.slug, slug))),
+        );
+        if (!row) return null;
+        let blocks: Array<Record<string, unknown>> = [];
+        try {
+          const parsed = JSON.parse(row.contentBlocks) as unknown;
+          if (Array.isArray(parsed)) blocks = parsed as Array<Record<string, unknown>>;
+        } catch {
+          blocks = [];
+        }
+        return { title: row.title, excerpt: row.excerpt ?? null, contentBlocks: blocks, publishedAt: row.publishedAt ?? null };
+      });
+      if (!allocated) { report.skippedDuplicates += 1; continue; }
       const check = validateContentBlocks(post.contentBlocks);
       if (!check.valid) {
         report.errors.push({ item: post.title, error: check.message });

@@ -35,7 +35,16 @@ function deriveFrom(secret: string, purpose: string): Buffer {
   return Buffer.from(hkdfSync('sha256', secret, 'mayo-secret-box', purpose, 32));
 }
 
+/** A purpose names one use (`ai-provider-key`, `plugin-secret:<slug>:<name>`): plain, bounded, no controls. */
+function checkPurpose(purpose: string): string {
+  if (typeof purpose !== 'string' || !purpose || purpose.length > 200 || /[\u0000-\u001f\u007f]/.test(purpose)) {
+    throw new ToolError('SECRET_UNREADABLE', 'The stored secret has an unknown format.', 500);
+  }
+  return purpose;
+}
+
 function derivedKey(purpose: string): Buffer {
+  checkPurpose(purpose);
   const secret = rawSecret();
   // Never echo the value: only say what is wrong with it.
   if (secret.length < MIN_SECRET_LENGTH) {
@@ -47,6 +56,7 @@ function derivedKey(purpose: string): Buffer {
 
 /** `v1:<iv>:<tag>:<ciphertext>` (base64url). */
 export function encryptSecret(plain: string, purpose = 'ai-provider-key'): string {
+  if (typeof plain !== 'string') throw new ToolError('SECRET_UNREADABLE', 'The stored secret has an unknown format.', 500);
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', derivedKey(purpose), iv);
   const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
@@ -54,12 +64,26 @@ export function encryptSecret(plain: string, purpose = 'ai-provider-key'): strin
 }
 
 export function decryptSecret(box: string, purpose = 'ai-provider-key'): string {
-  const [version, iv, tag, data] = box.split(':');
-  if (version !== VERSION || !iv || !tag || data === undefined) throw new ToolError('SECRET_UNREADABLE', 'The stored secret has an unknown format.', 500);
+  checkPurpose(purpose);
+  const parts = typeof box === 'string' ? box.split(':') : [];
+  const [version, iv, tag, data] = parts;
+  // Exactly the shape encryptSecret writes: canonical base64url (Node's decoder silently skips bad
+  // characters and padding), a 12-byte IV and a full 16-byte GCM tag (a shorter tag is weaker).
+  const canonical = (v: string | undefined): Buffer | null => {
+    if (v === undefined || !/^[A-Za-z0-9_-]*$/.test(v)) return null;
+    const buf = Buffer.from(v, 'base64url');
+    return buf.toString('base64url') === v ? buf : null;
+  };
+  const ivBuf = canonical(iv);
+  const tagBuf = canonical(tag);
+  const dataBuf = canonical(data);
+  if (parts.length !== 4 || version !== VERSION || !ivBuf || ivBuf.length !== 12 || !tagBuf || tagBuf.length !== 16 || !dataBuf) {
+    throw new ToolError('SECRET_UNREADABLE', 'The stored secret has an unknown format.', 500);
+  }
   const open = (key: Buffer): string => {
-    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
-    decipher.setAuthTag(Buffer.from(tag, 'base64url'));
-    return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
+    const decipher = createDecipheriv('aes-256-gcm', key, ivBuf);
+    decipher.setAuthTag(tagBuf);
+    return Buffer.concat([decipher.update(dataBuf), decipher.final()]).toString('utf8');
   };
   try {
     const current = derivedKey(purpose);

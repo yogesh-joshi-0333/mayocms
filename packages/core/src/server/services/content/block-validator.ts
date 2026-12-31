@@ -1,6 +1,7 @@
 import { checkJsonSize, MAX_JSON_DEPTH } from '../shared/json-size.js';
-import { sanitizeHref } from './tiptap-html.js';
+import { CODE_LANGUAGES, sanitizeHref } from './tiptap-html.js';
 import { normalizeEmbedUrl } from './embeds.js';
+import { BLOCK_REGISTRY, BLOCK_TYPES, getBlockDefinition } from '../../../shared/block-registry.js';
 
 export { checkJsonSize, MAX_JSON_DEPTH, type JsonSizeCheck } from '../shared/json-size.js';
 
@@ -32,14 +33,21 @@ const ALLOWED_BLOCK_TYPES = new Set([
   'tableRow',
   'tableHeader',
   'tableCell',
+  'footnote',
+  'toc',
+  'details',
+  'beforeAfter',
+  'video',
+  'audio',
 ]);
 
 // Table nodes may only appear in this structure (TipTap's table schema); anything else is rejected.
-const TABLE_CHILDREN: Record<string, ReadonlySet<string>> = {
-  table: new Set(['tableRow']),
-  tableRow: new Set(['tableCell', 'tableHeader']),
-};
-const TABLE_PARENT: Record<string, string> = { tableRow: 'table', tableCell: 'tableRow', tableHeader: 'tableRow' };
+const TABLE_CHILDREN: Record<string, ReadonlySet<string>> = Object.fromEntries(
+  BLOCK_REGISTRY.filter((b) => b.allowedChildren).map((b) => [b.name, new Set(b.allowedChildren)]),
+);
+const TABLE_PARENT: Record<string, string> = Object.fromEntries(
+  BLOCK_REGISTRY.filter((b) => b.requiredParent).map((b) => [b.name, b.requiredParent!]),
+);
 // The attributes TipTap's TableCell/TableHeader write (align is unused by the renderer for now).
 const CELL_ATTRS = new Set(['colspan', 'rowspan', 'colwidth', 'align']);
 const MAX_SPAN = 20;
@@ -116,6 +124,37 @@ export function validateContentBlocks(blocks: unknown[]): Result {
   return validateLevel(blocks, 1, { nodes: 0 }, null);
 }
 
+/** Generic registry attribute check: declared attrs must have the declared kind/enum/length. */
+function registryAttrsError(type: string, attrs: Record<string, unknown> | null | undefined): string | null {
+  const def = getBlockDefinition(type);
+  if (!def || isUnset(attrs)) return null;
+  for (const [name, spec] of Object.entries(def.attrs)) {
+    const value = attrs[name];
+    if (isUnset(value)) continue;
+    if (spec.kind === 'string' || spec.kind === 'url') {
+      if (typeof value !== 'string') return `Block '${type}' attribute "${name}" must be a string.`;
+      if (spec.values && !spec.values.includes(value)) {
+        return `Block '${type}' attribute "${name}" must be one of: ${spec.values.join(', ')}.`;
+      }
+      if (spec.maxLength !== undefined && value.length > spec.maxLength) {
+        return `Block '${type}' attribute "${name}" must be at most ${spec.maxLength} characters.`;
+      }
+      if (spec.kind === 'url' && !isSafeUrl(value)) {
+        return `Block '${type}' attribute "${name}" must be a safe URL.`;
+      }
+    } else if (spec.kind === 'boolean' && typeof value !== 'boolean') {
+      return `Block '${type}' attribute "${name}" must be true or false.`;
+    } else if (spec.kind === 'number' && (typeof value !== 'number' || !Number.isFinite(value))) {
+      return `Block '${type}' attribute "${name}" must be a number.`;
+    } else if (spec.kind === 'array' && !Array.isArray(value)) {
+      return `Block '${type}' attribute "${name}" must be an array.`;
+    } else if (spec.kind === 'object' && !isRecord(value)) {
+      return `Block '${type}' attribute "${name}" must be an object.`;
+    }
+  }
+  return null;
+}
+
 function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }, parent: string | null): Result {
   if (depth > MAX_DEPTH) {
     return { valid: false, message: `Content is nested more than ${MAX_DEPTH} levels deep.` };
@@ -136,6 +175,9 @@ function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }
     if (!isUnset(attrs) && !isRecord(attrs)) {
       return { valid: false, message: `Block '${node.type}' attrs must be an object.` };
     }
+
+    const registryError = registryAttrsError(node.type, attrs);
+    if (registryError) return { valid: false, message: registryError };
 
     const allowedChildren = parent ? TABLE_CHILDREN[parent] : undefined;
     if (allowedChildren && !allowedChildren.has(node.type)) {
@@ -211,7 +253,56 @@ function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }
 
     if (node.type === 'embed') {
       if (!isOptionalString(attrs?.title) || typeof attrs?.url !== 'string' || !normalizeEmbedUrl(attrs.url)) {
-        return { valid: false, message: 'Embed block needs a YouTube, Vimeo, Google Maps or OpenStreetMap https URL.' };
+        return { valid: false, message: 'Embed block needs a YouTube, Vimeo, Spotify, Google Maps or OpenStreetMap https URL.' };
+      }
+    }
+
+    if (node.type === 'codeBlock' && !isUnset(attrs?.language)) {
+      if (typeof attrs.language !== 'string' || !/^[A-Za-z0-9+#-]{1,20}$/.test(attrs.language)) {
+        return { valid: false, message: 'Code block "language" must be a short language name.' };
+      }
+    }
+
+    if (node.type === 'toc') {
+      if (!isOptionalString(attrs?.title) || (typeof attrs?.title === 'string' && attrs.title.length > 100)) {
+        return { valid: false, message: 'Contents block "title" must be a string of at most 100 characters.' };
+      }
+      if (!isUnset(attrs?.maxLevel) && attrs.maxLevel !== 2 && attrs.maxLevel !== 3 && attrs.maxLevel !== 4) {
+        return { valid: false, message: 'Contents block "maxLevel" must be 2, 3 or 4.' };
+      }
+    }
+
+    if (node.type === 'details') {
+      if (typeof attrs?.summary !== 'string' || !attrs.summary.trim() || attrs.summary.length > 300) {
+        return { valid: false, message: 'Details block needs a "summary" of at most 300 characters.' };
+      }
+      if (!isUnset(attrs.open) && typeof attrs.open !== 'boolean') {
+        return { valid: false, message: 'Details block "open" must be true or false.' };
+      }
+    }
+
+    if (node.type === 'beforeAfter') {
+      for (const key of ['beforeUrl', 'afterUrl'] as const) {
+        if (typeof attrs?.[key] !== 'string' || !attrs[key] || !isSafeUrl(attrs[key])) {
+          return { valid: false, message: `Before/after block "${key}" must be an http(s) URL or a site path.` };
+        }
+      }
+      for (const key of ['beforeLabel', 'afterLabel', 'alt'] as const) {
+        if (!isOptionalString(attrs?.[key]) || (typeof attrs?.[key] === 'string' && attrs[key].length > 200)) {
+          return { valid: false, message: `Before/after block "${key}" must be a string of at most 200 characters.` };
+        }
+      }
+    }
+
+    if (node.type === 'video' || node.type === 'audio') {
+      if (typeof attrs?.src !== 'string' || !attrs.src || !isSafeUrl(attrs.src)) {
+        return { valid: false, message: `${node.type === 'video' ? 'Video' : 'Audio'} block "src" must be an http(s) URL or a site path.` };
+      }
+      if (!isOptionalString(attrs.title) || (typeof attrs.title === 'string' && attrs.title.length > 200)) {
+        return { valid: false, message: 'Media block "title" must be a string of at most 200 characters.' };
+      }
+      if (node.type === 'video' && !isUnset(attrs.poster) && (typeof attrs.poster !== 'string' || !isSafeUrl(attrs.poster))) {
+        return { valid: false, message: 'Video block "poster" must be an http(s) URL or a site path.' };
       }
     }
 
@@ -264,6 +355,22 @@ function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }
         attrs.style !== 'outline'
       ) {
         return { valid: false, message: 'Button block "style" must be primary, secondary, or outline.' };
+      }
+    }
+
+    if (node.type === 'footnote') {
+      const keys = isUnset(attrs) ? [] : Object.keys(attrs);
+      if (keys.some((k) => k !== 'note') || typeof attrs?.note !== 'string' || attrs.note.length > 2000) {
+        return { valid: false, message: 'Footnote block needs a "note" string of at most 2,000 characters and no other attributes.' };
+      }
+      if (!isUnset(node.content) && (!Array.isArray(node.content) || node.content.length > 0)) {
+        return { valid: false, message: 'Footnote block takes no content; the note text is its attribute.' };
+      }
+    }
+
+    if (node.type === 'codeBlock' && !isUnset(attrs?.language)) {
+      if (typeof attrs.language !== 'string' || !CODE_LANGUAGES.has(attrs.language)) {
+        return { valid: false, message: 'Code block language must be one of the supported languages, or unset for plain code.' };
       }
     }
 

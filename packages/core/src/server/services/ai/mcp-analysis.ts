@@ -81,16 +81,20 @@ export async function runSeoAudit(db: MayoDB) {
     .filter((p) => !p.seoDescription || !p.seoDescription.trim())
     .map((p) => ({ id: p.id, postType: p.postTypeSlug, slug: p.slug, title: p.title }));
 
-  const byTitle = new Map<string, string[]>();
+  const byTitle = new Map<string, { title: string; ids: string[] }>();
   for (const p of nonTrashedPosts) {
-    const key = p.title.trim();
-    const list = byTitle.get(key) ?? [];
-    list.push(p.id);
-    byTitle.set(key, list);
+    // Untitled posts are not duplicates of each other, and titles that differ
+    // only in case or spacing read as the same title in search results.
+    const title = typeof p.title === 'string' ? p.title.trim().replace(/\s+/g, ' ') : '';
+    if (!title) continue;
+    const key = title.toLowerCase();
+    const entry = byTitle.get(key) ?? { title, ids: [] };
+    entry.ids.push(p.id);
+    byTitle.set(key, entry);
   }
-  const duplicateTitles = Array.from(byTitle.entries())
-    .filter(([, ids]) => ids.length > 1)
-    .map(([title, postIds]) => ({ title, postIds }));
+  const duplicateTitles = Array.from(byTitle.values())
+    .filter(({ ids }) => ids.length > 1)
+    .map(({ title, ids }) => ({ title, postIds: ids }));
 
   const imagesMissingAlt = allMedia
     .filter((m) => m.mimeType.startsWith('image/') && (!m.altText || !m.altText.trim()))
@@ -140,6 +144,14 @@ export async function runUnusedMedia(db: MayoDB) {
     .filter((m) => {
       if (featuredIds.has(m.id)) return false;
       if (haystack.includes(m.id) || haystack.includes(m.fileName)) return false;
+      // A picture referenced only by a resized copy ("photo-thumb.webp" for
+      // "photo.webp") or by its URL-encoded name is still in use; calling it
+      // unused invites deleting a live image.
+      const dot = m.fileName.lastIndexOf('.');
+      const stem = dot > 0 ? m.fileName.slice(0, dot) : m.fileName;
+      const ext = dot > 0 ? m.fileName.slice(dot) : '';
+      const names = [m.fileName, `${stem}-thumb${ext}`, `${stem}-med${ext}`, `${stem}-large${ext}`, `${stem}-thumb.webp`, `${stem}-med.webp`, `${stem}-large.webp`];
+      if (names.some((n) => haystack.includes(n) || haystack.includes(encodeURIComponent(n)))) return false;
       return true;
     })
     .map((m) => ({
@@ -152,21 +164,32 @@ export async function runUnusedMedia(db: MayoDB) {
   return { count: items.length, items };
 }
 
+/** Most links one scan collects; past this the report is already long enough to act on. */
+const MAX_COLLECTED_HREFS = 5000;
+/** Most block nodes one scan visits, so damaged stored content cannot keep it busy. */
+const MAX_SCANNED_NODES = 100_000;
+
 export function collectInternalHrefs(node: unknown, out: string[]): void {
   // Iterative: stored blocks nested far beyond the validator cap must not overflow.
+  // A visited set and node/link caps keep a cyclic or absurdly wide tree finite.
   const stack: unknown[] = [node];
+  const seen = new Set<object>();
+  let visited = 0;
   while (stack.length > 0) {
+    if (out.length >= MAX_COLLECTED_HREFS || visited >= MAX_SCANNED_NODES) return;
     const current = stack.pop();
-    if (!current || typeof current !== 'object') continue;
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+    visited += 1;
     if (Array.isArray(current)) {
       for (let i = current.length - 1; i >= 0; i--) stack.push(current[i]);
       continue;
     }
     const rec = current as Record<string, unknown>;
     const key = rec.type === 'link' ? 'href' : rec.type === 'hero' ? 'ctaUrl' : rec.type === 'button' ? 'url' : null;
-    if (key && rec.attrs && typeof rec.attrs === 'object') {
+    if (key && rec.attrs && typeof rec.attrs === 'object' && !Array.isArray(rec.attrs)) {
       const href = (rec.attrs as Record<string, unknown>)[key];
-      if (typeof href === 'string') out.push(href);
+      if (typeof href === 'string' && href.length <= 4096) out.push(href);
     }
     // Content is pushed first so marks are visited before it, as the recursive walk did.
     if (Array.isArray(rec.content)) stack.push(rec.content);

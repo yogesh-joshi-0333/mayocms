@@ -9,12 +9,14 @@
  */
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { and, eq, isNull, ne, or } from 'drizzle-orm';
+import { and, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
 import { applicationPasswords, passwordResetTokens, sessions, users } from '../../db/schema.js';
 import { execAll, execGet, execRun, execTransaction, execUpdateReturning } from '../../db/async-adapter.js';
-import { AuthError } from './auth-service.js';
+import { AuthError, cleanupExpiredAuthTokens } from './auth-service.js';
+
+export { cleanupExpiredAuthTokens };
 import { hashPassword } from './password.js';
 import { sendMail } from '../email/mailer.js';
 import { notifyCredentialChange } from './credential-notice.js';
@@ -40,25 +42,33 @@ export async function requestPasswordReset(
   identifier: string,
   options: { siteUrl: string; siteName?: string; now?: Date }
 ): Promise<{ emailed: boolean }> {
-  // Same matching as login: emails are stored lower-case, usernames keep their case.
-  const username = identifier.trim();
-  const email = username.toLowerCase();
-  if (!username) return { emailed: false };
+  // Same matching as login: username or email, in any letter case.
+  const normalized = identifier.trim().toLowerCase();
+  if (!normalized) return { emailed: false };
 
   const user = await execGet(
     db
       .select({ id: users.id, email: users.email, displayName: users.displayName, status: users.status })
       .from(users)
-      .where(or(eq(users.email, email), eq(users.username, username)))
+      .where(or(sql`lower(${users.email}) = ${normalized}`, sql`lower(${users.username}) = ${normalized}`))
   );
   if (!user || user.status !== 'active') return { emailed: false };
 
   const now = options.now ?? new Date();
   const token = randomBytes(32).toString('base64url');
   await execTransaction(db, async (tx) => {
-    // Only the newest link works.
+    // Only the newest reset link works. A verification link mailed earlier is
+    // a different promise and keeps working.
     await execRun(
-      tx.delete(passwordResetTokens).where(and(eq(passwordResetTokens.userId, user.id), isNull(passwordResetTokens.usedAt)))
+      tx
+        .delete(passwordResetTokens)
+        .where(
+          and(
+            eq(passwordResetTokens.userId, user.id),
+            eq(passwordResetTokens.purpose, 'password_reset'),
+            isNull(passwordResetTokens.usedAt)
+          )
+        )
     );
     await execRun(
       tx.insert(passwordResetTokens).values({
@@ -103,8 +113,21 @@ export async function createInvite(
   const now = options.now ?? new Date();
   const token = randomBytes(32).toString('base64url');
   await execTransaction(db, async (tx) => {
+    // A fresh invitation replaces the old invitation/reset link. A sign-up
+    // takeover (options.signup) also kills the stale verification link it
+    // replaces, or that old link would activate the taken-over account.
     await execRun(
-      tx.delete(passwordResetTokens).where(and(eq(passwordResetTokens.userId, user.id), isNull(passwordResetTokens.usedAt)))
+      tx
+        .delete(passwordResetTokens)
+        .where(
+          options.signup
+            ? and(eq(passwordResetTokens.userId, user.id), isNull(passwordResetTokens.usedAt))
+            : and(
+                eq(passwordResetTokens.userId, user.id),
+                eq(passwordResetTokens.purpose, 'password_reset'),
+                isNull(passwordResetTokens.usedAt)
+              )
+        )
     );
     await execRun(
       tx.insert(passwordResetTokens).values({
@@ -153,7 +176,9 @@ export async function confirmPasswordReset(
   }
 
   const passwordHash = await hashPassword(parsed.data);
-  const before = await execGet(db.select({ status: users.status }).from(users).where(eq(users.id, row.userId)));
+  const before = await execGet(
+    db.select({ status: users.status, email: users.email, displayName: users.displayName }).from(users).where(eq(users.id, row.userId))
+  );
   let endedAppPasswords = 0;
   await execTransaction(db, async (tx) => {
     // Consume the token with one conditional UPDATE: of two parallel requests only one matches
@@ -185,7 +210,22 @@ export async function confirmPasswordReset(
     const apps = await execAll(tx.select({ id: applicationPasswords.id }).from(applicationPasswords).where(eq(applicationPasswords.userId, row.userId)));
     endedAppPasswords = apps.length;
     if (apps.length > 0) await execRun(tx.delete(applicationPasswords).where(eq(applicationPasswords.userId, row.userId)));
+    // Any other reset/invite link for this account dies with the password change.
+    await execRun(
+      tx
+        .delete(passwordResetTokens)
+        .where(
+          and(
+            eq(passwordResetTokens.userId, row.userId),
+            eq(passwordResetTokens.purpose, 'password_reset'),
+            isNull(passwordResetTokens.usedAt)
+          )
+        )
+    );
   });
+  // The owner hears about it even though the link came from their mailbox:
+  // a shared or forwarded mailbox must not change a password silently.
+  if (before) notifyCredentialChange(before, 'password');
   return { userId: row.userId, activated: before?.status === 'pending', endedAppPasswords };
 }
 
@@ -237,22 +277,22 @@ export async function changeEmail(db: MayoDB, userId: string, newEmail: string, 
 
 /** Consumes the given link first (one conditional UPDATE), so of two parallel opens only one changes the address. */
 async function applyEmailChange(db: MayoDB, userId: string, newEmail: string, now: Date, consumeTokenId?: string): Promise<void> {
-  const email = newEmail.toLowerCase();
+  const email = newEmail.trim().toLowerCase();
   const user = await execGet(db.select().from(users).where(eq(users.id, userId)));
   if (!user) return;
-  if (!consumeTokenId && user.email === email) return;
+  if (!consumeTokenId && user.email.toLowerCase() === email) return;
   await execTransaction(db, async (tx) => {
     if (consumeTokenId && !(await consumeToken(tx, consumeTokenId, now))) {
       throw new AuthError('INVALID_VERIFICATION_TOKEN', 'This verification link is invalid or has expired.', 400);
     }
-    if (user.email === email) return;
-    if (await execGet(tx.select({ id: users.id }).from(users).where(and(eq(users.email, email), ne(users.id, userId))))) {
+    if (user.email.toLowerCase() === email) return;
+    if (await execGet(tx.select({ id: users.id }).from(users).where(and(sql`lower(${users.email}) = ${email}`, ne(users.id, userId))))) {
       throw new AuthError('EMAIL_TAKEN', 'Another account already uses this email address.', 409);
     }
     await execRun(tx.update(users).set({ email, updatedAt: now.toISOString() }).where(eq(users.id, userId)));
     await execRun(tx.delete(passwordResetTokens).where(and(eq(passwordResetTokens.userId, userId), isNull(passwordResetTokens.usedAt))));
   });
-  if (user.email !== email) notifyCredentialChange(user, 'email');
+  if (user.email.toLowerCase() !== email) notifyCredentialChange(user, 'email');
 }
 
 /** Marks a token used only if it is still unused; true when this call won. */
@@ -276,7 +316,7 @@ export async function requestEmailChange(
   newEmail: string,
   options: { siteUrl: string; siteName: string }
 ): Promise<void> {
-  const email = newEmail.toLowerCase();
+  const email = newEmail.trim().toLowerCase();
   const token = `${randomBytes(32).toString('base64url')}.${Buffer.from(email).toString('base64url')}`;
   await execTransaction(db, async (tx) => {
     await execRun(
@@ -322,9 +362,23 @@ export async function verifyEmailToken(
     throw new AuthError('INVALID_VERIFICATION_TOKEN', 'This verification link is invalid or has expired.', 400);
   }
 
+  // A switched-off account spends no link: the same link works again if an
+  // administrator switches the account back on before it expires.
+  const owner = await execGet(db.select({ status: users.status }).from(users).where(eq(users.id, row.userId)));
+  if (owner?.status === 'suspended') {
+    throw new AuthError(
+      'AUTH_ACCOUNT_DISABLED',
+      'This account is switched off. Ask a site administrator to switch it back on, then open the link again.',
+      403
+    );
+  }
+
   const encodedEmail = token.split('.')[1];
   if (encodedEmail) {
     const newEmail = Buffer.from(encodedEmail, 'base64url').toString();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail) || newEmail.length > 254) {
+      throw new AuthError('INVALID_VERIFICATION_TOKEN', 'This verification link is invalid or has expired.', 400);
+    }
     await applyEmailChange(db, row.userId, newEmail, now, row.id); // consumes this link atomically
     return { userId: row.userId, newEmail };
   }

@@ -218,7 +218,8 @@ export async function* exportWxrChunks(
         `    <wp:post_date>${escapeXml(p.publishedAt ?? p.createdAt)}</wp:post_date>`,
         `    <wp:post_name>${cdata(p.slug)}</wp:post_name>`,
         `    <wp:status>${cdata(wpStatus)}</wp:status>`,
-        `    <wp:post_type>${cdata(p.postTypeSlug)}</wp:post_type>`
+        `    <wp:post_type>${cdata(p.postTypeSlug)}</wp:post_type>`,
+        `    <wp:menu_order>${p.menuOrder ?? 0}</wp:menu_order>`
       );
       if (p.visibility !== 'public') out.push(postmeta('_mayo_visibility', p.visibility));
       if (p.status === 'archived') out.push(postmeta('_mayo_status', p.status));

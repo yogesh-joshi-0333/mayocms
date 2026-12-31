@@ -18,20 +18,51 @@ interface CacheEntry {
   statusCode: number;
   contentType: string;
   expiresAt: number;
+  /** Byte size of `html` (UTF-8), counted against the cache's MB cap (task 122). */
+  bytes: number;
+  /** Purge tags (task 122), e.g. `post:hello`, `type:post`, `sitemap`. */
+  tags: readonly string[];
 }
 
 const DEFAULT_MAX_ENTRIES = 200;
+/** 32 MB of HTML by default: a 1 GB host must not spend its memory on cached pages. */
+const DEFAULT_MAX_BYTES = 32 * 1024 * 1024;
 const DEFAULT_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const VERSION_CHECK_MS = 2_000;
 const VERSION_NAME = 'route-cache';
 
+export interface RouteCacheStats {
+  entries: number;
+  bytes: number;
+  maxBytes: number;
+  maxEntries: number;
+  ttlMs: number;
+  /** Rough in-memory size of the held pages (key + body), for spotting a cache that grows too large. */
+  approxBytes: number;
+  hits: number;
+  misses: number;
+  evictions: number;
+  expired: number;
+  invalidated: number;
+  rendering: number;
+  /** Whole percent, or null before the first lookup. */
+  hitRatePercent: number | null;
+}
+
 export class RouteCache {
   private readonly store = new Map<string, CacheEntry>();
-  private readonly maxEntries: number;
-  private readonly ttlMs: number;
+  private maxEntries: number;
+  private maxBytes: number;
+  private totalBytes = 0;
+  private ttlMs: number;
   /** Pages being rendered right now: the first visitor renders, the others wait for it. */
   private readonly rendering = new Map<string, { done: Promise<void>; finish: () => void }>();
   private readonly building = new Map<string, Promise<string | null>>();
+  private hits = 0;
+  private misses = 0;
+  private evictions = 0;
+  private expired = 0;
+  private invalidated = 0;
   private seenVersion: number | null = null;
   private versionCheckedAt = 0;
 
@@ -39,10 +70,12 @@ export class RouteCache {
     maxEntries: number = DEFAULT_MAX_ENTRIES,
     ttlMs: number = DEFAULT_TTL_MS,
     private readonly shared: () => SharedState | null = getDbSharedState,
-    private readonly versionCheckMs: number = VERSION_CHECK_MS
+    private readonly versionCheckMs: number = VERSION_CHECK_MS,
+    maxBytes: number = DEFAULT_MAX_BYTES
   ) {
     this.maxEntries = maxEntries;
     this.ttlMs = ttlMs;
+    this.maxBytes = Math.max(0, maxBytes);
   }
 
   /** Drops this server's pages if another server invalidated since the last check. True when cleared. */
@@ -53,18 +86,46 @@ export class RouteCache {
     const version = await shared.getVersion(VERSION_NAME);
     const changed = this.seenVersion !== null && version !== this.seenVersion;
     this.seenVersion = version;
-    if (changed) this.store.clear();
+    if (changed) { this.invalidated += this.store.size; this.store.clear(); this.totalBytes = 0; }
     return changed;
   }
 
-  get(key: string): CacheEntry | null {
-    const entry = this.store.get(key);
-    if (!entry) return null;
+  /** Current limits (admin settings can change them live; see ops-settings.ts). */
+  config(): { maxEntries: number; ttlMs: number } {
+    return { maxEntries: this.maxEntries, ttlMs: this.ttlMs };
+  }
 
-    if (entry.expiresAt <= Date.now()) {
-      this.store.delete(key);
+  /**
+   * Applies new limits at once: shrinking drops the least recently used pages,
+   * the new lifetime applies to pages stored from now on, and a limit of 0
+   * turns the cache off (nothing is kept, every visitor renders fresh).
+   */
+  configure(next: { maxEntries: number; ttlMs: number }): { maxEntries: number; ttlMs: number } {
+    this.maxEntries = Math.max(0, Math.floor(next.maxEntries));
+    this.ttlMs = Math.max(1_000, Math.floor(next.ttlMs));
+    while (this.store.size > this.maxEntries) {
+      const oldestKey = this.store.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.drop(oldestKey);
+    }
+    return this.config();
+  }
+
+  get(key: string): CacheEntry | null {
+    if (this.maxEntries === 0) return null;
+    const entry = this.store.get(key);
+    if (!entry) {
+      this.misses += 1;
       return null;
     }
+
+    if (entry.expiresAt <= Date.now()) {
+      this.drop(key);
+      this.expired += 1;
+      this.misses += 1;
+      return null;
+    }
+    this.hits += 1;
 
     // Refresh LRU order
     this.store.delete(key);
@@ -72,20 +133,45 @@ export class RouteCache {
     return entry;
   }
 
-  set(key: string, value: Omit<CacheEntry, 'expiresAt'>): void {
-    if (this.store.has(key)) {
-      this.store.delete(key);
-    } else if (this.store.size >= this.maxEntries) {
+  set(key: string, value: Omit<CacheEntry, 'expiresAt' | 'bytes'> & { bytes?: number }): void {
+    if (this.maxEntries === 0) return;
+    const bytes = value.bytes ?? Buffer.byteLength(value.html, 'utf8');
+    if (this.maxBytes > 0 && bytes > this.maxBytes) return;
+    if (this.store.has(key)) this.drop(key);
+    while (this.store.size >= this.maxEntries || (this.maxBytes > 0 && this.totalBytes + bytes > this.maxBytes)) {
       const oldestKey = this.store.keys().next().value;
-      if (oldestKey !== undefined) {
-        this.store.delete(oldestKey);
-      }
+      if (oldestKey === undefined) break;
+      this.drop(oldestKey);
+      this.evictions += 1;
     }
-
     this.store.set(key, {
-      ...value,
+      html: value.html,
+      statusCode: value.statusCode,
+      contentType: value.contentType,
+      tags: [...new Set((value.tags ?? []).map((t) => t.trim()).filter(Boolean))].slice(0, 20),
+      bytes,
       expiresAt: Date.now() + this.ttlMs,
     });
+    this.totalBytes += bytes;
+  }
+
+  /**
+   * Drops every entry carrying one of `tags` (task 122 tag-based invalidation);
+   * returns how many went. Other servers are told through the shared version
+   * (they drop everything, as with paths). Empty list drops and bumps nothing.
+   */
+  invalidateTags(tags: readonly string[]): number {
+    const wanted = new Set(tags.map((t) => t.trim()).filter(Boolean));
+    if (wanted.size === 0) return 0;
+    let dropped = 0;
+    for (const [key, entry] of [...this.store]) {
+      if (entry.tags.some((t) => wanted.has(t))) {
+        this.drop(key);
+        dropped += 1;
+      }
+    }
+    this.bumpSharedVersion();
+    return dropped;
   }
 
   /**
@@ -125,14 +211,14 @@ export class RouteCache {
    * Feed and sitemap text: built once, kept like a page (same limit, same clearing),
    * and built once for many visitors at the same time. A null result and a failed build are not kept.
    */
-  async cachedText(key: string, build: () => Promise<string | null>): Promise<string | null> {
+  async cachedText(key: string, build: () => Promise<string | null>, tags: readonly string[] = []): Promise<string | null> {
     const hit = this.get(key);
     if (hit) return hit.html;
     const running = this.building.get(key);
     if (running) return running;
     const started = build()
       .then((text) => {
-        if (text !== null) this.set(key, { html: text, statusCode: 200, contentType: 'text/plain' });
+        if (text !== null) this.set(key, { html: text, statusCode: 200, contentType: 'text/plain', tags });
         return text;
       })
       .finally(() => {
@@ -144,7 +230,43 @@ export class RouteCache {
 
   /** This process only; the other servers are not told. */
   clearLocal(): void {
+    this.dropAllLocal();
+  }
+
+  private dropAllLocal(): void {
+    this.invalidated += this.store.size;
     this.store.clear();
+    this.totalBytes = 0;
+  }
+
+  private drop(key: string): boolean {
+    const entry = this.store.get(key);
+    if (!entry) return false;
+    this.store.delete(key);
+    this.totalBytes -= entry.bytes;
+    return true;
+  }
+
+  /** Counts for Admin → Tools and /metrics. No page addresses are ever included. */
+  stats(): RouteCacheStats {
+    let approxBytes = 0;
+    for (const [key, entry] of this.store) approxBytes += key.length + entry.html.length;
+    const lookups = this.hits + this.misses;
+    return {
+      entries: this.store.size,
+      bytes: this.totalBytes,
+      maxBytes: this.maxBytes,
+      maxEntries: this.maxEntries,
+      ttlMs: this.ttlMs,
+      approxBytes,
+      hits: this.hits,
+      misses: this.misses,
+      evictions: this.evictions,
+      expired: this.expired,
+      invalidated: this.invalidated,
+      rendering: this.rendering.size,
+      hitRatePercent: lookups === 0 ? null : Math.round((this.hits / lookups) * 100),
+    };
   }
 
   private bumpSharedVersion(): void {
@@ -159,6 +281,7 @@ export class RouteCache {
   /** Drops every entry; returns how many there were. */
   invalidateAll(): number {
     const dropped = this.store.size;
+    this.invalidated += dropped;
     this.store.clear();
     this.bumpSharedVersion();
     return dropped;
@@ -195,17 +318,18 @@ export class RouteCache {
     for (const key of [...this.store.keys()]) {
       if (key.startsWith('xml:')) {
         if (xmlExact.has(key) || xmlPrefixes.some((prefix) => key.startsWith(prefix))) {
-          this.store.delete(key);
+          this.drop(key);
           dropped += 1;
         }
         continue;
       }
       const keyPath = normaliseCachePath(key);
       if (wanted.has(keyPath) || wanted.has(withoutLocalePrefix(keyPath))) {
-        this.store.delete(key);
+        this.drop(key);
         dropped += 1;
       }
     }
+    this.invalidated += dropped;
     this.bumpSharedVersion();
     return dropped;
   }

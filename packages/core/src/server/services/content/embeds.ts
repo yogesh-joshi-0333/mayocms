@@ -12,7 +12,7 @@ export interface NormalizedEmbed {
   /** The iframe src (always https, always an allow-listed host). */
   url: string;
   host: string;
-  provider: 'youtube' | 'vimeo' | 'google-maps' | 'openstreetmap';
+  provider: 'youtube' | 'vimeo' | 'spotify' | 'google-maps' | 'openstreetmap';
 }
 
 /** CSP frame-src sources for every host an embed may frame. */
@@ -21,10 +21,13 @@ export const EMBED_FRAME_SOURCES = [
   'https://player.vimeo.com',
   'https://www.google.com',
   'https://www.openstreetmap.org',
+  'https://open.spotify.com',
 ] as const;
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{6,20}$/;
 const VIMEO_ID = /^[0-9]{5,15}$/;
+const SPOTIFY_ID = /^[A-Za-z0-9]{10,30}$/;
+const SPOTIFY_KINDS = new Set(['track', 'album', 'playlist', 'episode', 'show', 'artist']);
 
 /**
  * Turns a pasted watch/share/embed URL into the embed URL Mayo will frame, or
@@ -60,6 +63,13 @@ export function normalizeEmbedUrl(raw: unknown): NormalizedEmbed | null {
   if (host === 'player.vimeo.com') {
     const id = u.pathname.match(/^\/video\/([0-9]+)$/)?.[1] ?? '';
     return VIMEO_ID.test(id) ? vimeo(id) : null;
+  }
+  if (host === 'open.spotify.com') {
+    const parts = u.pathname.split('/').filter(Boolean);
+    if (parts[0]?.startsWith('intl-')) parts.shift();
+    const [kind, id] = parts[0] === 'embed' ? [parts[1], parts[2]] : [parts[0], parts[1]];
+    if (!kind || !id || !SPOTIFY_KINDS.has(kind) || !SPOTIFY_ID.test(id)) return null;
+    return { url: `https://open.spotify.com/embed/${kind}/${id}`, host, provider: 'spotify' };
   }
   if (host === 'www.google.com' && u.pathname === '/maps/embed') {
     const pb = u.searchParams.get('pb') ?? '';
@@ -123,4 +133,61 @@ export function renderEmbedHtml(attrs: { url?: unknown; title?: unknown } | unde
     'sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" ' +
     'allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>'
   );
+}
+
+/**
+ * The provider oEmbed endpoint for an allow-listed embed URL, or null. The endpoint host is
+ * fixed per provider and the only input carried over is the validated id, so this can never
+ * be turned into a fetch of an arbitrary address (no SSRF surface).
+ */
+export function oembedEndpointFor(raw: unknown): string | null {
+  const embed = normalizeEmbedUrl(raw);
+  if (!embed) return null;
+  if (embed.provider === 'youtube') {
+    const id = embed.url.split('/').pop()!;
+    return `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}&format=json`;
+  }
+  if (embed.provider === 'vimeo') {
+    const id = embed.url.split('/').pop()!;
+    return `https://vimeo.com/api/oembed.json?url=${encodeURIComponent(`https://vimeo.com/${id}`)}`;
+  }
+  if (embed.provider === 'spotify') {
+    const page = embed.url.replace('/embed/', '/');
+    return `https://open.spotify.com/oembed?url=${encodeURIComponent(page)}`;
+  }
+  return null; // Maps providers have no oEmbed; the embed URL itself is the answer.
+}
+
+export interface OembedInfo {
+  title: string | null;
+  authorName: string | null;
+  providerName: string | null;
+  thumbnailUrl: string | null;
+}
+
+/**
+ * Plain fields from a provider oEmbed answer. The provider's `html` is never kept: Mayo
+ * builds its own sandboxed iframe from the normalised URL, so provider markup cannot
+ * inject anything into a page.
+ */
+export function parseOembedResponse(data: unknown): OembedInfo | null {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
+  const row = data as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 300) : null);
+  const thumb = text(row.thumbnail_url);
+  let thumbnailUrl: string | null = null;
+  if (thumb) {
+    try {
+      const u = new URL(thumb);
+      if (u.protocol === 'https:' && !u.username && !u.password) thumbnailUrl = u.toString();
+    } catch {
+      thumbnailUrl = null;
+    }
+  }
+  return {
+    title: text(row.title),
+    authorName: text(row.author_name),
+    providerName: text(row.provider_name),
+    thumbnailUrl,
+  };
 }

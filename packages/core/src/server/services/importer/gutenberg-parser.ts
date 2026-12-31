@@ -4,6 +4,8 @@
  * classic HTML into structured TipTap JSON nodes for Mayo's block editor.
  */
 
+import { normalizeEmbedUrl } from '../content/embeds.js';
+
 export interface TipTapMark {
   type: string;
   attrs?: Record<string, unknown>;
@@ -250,12 +252,41 @@ export function parseTableHtml(html: string): TipTapNode | null {
   return rows.length > 0 ? { type: 'table', content: rows } : null;
 }
 
+
+/** A video/audio block from imported markup: only a safe src survives, caption becomes the title. */
+function mediaFileNode(kind: 'video' | 'audio', html: string, attrs: Record<string, unknown> = {}): TipTapNode | null {
+  const src =
+    (typeof attrs.src === 'string' && attrs.src) ||
+    html.match(new RegExp(`<${kind}[^<>]*\\ssrc=["']([^"']+)["']`, 'i'))?.[1] ||
+    html.match(/<source[^<>]*\ssrc=["']([^"']+)["']/i)?.[1] ||
+    '';
+  if (!src || !isSafeHref(src)) return null;
+  const caption = stripTags(html.match(/<figcaption[^<>]*>([\s\S]*?)<\/figcaption>/i)?.[1] ?? '');
+  const node: TipTapNode = { type: kind, attrs: { src, title: caption.slice(0, 200) } };
+  if (kind === 'video') {
+    const poster = html.match(/<video[^<>]*\sposter=["']([^"']+)["']/i)?.[1] ?? '';
+    if (poster && isSafeHref(poster)) node.attrs!.poster = poster;
+  }
+  return node;
+}
+
+/** A details block: the summary line plus the blocks inside (summary itself removed). */
+function detailsNode(innerHtml: string, content?: TipTapNode[]): TipTapNode {
+  const summary = stripTags(innerHtml.match(/<summary[^<>]*>([\s\S]*?)<\/summary>/i)?.[1] ?? '') || 'Show more';
+  const blocks = content ?? parseHtmlFragmentToNodes(innerHtml.replace(/<summary[^<>]*>[\s\S]*?<\/summary>/i, ''));
+  return {
+    type: 'details',
+    attrs: { summary: summary.slice(0, 300), open: false },
+    content: blocks.length > 0 ? blocks : [{ type: 'paragraph', content: [] }],
+  };
+}
+
 function parseHtmlFragmentToNodes(html: string): TipTapNode[] {
   const nodes: TipTapNode[] = [];
 
   let lastIndex = 0;
   const lists = new Map(topLevelElements(html, 'ul|ol').map((el) => [el.start, el]));
-  for (const match of pairedTags(html, 'h[1-6]|p|blockquote|pre|ul|ol|hr|table|figure|img', true)) {
+  for (const match of pairedTags(html, 'h[1-6]|p|blockquote|pre|ul|ol|hr|table|figure|img|details|video|audio', true)) {
     const idx = match.index ?? 0;
     if (idx < lastIndex) continue;
     if (idx > lastIndex) nodes.push(...textParagraphs(html.slice(lastIndex, idx)));
@@ -307,6 +338,11 @@ function parseHtmlFragmentToNodes(html: string): TipTapNode[] {
     } else if (tag === 'table' || (tag === 'figure' && /<table[\s>]/i.test(inner))) {
       const table = parseTableHtml(inner);
       if (table) nodes.push(table);
+    } else if (tag === 'details') {
+      nodes.push(detailsNode(inner));
+    } else if (tag === 'video' || tag === 'audio') {
+      const node = mediaFileNode(tag, match[0]);
+      if (node) nodes.push(node);
     } else if (tag === 'hr') {
       nodes.push({ type: 'horizontalRule' });
     } else if (tag === 'img' || tag === 'figure') {
@@ -506,6 +542,31 @@ function renderBlock(source: string, block: Block, nodes: TipTapNode[]): void {
       nodes.push({
         type: ordered ? 'orderedList' : 'bulletList',
         content: listItems,
+      });
+    }
+    return;
+  }
+
+  if (blockName === 'details') {
+    const inner: TipTapNode[] = [];
+    if (block.children.length > 0) renderRange(source, block.innerStart, block.innerEnd, block.children, inner);
+    nodes.push(detailsNode(innerHtml, inner.length > 0 ? inner : undefined));
+    return;
+  }
+  if (blockName === 'video' || blockName === 'audio') {
+    const node = mediaFileNode(blockName, innerHtml, attrs);
+    if (node) nodes.push(node);
+    return;
+  }
+  if (blockName === 'embed') {
+    const url = typeof attrs.url === 'string' ? attrs.url : stripTags(innerHtml);
+    if (normalizeEmbedUrl(url)) {
+      nodes.push({ type: 'embed', attrs: { url, title: '' } });
+    } else if (url && isSafeHref(url)) {
+      // Not an allow-listed provider: keep it as a plain link, never a frame.
+      nodes.push({
+        type: 'paragraph',
+        content: [{ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] }],
       });
     }
     return;

@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 import { startPostScheduler } from './services/content/scheduler.js';
 import { startBackupScheduler } from './services/db/backup-service.js';
+import { applyPageCacheSettings } from './services/system/ops-settings.js';
 import { startJobWorker } from './services/jobs/job-queue.js';
 import { startAuditRetention } from './services/audit/audit-log-service.js';
 import { startPrivacyRetention } from './services/privacy/personal-data.js';
@@ -58,6 +59,8 @@ export async function startServer(): Promise<Server> {
   try {
     const connection = getDatabase(env.DATABASE_PATH);
     await runDialectMigrations(connection);
+    // Saved page-cache limits apply from the first visitor; defaults stand if unreadable.
+    await applyPageCacheSettings(connection.db).catch(() => undefined);
 
     const app = await createApp({ logger });
 

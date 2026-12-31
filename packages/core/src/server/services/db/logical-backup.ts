@@ -26,6 +26,7 @@ import { Transform } from 'node:stream';
 import { createGunzip, createGzip } from 'node:zlib';
 import { and, eq, getTableName } from 'drizzle-orm';
 import { isEmailConfigured, sendMail } from '../email/mailer.js';
+import { getBrandName } from '../system/brand.js';
 import { schemaFor, TABLE_KEYS, type DatabaseConnection, type DatabaseDialect } from '../../db/client.js';
 import * as sqliteSchema from '../../db/schema.js';
 import { execAll } from '../../db/async-adapter.js';
@@ -176,7 +177,7 @@ export async function createLogicalBackup(
     rmSync(partial, { force: true });
     throw err;
   }
-  if (options.maxRetained && options.maxRetained > 0) pruneOldBackups(backupsDir, options.maxRetained);
+  if (options.maxRetained && options.maxRetained > 0) pruneOldBackups(backupsDir, options.maxRetained, fileName);
   const stats = statSync(path);
   return { fileName, sizeBytes: stats.size, createdAt: stats.mtime.toISOString() };
 }
@@ -484,10 +485,11 @@ export async function verifyLatestBackup(
         const users = coreTables(conn).users as Record<string, never>;
         const admins = await execAll((conn.db as unknown as DrizzleSelect).select({ email: users.email }).from(users as never)
           .where(and(eq(users.roleId, 'super-admin'), eq(users.status, 'active'))));
+        const brand = await getBrandName(conn.db);
         for (const a of admins as Array<{ email: string }>) {
           await sendMail({
             to: a.email,
-            subject: 'Your latest Mayo backup failed verification',
+            subject: `Your latest ${brand} backup failed verification`,
             text: `The backup ${latest.fileName} cannot be restored: ${error.slice(0, 300)}\n\nCreate a new one under Admin → Tools → Backups.`,
           });
         }

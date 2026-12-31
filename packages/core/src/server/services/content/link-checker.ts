@@ -377,8 +377,6 @@ export async function replaceLinkEverywhere(db: MayoDB, from: string, to: string
   return { applied: apply, links: hits.reduce((n, h) => n + h.count, 0), posts: hits };
 }
 
-const LINK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
-
 /** Queues a check now unless one is already running or due; a future weekly job does not block. */
 export async function enqueueLinkCheck(db: MayoDB, nowMs: number = Date.now()): Promise<boolean> {
   const rows = await execAll(
@@ -393,6 +391,9 @@ export async function enqueueLinkCheck(db: MayoDB, nowMs: number = Date.now()): 
   return true;
 }
 
+
+export const LINK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+
 export async function scheduleNextLinkCheck(db: MayoDB, runAtMs: number = Date.now() + LINK_INTERVAL_MS): Promise<void> {
   const pending = await execGet(
     db.select({ id: backgroundJobs.id }).from(backgroundJobs).where(and(eq(backgroundJobs.type, 'links:check'), eq(backgroundJobs.status, 'pending')))
@@ -400,3 +401,4 @@ export async function scheduleNextLinkCheck(db: MayoDB, runAtMs: number = Date.n
   if (pending) return;
   await enqueueJob(db, { type: 'links:check', uniqueKey: 'links:check', runAt: new Date(runAtMs).toISOString() });
 }
+

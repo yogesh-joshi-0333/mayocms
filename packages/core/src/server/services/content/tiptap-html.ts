@@ -3,6 +3,8 @@ import { sanitizePluginHtml } from './html-sanitizer.js';
 import { renderPluginForm } from '../plugins/plugin-forms.js';
 import { mediaSrcset } from '../../../shared/media-srcset.js';
 import { renderEmbedHtml } from './embeds.js';
+import { slugifyText } from '../slugify.js';
+import { migrateBlockAttrs } from '../../../shared/block-registry.js';
 
 export interface TipTapNode {
   type?: string;
@@ -34,6 +36,46 @@ export function extractPlainText(node: TipTapNode): string {
   return parts.join('');
 }
 
+export interface HeadingAnchor {
+  level: number;
+  text: string;
+  id: string;
+  block: TipTapNode;
+}
+
+/**
+ * Anchor ids for a document's top-level headings, in order. The same list drives the
+ * heading `id` attributes and a contents (`toc`) block, so the links always match.
+ * Gujarati/Hindi headings get the same Latin slug a post address would.
+ */
+export function headingAnchors(blocks: TipTapNode[]): HeadingAnchor[] {
+  const used = new Map<string, number>();
+  const anchors: HeadingAnchor[] = [];
+  for (const block of Array.isArray(blocks) ? blocks : []) {
+    if (block?.type !== 'heading') continue;
+    const text = extractPlainText(block).trim();
+    if (!text) continue;
+    const base = slugifyText(text) || 'section';
+    const seen = (used.get(base) ?? 0) + 1;
+    used.set(base, seen);
+    const level = Math.min(Math.max(Number(block.attrs?.level ?? 2) || 2, 1), 6);
+    anchors.push({ level, text, id: seen === 1 ? base : `${base}-${seen}`, block });
+  }
+  return anchors;
+}
+
+/** A contents list linking to the document's headings (empty when there are none in range). */
+export function renderTocHtml(anchors: HeadingAnchor[], attrs: Record<string, unknown> | undefined): string {
+  const maxLevel = attrs?.maxLevel === 2 || attrs?.maxLevel === 4 ? attrs.maxLevel : 3;
+  const items = anchors.filter((a) => a.level <= maxLevel);
+  if (items.length === 0) return '';
+  const title = typeof attrs?.title === 'string' && attrs.title.trim() ? attrs.title.trim().slice(0, 100) : 'Contents';
+  const list = items
+    .map((a) => `<li class="mayo-toc-level-${a.level}"><a href="#${escapeHtml(a.id)}">${escapeHtml(a.text)}</a></li>`)
+    .join('');
+  return `<nav class="mayo-toc" aria-label="${escapeHtml(title)}"><p class="mayo-toc-title">${escapeHtml(title)}</p><ul>${list}</ul></nav>`;
+}
+
 export function escapeHtml(raw: string): string {
   return raw
     .replace(/&/g, '&amp;')
@@ -41,6 +83,54 @@ export function escapeHtml(raw: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+
+/** Footnotes collected while one document renders, in the order their markers appear. */
+export interface FootnoteContext { notes: string[] }
+
+export function footnoteSectionHtml(ctx: FootnoteContext): string {
+  if (ctx.notes.length === 0) return '';
+  const items = ctx.notes.map((note, i) =>
+    `<li id="fn-${i + 1}">${escapeHtml(note)} <a href="#fnref-${i + 1}" aria-label="Back to footnote ${i + 1} reference">\u21a9</a></li>`).join('');
+  return `<section class="mayo-footnotes" aria-label="Footnotes"><ol>${items}</ol></section>`;
+}
+
+/** Code languages the editor may name; anything else renders as plain code. */
+export const CODE_LANGUAGES = new Set([
+  'javascript', 'js', 'typescript', 'ts', 'py', 'sh', 'yml', 'md', 'python', 'php', 'html', 'css', 'json', 'bash', 'sql', 'go', 'rust', 'java', 'c', 'cpp', 'csharp', 'ruby', 'yaml', 'markdown',
+]);
+
+const CODE_KEYWORDS = new Set(('const let var function return if else for while do switch case break continue new class extends import from export default async await try catch throw typeof instanceof in of null undefined true false this void delete yield static get set interface type enum implements public private protected readonly abstract def print lambda pass with as raise elif not and or None True False echo fn func package go defer chan map struct impl trait match mut pub use int float double char bool long short unsigned signed namespace using vararg when object val fun').split(' '));
+
+/**
+ * Small original syntax highlighter (no dependency): keywords, strings, comments
+ * and numbers get tok-* spans; every character is escaped first, so code can
+ * never inject markup. Unknown languages stay plain.
+ */
+export function highlightCode(code: string, language: unknown): string {
+  if (typeof language !== 'string' || !CODE_LANGUAGES.has(language)) return escapeHtml(code);
+  const hashComments = ['python', 'bash', 'ruby', 'yaml'].includes(language);
+  const token = new RegExp(
+    String.raw`(\/\*[\s\S]*?\*\/|\/\/[^\n]*` + (hashComments ? String.raw`|#[^\n]*` : '') + ')' +
+    String.raw`|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|` + '`(?:[^`\\\\]|\\\\.)*`' + ')' +
+    String.raw`|\b(\d[\d_]*(?:\.\d+)?)\b` +
+    String.raw`|\b([A-Za-z_$][\w$]*)\b`,
+    'g',
+  );
+  let out = '';
+  let last = 0;
+  for (const m of code.matchAll(token)) {
+    out += escapeHtml(code.slice(last, m.index));
+    const [whole, comment, str, num, word] = m;
+    if (comment) out += `<span class="tok-comment">${escapeHtml(comment)}</span>`;
+    else if (str) out += `<span class="tok-string">${escapeHtml(str)}</span>`;
+    else if (num) out += `<span class="tok-number">${escapeHtml(num)}</span>`;
+    else if (word && CODE_KEYWORDS.has(word)) out += `<span class="tok-keyword">${escapeHtml(word)}</span>`;
+    else out += escapeHtml(whole);
+    last = m.index + whole.length;
+  }
+  return out + escapeHtml(code.slice(last));
 }
 
 export function sanitizeHref(raw: string): string {
@@ -60,36 +150,46 @@ export function sanitizeHref(raw: string): string {
   return '#';
 }
 
-export function renderListItemHtml(item: TipTapNode): string {
-  return renderListItemAt(item, 0);
+export function renderListItemHtml(item: TipTapNode, ctx?: FootnoteContext): string {
+  return renderListItemAt(item, 0, ctx);
 }
 
-function renderListItemAt(item: TipTapNode, depth: number): string {
+function renderListItemAt(item: TipTapNode, depth: number, ctx?: FootnoteContext): string {
   if (depth > MAX_RENDER_DEPTH) return '';
   if (!Array.isArray(item.content)) return escapeHtml(extractPlainText(item));
   return item.content
     .map((child) => {
-      if (child.type === 'paragraph') return renderInlineAt(child.content, depth + 1);
+      if (child.type === 'paragraph') return renderInlineAt(child.content, depth + 1, ctx);
       if (child.type === 'bulletList') {
-        return `<ul class="ap-ul">${(child.content ?? []).map((li) => `<li>${renderListItemAt(li, depth + 1)}</li>`).join('')}</ul>`;
+        return `<ul class="ap-ul">${(child.content ?? []).map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ul>`;
       }
       if (child.type === 'orderedList') {
-        return `<ol class="ap-ol">${(child.content ?? []).map((li) => `<li>${renderListItemAt(li, depth + 1)}</li>`).join('')}</ol>`;
+        return `<ol class="ap-ol">${(child.content ?? []).map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ol>`;
       }
-      return renderInlineAt([child], depth + 1);
+      return renderInlineAt([child], depth + 1, ctx);
     })
     .join('');
 }
 
-export function renderInlineHtml(nodes?: TipTapNode[]): string {
-  return renderInlineAt(nodes, 0);
+export function renderInlineHtml(nodes?: TipTapNode[], shared?: FootnoteContext): string {
+  if (shared) return renderInlineAt(nodes, 0, shared);
+  const ctx: FootnoteContext = { notes: [] };
+  const html = renderInlineAt(nodes, 0, ctx);
+  return ctx.notes.length ? `${html}${footnoteSectionHtml(ctx)}` : html;
 }
 
-function renderInlineAt(nodes: TipTapNode[] | undefined, depth: number): string {
+function renderInlineAt(nodes: TipTapNode[] | undefined, depth: number, ctx?: FootnoteContext): string {
   if (!Array.isArray(nodes) || depth > MAX_RENDER_DEPTH) return '';
   return nodes
     .map((node) => {
       if (node.type === 'hardBreak') return '<br />';
+      if (node.type === 'footnote') {
+        const note = typeof node.attrs?.note === 'string' ? node.attrs.note.trim().slice(0, 2000) : '';
+        if (!note || !ctx) return '';
+        ctx.notes.push(note);
+        const n = ctx.notes.length;
+        return `<sup id="fnref-${n}"><a href="#fn-${n}" aria-label="Footnote ${n}">${n}</a></sup>`;
+      }
       if (typeof node.text === 'string') {
         let html = escapeHtml(node.text);
         if (Array.isArray(node.marks)) {
@@ -107,14 +207,14 @@ function renderInlineAt(nodes: TipTapNode[] | undefined, depth: number): string 
         return html;
       }
       if (Array.isArray(node.content)) {
-        if (node.type === 'paragraph') return renderInlineAt(node.content, depth + 1);
+        if (node.type === 'paragraph') return renderInlineAt(node.content, depth + 1, ctx);
         if (node.type === 'bulletList') {
-          return `<ul class="ap-ul">${node.content.map((li) => `<li>${renderListItemAt(li, depth + 1)}</li>`).join('')}</ul>`;
+          return `<ul class="ap-ul">${node.content.map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ul>`;
         }
         if (node.type === 'orderedList') {
-          return `<ol class="ap-ol">${node.content.map((li) => `<li>${renderListItemAt(li, depth + 1)}</li>`).join('')}</ol>`;
+          return `<ol class="ap-ol">${node.content.map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ol>`;
         }
-        return renderInlineAt(node.content, depth + 1);
+        return renderInlineAt(node.content, depth + 1, ctx);
       }
       return '';
     })
@@ -126,22 +226,22 @@ function spanAttr(name: string, value: unknown): string {
   return Number.isInteger(n) && n > 1 && n <= 20 ? ` ${name}="${n}"` : '';
 }
 
-function renderCellContent(cell: TipTapNode, depth: number): string {
+function renderCellContent(cell: TipTapNode, depth: number, ctx?: FootnoteContext): string {
   const content = Array.isArray(cell.content) ? cell.content : [];
   // A single paragraph (what the editor writes) renders inline, without a <p> wrapper.
-  if (content.length === 1 && content[0]?.type === 'paragraph') return renderInlineAt(content[0].content, depth + 1);
-  return blocksToHtmlAt(content, depth + 1);
+  if (content.length === 1 && content[0]?.type === 'paragraph') return renderInlineAt(content[0].content, depth + 1, ctx);
+  return blocksToHtmlAt(content, depth + 1, {}, ctx);
 }
 
 /**
  * Renders a TipTap `table` node as a semantic table. A first row made only of header cells
  * becomes `<thead>` with `scope="col"`; header cells in other rows get `scope="row"`.
  */
-export function renderTableHtml(table: TipTapNode): string {
-  return renderTableAt(table, 0);
+export function renderTableHtml(table: TipTapNode, ctx?: FootnoteContext): string {
+  return renderTableAt(table, 0, ctx);
 }
 
-function renderTableAt(table: TipTapNode, depth: number): string {
+function renderTableAt(table: TipTapNode, depth: number, ctx?: FootnoteContext): string {
   if (depth > MAX_RENDER_DEPTH) return '';
   const rows = (Array.isArray(table.content) ? table.content : []).filter((r) => r.type === 'tableRow');
   const cellsOf = (row: TipTapNode) =>
@@ -155,7 +255,7 @@ function renderTableAt(table: TipTapNode, depth: number): string {
         const tag = cell.type === 'tableHeader' ? 'th' : 'td';
         const scope = tag === 'th' ? ` scope="${inHead ? 'col' : 'row'}"` : '';
         const spans = spanAttr('colspan', cell.attrs?.colspan) + spanAttr('rowspan', cell.attrs?.rowspan);
-        return `<${tag}${scope}${spans}>${renderCellContent(cell, depth + 1)}</${tag}>`;
+        return `<${tag}${scope}${spans}>${renderCellContent(cell, depth + 1, ctx)}</${tag}>`;
       })
       .join('') +
     '</tr>';
@@ -225,17 +325,22 @@ export function serverRenderedBlock(html: string): TipTapNode {
 export interface BlocksToHtmlOptions {
   /** Embeds load only after a click (owner default ON; global setting + per-post override resolved by the caller). */
   embedsClickToLoad?: boolean;
+  /** Precomputed heading anchors for the whole document (see headingAnchors); computed when omitted. */
+  headingAnchors?: HeadingAnchor[];
 }
 
 export function renderLayoutBlockHtml(b: TipTapNode, options: BlocksToHtmlOptions = {}): string | null {
-  return renderLayoutBlockAt(b, 0, options);
+  const ctx: FootnoteContext = { notes: [] };
+  const html = renderLayoutBlockAt(b, 0, options, ctx);
+  return html !== null && ctx.notes.length ? `${html}${footnoteSectionHtml(ctx)}` : html;
 }
 
-function renderLayoutBlockAt(b: TipTapNode, depth: number, options: BlocksToHtmlOptions = {}): string | null {
+function renderLayoutBlockAt(b: TipTapNode, depth: number, options: BlocksToHtmlOptions = {}, ctx?: FootnoteContext): string | null {
   if (depth > MAX_RENDER_DEPTH) return '';
   const done = b && typeof b === 'object' ? serverRendered.get(b) : undefined;
   if (done !== undefined) return done;
-  const attrs = b.attrs;
+  // Legacy attr names (block registry versions) render as their current shape.
+  const attrs = b.type ? migrateBlockAttrs(b.type, b.attrs) : b.attrs;
   const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback);
   switch (b.type) {
     case 'image':
@@ -265,10 +370,46 @@ function renderLayoutBlockAt(b: TipTapNode, depth: number, options: BlocksToHtml
     }
     case 'callout': {
       const variant = attrs?.variant === 'warning' || attrs?.variant === 'success' ? attrs.variant : 'info';
-      return `<aside class="mayo-callout mayo-callout-${variant}"><p>${renderInlineAt(b.content, depth + 1)}</p></aside>`;
+      return `<aside class="mayo-callout mayo-callout-${variant}"><p>${renderInlineAt(b.content, depth + 1, ctx)}</p></aside>`;
     }
-    case 'codeBlock':
-      return `<pre><code>${escapeHtml(extractPlainText(b))}</code></pre>`;
+    case 'codeBlock': {
+      const language = typeof attrs?.language === 'string' && CODE_LANGUAGES.has(attrs.language) ? attrs.language : null;
+      const code = extractPlainText(b);
+      return language
+        ? `<pre><code class="language-${language}">${highlightCode(code, language)}</code></pre>`
+        : `<pre><code>${escapeHtml(code)}</code></pre>`;
+    }
+    case 'toc':
+      return renderTocHtml(options.headingAnchors ?? [], attrs);
+    case 'details': {
+      const summary = str(attrs?.summary).trim().slice(0, 300);
+      if (!summary) return '';
+      const open = attrs?.open === true ? ' open' : '';
+      return `<details class="mayo-details"${open}><summary>${escapeHtml(summary)}</summary>${blocksToHtmlAt(Array.isArray(b.content) ? b.content : [], depth + 1, options)}</details>`;
+    }
+    case 'beforeAfter': {
+      const before = safeUrl(attrs?.beforeUrl);
+      const after = safeUrl(attrs?.afterUrl);
+      if (!before || !after) return '';
+      const alt = str(attrs?.alt).trim();
+      const side = (src: string, label: string, fallback: string) => {
+        const name = label.trim() || fallback;
+        const imgAlt = alt ? `${alt} (${name.toLowerCase()})` : name;
+        return `<figure><img src="${escapeHtml(src)}" alt="${escapeHtml(imgAlt)}" loading="lazy" /><figcaption>${escapeHtml(name)}</figcaption></figure>`;
+      };
+      return `<div class="mayo-before-after">${side(before, str(attrs?.beforeLabel), 'Before')}${side(after, str(attrs?.afterLabel), 'After')}</div>`;
+    }
+    case 'video':
+    case 'audio': {
+      const src = safeUrl(attrs?.src);
+      if (!src) return '';
+      const title = str(attrs?.title).trim().slice(0, 200);
+      const label = title ? ` aria-label="${escapeHtml(title)}"` : '';
+      const poster = b.type === 'video' && safeUrl(attrs?.poster) ? ` poster="${escapeHtml(safeUrl(attrs?.poster)!)}"` : '';
+      const caption = title ? `<figcaption>${escapeHtml(title)}</figcaption>` : '';
+      // preload="none": no media request until the visitor presses play. The link is the no-player fallback.
+      return `<figure class="mayo-media"><${b.type} controls preload="none" src="${escapeHtml(src)}"${poster}${label}><a href="${escapeHtml(src)}">${escapeHtml(title || `Open the ${b.type} file`)}</a></${b.type}>${caption}</figure>`;
+    }
     case 'horizontalRule':
       return '<hr />';
     case 'embed':
@@ -283,35 +424,40 @@ export function blocksToHtml(contentBlocks: string | TipTapNode[], options: Bloc
   try {
     const blocks = (typeof contentBlocks === 'string' ? JSON.parse(contentBlocks) : contentBlocks) as TipTapNode[];
     if (!Array.isArray(blocks)) return '';
-    return blocksToHtmlAt(blocks, 0, options);
+    const ctx: FootnoteContext = { notes: [] };
+    const withAnchors = options.headingAnchors ? options : { ...options, headingAnchors: headingAnchors(blocks) };
+    const html = blocksToHtmlAt(blocks, 0, withAnchors, ctx);
+    return ctx.notes.length ? `${html}\n${footnoteSectionHtml(ctx)}` : html;
   } catch {
     return '';
   }
 }
 
-function blocksToHtmlAt(blocks: TipTapNode[], depth: number, options: BlocksToHtmlOptions = {}): string {
+function blocksToHtmlAt(blocks: TipTapNode[], depth: number, options: BlocksToHtmlOptions = {}, ctx?: FootnoteContext): string {
   if (depth > MAX_RENDER_DEPTH) return '';
   try {
     return blocks
       .map((b) => {
         if (b.type === 'heading') {
           const lvl = Math.min(Math.max(Number(b.attrs?.level ?? 2), 1), 6);
-          return `<h${lvl}>${renderInlineAt(b.content, depth + 1)}</h${lvl}>`;
+          const anchor = options.headingAnchors?.find((a) => a.block === b);
+          const id = anchor ? ` id="${escapeHtml(anchor.id)}"` : '';
+          return `<h${lvl}${id}>${renderInlineAt(b.content, depth + 1, ctx)}</h${lvl}>`;
         }
         if (b.type === 'paragraph') {
-          return `<p>${renderInlineAt(b.content, depth + 1)}</p>`;
+          return `<p>${renderInlineAt(b.content, depth + 1, ctx)}</p>`;
         }
         if (b.type === 'blockquote') {
-          return `<blockquote>${renderInlineAt(b.content, depth + 1)}</blockquote>`;
+          return `<blockquote>${renderInlineAt(b.content, depth + 1, ctx)}</blockquote>`;
         }
-        if (b.type === 'table') return renderTableAt(b, depth + 1);
-        const layout = renderLayoutBlockAt(b, depth + 1, options);
+        if (b.type === 'table') return renderTableAt(b, depth + 1, ctx);
+        const layout = renderLayoutBlockAt(b, depth + 1, options, ctx);
         if (layout !== null) return layout;
         if (b.type === 'design') return renderDesignBlock(b.attrs as DesignBlockAttrs);
         if (b.type === 'pluginForm') return renderPluginForm(b.attrs);
         // Plugin output (shortcodes, the_content filters): always through the plugin allowlist.
         if (b.type === 'rawHtml') return `<div class="mayo-plugin-html">${sanitizePluginHtml(String(b.attrs?.html ?? ''), { images: true })}</div>`;
-        return renderInlineAt([b], depth + 1);
+        return renderInlineAt([b], depth + 1, ctx);
       })
       .join('\n');
   } catch {

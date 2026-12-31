@@ -37,6 +37,13 @@ const ALLOWED_TAGS = new Set([
   'tr',
   'th',
   'td',
+  // Renderer-emitted structure (contents list, details): attributes rebuilt below, never copied.
+  'details',
+  'summary',
+  'nav',
+  // Footnote structure from the renderer (ids/hrefs narrowed below to fn-N / fnref-N only).
+  'sup',
+  'section',
 ]);
 
 export function sanitizeAllowedHref(raw: string): string | null {
@@ -125,11 +132,17 @@ export function sanitizePluginHtml(html: string, options: { images?: boolean } =
       const rawHref = hrefMatch ? (hrefMatch[1] ?? hrefMatch[2] ?? hrefMatch[3] ?? '') : '';
       // Decode entities first (`?a=1&amp;b=2` is the URL `?a=1&b=2`): escapeAttr encodes once, so links
       // are not double-escaped, and encoded schemes (`&#106;avascript:`) are checked as what they are.
-      const safeHref = sanitizeAllowedHref(decodeEntities(rawHref));
+      const decoded = decodeEntities(rawHref);
+      if (/^#fn(ref)?-\d{1,6}$/.test(decoded)) {
+        const label = attrValue(attrs, 'aria-label');
+        const safeLabel = label && /^Footnote \d{1,6}$|^Back to footnote \d{1,6} reference$/.test(label) ? ` aria-label="${escapeAttr(label)}"` : '';
+        return `<a href="${escapeAttr(decoded)}"${safeLabel}>`;
+      }
+      const safeHref = sanitizeAllowedHref(decoded);
       if (!safeHref) return '<a>';
       return `<a href="${escapeAttr(safeHref)}" rel="noopener noreferrer">`;
     }
-    if (tag === 'span' || tag === 'figure') {
+    if (tag === 'span' || tag === 'figure' || tag === 'nav' || tag === 'details') {
       const classMatch = attrs.match(/\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
       const rawClass = classMatch ? (classMatch[1] ?? classMatch[2] ?? '') : '';
       const safeClass = rawClass.replace(/[^a-zA-Z0-9 _-]/g, '').trim();
@@ -144,6 +157,27 @@ export function sanitizePluginHtml(html: string, options: { images?: boolean } =
         if (n > 1 && n <= 20) kept += ` ${name}="${n}"`;
       }
       return `<${tag}${kept}>`;
+    }
+    if (/^h[1-6]$/.test(tag)) {
+      const id = attrValue(attrs, 'id') ?? '';
+      return /^[a-z0-9][a-z0-9-]{0,119}$/.test(id) ? `<${tag} id="${escapeAttr(id)}">` : `<${tag}>`;
+    }
+    if (tag === 'code') {
+      const cls = attrValue(attrs, 'class') ?? '';
+      return /^language-[a-z0-9+#-]{1,20}$/.test(cls) ? `<code class="${escapeAttr(cls)}">` : '<code>';
+    }
+    if (tag === 'sup' || tag === 'li') {
+      const id = attrValue(attrs, 'id') ?? '';
+      const wanted = tag === 'sup' ? /^fnref-\d{1,6}$/ : /^fn-\d{1,6}$/;
+      return wanted.test(id) ? `<${tag} id="${escapeAttr(id)}">` : `<${tag}>`;
+    }
+    if (tag === 'section') {
+      const cls = attrValue(attrs, 'class') ?? '';
+      return cls === 'mayo-footnotes' ? '<section class="mayo-footnotes" aria-label="Footnotes">' : '<section>';
+    }
+    if (tag === 'code') {
+      const cls = attrValue(attrs, 'class') ?? '';
+      return /^language-[a-z]{1,20}$/.test(cls) ? `<code class="${escapeAttr(cls)}">` : '<code>';
     }
     return `<${tag}>`;
   });

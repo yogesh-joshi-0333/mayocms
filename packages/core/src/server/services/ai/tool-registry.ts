@@ -93,13 +93,61 @@ export function defineTool<I extends z.ZodType, O>(tool: AiTool<I, O>): AiTool<I
   return tool;
 }
 
+const TOOL_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+const TOOL_PERMISSION = /^(?:editor|[a-z][a-z0-9_-]*:[a-z][a-z0-9_-]*)$/;
+const isSchema = (v: unknown): boolean =>
+  !!v && typeof v === 'object' && typeof (v as { safeParse?: unknown }).safeParse === 'function';
+const isPlainRecord = (v: unknown): boolean => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v) as unknown;
+  return proto === Object.prototype || proto === null;
+};
+
 export function registerTool(tool: AiTool<z.ZodType, unknown>): void {
+  // A damaged definition must fail here, at startup, not be listed to AI
+  // clients and then misbehave (or skip its checks) on the first call.
+  if (!tool || typeof tool !== 'object' || typeof tool.name !== 'string' || !TOOL_NAME.test(tool.name)) {
+    throw new Error('AI tool must have a name of lowercase letters, digits and underscores.');
+  }
   if (registry.has(tool.name)) throw new Error(`AI tool '${tool.name}' is already registered.`);
+  if (typeof tool.description !== 'string' || !tool.description.trim() || tool.description.length > 500) {
+    throw new Error(`AI tool '${tool.name}' must have a short description.`);
+  }
+  if (tool.kind !== 'read' && tool.kind !== 'write') throw new Error(`AI tool '${tool.name}' must be a read or a write tool.`);
+  if (tool.permission !== null && (typeof tool.permission !== 'string' || !TOOL_PERMISSION.test(tool.permission))) {
+    throw new Error(`AI tool '${tool.name}' declares an unreadable permission.`);
+  }
+  if (!isSchema(tool.input) || !isSchema(tool.output)) throw new Error(`AI tool '${tool.name}' must declare input and output schemas.`);
+  if (tool.inputSchema !== undefined && !isPlainRecord(tool.inputSchema)) {
+    throw new Error(`AI tool '${tool.name}' has an unreadable input schema.`);
+  }
+  if (typeof tool.run !== 'function') throw new Error(`AI tool '${tool.name}' must have a run function.`);
+  for (const hook of ['deny', 'check', 'snapshot', 'preview', 'restore'] as const) {
+    if (tool[hook] !== undefined && typeof tool[hook] !== 'function') throw new Error(`AI tool '${tool.name}' has an unreadable ${hook} hook.`);
+  }
+  if (tool.lowRisk !== undefined && typeof tool.lowRisk !== 'boolean' && typeof tool.lowRisk !== 'function') {
+    throw new Error(`AI tool '${tool.name}' has an unreadable lowRisk value.`);
+  }
   if (tool.kind === 'write') {
-    if (!tool.risk || typeof tool.reversible !== 'boolean') throw new Error(`AI write tool '${tool.name}' must declare risk and reversible.`);
+    if (!tool.risk || !['low', 'medium', 'high'].includes(tool.risk) || typeof tool.reversible !== 'boolean') {
+      throw new Error(`AI write tool '${tool.name}' must declare risk and reversible (risk is low, medium or high).`);
+    }
+    if (tool.backup !== undefined && tool.backup !== 'snapshot' && tool.backup !== 'full') {
+      throw new Error(`AI write tool '${tool.name}' declares an unknown backup kind.`);
+    }
+    if (tool.idempotent !== undefined && typeof tool.idempotent !== 'boolean') {
+      throw new Error(`AI write tool '${tool.name}' has an unreadable idempotent value.`);
+    }
+    if (tool.transactional !== undefined && typeof tool.transactional !== 'boolean') {
+      throw new Error(`AI write tool '${tool.name}' has an unreadable transactional value.`);
+    }
     if (!tool.snapshot || !tool.restore) throw new Error(`AI write tool '${tool.name}' must ship a snapshot and a restore (undo).`);
   }
-  registry.set(tool.name, tool);
+  // The registry keeps its own frozen copy (with a copied hand-written
+  // schema), so a caller holding the original object cannot later rewrite
+  // the tool's permission, risk or undo hooks.
+  const stored: AiTool = { ...tool, ...(tool.inputSchema ? { inputSchema: structuredClone(tool.inputSchema) } : {}) };
+  registry.set(tool.name, Object.freeze(stored));
 }
 
 export function listTools(): AiTool[] {
@@ -107,7 +155,7 @@ export function listTools(): AiTool[] {
 }
 
 export function getTool(name: string): AiTool | undefined {
-  return registry.get(name);
+  return typeof name === 'string' ? registry.get(name) : undefined;
 }
 
 function jsonSchema(schema: z.ZodType): Record<string, unknown> {
@@ -120,7 +168,9 @@ function jsonSchema(schema: z.ZodType): Record<string, unknown> {
 }
 
 export function toolInputSchema(tool: AiTool): Record<string, unknown> {
-  return tool.inputSchema ?? jsonSchema(tool.input);
+  // A copy: listings hand this to clients, and mutating it must not rewrite
+  // the schema the next caller is validated against.
+  return structuredClone(tool.inputSchema ?? jsonSchema(tool.input));
 }
 
 export function toolRisk(tool: AiTool): 'low' | 'medium' | 'high' {
@@ -156,26 +206,39 @@ export function describeTool(tool: AiTool) {
 }
 
 export function userHas(user: AuthenticatedUser, perm: string): boolean {
-  return user.roleId === 'super-admin' || user.permissions.includes(perm);
+  if (!user || typeof user !== 'object' || typeof perm !== 'string' || !perm) return false;
+  if (user.roleId === 'super-admin') return true;
+  // A damaged permissions value (a string would substring-match) grants nothing.
+  return Array.isArray(user.permissions) && user.permissions.some((p) => p === perm);
 }
 
 /** Whole-site views (drafts, all media, settings) are for editors and up, not subscribers. */
 export function canViewWholeSiteUser(user: AuthenticatedUser): boolean {
+  if (!user || typeof user !== 'object') return false;
   return ['super-admin', 'admin', 'editor'].includes(user.roleId) || userHas(user, 'settings:manage');
 }
 
 /** Finds the tool, runs its access check and parses the input. */
 export function prepareTool(ctx: ToolContext, name: string, rawInput: unknown): { tool: AiTool; input: unknown } {
-  const tool = registry.get(name);
-  if (!tool) throw new ToolError('UNKNOWN_TOOL', `Unknown tool: ${name}`, 404, true);
+  const tool = typeof name === 'string' ? registry.get(name) : undefined;
+  if (!tool) {
+    const shown = typeof name === 'string' ? name.replace(/[^\x20-\x7e]/g, '?').slice(0, 60) : '';
+    throw new ToolError('UNKNOWN_TOOL', `Unknown tool: ${shown}`, 404, true);
+  }
   const refusal = tool.deny?.(ctx);
-  if (refusal) throw new ToolError('FORBIDDEN', refusal, 403, true);
+  if (refusal) throw new ToolError('FORBIDDEN', typeof refusal === 'string' ? refusal : 'This tool is not available to you.', 403, true);
+  if (rawInput !== undefined && rawInput !== null && (typeof rawInput !== 'object' || Array.isArray(rawInput))) {
+    throw new ToolError('VALIDATION_ERROR', `${tool.name} arguments must be an object.`, 400);
+  }
   // A misspelled argument would be dropped in silence (an empty post instead of an error).
   const known = Object.keys((toolInputSchema(tool).properties as object | undefined) ?? {});
   const accepted = new Set([...known, ...Object.keys((jsonSchema(tool.input).properties as object | undefined) ?? {})]);
   const unknown = rawInput && typeof rawInput === 'object' ? Object.keys(rawInput).filter((k) => !accepted.has(k)) : [];
   if (unknown.length > 0) {
-    throw new ToolError('VALIDATION_ERROR', `Unknown argument ${unknown.map((k) => `"${k.slice(0, 60)}"`).join(', ')}. ${tool.name} takes: ${known.join(', ') || 'no arguments'}.`, 400);
+    // Argument names are caller-controlled: keep control characters out of
+    // the message (and any log it lands in) and name only the first few.
+    const shown = unknown.slice(0, 5).map((k) => `"${k.replace(/[^\x20-\x7e]/g, '?').slice(0, 60)}"`);
+    throw new ToolError('VALIDATION_ERROR', `Unknown argument ${shown.join(', ')}. ${tool.name} takes: ${known.join(', ') || 'no arguments'}.`, 400);
   }
   const parsed = tool.input.safeParse(rawInput ?? {});
   if (!parsed.success) {

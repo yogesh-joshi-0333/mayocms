@@ -21,11 +21,21 @@ export interface FtsSearchHit {
  * Published, public posts matching `query` on the active engine: SQLite FTS5, PostgreSQL
  * `tsvector` or MySQL FULLTEXT. Members-only and unpublished posts never match.
  */
+export interface PublishedSearchHit {
+  id: string;
+  title: string;
+  slug: string;
+  postTypeSlug?: string;
+  excerpt?: string | null;
+  /** Match snippet with `<mark>` around the matched words (SQLite FTS); absent on other engines. */
+  snippet?: string;
+}
+
 export async function searchPublished(
   connection: DatabaseConnection,
   query: string,
   limit: number
-): Promise<Array<{ id: string; title: string; slug: string }>> {
+): Promise<PublishedSearchHit[]> {
   if (connection.sqlite) return searchPublishedFts(connection.sqlite, query, limit);
   if (connection.mysql) return connection.mysql.searchPostsFulltext(query, limit);
   return connection.postgres!.searchPostsTsvector(query, limit);
@@ -173,10 +183,10 @@ export function searchPublishedFts(
   const ftsQuery = sanitizeFtsQuery(rawQuery);
   if (!ftsQuery) return [];
 
-  const size = Math.min(Math.max(limit, 1), 50);
+  const size = Math.min(Math.max(limit, 1), 100);
   const columns = `post_id as id, post_type as postTypeSlug, slug, title, excerpt,
          snippet(posts_fts, 5, '${MARK_OPEN}', '${MARK_CLOSE}', '...', 24) as snippet`;
-  const visible = `EXISTS (SELECT 1 FROM posts p WHERE p.id = posts_fts.post_id AND p.status = 'published' AND p.visibility = 'public')`;
+  const visible = `EXISTS (SELECT 1 FROM posts p WHERE p.id = posts_fts.post_id AND p.status = 'published' AND p.visibility = 'public' AND (p.published_at IS NULL OR p.published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))`;
 
   // Rank first, then check and print only the best candidates: on a large site a common word matches
   // tens of thousands of posts, and doing that work for each of them took over a second.

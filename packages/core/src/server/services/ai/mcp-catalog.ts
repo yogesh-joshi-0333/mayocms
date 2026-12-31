@@ -7,15 +7,28 @@
 import './builtin-tools.js';
 import { listTools, toolAnnotations, toolInputSchema, toolRisk } from './tool-registry.js';
 
+/**
+ * The catalogue is handed to MCP clients and the site context as-is, so it is
+ * frozen deep: a caller mutating an entry (above all an `editorOnly` flag)
+ * must not change what the next caller is offered or allowed to read.
+ */
+function frozen<T>(value: T): T {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value as Record<string, unknown>)) frozen(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 /** MCP view of the tool registry (`tools/list`). */
-export const MCP_TOOLS = listTools().map((t) => ({ name: t.name, description: t.description, inputSchema: toolInputSchema(t), annotations: toolAnnotations(t), _meta: { 'mayo/risk': toolRisk(t) } }));
+export const MCP_TOOLS = frozen(listTools().map((t) => ({ name: t.name, description: t.description, inputSchema: toolInputSchema(t), annotations: toolAnnotations(t), _meta: { 'mayo/risk': toolRisk(t) } })));
 
 /**
  * Concrete resources. `editorOnly` ones describe the whole site (drafts, models, settings
  * shape), so `resources/list` hides them from callers below editor level and
  * `resources/read` refuses them (#173: list hides unreadable items).
  */
-export const MCP_RESOURCES = [
+export const MCP_RESOURCES = frozen([
   {
     uri: 'mayo://context',
     name: 'Mayo site context',
@@ -37,19 +50,19 @@ export const MCP_RESOURCES = [
     mimeType: 'application/json',
     editorOnly: true,
   },
-] as const;
+] as const);
 
 /** Parameterised resources (`resources/templates/list`). Reads follow the same rules as the tools. */
-export const MCP_RESOURCE_TEMPLATES = [
+export const MCP_RESOURCE_TEMPLATES = frozen([
   {
     uriTemplate: 'mayo://posts/{id}',
     name: 'Mayo post',
     description: 'One post or page by id (or slug). Non-published posts need the same access as the get_post tool.',
     mimeType: 'application/json',
   },
-] as const;
+] as const);
 
-export const MCP_PROMPTS = [
+export const MCP_PROMPTS = frozen([
   {
     name: 'site_content_brief',
     description: 'Create a concise brief for content that fits this Mayo site.',
@@ -80,4 +93,4 @@ export const MCP_PROMPTS = [
     arguments: [{ name: 'limit', description: 'How many images to cover (default 20)', required: false }],
     editorOnly: false,
   },
-] as const;
+] as const);
