@@ -4,6 +4,7 @@
  * Imports categories, tags, posts, and pages safely inside transactions.
  */
 
+import { cleanMetaDescription } from '../../../shared/seo.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
@@ -128,10 +129,6 @@ function extractTag(block: string, tagName: string): string {
   const re = new RegExp(`<${escaped}[^>]*>([\\s\\S]*?)<\\/${escaped}>`, 'i');
   const m = block.match(re);
   return m?.[1] ? decodeXmlText(m[1].trim()) : '';
-}
-
-function stripHtmlTags(html: string): string {
-  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function slugify(input: string): string {
@@ -355,7 +352,7 @@ export async function importWxrXml(
             : null;
         const ownExcerpt = extractTag(itemXml, 'excerpt:encoded');
         // A protected post keeps its own excerpt only: a summary cut from its text would show the text.
-        const excerpt = ownExcerpt || (visibility === 'password' ? null : stripHtmlTags(rawHtml.replace(/\[[^[\]]*\]/g, ' ')).slice(0, 160) || null);
+        const excerpt = ownExcerpt || (visibility === 'password' ? null : cleanMetaDescription(rawHtml.replace(/\[[^[\]]*\]/g, ' ')) || null);
         const wpMenuOrder = Number.parseInt(extractTag(itemXml, 'wp:menu_order'), 10);
         const menuOrder = Number.isInteger(wpMenuOrder) ? Math.max(-1000000, Math.min(1000000, wpMenuOrder)) : 0;
         const row = { id: randomUUID(), postTypeSlug: wpType, title, slug, excerpt, contentBlocks: JSON.stringify(contentBlocks), status, visibility, menuOrder, postPasswordHash: visibility === 'password' ? passwordHash : null } as const;

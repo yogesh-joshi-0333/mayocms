@@ -4,6 +4,8 @@
  * breadcrumbs, previous / next page links and hreflang alternates.
  */
 
+import { stripTags } from './strip-tags.js';
+
 export interface PageSeo {
   type: 'website' | 'article';
   title: string;
@@ -638,8 +640,7 @@ export function canonicalPathRedirect(pathname: string, search = ''): string | n
 /** A meta description a search engine can use: plain text, one line, cut at a word boundary. */
 export function cleanMetaDescription(text: string | null | undefined, max = 160): string {
   if (!text) return '';
-  const plain = text
-    .replace(/<[^>]*>/g, ' ')
+  const plain = stripTags(text)
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
@@ -908,7 +909,7 @@ export function feedLinkHeader(pathname: string): string {
  */
 export function readingTimeMinutes(text: string | null | undefined): number {
   if (!text || typeof text !== 'string') return 0;
-  const plain = text.replace(/<[^>]*>/g, ' ');
+  const plain = stripTags(text);
   const words = plain.match(/[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}]+)?/gu);
   if (!words || words.length === 0) return 0;
   return Math.max(1, Math.ceil(words.length / 200));

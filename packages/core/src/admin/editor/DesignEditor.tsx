@@ -103,8 +103,8 @@ export const BLOCKS: BlockDef[] = [
   { id: 'w-menu', label: 'Menu', category: 'Site', media: I.list, content: '<nav class="m-menu" data-mayo-widget="site-menu"></nav>' },
   { id: 'w-recent', label: 'Recent posts', category: 'Site', media: I.list, content: '<div class="m-recent" data-mayo-widget="recent-posts"></div>' },
   { id: 'w-cart', label: 'Cart link', category: 'Site', media: I.list, content: '<div class="m-cart" data-mayo-widget="cart"></div>' },
-  { id: 'w-header', label: 'Header bar', category: 'Site', media: I.section, content: '<header class="m-header"><a class="m-brand" href="/" data-mayo-widget="site-logo"></a><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>' },
-  { id: 'w-footer', label: 'Footer bar', category: 'Site', media: I.section, content: '<footer class="m-footer"><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© <span data-mayo-widget="site-title"></span>. All rights reserved.</p></footer>' },
+  { id: 'w-header', label: 'Header bar', category: 'Site', media: I.section, content: '<header class="m-header"><a class="m-brand" href="/" data-mayo-widget="site-logo"></a><nav aria-label="Main" class="m-menu" data-mayo-widget="site-menu"></nav></header>' },
+  { id: 'w-footer', label: 'Footer bar', category: 'Site', media: I.section, content: '<footer class="m-footer"><nav aria-label="Footer" class="m-menu" data-mayo-widget="site-menu"></nav><p>© <span data-mayo-widget="site-title"></span>. All rights reserved.</p></footer>' },
   { id: 'w-form', label: 'Form', category: 'Basic', media: I.list, content: '<div class="m-form" data-mayo-widget="form" data-mayo-form=""></div>' },
   { id: 'w-shortcode', label: 'Shortcode', category: 'Basic', media: I.list, content: '<div class="m-shortcode" data-mayo-widget="shortcode" data-mayo-shortcode=""></div>' },
   { id: 'w-section', label: 'Saved section', category: 'Basic', media: I.section, content: '<div class="m-saved-section" data-mayo-widget="section" data-mayo-section=""></div>' },
@@ -156,8 +156,8 @@ img{max-width:100%;height:auto}
 
 /** Starting layouts for the site-wide Theme Builder parts. */
 export const PART_STARTERS: Record<string, string> = {
-  _header: '<header class="m-header"><a class="m-brand" href="/" data-mayo-widget="site-logo"></a><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>',
-  _footer: '<footer class="m-footer"><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© <span data-mayo-widget="site-title"></span>. All rights reserved.</p></footer>',
+  _header: '<header class="m-header"><a class="m-brand" href="/" data-mayo-widget="site-logo"></a><nav aria-label="Main" class="m-menu" data-mayo-widget="site-menu"></nav></header>',
+  _footer: '<footer class="m-footer"><nav aria-label="Footer" class="m-menu" data-mayo-widget="site-menu"></nav><p>© <span data-mayo-widget="site-title"></span>. All rights reserved.</p></footer>',
   _sidebar: '<aside class="m-side"><h2>About</h2><p data-mayo-widget="site-tagline"></p><h2>Recent posts</h2><div class="m-recent" data-mayo-widget="recent-posts"></div></aside>',
   '_after-post': '<section class="m-section"><h2>Keep reading</h2><div class="m-recent" data-mayo-widget="recent-posts"></div></section>',
   _archive: '<section class="m-section"><h1 data-mayo-widget="archive-title"></h1><div class="m-grid" data-mayo-widget="posts-grid"></div></section>',
