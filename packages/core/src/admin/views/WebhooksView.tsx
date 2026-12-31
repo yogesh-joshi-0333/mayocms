@@ -28,7 +28,7 @@ interface Delivery {
   createdAt: string;
 }
 
-const EVENT_LABELS: Record<string, string> = {
+export const EVENT_LABELS: Record<string, string> = {
   save_post: 'Post saved',
   transition_post_status: 'Post status changed',
   deleted_post: 'Post deleted',
@@ -37,6 +37,10 @@ const EVENT_LABELS: Record<string, string> = {
   add_attachment: 'Media uploaded',
   activated_plugin: 'Plugin turned on',
   deactivated_plugin: 'Plugin turned off',
+  comment_post: 'Comment added',
+  form_submitted: 'Form sent',
+  wp_logout: 'User signed out',
+  switch_theme: 'Theme switched',
   record_created: 'Model record created',
   record_updated: 'Model record changed',
   record_deleted: 'Model record deleted',

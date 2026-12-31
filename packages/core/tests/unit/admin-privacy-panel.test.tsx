@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { PrivacyPanel, PrivacyPanelView } from '../../src/admin/components/PrivacyPanel.js';
+import { PrivacyPanel, PrivacyPanelView, retentionChange } from '../../src/admin/components/PrivacyPanel.js';
 
 describe('admin privacy panel', () => {
   it('shows the AI crawler switch, retention days and the person field with labels', () => {
@@ -20,6 +20,12 @@ describe('admin privacy panel', () => {
     expect(html).toContain('GPTBot');
     expect(html).toContain('for="privacy-comment-ip-days"');
     expect(html).toContain('for="privacy-comment-spam-days"');
+  });
+
+  it('saves a day field as a whole number, and never an empty or out-of-range one', () => {
+    expect(retentionChange('formSubmissionRetentionDays', '365')).toEqual({ formSubmissionRetentionDays: 365 });
+    for (const bad of ['', '-1', '1.5', '4000', 'x']) expect(retentionChange('formSubmissionRetentionDays', bad)).toBeNull();
+    expect(retentionChange('aiCrawlersAllowed', '1')).toBeNull();
   });
 
   it('offers erase only to a super-admin', () => {

@@ -1,5 +1,5 @@
 /** Settings → Privacy: AI crawlers, form-submission retention, personal-data export and erasure (tasks 126-128). */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { brandStyle, plainErrorMessage } from '../ui';
 import { confirmDialog } from './Dialog';
 import { AI_CRAWLERS } from '../../shared/seo';
@@ -13,28 +13,43 @@ interface PrivacySettings {
   embedsClickToLoad: boolean;
 }
 
+type Status = { ok: boolean; text: string };
+
+function StatusLine({ status }: { status: Status | null }) {
+  if (!status) return null;
+  return (
+    <div role={status.ok ? 'status' : 'alert'} className={`p-3 rounded border text-sm ${status.ok ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-red-500/40 bg-red-500/10 text-red-300'}`}>
+      {status.text}
+    </div>
+  );
+}
+
+const DAY_FIELDS = ['formSubmissionRetentionDays', 'commentIpRetentionDays', 'commentSpamRetentionDays'] as const;
+
+/** The day field an input stands for, with the number typed; null for any other input or a number out of range. */
+export function retentionChange(name: string, value: string): Partial<PrivacySettings> | null {
+  const field = DAY_FIELDS.find((f) => f === name);
+  const days = Number(value);
+  if (!field || value.trim() === '' || !Number.isInteger(days) || days < 0 || days > 3650) return null;
+  return { [field]: days };
+}
+
 export function PrivacyPanelView({
-  settings, email, status,
+  settings, email, status, personStatus = null, children,
 }: {
   settings: PrivacySettings;
   email: string;
-  status: { ok: boolean; text: string } | null;
+  status: Status | null;
+  personStatus?: Status | null;
+  children?: ReactNode;
 }) {
   return (
-    <section aria-labelledby="privacy-tools-title" className="rounded-3xl glass p-6 space-y-5">
+    <div className="space-y-6">
+    <section aria-labelledby="privacy-settings-title" className="rounded-3xl glass p-6 space-y-5">
       <div>
-        <h2 id="privacy-tools-title" className="text-lg font-bold text-slate-100">People's data</h2>
-        <p className="text-sm text-slate-400 mt-1">
-          Export everything this site holds about a person, or erase them: their account and comments are
-          anonymised, form entries holding their exact email address are deleted, and plugins are told to delete what they hold.
-          Erasing cannot be undone.
-        </p>
+        <h2 id="privacy-settings-title" className="text-lg font-bold text-slate-100">Visitors and AI crawlers</h2>
+        <p className="text-sm text-slate-400 mt-1">Each change here is saved by itself; there is no save button.</p>
       </div>
-      {status && (
-        <div role={status.ok ? 'status' : 'alert'} className={`p-3 rounded border text-sm ${status.ok ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-red-500/40 bg-red-500/10 text-red-300'}`}>
-          {status.text}
-        </div>
-      )}
       <div className="space-y-3">
         <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
           <input type="checkbox" name="aiCrawlersAllowed" defaultChecked={settings.aiCrawlersAllowed} />
@@ -93,6 +108,17 @@ export function PrivacyPanelView({
             className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm" />
         </div>
       </div>
+      <StatusLine status={status} />
+    </section>
+    <section aria-labelledby="privacy-tools-title" className="rounded-3xl glass p-6 space-y-5">
+      <div>
+        <h2 id="privacy-tools-title" className="text-lg font-bold text-slate-100">One person's data</h2>
+        <p className="text-sm text-slate-400 mt-1">
+          Export everything this site holds about a person, or erase them: their account and comments are
+          anonymised, form entries holding their exact email address are deleted, and plugins are told to delete what they hold.
+          Erasing cannot be undone.
+        </p>
+      </div>
       <div>
         <label htmlFor="privacy-email" className="block text-sm font-medium text-slate-200 mb-1.5">
           Email address of the person
@@ -106,15 +132,20 @@ export function PrivacyPanelView({
           className="w-full max-w-md px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
         />
       </div>
+      {children}
+      <StatusLine status={personStatus} />
     </section>
+    </div>
   );
 }
 
 export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?: string; isSuperAdmin?: boolean }) {
   const [settings, setSettings] = useState<PrivacySettings>({ aiCrawlersAllowed: true, aiCrawlersBlocked: [], formSubmissionRetentionDays: 0, commentIpRetentionDays: 0, commentSpamRetentionDays: 0, embedsClickToLoad: true });
   const [email, setEmail] = useState('');
-  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [personStatus, setPersonStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -129,6 +160,7 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
           commentSpamRetentionDays: json.data.commentSpamRetentionDays ?? 0,
           embedsClickToLoad: json.data.embedsClickToLoad ?? true,
         });
+        setLoaded(true);
       }
     })();
   }, []);
@@ -156,9 +188,9 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
       a.download = 'personal-data.json';
       a.click();
       URL.revokeObjectURL(url);
-      setStatus({ ok: true, text: 'Personal data downloaded.' });
+      setPersonStatus({ ok: true, text: 'Personal data downloaded.' });
     } catch (err) {
-      setStatus({ ok: false, text: plainErrorMessage(err, 'Export failed.') });
+      setPersonStatus({ ok: false, text: plainErrorMessage(err, 'Export failed.') });
     } finally {
       setBusy(false);
     }
@@ -178,9 +210,9 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
       });
       const json = (await res.json()) as { data?: { commentsAnonymised: number; formSubmissionsDeleted: number; pluginFailures?: Array<{ plugin: string }> }; error?: { message?: string } };
       if (!res.ok || !json.data) throw new Error(json.error?.message ?? 'Erase failed.');
-      setStatus({ ok: !json.data.pluginFailures?.length, text: `Erased. Comments anonymised: ${json.data.commentsAnonymised}, form submissions deleted: ${json.data.formSubmissionsDeleted}.${json.data.pluginFailures?.length ? ` Warning: these plugins failed to erase their data: ${json.data.pluginFailures.map((f) => f.plugin).join(', ')}.` : ''}` });
+      setPersonStatus({ ok: !json.data.pluginFailures?.length, text: `Erased. Comments anonymised: ${json.data.commentsAnonymised}, form submissions deleted: ${json.data.formSubmissionsDeleted}.${json.data.pluginFailures?.length ? ` Warning: these plugins failed to erase their data: ${json.data.pluginFailures.map((f) => f.plugin).join(', ')}.` : ''}` });
     } catch (err) {
-      setStatus({ ok: false, text: plainErrorMessage(err, 'Erase failed.') });
+      setPersonStatus({ ok: false, text: plainErrorMessage(err, 'Erase failed.') });
     } finally {
       setBusy(false);
     }
@@ -192,18 +224,27 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
         const t = e.target as HTMLInputElement;
         if (t.name === 'aiCrawlersAllowed') void patch({ aiCrawlersAllowed: t.checked });
         if (t.name === 'embedsClickToLoad') void patch({ embedsClickToLoad: t.checked });
-        if (t.name === 'formSubmissionRetentionDays') void patch({ formSubmissionRetentionDays: Math.max(0, Number(t.value) || 0) });
-        if (t.name === 'commentIpRetentionDays') void patch({ commentIpRetentionDays: Math.max(0, Number(t.value) || 0) });
-        if (t.name === 'commentSpamRetentionDays') void patch({ commentSpamRetentionDays: Math.max(0, Number(t.value) || 0) });
         if (t.name === 'aiCrawlersBlocked') {
           const boxes = (e.currentTarget as HTMLElement).querySelectorAll<HTMLInputElement>('input[name="aiCrawlersBlocked"]:checked');
           void patch({ aiCrawlersBlocked: [...boxes].map((b) => b.value) });
         }
         if (t.name === 'privacyEmail') setEmail(t.value);
       }}
+      // Only when the field is left: saving on every key stored "3" on the way to "365", and the
+      // daily clean-up deletes by that number.
+      onBlur={(e) => {
+        const t = e.target as HTMLInputElement;
+        const change = retentionChange(t.name, t.value);
+        if (change) {
+          if (settings[t.name as (typeof DAY_FIELDS)[number]] !== Number(t.value)) void patch(change);
+        } else if ((DAY_FIELDS as readonly string[]).includes(t.name)) {
+          setStatus({ ok: false, text: 'Not saved: write a whole number of days from 0 to 3650.' });
+        }
+      }}
     >
-      <PrivacyPanelView settings={settings} email={email} status={status} />
-      <div className="flex gap-3 mt-4">
+      {/* The fields keep their first value, so they are made anew once the saved values are here. */}
+      <PrivacyPanelView key={String(loaded)} settings={settings} email={email} status={status} personStatus={personStatus}>
+      <div className="flex flex-wrap gap-3">
         <button
           type="button" disabled={busy || !email} onClick={() => void exportData()}
           className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(adminColor)}
@@ -221,6 +262,7 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
           <p className="text-sm text-slate-400 self-center">Only a super-admin can erase a person.</p>
         )}
       </div>
+      </PrivacyPanelView>
     </div>
   );
 }

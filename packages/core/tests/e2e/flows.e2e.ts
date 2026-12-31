@@ -90,6 +90,29 @@ test('the button that inserts the chosen picture is on screen at once', async ({
   await expect(library.getByRole('button', { name: 'Insert Selected Asset' })).toBeInViewport({ ratio: 1 });
 });
 
+test('a privacy setting is saved when the field is left, and shown again after a reload', async ({ page }) => {
+  const days = page.getByLabel('Delete form submissions after');
+  const open = async () => {
+    await page.goto('/admin/settings');
+    await waitForAdmin(page);
+    await page.getByRole('button', { name: 'Privacy', exact: true }).click();
+  };
+  const sent: Array<string | null> = [];
+  page.on('request', (r) => { if (r.method() === 'PATCH') sent.push(r.postData()); });
+  await open();
+  await days.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('365');
+  await page.keyboard.press('Tab');
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+  expect(sent).toEqual(['{"formSubmissionRetentionDays":365}']);
+  await open();
+  await expect(days).toHaveValue('365');
+  await days.fill('0');
+  await days.blur();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+});
+
 test('change the site colour in Customise and see it on the site', async ({ page }) => {
   await page.goto('/admin/customise');
   await waitForAdmin(page);

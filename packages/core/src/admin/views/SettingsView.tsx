@@ -103,6 +103,12 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
   // Leaving with edits that were not saved asks first (U40).
   const guard = useUnsavedGuard(JSON.stringify(form), true);
 
+  // An answer about the last save must not stand beside newer, unsaved changes or another tab.
+  useEffect(() => {
+    setSavedNotice(false);
+    setError(null);
+  }, [form, tab]);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -159,7 +165,7 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
             ['general', 'General & Branding'],
             ['reading', 'Reading'],
             ['discussion', 'Discussion'],
-            ['writing', 'Writing'],
+            ['writing', 'Writing & upkeep'],
             ['datetime', 'Date & Time'],
             ['languages', 'Languages'],
             ['privacy', 'Privacy'],
@@ -182,23 +188,10 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
         ))}
       </div>
 
-      {error && (
-        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
-          {error}
-        </div>
-      )}
-
       {restartKeys.length > 0 && (
         <div className="p-3.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm" role="status">
           Restart Mayo to apply the changed <code className="font-mono">mayo.config</code> setting(s):{' '}
           {restartKeys.join(', ')}. Settings saved in this admin apply at once and need no restart.
-        </div>
-      )}
-
-      {savedNotice && (
-        <div className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>Settings saved and applied.</span>
         </div>
       )}
 
@@ -530,7 +523,8 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
 
         {tab === 'writing' && (
           <div>
-            <label htmlFor="settings-revisions-per-post" className="block text-sm font-medium text-slate-200 mb-1.5">
+            <h2 className="text-base font-bold text-slate-100">Writing</h2>
+            <label htmlFor="settings-revisions-per-post" className="block text-sm font-medium text-slate-200 mb-1.5 mt-4">
               Revisions kept per post
             </label>
             <input id="settings-revisions-per-post"
@@ -568,7 +562,71 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
               <option value={0}>Never delete</option>
             </select>
             <p className="mt-1 text-xs text-slate-400">Trashed content older than this is deleted for good by the daily purge.</p>
-            <label htmlFor="settings-webhook-auto-disable" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+            <h2 className="text-base font-bold text-slate-100 mt-8">Page cache and backups</h2>
+            <label htmlFor="settings-page-cache-size" className="block text-sm font-medium text-slate-200 mb-1.5 mt-4">
+              Pages kept in the page cache
+            </label>
+            <input id="settings-page-cache-size"
+              type="number" min={0} max={5000}
+              value={form.pageCacheMaxEntries ?? 200}
+              onChange={(e) => setForm({ ...form, pageCacheMaxEntries: Number(e.target.value) })}
+              className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            />
+            <p className="mt-1 text-xs text-slate-400">Public pages kept ready in memory (10 to 5000). 0 turns the page cache off. Applies at once.</p>
+            <label htmlFor="settings-page-cache-ttl" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Cached pages stay fresh for (minutes)
+            </label>
+            <input id="settings-page-cache-ttl"
+              type="number" min={1} max={1440}
+              value={form.pageCacheTtlMinutes ?? 10}
+              onChange={(e) => setForm({ ...form, pageCacheTtlMinutes: Number(e.target.value) })}
+              className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            />
+            <p className="mt-1 text-xs text-slate-400">After this, a page is rendered again. Editing content clears the cache straight away either way.</p>
+            <label htmlFor="settings-backup-interval" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Scheduled backup
+            </label>
+            <select id="settings-backup-interval"
+              value={form.backupIntervalHours ?? 24}
+              onChange={(e) => setForm({ ...form, backupIntervalHours: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              <option value={6}>Every 6 hours</option>
+              <option value={12}>Every 12 hours</option>
+              <option value={24}>Every day</option>
+              <option value={72}>Every 3 days</option>
+              <option value={168}>Every week</option>
+              <option value={0}>Off (by hand only)</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">Mayo makes a backup by itself this often. Applies without a restart.</p>
+            <label htmlFor="settings-backup-retention" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Backups kept
+            </label>
+            <input id="settings-backup-retention"
+              type="number" min={3} max={100}
+              value={form.backupRetentionCount ?? 10}
+              onChange={(e) => setForm({ ...form, backupRetentionCount: Number(e.target.value) })}
+              className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            />
+            <p className="mt-1 text-xs text-slate-400">When a new backup is made, older ones beyond this many are deleted.</p>
+            <label htmlFor="settings-backup-age-alert" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Warn when the newest backup is older than
+            </label>
+            <select id="settings-backup-age-alert"
+              value={form.backupAgeAlertDays ?? 7}
+              onChange={(e) => setForm({ ...form, backupAgeAlertDays: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              <option value={1}>1 day</option>
+              <option value={3}>3 days</option>
+              <option value={7}>7 days</option>
+              <option value={14}>14 days</option>
+              <option value={30}>30 days</option>
+              <option value={0}>Never warn on age</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">Site Health uses this. Having no backup at all still warns.</p>
+            <h2 className="text-base font-bold text-slate-100 mt-8">Webhooks and background jobs</h2>
+            <label htmlFor="settings-webhook-auto-disable" className="block text-sm font-medium text-slate-200 mb-1.5 mt-4">
               Turn a webhook off after failed deliveries
             </label>
             <select id="settings-webhook-auto-disable"
@@ -636,7 +694,45 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
               <option value={0}>Never mail</option>
             </select>
             <p className="mt-1 text-xs text-slate-400">One mail per job type in that time, so a failing job cannot flood inboxes.</p>
-            <label htmlFor="settings-history-keep" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+            <label htmlFor="settings-job-history" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Finished jobs kept for
+            </label>
+            <select id="settings-job-history"
+              value={form.jobHistoryRetentionDays ?? 7}
+              onChange={(e) => setForm({ ...form, jobHistoryRetentionDays: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              <option value={7}>7 days</option>
+              <option value={30}>30 days</option>
+              <option value={90}>90 days</option>
+              <option value={180}>180 days</option>
+              <option value={0}>Keep forever</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">Finished background jobs stay in Tools as history for this long. Failed jobs are never deleted by this.</p>
+            <label htmlFor="settings-job-concurrency" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Background jobs at once
+            </label>
+            <select id="settings-job-concurrency"
+              value={form.jobWorkerConcurrency ?? 1}
+              onChange={(e) => setForm({ ...form, jobWorkerConcurrency: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              {[1, 2, 3, 4, 6, 8].map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <p className="mt-1 text-xs text-slate-400">How many background jobs run at the same time. 1 is safest on a small server.</p>
+            <label htmlFor="settings-job-stale" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Stuck job handed back after
+            </label>
+            <select id="settings-job-stale"
+              value={form.jobStaleMinutes ?? 15}
+              onChange={(e) => setForm({ ...form, jobStaleMinutes: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              {[5, 15, 30, 60].map((n) => <option key={n} value={n}>{n} minutes</option>)}
+            </select>
+            <p className="mt-1 text-xs text-slate-400">A job still marked running after this counts as cut off and goes back to the queue.</p>
+            <h2 className="text-base font-bold text-slate-100 mt-8">Records and AI</h2>
+            <label htmlFor="settings-history-keep" className="block text-sm font-medium text-slate-200 mb-1.5 mt-4">
               Settings history kept
             </label>
             <select id="settings-history-keep"
@@ -661,59 +757,13 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
               className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             />
             <p className="mt-1 text-xs text-slate-400">Caps the built-in AI assistant per calendar month: it warns at 80% and stops at 100%.</p>
-            <h3 className="text-sm font-bold text-slate-100 mt-7">Page cache and backups</h3>
-            <label htmlFor="settings-page-cache-size" className="block text-sm font-medium text-slate-200 mb-1.5 mt-4">
-              Pages kept in the page cache
-            </label>
-            <input id="settings-page-cache-size"
-              type="number" min={0} max={5000}
-              value={form.pageCacheMaxEntries ?? 200}
-              onChange={(e) => setForm({ ...form, pageCacheMaxEntries: Number(e.target.value) })}
-              className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-            />
-            <p className="mt-1 text-xs text-slate-400">Public pages kept ready in memory (10 to 5000). 0 turns the page cache off. Applies at once.</p>
-            <label htmlFor="settings-page-cache-ttl" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
-              Cached pages stay fresh for (minutes)
-            </label>
-            <input id="settings-page-cache-ttl"
-              type="number" min={1} max={1440}
-              value={form.pageCacheTtlMinutes ?? 10}
-              onChange={(e) => setForm({ ...form, pageCacheTtlMinutes: Number(e.target.value) })}
-              className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-            />
-            <p className="mt-1 text-xs text-slate-400">After this, a page is rendered again. Editing content clears the cache straight away either way.</p>
-            <label htmlFor="settings-backup-interval" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
-              Scheduled backup
-            </label>
-            <select id="settings-backup-interval"
-              value={form.backupIntervalHours ?? 24}
-              onChange={(e) => setForm({ ...form, backupIntervalHours: Number(e.target.value) })}
-              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-            >
-              <option value={6}>Every 6 hours</option>
-              <option value={12}>Every 12 hours</option>
-              <option value={24}>Every day</option>
-              <option value={72}>Every 3 days</option>
-              <option value={168}>Every week</option>
-              <option value={0}>Off (by hand only)</option>
-            </select>
-            <p className="mt-1 text-xs text-slate-400">Mayo makes a backup by itself this often. Applies without a restart.</p>
-            <label htmlFor="settings-backup-retention" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
-              Backups kept
-            </label>
-            <input id="settings-backup-retention"
-              type="number" min={3} max={100}
-              value={form.backupRetentionCount ?? 10}
-              onChange={(e) => setForm({ ...form, backupRetentionCount: Number(e.target.value) })}
-              className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-            />
-            <p className="mt-1 text-xs text-slate-400">When a new backup is made, older ones beyond this many are deleted.</p>
             <label htmlFor="settings-audit-retention" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
               Audit log kept for
             </label>
             <select id="settings-audit-retention"
               value={form.auditRetentionDays ?? 365}
               onChange={(e) => setForm({ ...form, auditRetentionDays: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             >
               <option value={30}>30 days</option>
               <option value={90}>90 days</option>
@@ -723,59 +773,6 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
               <option value={0}>Keep forever</option>
             </select>
             <p className="mt-1 text-xs text-slate-400">Older audit entries are deleted by a daily sweep. If the host sets AUDIT_RETENTION_DAYS, that wins over this choice. Preview and purge now in Tools.</p>
-            <label htmlFor="settings-job-history" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
-              Finished jobs kept for
-            </label>
-            <select id="settings-job-history"
-              value={form.jobHistoryRetentionDays ?? 7}
-              onChange={(e) => setForm({ ...form, jobHistoryRetentionDays: Number(e.target.value) })}
-              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-            >
-              <option value={7}>7 days</option>
-              <option value={30}>30 days</option>
-              <option value={90}>90 days</option>
-              <option value={180}>180 days</option>
-              <option value={0}>Keep forever</option>
-            </select>
-            <p className="mt-1 text-xs text-slate-400">Finished background jobs stay in Tools as history for this long. Failed jobs are never deleted by this.</p>
-            <label htmlFor="settings-backup-age-alert" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
-              Warn when the newest backup is older than
-            </label>
-            <select id="settings-backup-age-alert"
-              value={form.backupAgeAlertDays ?? 7}
-              onChange={(e) => setForm({ ...form, backupAgeAlertDays: Number(e.target.value) })}
-              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-            >
-              <option value={1}>1 day</option>
-              <option value={3}>3 days</option>
-              <option value={7}>7 days</option>
-              <option value={14}>14 days</option>
-              <option value={30}>30 days</option>
-              <option value={0}>Never warn on age</option>
-            </select>
-            <p className="mt-1 text-xs text-slate-400">Site Health uses this. Having no backup at all still warns.</p>
-            <label htmlFor="settings-job-concurrency" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
-              Background jobs at once
-            </label>
-            <select id="settings-job-concurrency"
-              value={form.jobWorkerConcurrency ?? 1}
-              onChange={(e) => setForm({ ...form, jobWorkerConcurrency: Number(e.target.value) })}
-              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-            >
-              {[1, 2, 3, 4, 6, 8].map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-            <p className="mt-1 text-xs text-slate-400">How many background jobs run at the same time. 1 is safest on a small server.</p>
-            <label htmlFor="settings-job-stale" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
-              Stuck job handed back after
-            </label>
-            <select id="settings-job-stale"
-              value={form.jobStaleMinutes ?? 15}
-              onChange={(e) => setForm({ ...form, jobStaleMinutes: Number(e.target.value) })}
-              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-            >
-              {[5, 15, 30, 60].map((n) => <option key={n} value={n}>{n} minutes</option>)}
-            </select>
-            <p className="mt-1 text-xs text-slate-400">A job still marked running after this counts as cut off and goes back to the queue.</p>
           </div>
         )}
 
@@ -817,7 +814,19 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
           </>
         )}
 
-        <div className="pt-2 flex justify-end">
+        {/* Beside the button: at the top of a long tab the answer was out of sight. */}
+        <div className="pt-2 flex flex-wrap items-center justify-end gap-3">
+          {error && (
+            <div role="alert" className="flex-1 min-w-[14rem] p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+              {error}
+            </div>
+          )}
+          {savedNotice && (
+            <div role="status" className="flex-1 min-w-[14rem] p-3 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Settings saved and applied.</span>
+            </div>
+          )}
           <button
             type="submit"
             disabled={saving}

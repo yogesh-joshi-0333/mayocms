@@ -97,7 +97,7 @@ import { getPausedJobTypes, pauseJobType, resumeJobType } from '../services/jobs
 import { getEnvConfig } from '../config/env.js';
 import { isEmailConfigured } from '../services/email/mailer.js';
 import { resetMaintenanceCache } from '../middleware/maintenance.js';
-import { clearMaintenanceSchedule, getMaintenanceState, MaintenanceScheduleError, setMaintenance, setMaintenanceSchedule, validateAllowedIps } from '../services/system/maintenance.js';
+import { clearMaintenanceSchedule, getMaintenanceState, MAX_MAINTENANCE_MS, MaintenanceScheduleError, setMaintenance, setMaintenanceSchedule, validateAllowedIps } from '../services/system/maintenance.js';
 import { cronStatus } from '../services/jobs/cron-heartbeat.js';
 import { readOpsRetention } from '../services/system/ops-retention.js';
 import { getUpdateNotice, resetUpdateNoticeCache } from '../services/system/updater/notice.js';
@@ -512,9 +512,11 @@ export function toolsRouter(): Router {
     res.status(200).json({ success: true, data: getMaintenanceState(getBaseDir()), meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
   router.put('/maintenance', requirePermission('settings:manage'), async (req: Request, res: Response) => {
-    const body = (req.body ?? {}) as { enabled?: unknown; message?: unknown; allowedIps?: unknown };
-    if (typeof body.enabled !== 'boolean' || (body.message !== undefined && (typeof body.message !== 'string' || body.message.length > 300))) {
-      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Send { enabled: boolean, message?: string, allowedIps?: string[] }.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    const body = (req.body ?? {}) as { enabled?: unknown; message?: unknown; allowedIps?: unknown; durationMinutes?: unknown };
+    const minutes = body.durationMinutes;
+    if (typeof body.enabled !== 'boolean' || (body.message !== undefined && (typeof body.message !== 'string' || body.message.length > 300)) ||
+      (minutes !== undefined && (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes * 60_000 > MAX_MAINTENANCE_MS))) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Send { enabled: boolean, message?: string, allowedIps?: string[], durationMinutes?: 1 to 10080 }.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
     }
     let allowedIps: string[] | undefined;
@@ -526,7 +528,7 @@ export function toolsRouter(): Router {
       }
       allowedIps = checked.ips;
     }
-    const state = setMaintenance(getBaseDir(), body.enabled, body.message, Date.now, allowedIps);
+    const state = setMaintenance(getBaseDir(), body.enabled, body.message, Date.now, minutes === undefined ? undefined : Date.now() + minutes * 60_000, allowedIps);
     resetMaintenanceCache();
     await audit(req, 'maintenance.updated', 'maintenance', null, { enabled: body.enabled });
     res.status(200).json({ success: true, data: state, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
