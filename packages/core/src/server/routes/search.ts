@@ -89,9 +89,27 @@ export function searchRouter(): Router {
   router.get('/', searchLimit, async (req: Request, res: Response) => {
     const q = readQuery(req, res);
     if (q === null) return;
-    const limit = Math.min(50, Math.max(1, Math.trunc(Number(req.query.limit)) || 20));
+    // A present limit/offset that is not a whole number in range is a wrong
+    // filter (400), not a silent default to a different page size.
+    const whole = (value: unknown, min: number): number | null | undefined => {
+      if (value === undefined) return undefined;
+      if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) return null;
+      const n = Number(value);
+      return n >= min ? n : null;
+    };
+    const limitRaw = whole(req.query.limit, 1);
+    const offsetRaw = whole(req.query.offset, 0);
+    if (limitRaw === null || offsetRaw === null) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'limit must be a positive whole number and offset a whole number of 0 or more.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const limit = Math.min(50, limitRaw ?? 20);
     // Paging reads limit+offset ranked hits (engines cap at 100), so offset is capped with it.
-    const offset = Math.min(100 - limit, Math.max(0, Math.trunc(Number(req.query.offset)) || 0));
+    const offset = Math.min(100 - limit, offsetRaw ?? 0);
     const connection = getDatabase(getDbPath());
     const hits = q ? await searchPublished(connection, q, limit + offset + 1) : [];
     const items = await enrich(hits.slice(offset, offset + limit));

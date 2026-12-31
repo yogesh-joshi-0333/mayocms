@@ -16,7 +16,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
-import { sendPagedItems } from '../http/respond.js';
+import { pageParams, paginate, sendError, setPaginationLinks } from '../http/respond.js';
 import { slugifyText } from '../services/slugify.js';
 import { applyFields, parseListQuery, sendListQueryError } from '../http/list-query.js';
 import { answerNotModified, etagOf, ifMatchFailed } from '../http/etag.js';
@@ -89,6 +89,13 @@ export function menusRouter(): Router {
       if (sendListQueryError(res, err)) return;
       throw err;
     }
+    // Config/picker list: strict page/limit (400 on junk, capped at 500,
+    // default 500) like the other picker lists; sort/fields stay as parsed.
+    const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
+    if (!params) {
+      sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
+      return;
+    }
     const { db } = getDatabase(getDbPath());
     const rows = await execAll(db.select().from(menus));
     const metas = await getMenuMetas(db, rows.map((m) => m.id));
@@ -103,10 +110,17 @@ export function menusRouter(): Router {
       updatedAt: m.updatedAt,
     }));
 
+    const key = q.sort as 'name' | 'slug' | 'updatedAt';
+    items.sort((a, b) => {
+      const cmp = String(a[key]).localeCompare(String(b[key])) || a.id.localeCompare(b.id);
+      return q.order === 'desc' ? -cmp : cmp;
+    });
+    const { items: pageItems, pagination } = paginate(items, params);
+    setPaginationLinks(req, res, pagination);
     res.status(200).json({
       success: true,
-      data: { items: applyFields(items as unknown as Array<Record<string, unknown>>, q.fields) },
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      data: { items: applyFields(pageItems as unknown as Array<Record<string, unknown>>, q.fields) },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination },
     });
   });
 

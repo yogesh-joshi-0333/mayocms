@@ -372,36 +372,7 @@ export function wpJsonRouter(): Router {
       url: wpSiteUrl(),
       namespaces: ['wp/v2'],
       authentication: { 'application-passwords': { endpoints: { authorization: '/admin/users' } } },
-      routes: {
-        '/wp/v2/posts': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/pages': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/categories': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/categories/(?P<id>[\\d]+)': { namespace: 'wp/v2', methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'] },
-        '/wp/v2/tags': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/tags/(?P<id>[\\d]+)': { namespace: 'wp/v2', methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'] },
-        '/wp/v2/media': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/media/(?P<id>[\\d]+)': { namespace: 'wp/v2', methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'] },
-        '/wp/v2/users': { namespace: 'wp/v2', methods: ['GET'] },
-        '/wp/v2/users/me': { namespace: 'wp/v2', methods: ['GET'] },
-        '/wp/v2/users/me/application-passwords': {
-          namespace: 'wp/v2',
-          methods: ['GET', 'POST', 'DELETE'],
-        },
-        '/wp/v2/settings': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/types': { namespace: 'wp/v2', methods: ['GET'] },
-        '/wp/v2/statuses': { namespace: 'wp/v2', methods: ['GET'] },
-        '/wp/v2/taxonomies': { namespace: 'wp/v2', methods: ['GET'] },
-        '/wp/v2/search': { namespace: 'wp/v2', methods: ['GET'] },
-        '/wp/v2/comments': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/menus': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/menu-locations': { namespace: 'wp/v2', methods: ['GET'] },
-        '/wp/v2/menu-items': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/posts/(?P<id>[\\d]+)/revisions': { namespace: 'wp/v2', methods: ['GET'] },
-        '/wp/v2/posts/(?P<id>[\\d]+)/autosaves': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/comments/(?P<id>[\\w-]+)': { namespace: 'wp/v2', methods: ['POST', 'PUT', 'PATCH', 'DELETE'] },
-        '/wp/v2/menus/(?P<id>[\\w-]+)': { namespace: 'wp/v2', methods: ['POST', 'PUT', 'PATCH', 'DELETE'] },
-        '/wp/v2/menu-items/(?P<id>[\\w-]+)': { namespace: 'wp/v2', methods: ['POST', 'PUT', 'PATCH', 'DELETE'] },
-      },
+      routes: wpDiscoveryRoutes(),
     });
   });
 
@@ -1330,7 +1301,8 @@ export function wpJsonRouter(): Router {
       };
     };
     type TermRow = typeof terms.$inferSelect;
-    const mayManageTerm = [requirePermission('taxonomies:manage')];
+    // Same right as the own API's term routes: terms:manage (editor and up).
+    const mayManageTerm = [requirePermission('terms:manage')];
     const findTerm = async (db: ReturnType<typeof getDatabase>['db'], raw: string): Promise<TermRow | undefined> => {
       const text = String(raw ?? '').trim();
       if (!text) return undefined;

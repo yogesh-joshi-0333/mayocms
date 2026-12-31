@@ -10,15 +10,23 @@ import { getDatabase, schemaFor } from '../../db/client.js';
 import { execGet } from '../../db/async-adapter.js';
 
 const CACHE_MS = 5_000;
-let cached: { allowed: boolean; aiCrawlers: boolean; blockedCrawlers: string[]; at: number } | null = null;
+type Visibility = { allowed: boolean; aiCrawlers: boolean; blockedCrawlers: string[]; at: number };
+// The Express server and the Astro bundle each carry their own copy of this
+// module in one process, so the cache lives on globalThis: a settings save
+// resetting one copy must not leave the other answering with the old value
+// (indexing switched off, pages still saying index) until the TTL expires.
+const shared = globalThis as { __mayoVisibilityCache?: Visibility | null };
+const getCached = (): Visibility | null => shared.__mayoVisibilityCache ?? null;
+const setCached = (value: Visibility | null): void => { shared.__mayoVisibilityCache = value; };
 
 /** Forget the remembered value; called when settings are saved. */
 export function resetIndexingCache(): void {
-  cached = null;
+  setCached(null);
 }
 
 /** True unless an admin switched indexing off. A site that cannot be read yet counts as allowed. */
 async function readVisibility(): Promise<{ allowed: boolean; aiCrawlers: boolean; blockedCrawlers: string[] }> {
+  const cached = getCached();
   if (cached && Date.now() - cached.at < CACHE_MS) return cached;
   let allowed = true;
   let aiCrawlers = true;
@@ -35,8 +43,9 @@ async function readVisibility(): Promise<{ allowed: boolean; aiCrawlers: boolean
   } catch {
     // not installed yet, or the database is not reachable: do not hide a site because of that
   }
-  cached = { allowed, aiCrawlers, blockedCrawlers, at: Date.now() };
-  return cached;
+  const fresh = { allowed, aiCrawlers, blockedCrawlers, at: Date.now() };
+  setCached(fresh);
+  return fresh;
 }
 
 export async function isIndexingAllowed(): Promise<boolean> {

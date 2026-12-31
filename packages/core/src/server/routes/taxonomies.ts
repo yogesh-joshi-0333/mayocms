@@ -103,11 +103,7 @@ export function taxonomiesRouter(): Router {
     const counts = await execAll(db.select({ taxonomySlug: terms.taxonomySlug, n: count() }).from(terms).groupBy(terms.taxonomySlug));
     const bySlug = new Map(counts.map((c) => [c.taxonomySlug, Number(c.n)]));
     const items = rows.map((t) => ({ ...t, termCount: bySlug.get(t.slug) ?? 0 }));
-    res.status(200).json({
-      success: true,
-      data: { items },
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
-    });
+    sendPagedItems(req, res, items, { defaultLimit: 500 });
   });
 
   router.get('/:taxonomy/terms', async (req: Request, res: Response) => {

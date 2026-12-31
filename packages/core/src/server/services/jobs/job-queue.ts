@@ -13,8 +13,6 @@ import { getDatabase, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun, execTransaction, execUpdateReturning } from '../../db/async-adapter.js';
 import { backgroundJobs, users, siteSettings } from '../../db/schema.js';
 import { notify } from '../notifications/notification-service.js';
-import { sendMail, isEmailConfigured } from '../email/mailer.js';
-import { getBrandName } from '../system/brand.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
 import { scheduleNextPublishJob } from '../content/scheduler.js';
@@ -949,9 +947,11 @@ const lastDeadNotice = new Map<string, number>();
 export function resetDeadJobNotices(): void { lastDeadNotice.clear(); }
 
 /**
- * Emails the active super-admins when a job runs out of retries. At most one mail per job type per
- * owner-set interval (an hour by default; 0 turns the mail off), so a failing recurring job cannot
- * flood inboxes. The payload is never included. Never throws.
+ * Tells the active super-admins when a job runs out of retries: a bell row for each
+ * (tasks 79/80, so it shows even when no mail is configured) plus email per each
+ * person's preference. At most one notice per job type per owner-set interval (an
+ * hour by default; 0 turns the notice off), so a failing recurring job cannot flood
+ * inboxes. The payload is never included. Never throws. True when a notice was made.
  */
 export async function notifyDeadJob(db: MayoDB, type: string, attempts: number, error: string): Promise<boolean> {
   try {
@@ -961,33 +961,26 @@ export async function notifyDeadJob(db: MayoDB, type: string, attempts: number, 
     const now = Date.now();
     const last = lastDeadNotice.get(type);
     if (last !== undefined && now - last < intervalMs) return false;
-    if (!isEmailConfigured()) return false;
-    const admins = await execAll(db.select({ email: users.email }).from(users)
+    const admins = await execAll(db.select({ id: users.id }).from(users)
       .where(and(eq(users.roleId, 'super-admin'), eq(users.status, 'active'))));
-    const brand = await getBrandName(db);
-    let sent = 0;
-    for (const a of admins) {
-      try {
-        await sendMail({
-          to: a.email,
-          subject: `Background job "${type}" failed permanently`,
-          text: [
-            `The background job type "${type}" ran out of retries after ${attempts} attempts.`,
-            '',
-            `Last error: ${error.slice(0, 300)}`,
-            '',
-            'Review it under Admin → Tools → Jobs, where you can retry or delete it.',
-          ].join('\n'),
-        });
-        sent += 1;
-      } catch {
-        // One bad address must not stop the notice reaching the other admins.
-      }
-    }
-    // The hourly throttle starts only once a notice actually went out, so a
-    // mail outage does not silence the first notice after it recovers.
-    if (sent > 0) lastDeadNotice.set(type, now);
-    return sent > 0;
+    if (admins.length === 0) return false;
+    const result = await notify(db, {
+      userIds: admins.map((a) => a.id),
+      category: 'jobs',
+      title: `Background job "${type}" failed permanently`,
+      body: [
+        `The background job type "${type}" ran out of retries after ${attempts} attempts.`,
+        '',
+        `Last error: ${error.slice(0, 300)}`,
+        '',
+        'Review it under Admin → Tools → Jobs, where you can retry or delete it.',
+      ].join('\n'),
+      link: '/admin/tools',
+    });
+    // The throttle starts only once a notice actually went out, so a mail
+    // outage (or everyone opting out) does not silence the next notice.
+    if (result.created > 0) lastDeadNotice.set(type, now);
+    return result.created > 0;
   } catch {
     return false;
   }

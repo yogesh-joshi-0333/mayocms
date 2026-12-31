@@ -35,7 +35,7 @@ export interface ImportReport {
   skippedTypes?: Record<string, number>;
   /** Pictures now in this site's media library. In a preview: pictures an import would try to copy. */
   pictures?: number;
-  /** Attachment items in the file that carry a file address (copied only when a post uses them). */
+  /** Attachment items in the file that carry a file address (copied with pictures on, referenced or not). */
   attachments?: number;
   /** Pictures that still load from the old site. */
   picturesFailed?: Array<{ url: string; error: string }>;

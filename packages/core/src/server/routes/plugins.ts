@@ -69,7 +69,7 @@ import { ZipSecurityError } from '../services/shared/zip-utils.js';
 import { getSiteDir } from '../config/paths.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { API_VERSION } from '../http/api-version.js';
-import { sendPagedItems, rejectNonEmptyBody, sendError } from '../http/respond.js';
+import { pageParams, paginate, rejectNonEmptyBody, sendError, setPaginationLinks } from '../http/respond.js';
 
 import { sendInputError, unexpectedInput, type InputDetail } from '../http/strict-input.js';
 import { findRevocation } from '../services/marketplace/revocations.js';
@@ -290,7 +290,8 @@ export function pluginsRouter(): Router {
    * (`changed: false`, no fresh consent, no second audit entry), so a client
    * can retry safely. Marked active but not running still activates for real.
    * The body is strict: only `grantedPermissions` (unique strings, the consent
-   * for switching a third-party plugin on) and `confirmDataChanges` (boolean).
+   * for switching a third-party plugin on), `confirmDataChanges` (boolean) and
+   * `confirmMigrations` (boolean, confirms pending destructive migration steps).
    */
   const setPluginState = (desired: boolean | null) => async (req: Request, res: Response, next: NextFunction) => {
     const body = (req.body === undefined || req.body === null
@@ -301,15 +302,16 @@ export function pluginsRouter(): Router {
     const grantedRaw = body?.grantedPermissions;
     const bodyOk =
       body !== null &&
-      Object.keys(body).every((k) => k === 'grantedPermissions' || k === 'confirmDataChanges') &&
+      Object.keys(body).every((k) => k === 'grantedPermissions' || k === 'confirmDataChanges' || k === 'confirmMigrations') &&
       (grantedRaw === undefined ||
         (Array.isArray(grantedRaw) &&
           grantedRaw.length <= 100 &&
           grantedRaw.every((g) => typeof g === 'string' && g.length >= 1 && g.length <= 200) &&
           new Set(grantedRaw).size === grantedRaw.length)) &&
-      (body.confirmDataChanges === undefined || typeof body.confirmDataChanges === 'boolean');
+      (body.confirmDataChanges === undefined || typeof body.confirmDataChanges === 'boolean') &&
+      (body.confirmMigrations === undefined || typeof body.confirmMigrations === 'boolean');
     if (!bodyOk) {
-      sendError(res, 400, 'VALIDATION_ERROR', 'Body may only carry grantedPermissions (unique permission strings) and confirmDataChanges (boolean).', [
+      sendError(res, 400, 'VALIDATION_ERROR', 'Body may only carry grantedPermissions (unique permission strings), confirmDataChanges (boolean) and confirmMigrations (boolean).', [
         { path: 'grantedPermissions', message: 'Unique permission strings only; no other fields.' },
       ]);
       return;
@@ -366,6 +368,9 @@ export function pluginsRouter(): Router {
           });
           return;
         }
+        // Pending destructive migration steps (or a changed applied step) refuse
+        // activation here, before any state changes; see plugin-migrations.ts.
+        await assertPluginMigrationsConfirmed(db, target.manifest, body?.confirmMigrations === true);
         await rememberApprovedPermissions(db, slug, granted);
         // Its capabilities (plugin.json "capabilities") become permissions in the roles editor.
         await syncPluginCapabilities(db, slug, target.manifest.capabilities ?? []);
@@ -388,14 +393,25 @@ export function pluginsRouter(): Router {
         );
         // Payment hooks that waited while the plugin was off are delivered now.
         if (granted.includes('payments:checkout')) void retryPaymentHooksFor(getDatabase(getDbPath()), slug).catch(() => undefined);
-        // Lifecycle: the plugin's activate({ version, previousVersion }) export, e.g. to upgrade its data.
         const versionKey = `plugin_version:${slug}`;
         const { siteSettings } = schemaFor(db);
         const previousVersion = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, versionKey))))?.value ?? null;
-        const failed = await pluginEngine.runLifecycle(lifecycleFilterName(slug, 'activate'), { version: target.manifest.version, previousVersion });
+        // Declarative migration steps (plugin.json `migrations[]`) run in order
+        // through the sandboxed migrate() export, before activate(); each is
+        // recorded only after it succeeds, so a failed step resumes next time.
+        const migration = await runPluginMigrations(db, target.manifest, (step) =>
+          pluginEngine.runLifecycle(lifecycleFilterName(slug, 'migrate'), { stepId: step.id, version: target.manifest.version, previousVersion })
+        );
+        // Lifecycle: the plugin's activate({ version, previousVersion }) export, e.g. to upgrade its data.
+        // Skipped when a migration step failed: activate() must not run on half-migrated data.
+        const failed = migration.failed
+          ? migration.failed
+          : await pluginEngine.runLifecycle(lifecycleFilterName(slug, 'activate'), { version: target.manifest.version, previousVersion });
         if (failed) {
           // The old version stays recorded, so activate() runs again next time.
-          warning = `The plugin is active, but its activate() step failed: ${failed.slice(0, 300)} Turn it off and on to try again.`;
+          warning = migration.failed
+            ? `The plugin is active, but its ${failed.slice(0, 300)} Turn it off and on to try again.`
+            : `The plugin is active, but its activate() step failed: ${failed.slice(0, 300)} Turn it off and on to try again.`;
         } else {
           const nowIso = new Date().toISOString();
           await execRun(
@@ -461,8 +477,8 @@ export function pluginsRouter(): Router {
    * user's menus or notices to another, and `If-None-Match` revalidates.
    * Returns the slug filter, null for "all plugins", or undefined after a 400.
    */
-  const surfacePluginFilter = (req: Request, res: Response): string | null | undefined => {
-    const details: InputDetail[] = unexpectedInput(req, ['plugin'], true);
+  const surfacePluginFilter = (req: Request, res: Response, paged = false): string | null | undefined => {
+    const details: InputDetail[] = unexpectedInput(req, paged ? ['plugin', 'page', 'limit'] : ['plugin'], true);
     const raw = req.query.plugin;
     if (raw !== undefined && (typeof raw !== 'string' || !/^[a-z0-9-]+$/.test(raw))) {
       details.push({ path: 'plugin', message: "'plugin' must be one plugin slug (lowercase letters, digits and hyphens)." });
@@ -501,15 +517,19 @@ export function pluginsRouter(): Router {
    * Post-editor blocks of active plugins (each inserts one of the plugin's shortcodes).
    */
   router.get('/blocks', requireAuth(), async (req: Request, res: Response) => {
-    const only = surfacePluginFilter(req, res);
+    const only = surfacePluginFilter(req, res, true);
     if (only === undefined) return;
+    const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
+    if (!params) return sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
     const { db } = getDatabase(getDbPath());
     const active = (await syncPluginsWithDatabase(db, getBaseDir()))
       .filter((p) => p.isActive && (only === null || p.manifest.slug === only))
       .map((p) => ({ slug: p.manifest.slug, name: p.manifest.name, blocks: p.manifest.blocks }));
-    const data = { items: availablePluginBlocks(active) };
+    const { items, pagination } = paginate(availablePluginBlocks(active), params);
+    const data = { items };
     if (answerNotModified(req, res, data)) return;
-    res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    setPaginationLinks(req, res, pagination);
+    res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination } });
   });
 
   /**
@@ -517,13 +537,17 @@ export function pluginsRouter(): Router {
    * Text notices from running plugins (ctx.admin.notice) that this user may see.
    */
   router.get('/notices', requireAuth(), (req: Request, res: Response) => {
-    const only = surfacePluginFilter(req, res);
+    const only = surfacePluginFilter(req, res, true);
     if (only === undefined) return;
+    const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
+    if (!params) return sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
     const user = req.userSession!.user;
-    const items = noticesFor({ roleId: user.roleId, permissions: user.permissions }).filter((n) => only === null || n.plugin === only);
+    const all = noticesFor({ roleId: user.roleId, permissions: user.permissions }).filter((n) => only === null || n.plugin === only);
+    const { items, pagination } = paginate(all, params);
     const data = { items };
     if (answerNotModified(req, res, data)) return;
-    res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    setPaginationLinks(req, res, pagination);
+    res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination } });
   });
 
   /**
@@ -1156,7 +1180,7 @@ export function pluginsRouter(): Router {
     }
   );
 
-  // Flip a plugin on/off; req.body may carry grantedPermissions (consent) and confirmDataChanges.
+  // Flip a plugin on/off; req.body may carry grantedPermissions (consent), confirmDataChanges and confirmMigrations.
   router.post('/:slug/toggle', requirePermission('plugins:manage'), setPluginState(null));
   // Switch a plugin on (desired state, safe to retry); req.body carries grantedPermissions consent.
   router.post('/:slug/activate', requirePermission('plugins:manage'), setPluginState(true));

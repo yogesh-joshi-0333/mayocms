@@ -538,14 +538,19 @@ async function flattenTarget(
   db: MayoDB,
   statusCode: RedirectStatusCode,
   toUrl: string,
-  excludeId?: string
+  excludeId?: string,
+  isRegex = false
 ): Promise<{ statusCode: RedirectStatusCode; toUrl: string }> {
-  if (statusCode === 410 || !toUrl) return { statusCode, toUrl };
+  // A regex target is a template ($1/$2): it cannot be flattened through
+  // exact rules without losing its captures, so it is stored as written.
+  if (statusCode === 410 || !toUrl || isRegex) return { statusCode, toUrl };
   const { redirects } = schemaFor(db);
   const all = await execAll(db.select().from(redirects));
   const byFrom = new Map<string, { toUrl: string; statusCode: number }>();
   for (const row of all) {
-    if (excludeId && row.id === excludeId) continue;
+    // Regex rows are patterns, not paths: normalising one throws, and an
+    // exact chain cannot be flattened through a capture template.
+    if (row.isRegex || (excludeId && row.id === excludeId)) continue;
     byFrom.set(normalizeRedirectPath(row.fromPath), { toUrl: row.toUrl, statusCode: row.statusCode });
   }
   let current = toUrl;
@@ -609,7 +614,7 @@ export async function createRedirect(
   if (isRegex) await assertRegexRoom(db);
 
   await assertNoLoop(db, { fromPath, toUrl, isRegex });
-  const flat = await flattenTarget(db, input.statusCode, toUrl);
+  const flat = await flattenTarget(db, input.statusCode, toUrl, undefined, isRegex);
 
   const id = randomUUID();
   const createdAt = new Date().toISOString();
@@ -654,7 +659,7 @@ export async function updateRedirect(
   if (nextIsRegex && !existing.isRegex) await assertRegexRoom(db, id);
 
   await assertNoLoop(db, { fromPath: nextFrom, toUrl: nextTo, isRegex: nextIsRegex }, id);
-  const flat = await flattenTarget(db, nextCode, nextTo, id);
+  const flat = await flattenTarget(db, nextCode, nextTo, id, nextIsRegex);
 
   await execRun(
     db
@@ -775,7 +780,9 @@ export async function matchAndRecordRedirect(
       .where(eq(redirects.id, match.id))
   ).catch(onHitError);
 
-  return { toUrl: withPreservedQuery(match.toUrl, query, match.statusCode), statusCode: match.statusCode };
+  // `toUrl` is the substituted target for a regex rule (the stored template
+  // still carries $1/$2 placeholders); exact rules and 410s pass through as-is.
+  return { toUrl: withPreservedQuery(toUrl, query, match.statusCode), statusCode: match.statusCode };
 }
 
 /** The public path of a post: pages live at the root, other types under their slug. */

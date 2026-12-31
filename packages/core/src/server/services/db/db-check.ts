@@ -10,6 +10,7 @@
 
 import { sql } from 'drizzle-orm';
 import type { DatabaseConnection } from '../../db/client.js';
+import { execGet } from '../../db/async-adapter.js';
 
 /** [child table, child column, parent table] — child values with no parent row are orphans. */
 export const ORPHAN_RELATIONS: ReadonlyArray<readonly [string, string, string]> = [
@@ -53,7 +54,7 @@ export interface DbCheckReport {
 async function countOrphans(conn: DatabaseConnection, child: string, column: string, parent: string): Promise<number> {
   const query = `SELECT COUNT(*) AS n FROM ${child} c LEFT JOIN ${parent} p ON p.id = c.${column} WHERE c.${column} IS NOT NULL AND p.id IS NULL`;
   if (conn.sqlite) {
-    return (conn.sqlite.prepare(query).get() as { n: number }).n;
+    return (await execGet<{ n: number }>(conn.sqlite.prepare(query) as unknown as { get: () => { n: number } }))!.n;
   }
   const result = (await (conn.db as unknown as { execute: (q: unknown) => Promise<unknown> }).execute(sql.raw(query))) as
     | Array<{ n: number | string }>

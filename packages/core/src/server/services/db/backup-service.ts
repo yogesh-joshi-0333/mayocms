@@ -345,13 +345,15 @@ export function selectGfsKeep(
 /**
  * Prunes to the GFS keep set. Update-snapshot backups are always kept
  * (rollback needs them); pending-offsite backups are kept within the
- * owner's retention cap, never past it.
+ * owner's retention cap, never past it. `keepFileName` (the backup a caller
+ * just created, which may not sort newest after a clock move) is always kept.
  */
 export function pruneBackupsGfs(
   backupsDir: string,
   policy: GfsRetentionPolicy = DEFAULT_GFS_POLICY,
   now: Date | number = new Date(),
-  maxRetained = 0
+  maxRetained = 0,
+  keepFileName?: string
 ): number {
   const nowMs = now instanceof Date ? now.getTime() : now;
   const items = listDatabaseBackups(backupsDir);
@@ -360,13 +362,15 @@ export function pruneBackupsGfs(
   const pendingNames = new Set(readOffsiteState(backupsDir).pending.map((e) => e.fileName));
   for (const name of snapshotNames) keep.add(name);
   for (const name of pendingNames) keep.add(name);
+  if (keepFileName && items.some((item) => item.fileName === keepFileName)) keep.add(keepFileName);
   // The owner's retention cap wins over GFS depth and over pending-offsite
   // protection: drop the oldest plain GFS keeps first, then the oldest
-  // pending files, never the newest, a snapshot backup, or a young pre-*.
+  // pending files, never the newest, the just-created backup, a snapshot
+  // backup, or a young pre-*.
   if (maxRetained > 0 && keep.size > maxRetained) {
     const newest = [...items].sort((a, b) => backupTimeMs(b) - backupTimeMs(a))[0]?.fileName;
     const droppable = items
-      .filter((i) => keep.has(i.fileName) && i.fileName !== newest && !snapshotNames.has(i.fileName)
+      .filter((i) => keep.has(i.fileName) && i.fileName !== newest && i.fileName !== keepFileName && !snapshotNames.has(i.fileName)
         && !(i.fileName.startsWith('pre-') && nowMs - backupTimeMs(i) < 7 * 24 * 60 * 60 * 1000))
       .sort((a, b) => Number(pendingNames.has(a.fileName)) - Number(pendingNames.has(b.fileName))
         || backupTimeMs(a) - backupTimeMs(b));
@@ -808,7 +812,6 @@ export function startBackupScheduler(
   maxRetained: number = 10,
   checkEveryMs: number = Math.min(intervalMs, 60 * 60 * 1000)
 ): () => void {
-  // Retention runs inside createSiteBackup (newest-N within the owner cap); GFS helpers are not wired into the scheduler yet.
   let running = false;
   const check = (): void => {
     if (running) return;
@@ -840,7 +843,18 @@ export function startBackupScheduler(
           if (!leader) return;
           const { createSiteBackup } = await import('./logical-backup.js');
           const { verifyLatestBackup } = await import('./logical-backup.js');
-          const info = await createSiteBackup(conn, { backupsDir, maxRetained: effectiveMaxRetained });
+          // No maxRetained here: that prunes to the newest N inside
+          // createSiteBackup and would delete the weekly/monthly depth
+          // before GFS retention could keep it. Scheduled retention is GFS
+          // (7 daily / 4 weekly / 6 monthly) within the owner's cap.
+          const info = await createSiteBackup(conn, { backupsDir });
+          try {
+            pruneBackupsGfs(backupsDir, DEFAULT_GFS_POLICY, Date.now(), effectiveMaxRetained, info.fileName);
+          } catch (err) {
+            // The backup itself is made; a pruning failure must not skip
+            // verification or the offsite copy.
+            backupLogger.error({ err }, 'Pruning old backups after the scheduled backup failed');
+          }
           // a backup that cannot be restored is worse than none: check the new one and tell the admins
           await verifyLatestBackup(conn, { backupsDir });
           // The local copy is made; a failed upload is recorded pending and retried hourly.

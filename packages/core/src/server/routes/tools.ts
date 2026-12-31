@@ -851,12 +851,15 @@ export function toolsRouter(): Router {
     }
   );
 
-  router.get('/backups', requirePermission('settings:manage'), (_req: Request, res: Response) => {
-    const items = listDatabaseBackups(getBackupsDir(getBaseDir())).slice(0, 500); // newest 500
+  router.get('/backups', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
+    if (!params) return sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
+    const { items, pagination } = paginate(listDatabaseBackups(getBackupsDir(getBaseDir())), params);
+    setPaginationLinks(req, res, pagination);
     res.status(200).json({
       success: true,
       data: { items, summary: backupSummary(getBackupsDir(getBaseDir())) },
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination },
     });
   });
 
@@ -1531,7 +1534,9 @@ export function toolsRouter(): Router {
   /**
    * GET /api/v1/tools/jobs/:id  (one job for the inspector; secret-looking payload values redacted)
    */
-  router.get('/jobs/:id', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+  router.get('/jobs/:id', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    // The scheduler registry list lives at /jobs/scheduled, registered below.
+    if (req.params.id === 'scheduled') return next();
     const { db } = getDatabase(getDbPath());
     const job = await getJob(db, String(req.params.id ?? ''));
     const meta = { timestamp: new Date().toISOString(), version: API_VERSION };

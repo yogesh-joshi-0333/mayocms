@@ -38,7 +38,7 @@ import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { recordAudit } from '../services/audit/audit-log-service.js';
 import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
-import { sendPagedItems, refuseUnexpectedInput, sendError } from '../http/respond.js';
+import { pageParams, paginate, refuseUnexpectedInput, sendError, setPaginationLinks } from '../http/respond.js';
 import { answerNotModified } from '../http/etag.js';
 
 function getBaseDir(): string {
@@ -100,20 +100,23 @@ export function themesRouter(): Router {
   });
 
   router.get('/', requirePermission('settings:manage'), async (req: Request, res: Response) => {
-    if (refuseUnexpectedInput(req, res, { body: null, query: [] })) return;
+    if (refuseUnexpectedInput(req, res, { body: null, query: ['page', 'limit'] })) return;
+    const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
+    if (!params) return sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
     const { db } = getDatabase(getDbPath());
     const installedPlugins = runningPlugins();
-    const items = (await listInstalledThemes(db, getBaseDir())).map((t) => {
+    const all = (await listInstalledThemes(db, getBaseDir())).map((t) => {
       const unmet = unmetRecommendations(t.recommends, installedPlugins);
       return unmet.length > 0 ? { ...t, unmetRecommends: unmet } : t;
     });
-
+    const { items, pagination } = paginate(all, params);
     res.setHeader('Cache-Control', 'private, no-cache');
     if (answerNotModified(req, res, { items })) return;
+    setPaginationLinks(req, res, pagination);
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination },
     });
   });
 
