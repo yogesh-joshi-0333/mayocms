@@ -154,6 +154,55 @@ describe('copyBackupOffsite', () => {
     expect(left).toContain(names[0]);
   });
 
+  it('plain retention pruning never deletes the newest backup for pending copies', () => {
+    rmSync(join(dir, 'mayo-backup-1.db'));
+    const nameForDay = (day: number) => {
+      const stamp = new Date(Date.UTC(2026, 0, day)).toISOString().replace(/[:.]/g, '-');
+      return `mayo-backup-${stamp}-abc.db`;
+    };
+    // Three pending copies already fill the cap of 3; the just-created
+    // (newest, not yet pending) backup must still survive pruning, or a
+    // manual backup deletes itself and then fails with ENOENT.
+    const pending = [nameForDay(5), nameForDay(6), nameForDay(7)];
+    const newest = nameForDay(8);
+    for (const name of [...pending, newest]) writeFileSync(join(dir, name), 'x');
+    writeFileSync(join(dir, '.offsite-pending.json'), JSON.stringify({
+      bucket: 'private-backups', lastSuccessAt: null, lastError: 'denied',
+      pending: pending.map((fileName) => ({ fileName, attempts: 1, lastError: 'denied', nextTryAt: '2026-01-09T00:00:00.000Z' })),
+    }));
+    pruneOldBackups(dir, 3);
+    const left = readdirSync(dir).filter((n) => n.endsWith('.db'));
+    expect(left).toHaveLength(3);
+    expect(left).toContain(newest);
+    expect(left).toContain(nameForDay(7));
+    expect(left).toContain(nameForDay(6));
+    expect(left).not.toContain(nameForDay(5));
+    const stillPending = getBackupDestinationHealth(dir, envWith({})).pending.map((e) => e.fileName);
+    expect(stillPending).not.toContain(nameForDay(5));
+  });
+
+  it('plain retention pruning never deletes the just-created backup it is told to keep', () => {
+    rmSync(join(dir, 'mayo-backup-1.db'));
+    const nameForDay = (day: number) => {
+      const stamp = new Date(Date.UTC(2026, 0, day)).toISOString().replace(/[:.]/g, '-');
+      return `mayo-backup-${stamp}-abc.db`;
+    };
+    // The new file is not the newest by name stamp (clock moved back, or a
+    // same-second tie), and pending copies fill the cap: it must survive.
+    const pending = [nameForDay(6), nameForDay(7), nameForDay(8)];
+    const justCreated = nameForDay(5);
+    for (const name of [...pending, justCreated]) writeFileSync(join(dir, name), 'x');
+    writeFileSync(join(dir, '.offsite-pending.json'), JSON.stringify({
+      bucket: 'private-backups', lastSuccessAt: null, lastError: 'denied',
+      pending: pending.map((fileName) => ({ fileName, attempts: 1, lastError: 'denied', nextTryAt: '2026-01-09T00:00:00.000Z' })),
+    }));
+    pruneOldBackups(dir, 2, justCreated);
+    const left = readdirSync(dir).filter((n) => n.endsWith('.db'));
+    expect(left).toHaveLength(2);
+    expect(left).toContain(justCreated);
+    expect(left).toContain(nameForDay(8));
+  });
+
   it('refuses unsafe names and reports a failed upload', async () => {
     const env = envWith({ BACKUP_S3_BUCKET: 'private-backups' });
     await expect(copyBackupOffsite('../mayo.db', { backupsDir: dir, env, fetchFn: fakeFetch })).rejects.toMatchObject({ code: 'INVALID_BACKUP_NAME' });

@@ -5054,3 +5054,14 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Tests: backup-offsite unit test gains pending-cap, GFS-cap-with-pending
   and plain-prune-cap cases. Failed before, pass after;
   backup-offsite + updater 40/40.
+
+## 2026-12-31 — PR570 fix: pruning never deletes the newest/new backup
+- `pruneOldBackups` filled the retention cap with pending-offsite files
+  first, so with at least `maxRetained` pending copies a just-created
+  manual backup was pruned by its own creation and then failed ENOENT.
+  It now always keeps the newest backup and an optional `keepFileName`
+  (passed by both backup creators, covering clock moves and same-second
+  ties) before pending files fill the remaining cap; snapshot backups
+  still sit outside the cap.
+- Tests: backup-offsite gains newest-survives and just-created-survives
+  cases. Both failed before, pass after.

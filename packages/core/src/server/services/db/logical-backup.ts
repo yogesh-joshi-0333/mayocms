@@ -176,7 +176,7 @@ export async function createLogicalBackup(
     rmSync(partial, { force: true });
     throw err;
   }
-  if (options.maxRetained && options.maxRetained > 0) pruneOldBackups(backupsDir, options.maxRetained);
+  if (options.maxRetained && options.maxRetained > 0) pruneOldBackups(backupsDir, options.maxRetained, fileName);
   const stats = statSync(path);
   return { fileName, sizeBytes: stats.size, createdAt: stats.mtime.toISOString() };
 }

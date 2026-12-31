@@ -375,9 +375,12 @@ export function getBackupDestinationHealth(
  * Keeps the newest `maxRetained` backups, plus any snapshot backups (the
  * way back from an update, scan A8). Pending-offsite backups are preferred
  * inside the cap, but never past it, so a long offsite outage cannot fill
- * the disk.
+ * the disk. The newest backup and `keepFileName` (the file a caller just
+ * created, which may not sort newest after a clock move or a same-second
+ * tie) are always kept: pending copies must never fill the cap first and
+ * delete the backup that was just made.
  */
-export function pruneOldBackups(backupsDir: string, maxRetained: number): number {
+export function pruneOldBackups(backupsDir: string, maxRetained: number, keepFileName?: string): number {
   if (maxRetained <= 0) return 0;
   const items = [...listDatabaseBackups(backupsDir)]
     .sort((a, b) => backupTimeMs(b) - backupTimeMs(a) || b.fileName.localeCompare(a.fileName));
@@ -387,7 +390,12 @@ export function pruneOldBackups(backupsDir: string, maxRetained: number): number
   const pendingNames = new Set(readOffsiteState(backupsDir).pending.map((e) => e.fileName));
   const keep = new Set<string>();
   for (const item of items) if (snapshotNames.has(item.fileName)) keep.add(item.fileName);
-  const target = maxRetained + keep.size;
+  const snapshotCount = keep.size;
+  if (items[0]) keep.add(items[0].fileName);
+  if (keepFileName && items.some((item) => item.fileName === keepFileName)) keep.add(keepFileName);
+  // Snapshot backups sit outside the cap; the newest/new file sit inside
+  // it, unless keeping them all already exceeds it.
+  const target = Math.max(maxRetained + snapshotCount, keep.size);
   // Newest pending first, then newest overall, until the cap is full.
   for (const item of items) {
     if (keep.size >= target) break;
@@ -432,7 +440,7 @@ export async function createDatabaseBackup(options: {
   verifySqliteBackupIntegrity(destPath);
 
   if (options.maxRetained && options.maxRetained > 0) {
-    pruneOldBackups(backupsDir, options.maxRetained);
+    pruneOldBackups(backupsDir, options.maxRetained, fileName);
   }
 
   const stats = statSync(destPath);
