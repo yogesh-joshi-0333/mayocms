@@ -35,6 +35,15 @@ body {
   border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 8px 24px rgb(15 23 42 / 0.12);
 }
 .ap-subnav li { padding: 0.3rem 0; }
+.ap-nav-more { border: 0; background: none; color: #475569; font: inherit; font-size: 0.9rem; padding: 0.25rem 0.4rem; cursor: pointer; }
+/* On a phone the list takes the width of the menu, so the last item's list does not leave the screen. */
+@media (max-width: 640px) {
+  .ap-nav { position: relative; }
+  .ap-nav-group { position: static; }
+  .ap-subnav { top: auto; left: 0; right: 0; }
+  .ap-subnav .ap-nav-link { display: block; padding: 0.35rem 0; }
+  .ap-nav-more { min-width: 2.75rem; min-height: 2.75rem; margin-left: -0.5rem; }
+}
 /* Opens on hover and on keyboard focus, so submenu links stay reachable with Tab. */
 .ap-nav-group:hover .ap-subnav, .ap-nav-group:focus-within .ap-subnav { display: block; }
 main.ap-main { flex: 1; padding: 2.5rem 0; }

@@ -1,4 +1,4 @@
-import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
+import { brandStyle, counted, failureMessage, plainErrorMessage } from '../ui';
 import { formatSiteDateTime } from '../../shared/site-date';
 import { confirmDialog } from '../components/Dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -252,7 +252,7 @@ export function FormsView({ settings }: FormsViewProps) {
                 <div>
                   <h2 className="text-base font-bold text-slate-100">{form.name}</h2>
                   <p className="text-xs text-slate-400 font-mono mt-0.5">
-                    address name: {form.slug} • {form.fields.length} fields{form.notifyEmail ? ` • emails ${form.notifyEmail}` : ''}
+                    address name: {form.slug} • {counted(form.fields.length, 'field')}{form.notifyEmail ? ` • emails ${form.notifyEmail}` : ''}
                   </p>
                 </div>
                 <div className="flex gap-1">

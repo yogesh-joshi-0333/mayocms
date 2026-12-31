@@ -801,7 +801,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           {total > perPage && (
             <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-slate-800 text-xs text-slate-400">
               <span>
-                {total} users · page {page} of {Math.ceil(total / perPage)}
+                {counted(total, 'user')} · page {page} of {Math.ceil(total / perPage)}
               </span>
               <span className="flex gap-2">
                 <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)} className="px-3 py-1.5 rounded bg-slate-800 text-slate-100 disabled:opacity-40">

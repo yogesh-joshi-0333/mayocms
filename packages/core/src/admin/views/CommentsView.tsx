@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { failureMessage } from '../ui';
+import { counted, failureMessage } from '../ui';
 import { Check, Loader2, MessageSquare, Pencil, Reply, ShieldAlert, Trash2 } from 'lucide-react';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
 import { BulkBar, BulkResultNotice, PageSizeSelect, SortButton, bulkResultSummary, type AdminPageSize } from '../components/AdminList';
@@ -501,7 +501,7 @@ export function CommentsView() {
             Previous
           </button>
           <span>
-            Page {page} of {Math.max(1, Math.ceil(total / perPage))} ({total} comments)
+            Page {page} of {Math.max(1, Math.ceil(total / perPage))} ({counted(total, 'comment')})
           </span>
           <button
             type="button"

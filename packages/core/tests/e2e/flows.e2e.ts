@@ -146,3 +146,26 @@ test('switch on a plugin with a long permission list on a small screen', async (
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'Deactivate Long list' })).toBeVisible();
 });
+
+test('the design editor keeps unsaved work when "Use for" is ticked or a save is cancelled', async ({ page, baseURL }) => {
+  const outside: string[] = [];
+  page.on('request', (r) => { if (/^https?:/.test(r.url()) && !r.url().startsWith(baseURL ?? '')) outside.push(r.url()); });
+  await page.goto('/admin/visual/_after-post/template');
+  const canvas = page.frameLocator('iframe').first().locator('body');
+  await expect(canvas).toContainText('Keep reading');
+  await page.locator('.gjs-block').filter({ hasText: /^\s*Heading\s*$/ }).first().click();
+  await expect(canvas).toContainText('Add your heading');
+
+  const use = page.getByRole('checkbox', { name: /^Use for/ });
+  await expect(use).toBeChecked(); // a new design is put to use by its first save
+  await use.click();
+  await expect(use).not.toBeChecked();
+  await expect(canvas).toContainText('Add your heading');
+  await use.click();
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('dialog', { name: /^Change / }).getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Close visual editor' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('Close without saving?');
+  expect(outside).toEqual([]);
+});

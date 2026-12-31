@@ -102,6 +102,8 @@ export function useUnsavedGuard(snapshot: string, ready: boolean): { markSaved: 
       forget: () => {
         baseline.current = null;
         setPageDirty(false);
+        // The person already chose to leave: the browser must not ask a second time.
+        window.removeEventListener('beforeunload', unloadPrompt);
       },
     }),
     [],

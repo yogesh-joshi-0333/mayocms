@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Loader2, Save, X } from 'lucide-react';
 import type { Editor } from 'grapesjs';
+import { BusyButton } from '../components/BusyButton';
 import { confirmDialog } from '../components/Dialog';
 import { brandStyle, plainErrorMessage } from '../ui';
 import type { MediaAsset } from '../types';
+import { useUnsavedGuard } from './unsaved-guard';
 
 export interface DesignValue {
   id: string;
@@ -23,9 +25,8 @@ interface DesignEditorProps {
   widgets?: Record<string, string>;
   /** Stylesheets of the live site, so the canvas looks like the real page. */
   siteStyles?: string[];
-  /** Keep the editor open after saving (full-page tab). */
-  stayOpenOnSave?: boolean;
-  onSave: (value: DesignValue) => void;
+  /** Resolves to false when nothing was stored (cancelled or failed), so the edits still count as unsaved. */
+  onSave: (value: DesignValue) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -185,6 +186,7 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const guard = useUnsavedGuard(dirty ? 'changed' : 'saved', true);
 
   useEffect(() => {
     let cancelled = false;
@@ -284,6 +286,7 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
           width: 'auto',
           fromElement: false,
           storageManager: false,
+          telemetry: false, // the library would send usage data to its maker
           cssIcons: '', // no Font Awesome from a CDN (CSP); own icons in grapes-icons.css
           plugins: [widgetPlugin],
           assetManager: { assets, upload: false },
@@ -328,20 +331,22 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
     // Load once per open (the parent remounts with a key to switch designs).
   }, []);
 
-  const save = () => {
+  const save = async () => {
     const editor = editorRef.current;
     if (!editor) return;
-    onSave({
+    setDirty(false); // before the request, so an edit made while it runs is unsaved again
+    const stored = await onSave({
       id: value.id,
       html: editor.getHtml(),
       css: editor.getCss({ avoidProtected: true }) ?? '',
       project: editor.getProjectData() as unknown as Record<string, unknown>,
     });
-    setDirty(false);
+    if (!stored) setDirty(true);
   };
 
   const close = async () => {
     if (dirty && !(await confirmDialog({ title: 'Close without saving?', message: 'Your changes to this design are lost.', confirmText: 'Discard', danger: true }))) return;
+    guard.forget();
     onClose();
   };
 
@@ -354,9 +359,9 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {toolbar}
-          <button type="button" onClick={save} disabled={loading || !!error} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold text-white disabled:opacity-50" style={brandStyle(adminColor)}>
+          <BusyButton onClick={save} disabled={loading || !!error} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold text-white disabled:opacity-50" style={brandStyle(adminColor)}>
             <Save className="w-3.5 h-3.5" aria-hidden="true" /> Save
-          </button>
+          </BusyButton>
           <button type="button" onClick={() => void close()} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800" aria-label="Close visual editor">
             <X className="w-4 h-4" />
           </button>

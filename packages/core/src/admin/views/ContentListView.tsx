@@ -1,4 +1,4 @@
-import { brandStyle, failureMessage } from '../ui';
+import { brandStyle, counted, failureMessage } from '../ui';
 import { formatSiteDate } from '../../shared/site-date';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
@@ -170,7 +170,7 @@ export function ContentListPager({ page, totalPages, total, onPage }: ContentLis
   return (
     <nav aria-label="Pages" className="flex items-center justify-between gap-3 text-sm text-slate-400">
       <span>
-        Page {page} of {totalPages} ({total} items)
+        Page {page} of {totalPages} ({counted(total, 'item')})
       </span>
       <div className="flex gap-2">
         <button type="button" className={buttonClass} disabled={page <= 1} onClick={() => onPage(page - 1)}>

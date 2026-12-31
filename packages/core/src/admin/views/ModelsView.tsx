@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AlertTriangle, Database, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { brandStyle, plainErrorMessage } from '../ui';
+import { brandStyle, counted, plainErrorMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 import { FIELD_TYPE_GROUPS, type ModelDefinition, type ModelField, type ModelFieldType } from './model-types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
@@ -226,7 +226,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                     {m.label} <span className="font-mono text-xs text-slate-400">{m.slug}</span>
                   </p>
                   <p className="text-xs text-slate-400">
-                    {m.fields.length} fields · {m.recordCount} records · {m.publicRead ? 'public read' : 'private'}
+                    {counted(m.fields.length, 'field')} · {counted(m.recordCount, 'record')} · {m.publicRead ? 'public read' : 'private'}
                     {m.publishable ? ' · draft/published' : ''}
                     {m.ownerOnly ? ' · owner-only' : ''}
                   </p>
