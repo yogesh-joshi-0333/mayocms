@@ -19,7 +19,7 @@ import { getDatabase } from '../../server/db/client';
 import { getSiteDir } from '../../server/config/paths';
 import { join } from 'node:path';
 import { withXDefault } from '../../shared/seo';
-import { getRouteSeo } from 'mayocms/theme';
+import { getMissingPageSuggestions, getRouteSeo } from 'mayocms/theme';
 import {
   buildHreflangLinks,
   getLocaleConfig,
@@ -46,7 +46,7 @@ if (route.preview) {
   if (singlePost) Astro.response.headers.set('X-Mayo-Preview', '1');
 }
 
-if (route.redirect) return Astro.redirect(route.redirect, 302);
+if (route.redirect) return Astro.redirect(route.redirect, route.redirectStatus ?? 302);
 if (route.status === 404 || route.status === 410) {
   Astro.response.status = route.status;
 }
@@ -69,11 +69,31 @@ if (singlePost) {
       hreflangs.map((h) => `<${h.href}>; rel="alternate"; hreflang="${h.locale}"`).join(', ')
     );
   }
-  Astro.response.headers.set('Content-Language', activeLocale);
 }
+Astro.response.headers.set('Content-Language', activeLocale);
 
 // Breadcrumb JSON-LD and rel=prev/next for the head (SEO.astro).
 Object.assign(Astro.locals, await getRouteSeo(route, Astro.url));
+// Only a noindex instruction becomes a header: an indexable page needs no
+// X-Robots-Tag, and the index meta must never overwrite the noindex header
+// the server set when indexing is switched off in Settings.
+if (Astro.locals.mayoRobots?.includes('noindex') && !Astro.response.headers.has('X-Robots-Tag')) {
+  Astro.response.headers.set('X-Robots-Tag', Astro.locals.mayoRobots);
+}
+// A missing page offers similar public pages ("did you mean…?"), never private ones.
+const suggestions =
+  route.status === 404 || route.status === 410
+    ? await getMissingPageSuggestions(Astro.url.pathname, activeLocale)
+    : [];
+Astro.locals.mayoSuggestions = suggestions;
+// Home/archive hreflang alternates from getRouteSeo also go in the Link header,
+// like a translated post's do above.
+if (Astro.locals.mayoAlternates && !Astro.response.headers.has('Link')) {
+  Astro.response.headers.set(
+    'Link',
+    Astro.locals.mayoAlternates.map((h) => `<${h.href}>; rel="alternate"; hreflang="${h.locale}"`).join(', ')
+  );
+}
 
 const activeThemeSlug = (settings as { activeTheme?: string }).activeTheme ?? 'default';
 const resolvedTemplate = resolveTemplateHierarchy(route.kind, route.slugOrType, activeThemeSlug);
@@ -125,7 +145,7 @@ const design = singlePost && !isMembersLocked ? await resolveDesignLayout(single
   route.kind === 'index' ? (
     <HomeTemplate settings={settings} recentPosts={archiveItems} page={route.page} hasNextPage={route.hasNextPage} />
   ) : isSearch ? (
-    <SearchTemplate query={searchQuery} items={archiveItems} settings={settings} />
+    <SearchTemplate query={searchQuery} items={archiveItems} settings={settings} page={route.page} hasNextPage={route.hasNextPage} />
   ) : singlePost && singlePost.postTypeSlug === 'page' ? (
     <PageTemplate page={singlePost} settings={settings} isMembersLocked={isMembersLocked} design={design} />
   ) : singlePost ? (
@@ -133,6 +153,6 @@ const design = singlePost && !isMembersLocked ? await resolveDesignLayout(single
   ) : archiveInfo ? (
     <ArchiveTemplate archive={archiveInfo} items={archiveItems} settings={settings} page={route.page} hasNextPage={route.hasNextPage} />
   ) : (
-    <NotFoundTemplate settings={settings} />
+    <NotFoundTemplate settings={settings} suggestions={suggestions} status={route.status} />
   )
 }

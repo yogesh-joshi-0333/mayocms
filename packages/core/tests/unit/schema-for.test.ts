@@ -51,7 +51,7 @@ describe('schemaFor dialect table mapping', () => {
           const inMig1 =
             mig1.includes(`"${sqlName}" ADD COLUMN "${colSqlName}"`) ||
             (mig1.includes(`"${sqlName}" RENAME COLUMN`) && mig1.includes(`TO "${colSqlName}"`)) ||
-            (mig1.includes(`CREATE TABLE IF NOT EXISTS "${sqlName}"`) && mig1.includes(`"${colSqlName}"`));
+            ((mig1.includes(`CREATE TABLE IF NOT EXISTS "${sqlName}"`) || mig1.includes(`CREATE TABLE "${sqlName}"`)) && mig1.includes(`"${colSqlName}"`));
           if (!inSnap0 && !inMig1) {
             mismatches.push(`${sqlName}.${colSqlName} missing in pg-migrations`);
           }
@@ -76,7 +76,7 @@ describe('schemaFor dialect table mapping', () => {
       .join('\n');
     // `CREATE TABLE \`name\` (...)` blocks from the hand-written MySQL migrations.
     const created = new Map(
-      [...migrationSql.matchAll(/CREATE TABLE `([a-z_]+)` \(([\s\S]*?)\n\) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;/g)].map((m) => [m[1]!, m[2]!])
+      [...migrationSql.matchAll(/CREATE TABLE (?:IF NOT EXISTS )?`([a-z_]+)` \(([^;]*?)\n\)(?: ENGINE=InnoDB DEFAULT CHARSET=utf8mb4)?;/g)].map((m) => [m[1]!, m[2]!])
     );
 
     // Columns added later by `ALTER TABLE \`t\` ADD \`c\` ...` count as part of the table.
@@ -111,6 +111,10 @@ describe('schemaFor dialect table mapping', () => {
       if (!TABLE_KEYS.includes(key as never)) mismatches.push(`${key} missing from TABLE_KEYS`);
     }
     expect(mismatches).toEqual([]);
+    // Regression: mayo_model_snapshots was created by migrations/runtime but
+    // missing from the schemas, so db:switch and logical backups dropped it.
+    expect(TABLE_KEYS).toContain('modelSnapshots');
+    expect(getTableName(sqliteSchema.modelSnapshots as never)).toBe('mayo_model_snapshots');
     expect(migrationSql).toContain('CREATE FULLTEXT INDEX `ft_posts_title_excerpt` ON `posts` (`title`,`excerpt`)');
   });
 });

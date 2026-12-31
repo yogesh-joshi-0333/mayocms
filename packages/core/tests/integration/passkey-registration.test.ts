@@ -111,16 +111,25 @@ describe('passkey registration verification (B21)', () => {
     expect(Number(after)).toBe(Number(before) + 1);
   });
 
-  it('ignores a client-supplied public key and credential id', async () => {
+  it('refuses a client-supplied public key and credential id', async () => {
     const auth = createAuthenticator();
     const attacker = createAuthenticator();
+    const challenge = await newChallenge();
+    // The payload schema is strict: smuggled credential fields are refused outright
+    // (400), never trusted and never silently stored. The challenge is not consumed
+    // by a payload that never reaches verification, so the clean retry below works
+    // and stores only the attested credential.
     const res = await register({
-      ...registrationPayload(auth, { challenge: await newChallenge(), origin: baseUrl, rpId }),
+      ...registrationPayload(auth, { challenge, origin: baseUrl, rpId }),
       credentialId: attacker.credentialId.toString('base64url'),
       publicKeySpki: 'AAAA',
     });
-    expect(res.status).toBe(201);
-    expect(res.data?.credentialId).toBe(auth.credentialId.toString('base64url'));
+    expect(res).toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+    expect(await login(attacker, 1)).toBe(401);
+
+    const clean = await register(registrationPayload(auth, { challenge, origin: baseUrl, rpId }));
+    expect(clean.status).toBe(201);
+    expect(clean.data?.credentialId).toBe(auth.credentialId.toString('base64url'));
     expect(await login(attacker, 1)).toBe(401);
   });
 

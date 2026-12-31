@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { confirmDialog } from '../components/Dialog';
 import { Code2, Loader2, Pencil, Plus, Route as RouteIcon, Trash2, X } from 'lucide-react';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
-import { EmptyState } from '../components/EmptyState';
+import { EmptyState, LoadErrorState } from '../components/EmptyState';
 
 type Action = 'show' | 'list' | 'page' | 'redirect' | 'create' | 'json' | 'update' | 'delete' | 'plugin';
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -171,12 +171,14 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [template, setTemplate] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await fetch('/api/v1/routes');
       const json = (await res.json()) as {
@@ -191,7 +193,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
       setRoles(json.data.roles);
       setPluginActions(json.data.pluginActions);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load routes.');
+      setLoadError(plainErrorMessage(err, 'Unable to load routes.'));
     } finally {
       setLoading(false);
     }
@@ -237,7 +239,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
       setDraft(null);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save route.');
+      setError(plainErrorMessage(err, 'Unable to save route.'));
     } finally {
       setSaving(false);
     }
@@ -289,6 +291,8 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
       <div className="rounded-3xl glass p-6">
         {loading ? (
           <p className="text-sm text-slate-400">Loading routes...</p>
+        ) : loadError && items.length === 0 ? (
+          <LoadErrorState what="routes" detail={loadError} onRetry={() => void load()} />
         ) : items.length === 0 ? (
           <EmptyState title="No routes yet." purpose="A route serves a custom address on your site with a page of your choice." />
         ) : (

@@ -1,13 +1,16 @@
 /**
  * @module services/themes/sample-content.ts
  * @description Sample content for a theme: a theme ZIP may carry `sample-content.json` (pages, posts,
- * terms). The owner sees what would be added, adds it in one step, and can take it away again; only
- * items that were not edited since are removed. Adding twice adds nothing twice.
+ * terms, pictures). Pictures are files inside the theme folder, imported through the normal media
+ * pipeline (sniffing, sanitizing, variants, quota); a post names one as `featuredImage`, and content
+ * may point at one with a `sample:<file>` address, rewritten to the stored address on add. The owner
+ * sees what would be added, adds it in one step, and can take it away again; only items that were
+ * not edited since are removed. Adding twice adds nothing twice.
  */
 
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 import type Database from 'better-sqlite3';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
@@ -15,11 +18,15 @@ import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { deletePostFromFts, syncPostToFts } from '../content/search-service.js';
+import { sanitizeHref } from '../content/tiptap-html.js';
 
+import { menus } from '../../db/schema.js';
 export const SAMPLE_CONTENT_FILE = 'sample-content.json';
 export const SAMPLE_CONTENT_MAX_BYTES = 2_000_000;
 const MAX_POSTS = 200;
 const MAX_TERMS = 100;
+const MAX_MENUS = 10;
+const MAX_MENU_ITEMS = 100;
 /** Rendering walks the block tree recursively, so a sample file may not nest (or hold) without bound. */
 const MAX_CONTENT_DEPTH = 50;
 const MAX_CONTENT_NODES = 20_000;
@@ -32,6 +39,14 @@ const SampleTerm = z.object({
   slug,
 });
 
+const SampleMedia = z.object({
+  /** A picture inside the theme folder, e.g. `sample/hero.jpg`. No `..`, no absolute path, no dot files. */
+  file: z.string().min(1).max(300).regex(/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/, 'use a plain relative path inside the theme')
+    .refine((f) => !f.split('/').some((part) => part === '' || part === '.' || part === '..' || part.startsWith('.')), 'use a plain relative path inside the theme'),
+  alt: z.string().max(500).optional(),
+  title: z.string().max(300).optional(),
+});
+
 const SamplePost = z.object({
   type: z.enum(['post', 'page']),
   slug,
@@ -41,12 +56,38 @@ const SamplePost = z.object({
   content: z.object({ type: z.literal('doc'), content: z.array(z.unknown()).max(2000).optional() }).passthrough(),
   /** `category:news` style references to terms of the same file. */
   terms: z.array(z.string().max(300)).max(20).optional(),
+  /** A `media` file of the same sample, shown as the post picture. */
+  featuredImage: z.string().max(300).optional(),
+});
+
+const SampleMenuItem = z.object({
+  label: z.string().trim().min(1).max(80),
+  /** custom = typed URL; page/post = link to that content by slug (sample or existing). */
+  type: z.enum(['custom', 'page', 'post']).default('custom'),
+  url: z.string().trim().max(300).default(''),
+  /** Slug of the page/post for type page/post. */
+  ref: slug.optional(),
+  /** Label of the top-level item this one sits under (one submenu level), as in the menu builder. */
+  parentLabel: z.string().trim().min(1).max(80).optional(),
+}).refine((i) => i.type !== 'custom' || sanitizeHref(i.url) !== '#' || i.url === '#', {
+  message: 'Menu links must be http(s), mailto:, tel:, # or a site path.',
+}).refine((i) => (i.type === 'custom' ? i.url.length > 0 : Boolean(i.ref)), {
+  message: 'Custom links need a URL; page/post links need the slug of the item.',
+});
+
+const SampleMenu = z.object({
+  name: z.string().trim().min(1).max(80),
+  slug,
+  location: z.enum(['header', 'footer', 'none']).default('none'),
+  items: z.array(SampleMenuItem).max(MAX_MENU_ITEMS).default([]),
 });
 
 export const SampleContentSchema = z.object({
   version: z.literal(1),
   terms: z.array(SampleTerm).max(MAX_TERMS).optional(),
+  media: z.array(SampleMedia).max(50).optional(),
   posts: z.array(SamplePost).max(MAX_POSTS).optional(),
+  menus: z.array(SampleMenu).max(MAX_MENUS).optional(),
 });
 export type SampleContent = z.infer<typeof SampleContentSchema>;
 
@@ -71,6 +112,11 @@ export function parseSampleContent(text: string): SampleContent {
     known.add(key);
     for (const ref of termRefs(t.taxonomy, t.slug)) known.add(ref);
   }
+  const mediaFiles = new Set<string>();
+  for (const m of parsed.data.media ?? []) {
+    if (mediaFiles.has(m.file)) throw new Error(`The sample content file is not valid (picture "${m.file}" is listed twice).`);
+    mediaFiles.add(m.file);
+  }
   const seenPosts = new Set<string>();
   for (const p of parsed.data.posts ?? []) {
     const key = `${p.type}:${p.slug}`;
@@ -79,6 +125,21 @@ export function parseSampleContent(text: string): SampleContent {
     checkContentShape(p.content, p.slug);
     for (const ref of p.terms ?? []) {
       if (!known.has(ref)) throw new Error(`The sample content file is not valid (post "${p.slug}" uses the unknown term "${ref}").`);
+    }
+    if (p.featuredImage && !mediaFiles.has(p.featuredImage)) {
+      throw new Error(`The sample content file is not valid (post "${p.slug}" uses the unknown picture "${p.featuredImage}").`);
+    }
+  }
+  const seenMenus = new Set<string>();
+  for (const menu of parsed.data.menus ?? []) {
+    if (seenMenus.has(menu.slug)) throw new Error(`The sample content file is not valid (menu "${menu.slug}" is listed twice).`);
+    seenMenus.add(menu.slug);
+    const labels = new Set<string>();
+    for (const item of menu.items) {
+      if (item.parentLabel && !labels.has(item.parentLabel)) {
+        throw new Error(`The sample content file is not valid (menu "${menu.slug}" item "${item.label}" sits under "${item.parentLabel}", which is not an earlier top-level item).`);
+      }
+      if (!item.parentLabel) labels.add(item.label);
     }
   }
   return parsed.data;
@@ -107,6 +168,8 @@ export interface SamplePlan {
   addPages: number;
   addPosts: number;
   addTerms: number;
+  addMenus: number;
+  addMedia: number;
   /** Items this site already has under the same address: they are left as they are. */
   skipped: string[];
 }
@@ -119,9 +182,27 @@ interface ManifestTerm {
   taxonomySlug?: string;
 }
 
+interface ManifestMenu {
+  id: string;
+  /** As added; a menu the owner edited since (name, slug, location or items) stays on removal. */
+  name: string;
+  slug: string;
+  location: string;
+  itemsJson: string;
+}
+
+interface ManifestMedia {
+  id: string;
+  file: string;
+  alt: string | null;
+  title: string | null;
+}
+
 interface Manifest {
   posts: Array<{ id: string; updatedAt: string }>;
   terms: ManifestTerm[];
+  menus: ManifestMenu[];
+  media: ManifestMedia[];
 }
 
 const manifestKey = (theme: string) => `sample_content:${theme}`;
@@ -129,21 +210,22 @@ const manifestKey = (theme: string) => `sample_content:${theme}`;
 async function readManifest(db: MayoDB, theme: string): Promise<Manifest> {
   const { siteSettings } = schemaFor(db);
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, manifestKey(theme))));
-  if (!row?.value) return { posts: [], terms: [] };
+  if (!row?.value) return { posts: [], terms: [], menus: [], media: [] };
   try {
-    const m = JSON.parse(row.value) as { posts?: Manifest['posts']; terms?: Array<string | ManifestTerm> };
+    const m = JSON.parse(row.value) as { posts?: Manifest['posts']; terms?: Array<string | ManifestTerm>; media?: ManifestMedia[] };
     const terms = (Array.isArray(m.terms) ? m.terms : [])
       .map((t) => (typeof t === 'string' ? { id: t } : t))
       .filter((t) => t && typeof t.id === 'string');
-    return { posts: Array.isArray(m.posts) ? m.posts : [], terms };
+    const media = (Array.isArray(m.media) ? m.media : []).filter((x) => x && typeof x.id === 'string' && typeof x.file === 'string');
+    return { posts: Array.isArray(m.posts) ? m.posts : [], terms, menus: Array.isArray((m as {menus?: Manifest['menus']}).menus) ? (m as {menus: Manifest['menus']}).menus : [], media };
   } catch {
-    return { posts: [], terms: [] };
+    return { posts: [], terms: [], menus: [], media: [] };
   }
 }
 
 async function writeManifest(db: MayoDB, siteSettings: ReturnType<typeof schemaFor>['siteSettings'], theme: string, m: Manifest): Promise<void> {
   const key = manifestKey(theme);
-  if (m.posts.length === 0 && m.terms.length === 0) {
+  if (m.posts.length === 0 && m.terms.length === 0 && m.media.length === 0) {
     await execRun(db.delete(siteSettings).where(eq(siteSettings.key, key)));
     return;
   }
@@ -158,7 +240,7 @@ async function writeManifest(db: MayoDB, siteSettings: ReturnType<typeof schemaF
 /** What adding would do, without writing anything. */
 export async function planSampleContent(db: MayoDB, sample: SampleContent): Promise<SamplePlan> {
   const { posts, terms } = schemaFor(db);
-  const plan: SamplePlan = { addPages: 0, addPosts: 0, addTerms: 0, skipped: [] };
+  const plan: SamplePlan = { addPages: 0, addPosts: 0, addTerms: 0, addMenus: 0, addMedia: (sample.media ?? []).length, skipped: [] };
   for (const t of sample.terms ?? []) {
     const hit = await execGet(db.select({ id: terms.id }).from(terms).where(and(eq(terms.taxonomySlug, dbTaxonomy(t.taxonomy)), eq(terms.slug, t.slug))));
     if (hit) plan.skipped.push(`${t.taxonomy}:${t.slug}`);
@@ -170,6 +252,15 @@ export async function planSampleContent(db: MayoDB, sample: SampleContent): Prom
     else if (p.type === 'page') plan.addPages += 1;
     else plan.addPosts += 1;
   }
+  for (const menu of sample.menus ?? []) {
+    // Never overwrite the owner's menu: same slug, or their menu already in that location.
+    const bySlug = await execGet(db.select({ id: menus.id }).from(menus).where(eq(menus.slug, menu.slug)));
+    const byLocation = menu.location !== 'none'
+      ? await execGet(db.select({ id: menus.id }).from(menus).where(eq(menus.location, menu.location)))
+      : null;
+    if (bySlug || byLocation) plan.skipped.push(`menu:${menu.slug}`);
+    else plan.addMenus += 1;
+  }
   return plan;
 }
 
@@ -179,11 +270,58 @@ export async function addSampleContent(
   theme: string,
   sample: SampleContent,
   actorUserId: string,
-  options: { sqlite?: Database.Database } = {}
+  options: { sqlite?: Database.Database; themeDir?: string; uploadsDir?: string } = {}
 ): Promise<SamplePlan> {
-  const { posts, terms, postTerms, siteSettings } = schemaFor(db);
+  const { posts, terms, postTerms, siteSettings, mediaAssets } = schemaFor(db);
   const plan = await planSampleContent(db, sample);
   const manifest = await readManifest(db, theme);
+  // Pictures first, through the same pipeline as an upload. One already imported by an earlier
+  // add (and still in the library) is reused, so adding twice adds nothing twice.
+  const mediaByFile = new Map<string, { id: string; url: string }>();
+  if ((sample.media ?? []).length > 0) {
+    if (!options.themeDir || !options.uploadsDir) {
+      throw new Error('This theme sample carries pictures, but the theme folder is not known here.');
+    }
+    const { processAndStoreMedia, updateMediaMetadata } = await import('../media/media-service.js');
+    const { mediaPublicUrl } = await import('../media/storage-provider.js');
+    for (const m of sample.media ?? []) {
+      const before = manifest.media.find((x) => x.file === m.file);
+      const existing = before ? await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, before.id))) : undefined;
+      if (existing && !existing.deletedAt) {
+        mediaByFile.set(m.file, { id: existing.id, url: mediaPublicUrl(existing.fileName) });
+        plan.addMedia -= 1;
+        continue;
+      }
+      const full = resolve(options.themeDir, m.file);
+      if (!full.startsWith(resolve(options.themeDir) + sep)) throw new Error(`Sample picture "${m.file}" points outside the theme.`);
+      const info = existsSync(full) ? lstatSync(full) : null;
+      if (!info?.isFile()) throw new Error(`Sample picture "${m.file}" is missing from the theme.`);
+      const asset = await processAndStoreMedia(db, {
+        buffer: readFileSync(full),
+        originalName: basename(m.file),
+        altText: m.alt,
+        uploadedBy: actorUserId,
+        uploadsDir: options.uploadsDir,
+      });
+      if (m.title) await updateMediaMetadata(db, asset.id, { title: m.title });
+      mediaByFile.set(m.file, { id: asset.id, url: asset.url });
+      manifest.media = manifest.media.filter((x) => x.file !== m.file);
+      manifest.media.push({ id: asset.id, file: m.file, alt: m.alt ?? null, title: m.title ?? null });
+      // Recorded at once: if adding the posts then fails, removal still knows the picture.
+      await writeManifest(db, siteSettings, theme, manifest);
+    }
+  }
+  const rewriteSampleRefs = (value: unknown): unknown => {
+    if (typeof value === 'string') {
+      const hit = value.startsWith('sample:') ? mediaByFile.get(value.slice('sample:'.length)) : undefined;
+      return hit ? hit.url : value;
+    }
+    if (Array.isArray(value)) return value.map(rewriteSampleRefs);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, rewriteSampleRefs(v)]));
+    }
+    return value;
+  };
   const now = new Date().toISOString();
   const added: Array<{ id: string; type: string; slug: string; title: string; excerpt: string | null; contentBlocks: string }> = [];
 
@@ -204,13 +342,14 @@ export async function addSampleContent(
       const hit = await execGet(tx.select({ id: posts.id }).from(posts).where(and(eq(posts.postTypeSlug, p.type), eq(posts.slug, p.slug))));
       if (hit) continue;
       const id = randomUUID();
-      const contentBlocks = JSON.stringify(p.content.content ?? []);
+      const contentBlocks = JSON.stringify(rewriteSampleRefs(p.content.content ?? []));
       await execRun(tx.insert(posts).values({
         id,
         postTypeSlug: p.type,
         title: p.title,
         slug: p.slug,
         excerpt: p.excerpt ?? null,
+        featuredImageId: p.featuredImage ? (mediaByFile.get(p.featuredImage)?.id ?? null) : null,
         contentBlocks,
         authorId: actorUserId,
         status: 'published',
@@ -225,6 +364,44 @@ export async function addSampleContent(
       }
       manifest.posts.push({ id, updatedAt: now });
       added.push({ id, type: p.type, slug: p.slug, title: p.title, excerpt: p.excerpt ?? null, contentBlocks });
+    }
+    for (const menu of sample.menus ?? []) {
+      const bySlug = await execGet(tx.select({ id: menus.id }).from(menus).where(eq(menus.slug, menu.slug)));
+      const byLocation = menu.location !== 'none'
+        ? await execGet(tx.select({ id: menus.id }).from(menus).where(eq(menus.location, menu.location)))
+        : null;
+      if (bySlug || byLocation) continue; // the owner's menu wins, always
+      const items: Array<Record<string, unknown>> = [];
+      const idByLabel = new Map<string, string>();
+      for (const item of menu.items) {
+        const id = randomUUID();
+        if (!item.parentLabel) idByLabel.set(item.label, id);
+        let refId: string | undefined;
+        if (item.type !== 'custom' && item.ref) {
+          const target = await execGet(
+            tx.select({ id: posts.id }).from(posts).where(and(eq(posts.postTypeSlug, item.type), eq(posts.slug, item.ref)))
+          );
+          refId = target?.id;
+          // No such page/post (not in the sample, not on the site): link to its address instead,
+          // so the menu still works once the owner creates it.
+          if (!refId) {
+            items.push({ id, label: item.label, type: 'custom', url: `/${item.ref}`, ...(item.parentLabel ? { parentId: idByLabel.get(item.parentLabel) } : {}) });
+            continue;
+          }
+        }
+        items.push({
+          id,
+          label: item.label,
+          type: item.type,
+          url: item.type === 'custom' ? item.url : '',
+          ...(refId ? { refId } : {}),
+          ...(item.parentLabel ? { parentId: idByLabel.get(item.parentLabel) } : {}),
+        });
+      }
+      const id = randomUUID();
+      const itemsJson = JSON.stringify(items);
+      await execRun(tx.insert(menus).values({ id, name: menu.name, slug: menu.slug, location: menu.location, itemsJson, updatedAt: now }));
+      manifest.menus.push({ id, name: menu.name, slug: menu.slug, location: menu.location, itemsJson });
     }
     await writeManifest(tx, siteSettings, theme, manifest);
   });
@@ -250,10 +427,10 @@ export async function removeSampleContent(
   theme: string,
   options: { sqlite?: Database.Database } = {}
 ): Promise<SampleRemoval> {
-  const { posts, terms, postTerms, siteSettings } = schemaFor(db);
+  const { posts, terms, postTerms, menus, siteSettings } = schemaFor(db);
   const manifest = await readManifest(db, theme);
   const result: SampleRemoval = { removed: 0, kept: 0 };
-  const stillThere: Manifest = { posts: [], terms: [] };
+  const stillThere: Manifest = { posts: [], terms: [], menus: [], media: [] };
   const removedIds: string[] = [];
 
   await execTransaction(db, async (tx) => {
@@ -282,8 +459,48 @@ export async function removeSampleContent(
         else await execRun(tx.delete(terms).where(eq(terms.id, item.id)));
       }
     }
+    for (const item of manifest.menus) {
+      const row = await execGet(tx.select().from(menus).where(eq(menus.id, item.id)));
+      if (!row) continue;
+      const edited = row.name !== item.name || row.slug !== item.slug || row.location !== item.location || row.itemsJson !== item.itemsJson;
+      if (edited) {
+        stillThere.menus.push(item);
+        result.kept += 1;
+      } else {
+        await execRun(tx.delete(menus).where(eq(menus.id, item.id)));
+        result.removed += 1;
+      }
+    }
     await writeManifest(tx, siteSettings, theme, stillThere);
   });
+
+  // Pictures go to the trash only when nothing uses them any more and their words were not
+  // edited; a picture an edited sample post (or the owner's own post) uses stays, and stays
+  // in the manifest so a later removal can try again.
+  if (manifest.media.length > 0) {
+    const { mediaAssets } = schemaFor(db);
+    const { trashMediaAsset } = await import('../media/media-service.js');
+    for (const item of manifest.media) {
+      const row = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, item.id)));
+      if (!row || row.deletedAt) continue;
+      let storedTitle: string | null = null;
+      try { storedTitle = (JSON.parse(row.variantsJson ?? '{}') as { title?: string }).title ?? null; } catch { /* unreadable variants: treat as edited below */ storedTitle = '\u0000'; }
+      const edited = (row.altText ?? null) !== item.alt || storedTitle !== item.title;
+      if (edited) {
+        stillThere.media.push(item);
+        result.kept += 1;
+        continue;
+      }
+      try {
+        await trashMediaAsset(db, item.id);
+        result.removed += 1;
+      } catch {
+        stillThere.media.push(item); // still used somewhere: it stays
+        result.kept += 1;
+      }
+    }
+    await writeManifest(db, siteSettings, theme, stillThere);
+  }
 
   if (options.sqlite) for (const id of removedIds) deletePostFromFts(options.sqlite, id);
   publicRouteCache.invalidateAll();
@@ -301,9 +518,9 @@ export function loadThemeSampleContent(themeDir: string): SampleContent | null {
 }
 
 /** How many items this theme's sample added and are still there. */
-export async function sampleContentAdded(db: MayoDB, theme: string): Promise<{ posts: number; terms: number }> {
+export async function sampleContentAdded(db: MayoDB, theme: string): Promise<{ posts: number; terms: number; media: number }> {
   const m = await readManifest(db, theme);
-  return { posts: m.posts.length, terms: m.terms.length };
+  return { posts: m.posts.length, terms: m.terms.length, media: m.media.length };
 }
 
 /**

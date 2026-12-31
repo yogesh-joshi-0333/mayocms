@@ -89,8 +89,28 @@ describe('V1 security review: themes, plugins, marketplace, and ZIPs', () => {
       headers: { Origin: baseUrl, Cookie: cookie },
       body: form,
     });
-    expect(up.status).toBe(201);
-    expect((await post('/api/v1/themes/evil-assets/activate', {})).status).toBe(200);
+    // Manifest v2 refuses a traversing assetsDir at upload (400): the theme is never
+    // installed, so it can never be activated or served from outside its folder.
+    expect(up.status).toBe(400);
+    expect((await post('/api/v1/themes/evil-assets/activate', {})).status).not.toBe(200);
+
+    // A valid theme still activates, and asset serving stays inside its assets folder:
+    // the real asset is served, the database and the folder itself are not.
+    const goodZip = makeZip({
+      'theme.json': JSON.stringify({ slug: 'good-assets', name: 'Good', version: '1.0.0', type: 'template' }),
+      'index.html': '<h1>Hi</h1>',
+      'assets/ok.txt': 'ok',
+    });
+    const goodForm = new FormData();
+    goodForm.append('file', new Blob([new Uint8Array(goodZip)], { type: 'application/zip' }), 'good-assets.zip');
+    const goodUp = await fetch(`${baseUrl}/api/v1/themes/upload`, {
+      method: 'POST',
+      headers: { Origin: baseUrl, Cookie: cookie },
+      body: goodForm,
+    });
+    expect(goodUp.status).toBe(201);
+    expect((await post('/api/v1/themes/good-assets/activate', {})).status).toBe(200);
+    expect((await fetch(`${baseUrl}/theme-assets/ok.txt`)).status).toBe(200);
 
     const dbLeak = await fetch(`${baseUrl}/theme-assets/mayo.db`);
     expect(dbLeak.status).toBe(404);

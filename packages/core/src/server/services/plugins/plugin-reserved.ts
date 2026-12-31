@@ -14,6 +14,8 @@ export const RESERVED_PLUGIN_SLUGS: ReadonlySet<string> = new Set([
   'customizer',
   'design',
   'downloads',
+  'editor-patterns',
+  'embed',
   'forms',
   'health',
   'jobs',
@@ -21,6 +23,7 @@ export const RESERVED_PLUGIN_SLUGS: ReadonlySet<string> = new Set([
   'mcp',
   'media',
   'menus',
+  'notifications',
   'models',
   'openapi',
   'payments',
@@ -36,11 +39,17 @@ export const RESERVED_PLUGIN_SLUGS: ReadonlySet<string> = new Set([
   'tools',
   'users',
   'webhooks',
+  'widgets',
 ]);
 
 /** A message naming the problem when `slug` is reserved for the core, else null. */
 export function reservedPluginSlugMessage(slug: string): string | null {
-  return RESERVED_PLUGIN_SLUGS.has(slug)
-    ? `Plugin slug "${slug}" is reserved because the core API already uses /api/v1/${slug}. Choose another slug.`
+  // Fail closed on a damaged manifest value, and compare the slug the way a
+  // router would read it: padding, capitals and full-width letters must not
+  // disguise a core segment (" Auth ", "ａｕｔｈ") as a different plugin.
+  if (typeof slug !== 'string') return 'Plugin slug is reserved because it is not a readable slug. Choose another slug.';
+  const normalized = slug.normalize('NFKC').trim().toLowerCase();
+  return RESERVED_PLUGIN_SLUGS.has(normalized)
+    ? `Plugin slug "${normalized}" is reserved because the core API already uses /api/v1/${normalized}. Choose another slug.`
     : null;
 }

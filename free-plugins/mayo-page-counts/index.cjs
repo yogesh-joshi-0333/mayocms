@@ -9,7 +9,9 @@
  * One record per day and thing counted, in its own model `count`:
  * - `kind: total`    all views of the day,
  * - `kind: page`     views of one page address,
- * - `kind: referrer` views that came from a link on another site (its host, without `www.`).
+ * - `kind: referrer` views that came from a link on another site (its host, without `www.`),
+ * - `kind: source`   where the visit came from, grouped: search / social / other site / direct,
+ * - `kind: goal`     views of a page the owner named as a goal (setting `goals`).
  * Days are UTC. At most MAX_PAGES pages and MAX_REFERRERS sites are kept per day; the rest is counted under
  * "(other pages)" / "(other sites)", so a flood of made-up addresses cannot fill the database.
  * Old days are removed every hour (setting `keep_days`, default 90).
@@ -73,6 +75,38 @@ function keepDays(v) {
   return Math.min(730, Math.max(7, n));
 }
 
+const SEARCH_HOSTS = ['google.', 'bing.com', 'duckduckgo.com', 'yahoo.', 'ecosia.org', 'brave.com', 'yandex.', 'baidu.com', 'startpage.com', 'qwant.com'];
+const SOCIAL_HOSTS = ['facebook.com', 'instagram.com', 'twitter.com', 'x.com', 'linkedin.com', 'youtube.com', 'tiktok.com', 'pinterest.', 'reddit.com', 'whatsapp.com', 'telegram.org', 't.me', 'threads.net'];
+
+/** Group a linking host: search engine, social site, another site, or direct (no link). @param {string | null} host */
+function sourceOf(host) {
+  if (!host) return 'direct';
+  if (SEARCH_HOSTS.some((h) => host === h || host.startsWith(h) || host.includes(`.${h}`))) return 'search';
+  if (SOCIAL_HOSTS.some((h) => host === h || host.endsWith(`.${h}`) || host.startsWith(h))) return 'social';
+  return 'other site';
+}
+
+/** Owner goals, one per line: `Label = /path-prefix`. At most 20. @param {unknown} v */
+function goalList(v) {
+  const out = [];
+  for (const line of String(v ?? '').split('\n')) {
+    const m = /^([^=]{1,60})=(\/[A-Za-z0-9\-._~/]{0,200})$/.exec(line.trim());
+    if (!m) continue;
+    const label = m[1].trim();
+    const prefix = m[2].length > 1 ? m[2].replace(/\/+$/, '') : m[2];
+    if (label && !out.some((g) => g.label === label)) out.push({ label, prefix });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+/** One CSV cell, formula-safe. @param {unknown} v */
+function csvCell(v) {
+  const text = String(v ?? '');
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
 /** @type {import('mayocms/plugin').MayoPlugin} */
 module.exports = {
   register(ctx) {
@@ -101,11 +135,16 @@ module.exports = {
       if (!path) return;
       const referrer = cleanHost(view?.referrerHost);
       const ignored = referrer ? hostList(await ctx.options.get('ignore_hosts')) : new Set();
+      const goals = goalList(await ctx.options.get('goals'));
       const day = dayKey();
       const work = queue.then(async () => {
         await bump(day, 'total', 'all', 0, '');
         await bump(day, 'page', path, MAX_PAGES, OTHER_PAGES);
         if (referrer && !ignored.has(referrer)) await bump(day, 'referrer', referrer, MAX_REFERRERS, OTHER_SITES);
+        await bump(day, 'source', sourceOf(referrer && !ignored.has(referrer) ? referrer : null), 0, '');
+        for (const goal of goals) {
+          if (path === goal.prefix || path.startsWith(`${goal.prefix}/`)) await bump(day, 'goal', goal.label, 0, '');
+        }
       });
       queue = work.catch(() => {});
       await work;
@@ -170,6 +209,30 @@ module.exports = {
 
     r.get('/top-referrers', async (_req, res) => {
       res.json(await top('referrer'));
+    }, ADMIN);
+
+    r.get('/sources', async (_req, res) => {
+      res.json(await top('source'));
+    }, ADMIN);
+
+    r.get('/goals', async (_req, res) => {
+      res.json(await top('goal'));
+    }, ADMIN);
+
+    // The chart's numbers as a table too (same data, readable without a chart).
+    r.get('/series', async (_req, res) => {
+      const days = await totals(dayKey(-(REPORT_DAYS - 1)));
+      res.json(days.map((d) => ({ id: d.day, day: d.day, views: d.views })));
+    }, ADMIN);
+
+    // CSV download: day totals, then top pages, sources and goals. Formula-safe cells.
+    r.get('/export.csv', async (_req, res) => {
+      const days = await totals(dayKey(-(REPORT_DAYS - 1)));
+      const lines = [['day', 'views'], ...days.map((d) => [d.day, d.views])];
+      for (const [kind, label] of [['page', 'page'], ['source', 'source'], ['goal', 'goal'], ['referrer', 'linked from']]) {
+        lines.push([], [label, 'views'], ...(await top(/** @type {'page' | 'source' | 'goal' | 'referrer'} */ (kind))).map((row) => [row.item, row.views]));
+      }
+      res.file('page-counts.csv', `${lines.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`);
     }, ADMIN);
 
     ctx.mountApiRouter('/', r);

@@ -89,7 +89,7 @@ describe('CLI user:reset-password ends the user\'s sessions', () => {
       dbPath,
       readStdin: async () => 'FromStdin12345!\n',
     });
-    expect(out).toBe("Password reset for user 'admin'.");
+    expect(out).toBe("Password reset for user 'admin'. Application passwords were ended too.");
     expect(out).not.toContain('FromStdin12345!');
     expect(await meStatus(await login('FromStdin12345!'))).toBe(200);
   });

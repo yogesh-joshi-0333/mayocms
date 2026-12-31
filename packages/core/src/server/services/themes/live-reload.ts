@@ -39,7 +39,11 @@ export function startThemeLiveReload(app: Express, db: MayoDB, logger: Logger): 
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let building = false;
   let pendingRebuild = false;
-  let lastChangedRel: string | null = null;
+  // Every changed path since the last rebuild, not just the latest one: a
+  // later change elsewhere must not erase an edit to the active theme and
+  // silently drop its rebuild. Bounded; overflow means "rebuild anyway".
+  const changedPaths = new Set<string>();
+  let changedUnknown = false;
   let stopped = false;
 
   const broadcast = (event: 'reload' | 'build-error', payload: Record<string, unknown>) => {
@@ -173,15 +177,21 @@ export function startThemeLiveReload(app: Express, db: MayoDB, logger: Logger): 
     const themes = await listInstalledThemes(db, siteDir);
     const active = themes.find((t) => t.slug === activeSlug);
     if (!active || active.type !== 'astro') {
+      changedPaths.clear();
+      changedUnknown = false;
       return;
     }
 
-    if (lastChangedRel) {
-      const norm = lastChangedRel.replaceAll('\\', '/');
-      if (!norm.startsWith(`${active.slug}/`)) {
-        return;
-      }
+    if (
+      !changedUnknown &&
+      changedPaths.size > 0 &&
+      ![...changedPaths].some((p) => p.startsWith(`${active.slug}/`))
+    ) {
+      changedPaths.clear();
+      return;
     }
+    changedPaths.clear();
+    changedUnknown = false;
 
     building = true;
     try {
@@ -228,7 +238,14 @@ export function startThemeLiveReload(app: Express, db: MayoDB, logger: Logger): 
         ) {
           return;
         }
-        lastChangedRel = norm;
+        if (changedPaths.size >= 100) {
+          changedPaths.clear();
+          changedUnknown = true;
+        } else {
+          changedPaths.add(norm);
+        }
+      } else {
+        changedUnknown = true;
       }
       scheduleRebuild();
     });

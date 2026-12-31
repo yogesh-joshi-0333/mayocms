@@ -18,6 +18,7 @@ import { aiRouter, refreshAgentsAfterChange } from './ai.js';
 import { marketplaceRouter } from './marketplace.js';
 import { mediaRouter } from './media.js';
 import { menusRouter } from './menus.js';
+import { widgetsRouter } from './widgets.js';
 import { modelsRouter } from './models.js';
 import { noCodeRoutesRouter } from './no-code-routes.js';
 import { redirectsRouter } from './redirects.js';
@@ -33,7 +34,10 @@ import { themesRouter } from './themes.js';
 import { designRouter } from './design.js';
 import { toolsRouter } from './tools.js';
 import { importGenericRouter } from './import-generic.js';
+import { embedRouter } from './embed.js';
+import { editorPatternsRouter } from './editor-patterns.js';
 import { usersRouter } from './users.js';
+import { notificationsRouter } from './notifications.js';
 import { auditRouter } from './audit.js';
 import { webhooksRouter } from './webhooks.js';
 import { paymentsRouter } from './payments.js';
@@ -70,6 +74,7 @@ export function apiRouter(): Router {
   router.use('/auth', authRouter());
   router.use('/settings', settingsRouter());
   router.use('/users', usersRouter());
+  router.use('/notifications', notificationsRouter());
   router.use('/audit', auditRouter());
 
   // Dynamic Schema & Content endpoints (Phase 3)
@@ -90,10 +95,13 @@ export function apiRouter(): Router {
   router.use('/taxonomies', taxonomiesRouter());
   router.use('/comments', commentsRouter());
   router.use('/menus', menusRouter());
+  router.use('/widgets', widgetsRouter());
   router.use('/customizer', customizerRouter());
   router.use('/redirects', redirectsRouter());
   router.use('/routes', noCodeRoutesRouter());
   router.use('/tools', importGenericRouter());
+  router.use('/embed', embedRouter());
+  router.use('/editor-patterns', editorPatternsRouter());
   router.use('/tools', toolsRouter());
   router.use('/webhooks', webhooksRouter());
   router.use('/payments', paymentsRouter());

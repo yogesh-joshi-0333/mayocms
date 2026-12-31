@@ -83,6 +83,12 @@ export function mcpRouter(): Router {
   const aiLimit = createAiRateLimiters(true);
 
   router.get('/', requireAuth(), ...aiLimit, (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    // Same DNS-rebinding guard as POST: this answer lists every tool.
+    if (!mcpOriginAllowed(req)) {
+      res.status(403).json({ success: false, error: { code: 'AUTH_FORBIDDEN', message: 'Forbidden: Origin does not match this site.', httpStatus: 403 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
     // Streamable HTTP clients probe GET for a server-sent event stream. Mayo has none: 405 tells them to use POST only.
     const accept = String(req.headers.accept ?? '');
     if (accept.includes('text/event-stream') && !accept.includes('application/json')) {
@@ -111,17 +117,33 @@ export function mcpRouter(): Router {
       params?: Record<string, unknown>;
     };
 
-    const rpcId = body?.id ?? null;
+    res.setHeader('Cache-Control', 'private, no-store');
+    const validId = body?.id === null || typeof body?.id === 'string' || typeof body?.id === 'number';
+    const rpcId = validId ? (body?.id ?? null) : null;
     const method = body?.method;
     if (!mcpOriginAllowed(req)) {
       res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: Origin does not match this site.' } });
       return;
     }
+    // A malformed envelope (batch array, wrong/missing jsonrpc, object id,
+    // non-string method, scalar/array params) is an Invalid Request/Params,
+    // not an unsupported method named "undefined".
+    const isMessage = Boolean(body) && typeof body === 'object' && !Array.isArray(body);
+    const invalid = (code: number, message: string) =>
+      void res.status(400).json({ jsonrpc: '2.0', id: rpcId, error: { code, message } });
+    if (!isMessage || body.jsonrpc !== '2.0') return invalid(-32600, 'Invalid Request: expected one JSON-RPC 2.0 message.');
+    if (Object.hasOwn(body, 'id') && !validId) return invalid(-32600, 'Invalid Request: id must be a string, number or null.');
+    if (method !== undefined && typeof method !== 'string') return invalid(-32600, 'Invalid Request: method must be a string.');
+    if (method === undefined && !Object.hasOwn(body, 'result') && !Object.hasOwn(body, 'error')) {
+      return invalid(-32600, 'Invalid Request: method is required.');
+    }
+    if (body.params !== undefined && (typeof body.params !== 'object' || body.params === null || Array.isArray(body.params))) {
+      return invalid(-32602, 'Invalid params: params must be an object.');
+    }
     const params = body?.params ?? {};
 
     // A JSON-RPC message without an id (a notification such as notifications/initialized) or a client's reply to
     // a request expects no answer: Streamable HTTP says 202 Accepted with no body.
-    const isMessage = Boolean(body) && typeof body === 'object' && !Array.isArray(body);
     if (isMessage && (!Object.hasOwn(body, 'id') || (method === undefined && (Object.hasOwn(body, 'result') || Object.hasOwn(body, 'error'))))) {
       res.status(202).end();
       return;
@@ -174,7 +196,8 @@ export function mcpRouter(): Router {
     }
 
     if (method === 'resources/read') {
-      const uri = String(params.uri ?? '');
+      if (typeof params.uri !== 'string' || params.uri === '') return invalid(-32602, 'Invalid params: uri must be a string.');
+      const uri = params.uri;
       const postMatch = /^mayo:\/\/posts\/(.+)$/.exec(uri);
       if (postMatch) {
         // Same visibility as the get_post tool (drafts, members-only), through the gateway
@@ -227,6 +250,10 @@ export function mcpRouter(): Router {
     }
 
     if (method === 'prompts/get') {
+      if (typeof params.name !== 'string' || params.name === '') return invalid(-32602, 'Invalid params: name must be a string.');
+      if (params.arguments !== undefined && (typeof params.arguments !== 'object' || params.arguments === null || Array.isArray(params.arguments))) {
+        return invalid(-32602, 'Invalid params: arguments must be an object.');
+      }
       if (params.name === 'mayo_system_prompt') {
         // Embeds the whole-site context, so the same editor-level access as mayo://context.
         if (!canViewWholeSite(req)) {
@@ -275,7 +302,11 @@ export function mcpRouter(): Router {
     }
 
     if (method === 'tools/call') {
-      const toolName = String(params.name ?? '');
+      if (typeof params.name !== 'string' || params.name === '') return invalid(-32602, 'Invalid params: name must be a string.');
+      if (params.arguments !== undefined && (typeof params.arguments !== 'object' || params.arguments === null || Array.isArray(params.arguments))) {
+        return invalid(-32602, 'Invalid params: arguments must be an object.');
+      }
+      const toolName = params.name;
       try {
         const payload = await invokeTool(toolContext(req, 'mcp'), toolName, params.arguments ?? {});
         res.status(200).json({

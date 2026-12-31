@@ -38,13 +38,13 @@ import type { SwitchTarget } from './services/db/db-switch.js';
 
 /** Database helpers, for the commands that read or write it. */
 async function database() {
-  const [client, queries, schema, { eq }] = await Promise.all([
+  const [client, queries, schema, { eq, sql }] = await Promise.all([
     import('./db/client.js'),
     import('./db/async-adapter.js'),
     import('./db/schema.js'),
     import('drizzle-orm'),
   ]);
-  return { ...client, ...queries, ...schema, eq };
+  return { ...client, ...queries, ...schema, eq, sql };
 }
 
 function validateSlug(slug: string): string {
@@ -59,14 +59,11 @@ const FIELD_TYPES = ['text', 'textarea', 'number', 'boolean', 'date', 'image', '
 
 export interface FieldSpec {
   fieldKey: string;
-  fieldType: (typeof FIELD_TYPES)[number];
+  fieldType: string;
   isRequired: boolean;
   options?: string[];
 }
 
-/** Parses "price:number!,size:select(s|m|l)" → field specs. Throws a readable error on mistakes. */
-export function parseFieldSpecs(spec: string): FieldSpec[];
-export function parseFieldSpecs<T extends string>(spec: string, types: readonly T[]): Array<Omit<FieldSpec, 'fieldType'> & { fieldType: T }>;
 export function parseFieldSpecs(spec: string, types: readonly string[] = FIELD_TYPES): FieldSpec[] {
   if (!spec.trim()) return [];
   return spec.split(',').map((raw) => {
@@ -111,16 +108,20 @@ export const CLI_COMMANDS: Record<string, { flags?: Record<string, FlagKind>; de
   dev: { flags: { port: 'string' } },
   doctor: { flags: { json: 'boolean' } },
   diagnostics: { flags: { json: 'boolean' } },
+  'editorial:remind': { flags: { json: 'boolean' } },
   help: {},
   migrate: {},
   'db:migrate': {},
   'db:status': { flags: { json: 'boolean' } },
+  'db:check': { flags: { json: 'boolean' } },
   'db:switch': { flags: { to: 'string', url: 'string', path: 'string', force: 'boolean', 'dry-run': 'boolean', yes: 'boolean' }, destructive: true },
   'db:seed': { flags: { force: 'boolean' } },
   'db:rollback': { flags: { yes: 'boolean' }, destructive: true },
   'secrets:rotate': {},
   'models:sync': { flags: { confirm: 'boolean' } },
-  'routes:list': { flags: { json: 'boolean' } },
+  'models:snapshots': { flags: { json: 'boolean' } },
+  'models:rollback': { flags: { confirm: 'boolean' } },
+  'routes:list': { flags: { json: 'boolean', conflicts: 'boolean' } },
   'make:model': { flags: { fields: 'string', plural: 'string', label: 'string', table: 'boolean', file: 'boolean', public: 'boolean', force: 'boolean' } },
   'make:controller': { flags: { force: 'boolean' } },
   'make:middleware': { flags: { force: 'boolean' } },
@@ -133,6 +134,8 @@ export const CLI_COMMANDS: Record<string, { flags?: Record<string, FlagKind>; de
   'scaffold:plugin': {},
   'theme:build': { flags: { out: 'string' } },
   'plugin:check': { flags: { json: 'boolean' } },
+  'plugin:certify': { flags: { json: 'boolean', strict: 'boolean' } },
+  'plugin:types': { flags: { out: 'string' } },
   'theme:check': { flags: { json: 'boolean' } },
   'plugin:pack': { flags: { out: 'string' } },
   'theme:pack': { flags: { out: 'string' } },
@@ -167,14 +170,51 @@ export const CLI_COMMANDS: Record<string, { flags?: Record<string, FlagKind>; de
   backup: {},
   'backup:create': {},
   'backup:list': { flags: { json: 'boolean' } },
+  'backup:verify': { flags: { json: 'boolean' } },
+  // Preview by default; --yes is the confirmation that actually deletes (own gate below).
+  'backup:prune': { flags: { keep: 'string', 'older-than-days': 'string', json: 'boolean', yes: 'boolean' } },
+  'cron:status': { flags: { json: 'boolean' } },
+  'jobs:history': { flags: { json: 'boolean', run: 'boolean', yes: 'boolean' } },
+  'maintenance:allow': { flags: { json: 'boolean', clear: 'boolean' } },
+  'jobs:paused-types': { flags: { json: 'boolean' } },
+  'jobs:pause-type': { flags: { json: 'boolean', reason: 'string' } },
+  'jobs:resume-type': { flags: { json: 'boolean' } },
+  'jobs:retry-policy': { flags: { json: 'boolean' } },
+  'settings:history': { flags: { json: 'boolean' } },
   'backup:restore': { flags: { yes: 'boolean' }, destructive: true },
   'backup:bundle': {},
   'backup:bundle-check': {},
   'backup:bundle-restore': { flags: { yes: 'boolean' }, destructive: true },
+  'backup:rewrite-origin': { flags: { yes: 'boolean', 'dry-run': 'boolean' }, destructive: true },
+  'site:export': { flags: { url: 'string' } },
+  'site:check': {},
+  'site:import': { flags: { url: 'string', yes: 'boolean' }, destructive: true },
+  'backup:destination': { flags: { json: 'boolean' } },
+  storage: { flags: { json: 'boolean' } },
+  'jobs:recover-stale': { flags: { json: 'boolean' } },
   'update:check': {},
   update: { flags: { yes: 'boolean' }, destructive: true },
   'update:status': { flags: { json: 'boolean' } },
   'update:rollback': { flags: { 'files-only': 'boolean', yes: 'boolean' }, destructive: true },
+  'media:checksums': { flags: { 'dry-run': 'boolean', limit: 'string', json: 'boolean' } },
+  'media:usage': { flags: { unused: 'boolean', json: 'boolean' } },
+  'media:usage-rebuild': { flags: { json: 'boolean' } },
+  'jobs:stats': { flags: { json: 'boolean' } },
+  'jobs:list': { flags: { status: 'string', type: 'string', limit: 'string', json: 'boolean' } },
+  'jobs:run': { flags: { max: 'string', type: 'string', json: 'boolean' } },
+  'jobs:retry': { flags: { json: 'boolean' } },
+  'jobs:cancel': { flags: { yes: 'boolean', json: 'boolean' }, destructive: true },
+  'jobs:purge-dead': { flags: { type: 'string', yes: 'boolean', json: 'boolean' }, destructive: true },
+  'jobs:purge-completed': { flags: { 'older-than-days': 'string', yes: 'boolean', json: 'boolean' }, destructive: true },
+  'maintenance:status': { flags: { json: 'boolean' } },
+  'maintenance:on': { flags: { message: 'string', json: 'boolean' } },
+  'maintenance:off': { flags: { json: 'boolean' } },
+  'maintenance:schedule': { flags: { clear: 'boolean', message: 'string', json: 'boolean' } },
+  'jobs:pause': { flags: { reason: 'string', json: 'boolean' } },
+  'jobs:resume': { flags: { json: 'boolean' } },
+  'jobs:failures': { flags: { days: 'string', json: 'boolean' } },
+  'jobs:recurring': { flags: { json: 'boolean' } },
+  'audit:retention': { flags: { run: 'boolean', yes: 'boolean', json: 'boolean' } },
 };
 
 /** Closest command name, for "did you mean" on a typo. */
@@ -343,6 +383,7 @@ const HELP_LINES: string[] = [
       '  start [--port <n>]                            Start the server (asks for another port if it is busy)',
       '  db:migrate (or migrate)                       Run pending Mayo migrations, then the site\'s migrations/*.sql',
       '  db:status [--json]                            Exit 1 and list migrations when any are pending',
+      '  db:check [--json]                             Read-only integrity check: orphan rows, SQLite integrity/foreign-key checks (exit 1 on problems)',
       '  db:switch --to postgres|mysql --url <url> [--force] [--dry-run] [--yes]  Copy all data to PostgreSQL or MySQL and switch the site to it',
       '  db:switch --to sqlite [--path <file>] [--force] [--dry-run] [--yes]  Copy all data to SQLite and switch the site to it',
       '  user:create <login> <email> [--role=<role>]   Create user with generated password',
@@ -359,6 +400,23 @@ const HELP_LINES: string[] = [
       '  backup:bundle <folder>                        Whole-site bundle: database + media, themes, plugins, config (passphrase: MAYO_BACKUP_PASSPHRASE)',
       '  backup:bundle-check <folder> | backup:bundle-restore <folder> [--yes]   Check a bundle / put its files back',
       '  backup:list [--json] | backup:restore <fileName> [--yes]   List backups / restore one (a safety backup is taken first)',
+  '  backup:rewrite-origin <old> <new> [--dry-run] [--yes]   After a clone/restore under a new address, replace the old site address in settings, content, menus, redirects and media data',
+      '  site:export <file.zip> [--url <address>]      One file to move the site: database + uploads, themes, plugins (no sessions, tokens or keys; passphrase: MAYO_BACKUP_PASSPHRASE)',
+      '  site:check <file.zip>                         Check a site transfer file is whole (nothing written)',
+      '  site:import <file.zip> [--url <new address>] [--yes]   Replace this site with a transfer file (safety backup first; old address rewritten)',
+      '  backup:verify [<fileName>] [--json]           Restore drill: check a backup (newest when unnamed) can be restored; changes nothing',
+      '  backup:prune [--keep N] [--older-than-days N] [--json] [--yes]   Preview old-backup cleanup; --yes deletes (safety backups are kept)',
+      '  backup:destination [--json]                   Where backups go: local folder, off-site copy, schedule and whether it is overdue',
+      '  storage [--json]                              Disk used by uploads, backups, database, themes and plugins',
+      '  jobs:recover-stale [--json]                   Hand stuck background jobs (cut off by a restart) back to the queue',
+      '  cron:status [--json]                          When scheduled work last ran (host scheduler and built-in worker)',
+      '  jobs:history [--json] [--run --yes]           Finished-job history kept; --run deletes past the saved choice now',
+      '  maintenance:allow [<ip-or-range>...] [--clear] [--json]   Addresses that may see the site during maintenance mode',
+      '  jobs:paused-types [--json]                    Kinds of background job the automatic worker currently skips',
+      '  jobs:pause-type <type> [--reason <text>] [--json]   Pause one kind of job (other kinds keep running; run-by-hand still runs it)',
+      '  jobs:resume-type <type> [--json]              Resume one paused kind of job',
+      '  jobs:retry-policy [--json]                    Show background-job tries, retry wait cap and gave-up mail interval',
+      '  settings:history [--json]                     List settings import/reset/revert entries kept for undo (keys only, no values)',
       '  db:rollback [--yes]                           Undo the newest database update, only if it ships a down file (a backup is taken first)',
       '  update:check | update [--yes] | update:status [--json]   Look for a newer signed release / install it (backup first) / show state',
       '  update:rollback <snapshot> [--files-only] [--yes]   Go back to an earlier version (and its database backup)',
@@ -369,11 +427,14 @@ const HELP_LINES: string[] = [
       '  make:view <path> [--force]                    Create views/<path>.html (e.g. product/show)',
       '  make:migration <name>                         Create migrations/<timestamp>_<name>.sql (run with db:migrate)',
       '  make:seed <name>                              Create seeders/<timestamp>_<name>.sql (run with db:seed)',
+      '  media:usage-rebuild [--json]                  Rebuild the media usage index from content (where each file is used)',
       '  db:seed [name] [--force]                      Run the site\'s seeders/*.sql (sample data; refused in production without --force)',
       '  scaffold:theme <slug> [--astro]               Create a new theme starter',
       '  theme:build <dir> [--out <file.zip>]          Build an Astro theme into an astro-ssr ZIP',
       '  scaffold:plugin <slug>                        Create a new plugin starter',
       '  plugin:check <dir> [--json]                   Check a plugin folder (manifest, permissions, entry, security scan); exit 1 on errors',
+      '  plugin:certify <dir> [--json] [--strict]      Marketplace-readiness report (docs, licence, permissions); exit 1 when not-ready, or below certified with --strict',
+      '  plugin:types <dir> [--out <file>]             Generate mayo-plugin.d.ts (settings/model/permission types) from plugin.json',
       '  theme:check <dir> [--json]                    Check a theme folder (manifest, entry, security scan); exit 1 on errors',
       '  plugin:pack <dir> [--out <file.zip>]          Pack a plugin folder into an uploadable ZIP (runs plugin:check first)',
       '  theme:pack <dir> [--out <file.zip>]           Pack an HTML theme folder into an uploadable ZIP (runs theme:check first)',
@@ -385,7 +446,9 @@ const HELP_LINES: string[] = [
       '  config:import <file> [--dry-run]              Import a settings file from config:export; --dry-run only shows what would change',
       '  config:reset --force                          Settings back to defaults (account passwords are forgotten; history keeps a way back)',
       '  generate:types                                Generate TS types for post types and models',
-  '  routes:list [--json]                          List every route in serving order (core, developer, no-code) and flag shadowed ones',
+  '  routes:list [--json] [--conflicts]            List every route in serving order (core, developer, no-code); --conflicts shows only shadowed ones and exits 1 if any',
+      '  models:snapshots [slug] [--json]              List model rollback points kept for 30 days (task 149)',
+      '  models:rollback <changeId> --confirm          Restore a model definition and its records from its snapshot (backup first)',
       '  ai:context                                    Write AGENTS.md (site context for AI tools) into the site folder',
       '  ai "<prompt>" [--user <login>] [--json]       Ask the AI assistant (provider set in Admin → AI Policy & Log); writes become proposals per the AI policy',
       '  ai:tool [<name> --json \'{...}\'] [--user <login>] [--ai]\n                                                List AI tools, or run one as a user (default: first super admin); --ai = as an AI client',
@@ -394,12 +457,33 @@ const HELP_LINES: string[] = [
       '  ai:proposals [--status <status>] [--limit <n>]  List AI proposals waiting for review (default: pending)',
       '  ai:policy [<off|read|proposals|direct>]       Show the AI policy, or set the site mode',
       '  ai:audit [--limit <n>]                        Show the newest AI audit log entries',
-      '  plugin:run <slug> <command> [args...]         Run a command an active plugin provides (permission cli:commands)',
+      '  media:checksums [--dry-run] [--limit <n>] [--json]  Fill missing media checksums from the stored files (old uploads)',
+  '  media:usage [--unused] [--json]               Media files and what uses them; --unused lists only unreferenced files',
+  '  plugin:run <slug> <command> [args...]         Run a command an active plugin provides (permission cli:commands)',
       '  marketplace:keygen [keyId]                    Create an Ed25519 publisher keypair',
       '  marketplace:sign <zip> --key <private-key-file> Print the SHA-256 and signature for a package',
       '  marketplace:sign-entry <entry.json> --key <private-key-file> Print the metaSignature for a catalogue entry',
+  '  jobs:stats [--json]                           Background job counts: due, scheduled, failed, dead',
+  '  jobs:list [--status <s>] [--type <t>] [--limit <n>] [--json]  List background jobs (payloads stay hidden)',
+  '  jobs:run [--max <n>] [--type <t>] [--json]    Run due built-in jobs now (plugin jobs run in the server)',
+  '  jobs:retry <id> [--json]                      Queue a failed or dead job again',
+  '  jobs:cancel <id> [--yes] [--json]             Cancel a waiting or failed job',
+  '  jobs:purge-dead [--type <t>] [--yes] [--json] Delete jobs that gave up',
+  '  jobs:purge-completed [--older-than-days <n>] [--yes] [--json]  Delete finished jobs older than n days (default 7)',
+  '  maintenance:status [--json]                   Is maintenance mode on?',
+  '  maintenance:on [--message <text>] [--json]    Turn maintenance mode on (visitors get a 503 page)',
+  '  maintenance:off [--json]                      Turn maintenance mode off',
   '  doctor [--json]                               Check Node, writable folders, disk space, database and migrations (exit 3 on a failure)',
   '  diagnostics [--json]                          Print a support bundle (versions, setting names, doctor results) with secrets scrubbed',
+  '  maintenance:schedule <startsAt> <endsAt> [--message <text>] [--json]   Plan a maintenance window (ISO dates with times)',
+  '  maintenance:schedule --clear [--json]         Cancel the planned maintenance window',
+  '  jobs:pause [--reason <text>] [--json]         Hold automatic background jobs (run-now in the admin still works)',
+  '  jobs:resume [--json]                          Let automatic background jobs run again',
+  '  jobs:failures [--days <n>] [--json]           Background-job failures grouped by type (default 7 days)',
+  '  jobs:recurring [--json]                       Built-in schedules: next due, last finished, overdue',
+  '  audit:retention [--json]                      Show audit-log retention and what a purge would delete',
+  '  audit:retention --run --yes [--json]          Purge audit entries past retention now',
+  '  editorial:remind [--json]                     Email assignees whose editorial due date is within a day (once per due date)',
   '  help [<command>]                              This list, or the usage for one command',
   '  --version                                     Print the installed Mayo version',
 ];
@@ -444,7 +528,48 @@ async function runDoctor(baseDir: string, dbPath: string): Promise<{ ok: boolean
       const { pendingMigrations } = await import('./db/migrate.js');
       const pending = await pendingMigrations(getDatabase(dbPath));
       add('database', 'ok', 'reachable');
+      try {
+        const { revocationStatus } = await import('./services/marketplace/revocations.js');
+        const rev = await revocationStatus(getDatabase(dbPath).db);
+        add(
+          'marketplace revocations',
+          rev.stale ? 'warn' : 'ok',
+          rev.issuedAt
+            ? `${rev.count} withdrawn package(s) in force; list issued ${rev.issuedAt}${rev.stale ? ' (over a week old: the daily check may not reach the catalogue)' : ''}`
+            : 'no signed revocation list received yet (the daily check needs the marketplace catalogue)',
+        );
+      } catch {
+        add('marketplace revocations', 'warn', 'could not read the saved revocation list');
+      }
       add('migrations', pending.length ? 'warn' : 'ok', pending.length ? `${pending.length} pending: run mayo db:migrate` : 'up to date');
+      // Jobs + backup age (tasks 163/164): warnings only, never doctor failures.
+      try {
+        const [{ getJobStats }, { getBackupsDir, listDatabaseBackups }, { getOpsChecks }] = await Promise.all([
+          import('./services/jobs/job-queue.js'),
+          import('./services/db/backup-service.js'),
+          import('./services/system/diagnostics.js'),
+        ]);
+        const stats = await getJobStats(getDatabase(dbPath).db);
+        const newest = listDatabaseBackups(getBackupsDir(baseDir))[0];
+        for (const c of getOpsChecks({
+          jobs: { pending: stats.byStatus.pending, failed: stats.byStatus.failed, dead: stats.byStatus.dead },
+          oldestPendingAgeSeconds: stats.oldestPendingAgeSeconds,
+          lastBackupAt: newest?.createdAt ?? null,
+          backupsAvailable: true,
+        })) add(c.name, c.status, c.detail);
+      } catch {
+        add('jobs', 'warn', 'The job queue could not be read.');
+      }
+      try {
+        const { scheduledChangeHealth } = await import('./services/content/content-lifecycle.js');
+        const planned = await scheduledChangeHealth(getDatabase(dbPath).db);
+        add('scheduled changes', planned.overdue > 0 || planned.broken > 0 ? 'warn' : 'ok',
+          planned.overdue > 0 || planned.broken > 0
+            ? `${planned.overdue} past their time, ${planned.broken} cannot be applied (daily cleanup removes those)`
+            : planned.total > 0 ? `${planned.total} waiting for their time` : 'none waiting');
+      } catch {
+        add('scheduled changes', 'warn', 'could not be read');
+      }
     } catch (err) {
       add('database', 'fail', err instanceof Error ? err.message.split('\n')[0]! : String(err));
     }
@@ -498,6 +623,49 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     args.splice(args.indexOf('--'), 1);
   }
 
+  if (command === 'media:checksums' || command === 'media:usage') {
+    const { getDatabase } = await database();
+    const { db } = getDatabase(dbPath);
+    const [{ backfillMediaChecksums, listMediaAssets }, { findUsedMediaIds }, { getStorageProvider }, { getUploadsDir }] = await Promise.all([
+      import('./services/media/media-service.js'),
+      import('./services/media/media-usage.js'),
+      import('./services/media/storage-provider.js'),
+      import('./config/paths.js'),
+    ]);
+    if (command === 'media:checksums') {
+      const limitRaw = flagValue(args, 'limit');
+      const limit = limitRaw === undefined ? undefined : Number.parseInt(limitRaw, 10);
+      if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+        throw new CliError(2, `'--limit' needs a positive whole number. Run "mayo media:checksums --help" for usage.`);
+      }
+      const report = await backfillMediaChecksums(db, getStorageProvider(getUploadsDir(baseDir)), {
+        dryRun: args.includes('--dry-run'),
+        limit,
+      });
+      if (args.includes('--json')) return JSON.stringify(report, null, 2);
+      return [
+        `${report.dryRun ? 'Dry run: ' : ''}looked at ${report.scanned} file(s) without a checksum.`,
+        `${report.dryRun ? 'Would fill' : 'Filled'} ${report.filled}; ${report.missing} stored file(s) could not be read.`,
+        ...(report.scanned >= (limit ?? 1000) ? ['More may remain: run again to continue.'] : []),
+      ].join('\n');
+    }
+    const used = await findUsedMediaIds(db);
+    const items: Array<{ id: string; fileName: string; originalName: string; used: boolean }> = [];
+    for (let page = 1; ; page += 1) {
+      const result = await listMediaAssets(db, { page, limit: 100 });
+      for (const item of result.items) {
+        const isUsed = used.has(item.id.toLowerCase());
+        if (!args.includes('--unused') || !isUsed) {
+          items.push({ id: item.id, fileName: item.fileName, originalName: item.originalName, used: isUsed });
+        }
+      }
+      if (page >= result.pagination.totalPages) break;
+    }
+    if (args.includes('--json')) return JSON.stringify({ items }, null, 2);
+    if (items.length === 0) return args.includes('--unused') ? 'Every media file is used somewhere.' : 'No media files.';
+    return items.map((i) => `${i.used ? 'used  ' : 'unused'}  ${i.originalName}  (${i.fileName})`).join('\n');
+  }
+
   if (command === 'doctor') {
     const report = await runDoctor(baseDir, dbPath);
     const text = args.includes('--json')
@@ -512,7 +680,162 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   if (command === 'diagnostics') {
     const [{ getMayoVersion }, { buildDiagnosticsBundle }] = await Promise.all([import('./config/version.js'), import('./services/system/diagnostics.js')]);
     const report = await runDoctor(baseDir, dbPath);
+    if (args.includes('--json')) {
+      return JSON.stringify({ version: getMayoVersion(), ok: report.ok, checks: report.checks }, null, 2);
+    }
     return buildDiagnosticsBundle({ version: getMayoVersion(), checks: report.checks });
+  }
+
+  if (['maintenance:status', 'maintenance:on', 'maintenance:off'].includes(command)) {
+    const { getMaintenanceState, setMaintenance } = await import('./services/system/maintenance.js');
+    let state;
+    if (command === 'maintenance:status') {
+      state = getMaintenanceState(baseDir);
+    } else if (command === 'maintenance:on') {
+      const message = flagValue(args, 'message');
+      if (message !== undefined && message.length > 300) {
+        throw new CliError(2, `'maintenance:on' message must be 300 characters or less.`);
+      }
+      state = setMaintenance(baseDir, true, message);
+    } else {
+      state = setMaintenance(baseDir, false);
+    }
+    if (args.includes('--json')) return JSON.stringify(state, null, 2);
+    if (command === 'maintenance:on') return `Maintenance mode is on. Visitors see: ${state.message}`;
+    if (command === 'maintenance:off') return state.active ? 'Manual maintenance is off, but an update is still running.' : 'Maintenance mode is off.';
+    return state.active
+      ? `Maintenance mode is on${state.manual ? '' : ' (update running)'}: ${state.message}`
+      : 'Maintenance mode is off.';
+  }
+
+  if (['jobs:stats', 'jobs:list', 'jobs:run', 'jobs:retry', 'jobs:cancel', 'jobs:purge-dead', 'jobs:purge-completed', 'jobs:recover-stale'].includes(command)) {
+    if (!process.env.DATABASE_URL && !existsSync(dbPath)) {
+      throw new Error(`No database at ${dbPath} yet. Install the site first, then jobs can be inspected.`);
+    }
+    const { getDatabase } = await database();
+    const db = getDatabase(dbPath).db;
+    const jobs = await import('./services/jobs/job-queue.js');
+    const { recordAudit } = await import('./services/audit/audit-log-service.js');
+    const auditCli = (action: string, targetId: string | null, details: Record<string, unknown>) =>
+      recordAudit(db, { actorId: null, action, targetType: 'job', targetId, details: { ...details, via: 'command line' } });
+    const intFlag = (name: string, fallback: number, min: number, max: number): number => {
+      const raw = flagValue(args, name);
+      if (raw === undefined) return fallback;
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < min || n > max) {
+        throw new CliError(2, `'${command}' --${name} must be a whole number from ${min} to ${max}.`);
+      }
+      return n;
+    };
+    const positional = (): string | undefined => {
+      const valueFlags = new Set(['--status', '--type', '--limit', '--max', '--older-than-days', '--message']);
+      for (let i = 0; i < args.length; i += 1) {
+        const a = args[i]!;
+        if (valueFlags.has(a)) i += 1;
+        else if (!a.startsWith('--')) return a;
+      }
+      return undefined;
+    };
+    const typeFlag = flagValue(args, 'type');
+    if (typeFlag !== undefined && !jobs.isValidJobType(typeFlag)) {
+      throw new CliError(2, `'${command}' --type is not a job type name.`);
+    }
+
+    if (command === 'jobs:stats') {
+      const stats = await jobs.getJobStats(db);
+      if (args.includes('--json')) return JSON.stringify({ stats }, null, 2);
+      return [
+        `Jobs: ${stats.total} total, ${stats.duePending} due, ${stats.scheduledPending} scheduled, ${stats.byStatus.running} running, ${stats.byStatus.failed} failed, ${stats.byStatus.dead} dead, ${stats.byStatus.completed} completed.`,
+        ...(stats.oldestDuePendingAgeSeconds !== null
+          ? [`Oldest due job has waited ${stats.oldestDuePendingAgeSeconds} seconds.`]
+          : []),
+        ...(stats.nextScheduledAt ? [`Next scheduled job: ${stats.nextScheduledAt}.`] : []),
+        ...stats.byType.map((t) => `  ${t.type}: ${t.total} (${t.pending} pending, ${t.failed} failed, ${t.dead} dead)`),
+      ].join('\n');
+    }
+    if (command === 'jobs:list') {
+      const status = flagValue(args, 'status');
+      if (status !== undefined && !['pending', 'running', 'completed', 'failed', 'dead'].includes(status)) {
+        throw new CliError(2, `'jobs:list' --status must be pending, running, completed, failed or dead.`);
+      }
+      const limit = intFlag('limit', 50, 1, 200);
+      const items = await jobs.listJobs(db, { status: status as never, type: typeFlag, limit });
+      if (args.includes('--json')) return JSON.stringify({ jobs: items }, null, 2);
+      if (items.length === 0) return 'No jobs found.';
+      return items
+        .map(
+          (j) =>
+            `${j.id}\t${j.status}\t${j.type}\t${j.attempts}/${j.maxAttempts} tries\trun at ${j.runAt}${j.lastError ? `\t${j.lastError.slice(0, 120)}` : ''}`
+        )
+        .join('\n');
+    }
+    if (command === 'jobs:run') {
+      const max = intFlag('max', 20, 1, 200);
+      const { BUILTIN_JOB_HANDLER_TYPES, registerBuiltinJobHandlers } = await import('./services/jobs/builtin-jobs.js');
+      if (typeFlag !== undefined && !(BUILTIN_JOB_HANDLER_TYPES as readonly string[]).includes(typeFlag)) {
+        throw new Error(
+          `No handler for '${typeFlag}' in the CLI: only built-in job types run here (${BUILTIN_JOB_HANDLER_TYPES.join(', ')}). Plugin jobs run in the server process, so their retries are not burned here.`
+        );
+      }
+      registerBuiltinJobHandlers();
+      const types = typeFlag ? [typeFlag] : [...BUILTIN_JOB_HANDLER_TYPES];
+      const processed = await jobs.drainJobQueue(db, max, { types });
+      await auditCli('jobs.processed', null, { processed, maxJobs: max, types });
+      return args.includes('--json')
+        ? JSON.stringify({ processed, types }, null, 2)
+        : `Ran ${processed} due built-in job(s). Plugin jobs, if any, still run in the server.`;
+    }
+    if (command === 'jobs:retry') {
+      const id = positional();
+      if (!id) throw new CliError(2, `Usage: mayo jobs:retry <id>`);
+      const job = await jobs.retryJob(db, id);
+      if (job === 'running') throw new Error(`Job ${id} is running now. Wait until it has finished.`);
+      if (!job) throw new Error(`Background job ${id} not found.`);
+      await auditCli('jobs.retried', job.id, { type: job.type });
+      return args.includes('--json') ? JSON.stringify({ job }, null, 2) : `Job ${job.id} (${job.type}) queued again.`;
+    }
+    if (command === 'jobs:cancel') {
+      const id = positional();
+      if (!id) throw new CliError(2, `Usage: mayo jobs:cancel <id> [--yes]`);
+      await confirmDestructive(command, args, options);
+      const result = await jobs.cancelJob(db, id);
+      if (result === 'not_found') throw new Error(`Background job ${id} not found.`);
+      if (result === 'running') throw new Error(`Job ${id} is running now and cannot be cancelled.`);
+      if (result === 'not_cancellable') throw new Error(`Only a waiting or failed job can be cancelled; job ${id} has finished.`);
+      await auditCli('jobs.cancelled', id, {});
+      return args.includes('--json') ? JSON.stringify({ cancelled: true, id }, null, 2) : `Job ${id} cancelled.`;
+    }
+    if (command === 'jobs:purge-dead') {
+      await confirmDestructive(command, args, options);
+      const purged = await jobs.purgeDeadJobs(db, typeFlag);
+      await auditCli('jobs.purged', null, { kind: 'dead', purged, ...(typeFlag ? { type: typeFlag } : {}) });
+      return args.includes('--json') ? JSON.stringify({ purged }, null, 2) : `Purged ${purged} dead job(s).`;
+    }
+    if (command === 'jobs:recover-stale') {
+      const raw = await jobs.recoverStaleJobs(db);
+      const result = { recovered: raw.recovered - raw.dead, dead: raw.dead };
+      await auditCli('jobs.recovered_stale', null, { ...result });
+      return args.includes('--json') ? JSON.stringify(result, null, 2) : `Recovered ${result.recovered} stuck job(s); ${result.dead} had no tries left and gave up.`;
+    }
+    if (command !== 'jobs:purge-completed') throw new CliError(2, `Unknown command '${command}'.`);
+    const days = intFlag('older-than-days', 7, 1, 365);
+    await confirmDestructive(command, args, options);
+    const purged = await jobs.pruneCompletedJobs(db, new Date(Date.now() - days * 86_400_000).toISOString());
+    await auditCli('jobs.purged', null, { kind: 'completed', purged, olderThanDays: days });
+    return args.includes('--json')
+      ? JSON.stringify({ purged }, null, 2)
+      : `Purged ${purged} completed job(s) older than ${days} day(s).`;
+  }
+
+  if (command === 'editorial:remind') {
+    const [{ getDatabase }, { runDueReminders }] = await Promise.all([
+      database(),
+      import('./services/content/due-reminders.js'),
+    ]);
+    const result = await runDueReminders(getDatabase(dbPath).db);
+    return args.includes('--json')
+      ? JSON.stringify(result)
+      : `Checked ${result.checked} assignment(s); reminded ${result.reminded}; skipped ${result.skipped}.`;
   }
 
   if (command === 'start') {
@@ -581,6 +904,31 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     return [summary, ...problems].join('\n');
   }
 
+  if (command === 'models:snapshots') {
+    const { getDatabase } = await database();
+    const { listModelSnapshots } = await import('./services/schema/model-service.js');
+    const slug = args.find((a) => !a.startsWith('-'));
+    const items = await listModelSnapshots(getDatabase(dbPath), slug);
+    if (args.includes('--json')) return JSON.stringify({ items }, null, 2);
+    if (items.length === 0) return 'No model snapshots. One is taken before every model schema change and kept for 30 days.';
+    return items
+      .map((i) => `${i.id}  ${i.model}  ${i.rowCount} row(s)  ${i.createdAt}  expires ${i.expiresAt}${i.restorable ? '' : '  [too large to restore]'}${i.rolledBackAt ? `  [rolled back ${i.rolledBackAt}]` : ''}`)
+      .join('\n');
+  }
+
+  if (command === 'models:rollback') {
+    const changeId = args.find((a) => !a.startsWith('-'));
+    if (!changeId || !args.includes('--confirm')) {
+      throw new Error('Usage: mayo models:rollback <changeId> --confirm (see: mayo models:snapshots). A backup is taken first.');
+    }
+    const { getDatabase } = await database();
+    const { rollbackModelChange } = await import('./services/schema/model-service.js');
+    const result = await rollbackModelChange(getDatabase(dbPath), changeId, { confirm: true, actor: 'cli' });
+    return result.model
+      ? `Rolled back: model "${result.model.slug}" restored with ${result.restoredRows} record(s). Undo this rollback with: mayo models:rollback ${result.changeId ?? '<changeId>'} --confirm`
+      : 'Rolled back: the model creation was undone and the model removed.';
+  }
+
   if (command === 'make:model' && args.includes('--file')) {
     const name = args.find((a) => !a.startsWith('-')) ?? '';
     const slug = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
@@ -613,6 +961,15 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       `Migrations applied successfully to ${connection.sqlite ? dbPath : connection.dialect}`,
       ...(site.length ? [`Site migrations applied: ${site.join(', ')}`] : []),
     ].join('\n');
+  }
+
+  if (command === 'media:usage-rebuild') {
+    const { getDatabase } = await database();
+    const { rebuildMediaUsageIndex } = await import('./services/media/media-usage.js');
+    const result = await rebuildMediaUsageIndex(getDatabase(dbPath).db);
+    return args.includes('--json')
+      ? JSON.stringify(result)
+      : `Media usage index rebuilt: ${result.rows} reference(s) to ${result.assets} file(s).`;
   }
 
   if (command === 'db:seed') {
@@ -683,6 +1040,12 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       conn = getDatabase(dbPath);
     }
     const table = await listAllRoutes(conn ? { conn } : {});
+    if (args.includes('--conflicts')) {
+      if (table.conflicts.length > 0) process.exitCode = 1;
+      if (args.includes('--json')) return JSON.stringify({ conflicts: table.conflicts }, null, 2);
+      if (table.conflicts.length === 0) return 'No route conflicts: nothing is shadowed.';
+      return table.conflicts.map((r) => `${r.method} ${r.path} (${r.source})  [shadowed by ${r.shadowedBy}]`).join('\n');
+    }
     if (args.includes('--json')) return JSON.stringify(table, null, 2);
     const lines = table.items.map((r) => {
       const name = r.name ? ` ${r.name}` : '';
@@ -692,6 +1055,14 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     });
     lines.push(`${table.items.length} routes, ${table.conflicts.length} shadowed. Plugin pages: GET /api/v1/routes/table on the running site.`);
     return lines.join('\n');
+  }
+
+  if (command === 'db:check') {
+    const { getDatabase } = await database();
+    const { checkDatabase, formatDbCheck } = await import('./services/db/db-check.js');
+    const report = await checkDatabase(getDatabase(dbPath));
+    if (!report.ok) process.exitCode = 1;
+    return args.includes('--json') ? JSON.stringify(report, null, 2) : formatDbCheck(report);
   }
 
   if (command === 'db:status') {
@@ -806,9 +1177,9 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       throw new Error('Usage: user:reset-password <username> [newPassword | --stdin] (min 8 chars)');
     }
     const { hashPassword } = await import('./services/auth/password.js');
-    const { getDatabase, execGet, execRun, users, sessions, eq } = await database();
+    const { getDatabase, execGet, execRun, users, sessions, applicationPasswords, eq, sql } = await database();
     const { db } = getDatabase(dbPath);
-    const user = await execGet(db.select().from(users).where(eq(users.username, username)));
+    const user = await execGet(db.select().from(users).where(sql`lower(${users.username}) = ${username.trim().toLowerCase()}`));
     if (!user) {
       throw new Error(`User '${username}' not found.`);
     }
@@ -818,16 +1189,21 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       .where(eq(users.id, user.id)));
     // Sign the user out everywhere, like the emailed reset link does (the old password may be known to someone else).
     await execRun(db.delete(sessions).where(eq(sessions.userId, user.id)));
-    return generated ? `Password reset for user '${username}'. New password: ${newPassword}` : `Password reset for user '${username}'.`;
+    // Application passwords end too, like the emailed reset link: whoever knew the old
+    // password may have made one, and it would otherwise keep working after the reset.
+    await execRun(db.delete(applicationPasswords).where(eq(applicationPasswords.userId, user.id)));
+    return generated
+      ? `Password reset for user '${username}'. Application passwords were ended too. New password: ${newPassword}`
+      : `Password reset for user '${username}'. Application passwords were ended too.`;
   }
 
   if (command === 'user:reset-2fa') {
     const [username] = args;
     if (!username) throw new Error('Usage: user:reset-2fa <username>');
-    const { getDatabase, execGet, execRun, users, sessions, eq } = await database();
+    const { getDatabase, execGet, execRun, users, sessions, eq, sql } = await database();
     const { disableTotp } = await import('./services/auth/totp-service.js');
     const { db } = getDatabase(dbPath);
-    const user = await execGet(db.select().from(users).where(eq(users.username, username)));
+    const user = await execGet(db.select().from(users).where(sql`lower(${users.username}) = ${username.trim().toLowerCase()}`));
     if (!user) throw new Error(`User '${username}' not found.`);
     await disableTotp(db, user.id);
     // Sign the user out everywhere: a session on the lost (maybe stolen) device must not outlive its second factor.
@@ -838,17 +1214,13 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   if (command === 'user:unlock') {
     const [username] = args;
     if (!username) throw new Error('Usage: user:unlock <username>');
-    const { getDatabase, execGet, users, eq } = await database();
+    const { getDatabase, execGet, users, sql } = await database();
     const { db } = getDatabase(dbPath);
-    const user = await execGet(db.select().from(users).where(eq(users.username, username)));
+    const user = await execGet(db.select().from(users).where(sql`lower(${users.username}) = ${username.trim().toLowerCase()}`));
     if (!user) throw new Error(`User '${username}' not found.`);
-    const { getSharedState } = await import('./services/shared/shared-state.js');
-    const { clearTotpFailures } = await import('./services/auth/totp-service.js');
-    // Same keys the login route counts under: the typed username and the email address, lower-cased.
-    for (const id of new Set([user.username, user.email])) {
-      if (id) await getSharedState().take('login', `acct:${String(id).trim().toLowerCase()}`);
-    }
-    await clearTotpFailures(user.id);
+    const { clearLoginLockout } = await import('./services/auth/login-lockout.js');
+    // Same keys the login route counts under, plus the two-factor pause and ticket budget.
+    await clearLoginLockout(user);
     return `Sign-in attempts cleared for user '${username}'. (Shared state is process-local unless the site runs in database mode.)`;
   }
 
@@ -861,7 +1233,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     if (command === 'privacy:export') return JSON.stringify(await privacy.exportPersonalData(db, email), null, 2);
     if (!args.includes('--yes')) throw new Error('Erasing cannot be undone. Run again with --yes to anonymise this person.');
     const r = await privacy.erasePersonalData(db, email);
-    return `Erased ${r.email}: account anonymised: ${r.userAnonymised ? 'yes' : 'no account'}, comments anonymised: ${r.commentsAnonymised}, form submissions deleted: ${r.formSubmissionsDeleted}, sessions revoked: ${r.sessionsRevoked}.`;
+    return `Erased ${r.email}: account anonymised: ${r.userAnonymised ? 'yes' : 'no account'}, comments anonymised: ${r.commentsAnonymised}, form submissions deleted: ${r.formSubmissionsDeleted}, sessions revoked: ${r.sessionsRevoked}.${r.pluginFailures.length ? ` Warning: these plugins failed to erase their data: ${r.pluginFailures.map((f) => f.plugin).join(', ')}.` : ''}`;
   }
 
   if (command === 'make:theme' || command === 'make:plugin' || command === 'themes:new') {
@@ -961,7 +1333,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       hasArchive: true,
     });
     for (const [i, f] of fields.entries()) {
-      await addCustomField(db, cpt.id, { ...f, fieldLabel: titleCase(f.fieldKey), sortOrder: i });
+      await addCustomField(db, cpt.id, { ...f, fieldType: f.fieldType as never, fieldLabel: titleCase(f.fieldKey), sortOrder: i });
     }
     await writeSiteAgentsFile(getDatabase(dbPath), baseDir, { onlyIfExists: true });
     return [
@@ -1062,6 +1434,28 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     }
     if (!report.ok) throw new Error(formatPackageCheck(report));
     return formatPackageCheck(report);
+  }
+
+  if (command === 'plugin:certify') {
+    const dirArg = args.find((a) => !a.startsWith('-'));
+    if (!dirArg) throw new Error('Usage: mayo plugin:certify <dir> [--json] [--strict]');
+    const { certifyPluginPackage, formatPluginCertify } = await import('./services/plugins/plugin-certify.js');
+    const report = certifyPluginPackage(dirArg);
+    const text = args.includes('--json') ? JSON.stringify(report, null, 2) : formatPluginCertify(report);
+    if (report.grade === 'not-ready') throw new Error(text);
+    if (args.includes('--strict') && report.grade !== 'certified') {
+      throw new Error(`${text}\nNot certified yet (--strict): fix the warnings above.`);
+    }
+    return text;
+  }
+
+  if (command === 'plugin:types') {
+    const outIdx = args.indexOf('--out');
+    const outArg = outIdx >= 0 ? args[outIdx + 1] : undefined;
+    const dirArg = args.find((a, idx) => !a.startsWith('-') && (outIdx < 0 || idx !== outIdx + 1));
+    if (!dirArg || (outIdx >= 0 && !outArg)) throw new Error('Usage: mayo plugin:types <dir> [--out <file>]');
+    const { writePluginTypes } = await import('./services/plugins/plugin-types-gen.js');
+    return `Wrote ${writePluginTypes(dirArg, outArg)} (regenerate after editing plugin.json)`;
   }
 
   if (command === 'plugin:pack' || command === 'theme:pack' || command === 'themes:pack') {
@@ -1212,12 +1606,12 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
 
   /** The CLI acts as `--user <login>` or the first super admin. */
   const cliUser = async (conn: DatabaseConnection) => {
-    const { execGet, users, eq } = await database();
+    const { execGet, users, eq, sql } = await database();
     const { getPermissionsForRole } = await import('./services/auth/auth-service.js');
     const login = flagValue(args, 'user');
     const row = await execGet(
       login
-        ? conn.db.select().from(users).where(eq(users.username, login))
+        ? conn.db.select().from(users).where(sql`lower(${users.username}) = ${login.trim().toLowerCase()}`)
         : conn.db.select().from(users).where(eq(users.roleId, 'super-admin')).orderBy(users.createdAt)
     );
     if (!row || row.status !== 'active') throw new Error(login ? `No active user '${login}'.` : 'No super admin found. Use --user <login>.');
@@ -1335,7 +1729,13 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     const { getDatabase } = await database();
     const { getBackupsDir } = await import('./services/db/backup-service.js');
     const { createSiteBackup } = await import('./services/db/logical-backup.js');
-    const backup = await createSiteBackup(getDatabase(dbPath), { backupsDir: getBackupsDir(baseDir) });
+    const conn = getDatabase(dbPath);
+    const { readOpsSettings } = await import('./services/system/ops-settings.js');
+    const ops = await readOpsSettings(conn.db).catch(() => null);
+    const backup = await createSiteBackup(conn, {
+      backupsDir: getBackupsDir(baseDir),
+      maxRetained: ops?.backupRetentionCount ?? 10,
+    });
     return `Created backup ${backup.fileName} (${backup.sizeBytes} bytes)`;
   }
 
@@ -1345,6 +1745,171 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     if (args.includes('--json')) return JSON.stringify({ backups: items }, null, 2);
     if (items.length === 0) return 'No backups found.';
     return items.map((b) => `${b.fileName}\t${b.sizeBytes} bytes\t${b.createdAt}`).join('\n');
+  }
+
+  if (command === 'backup:verify') {
+    // Restore drill: prove a backup can be restored without touching the live site.
+    const { getDatabase } = await database();
+    const { getBackupsDir, listDatabaseBackups } = await import('./services/db/backup-service.js');
+    const { verifyBackupFile } = await import('./services/db/logical-backup.js');
+    const backupsDir = getBackupsDir(baseDir);
+    const fileName = args.find((a) => !a.startsWith('--'))
+      ?? listDatabaseBackups(backupsDir).find((b) => !b.fileName.startsWith('pre-'))?.fileName;
+    if (!fileName) throw new Error('No backup to verify yet. Create one with: mayo backup:create');
+    const report = await verifyBackupFile(getDatabase(dbPath), { fileName, backupsDir });
+    const { recordAudit } = await import('./services/audit/audit-log-service.js');
+    await recordAudit(getDatabase(dbPath).db, {
+      actorId: null, action: 'backup.verified', targetType: 'backup', targetId: fileName,
+      details: { via: 'command line', format: report.format, tables: Object.keys(report.tables).length },
+    });
+    if (args.includes('--json')) return JSON.stringify({ verified: true, report }, null, 2);
+    const tables = Object.keys(report.tables).length;
+    return `Backup ${report.fileName} can be restored (${report.format}${tables ? `, ${tables} tables` : ''}${report.createdAt ? `, made ${report.createdAt}` : ''}). Nothing was changed.`;
+  }
+
+  if (command === 'backup:prune') {
+    const flagValue = (name: string): string | undefined => {
+      const i = args.indexOf(name);
+      return i >= 0 ? args[i + 1] : undefined;
+    };
+    const keepRaw = flagValue('--keep');
+    const ageRaw = flagValue('--older-than-days');
+    const keepCount = keepRaw === undefined ? 10 : Number(keepRaw);
+    const olderThanDays = ageRaw === undefined ? undefined : Number(ageRaw);
+    if (!Number.isInteger(keepCount) || keepCount < 1 || keepCount > 1000) {
+      throw new CliError(2, '--keep must be a whole number from 1 to 1000.');
+    }
+    if (olderThanDays !== undefined && (!Number.isInteger(olderThanDays) || olderThanDays < 0 || olderThanDays > 3650)) {
+      throw new CliError(2, '--older-than-days must be a whole number from 0 to 3650.');
+    }
+    const { getBackupsDir, pruneBackups } = await import('./services/db/backup-service.js');
+    const apply = args.includes('--yes');
+    const result = pruneBackups(getBackupsDir(baseDir), { keepCount, olderThanDays, dryRun: !apply });
+    if (args.includes('--json')) return JSON.stringify(result, null, 2);
+    if (result.candidates.length === 0) {
+      return `Nothing to prune: ${result.total} backup(s), ${result.protected.length} protected.`;
+    }
+    const lines = result.candidates.map((c) => `${apply ? 'Deleted' : 'Would delete'} ${c.fileName} (${c.sizeBytes} bytes, ${c.createdAt})`);
+    lines.push(
+      apply
+        ? `Deleted ${result.deleted.length} backup(s), freed ${result.bytesFreed} bytes.${result.failed.length ? ` Could not delete: ${result.failed.join(', ')}.` : ''}`
+        : `Preview only: ${result.candidates.length} backup(s), ${result.candidateBytes} bytes. Add --yes to delete.`
+    );
+    return lines.join('\n');
+  }
+
+  if (command === 'cron:status') {
+    const { cronStatus } = await import('./services/jobs/cron-heartbeat.js');
+    const status = await cronStatus(process.env.CRON_SECRET);
+    if (args.includes('--json')) return JSON.stringify(status, null, 2);
+    const line = (label: string, h: typeof status.cron) =>
+      h.status === 'never' ? `${label}: never ran` : `${label}: last ran ${h.lastRunAt} (${h.ageSeconds}s ago, ${h.ok ? 'finished' : 'did not finish cleanly'})${h.status === 'stale' ? ' — STALE' : ''}`;
+    return [
+      `cron secret: ${status.secretConfigured ? 'set (signed scheduler address works)' : 'not set or too short (signed scheduler address is off)'}`,
+      line('host scheduler (cron)', status.cron),
+      line('built-in worker', status.worker),
+    ].join('\n');
+  }
+
+  if (command === 'jobs:history') {
+    const { previewJobHistory, pruneJobHistory } = await import('./services/jobs/job-queue.js');
+    const { getDatabase } = await database();
+    const db = getDatabase(dbPath).db;
+    if (args.includes('--run')) {
+      await confirmDestructive(command, args, options);
+      const result = await pruneJobHistory(db);
+      const { recordAudit } = await import('./services/audit/audit-log-service.js');
+      await recordAudit(db, { actorId: null, action: 'jobs.history_pruned', targetType: 'job', targetId: null, details: { via: 'command line', purged: result.purged, retentionDays: result.retentionDays } });
+      if (args.includes('--json')) return JSON.stringify(result, null, 2);
+      return result.retentionDays === 0
+        ? 'Job history is kept forever (0 days), so nothing was deleted.'
+        : `Deleted ${result.purged} finished job(s) older than ${result.retentionDays} days.`;
+    }
+    const preview = await previewJobHistory(db);
+    if (args.includes('--json')) return JSON.stringify(preview, null, 2);
+    return preview.retentionDays === 0
+      ? `Finished jobs are kept forever (${preview.completedTotal} in history).`
+      : `Finished jobs are kept ${preview.retentionDays} days (${preview.completedTotal} in history, ${preview.expiredCompleted} past the choice). Run with --run --yes to delete those now.`;
+  }
+
+  if (command === 'maintenance:allow') {
+    const { getMaintenanceState, setMaintenance, validateAllowedIps } = await import('./services/system/maintenance.js');
+    const state = getMaintenanceState(baseDir);
+    const listed = args.filter((a) => !a.startsWith('-'));
+    if (!listed.length && !args.includes('--clear')) {
+      if (args.includes('--json')) return JSON.stringify({ active: state.active, manual: state.manual, allowedIps: state.allowedIps }, null, 2);
+      return state.allowedIps.length
+        ? `These addresses may see the site during maintenance mode:\n${state.allowedIps.join('\n')}`
+        : 'No addresses may skip maintenance mode. Add some: mayo maintenance:allow 203.0.113.7';
+    }
+    if (!state.manual) throw new Error('Maintenance mode is not switched on, so there is no list to change. Switch it on in Admin → Tools first.');
+    const checked = validateAllowedIps(args.includes('--clear') ? [] : listed);
+    if (!checked.ok) throw new Error(checked.message);
+    const next = setMaintenance(baseDir, true, state.message, Date.now, checked.ips);
+    if (args.includes('--json')) return JSON.stringify({ active: next.active, manual: next.manual, allowedIps: next.allowedIps }, null, 2);
+    return next.allowedIps.length
+      ? `Saved. These addresses may see the site during maintenance mode:\n${next.allowedIps.join('\n')}`
+      : 'Saved. No addresses may skip maintenance mode.';
+  }
+
+  if (command === 'jobs:paused-types' || command === 'jobs:pause-type' || command === 'jobs:resume-type') {
+    const { getPausedJobTypes, pauseJobType, resumeJobType } = await import('./services/jobs/job-type-pause.js');
+    if (command === 'jobs:paused-types') {
+      const state = getPausedJobTypes(baseDir);
+      if (args.includes('--json')) return JSON.stringify(state, null, 2);
+      return state.types.length
+        ? state.types.map((t) => `${t.type}\tsince ${t.since}${t.reason ? `\t${t.reason}` : ''}`).join('\n')
+        : 'No kinds of background job are paused.';
+    }
+    const type = args.find((a) => !a.startsWith('-'));
+    if (!type) throw new Error(`Usage: mayo ${command} <job-type>`);
+    const { recordAudit } = await import('./services/audit/audit-log-service.js');
+    const { getDatabase } = await database();
+    const db = getDatabase(dbPath).db;
+    if (command === 'jobs:pause-type') {
+      const state = pauseJobType(baseDir, type, flagValue(args, 'reason') ?? '');
+      await recordAudit(db, { actorId: null, action: 'jobs.type_paused', targetType: 'job', targetId: type, details: { via: 'command line' } });
+      if (args.includes('--json')) return JSON.stringify(state, null, 2);
+      return `Paused ${type}. The automatic worker will skip it; other kinds keep running. Resume with: mayo jobs:resume-type ${type}`;
+    }
+    const resumed = resumeJobType(baseDir, type);
+    if (resumed) {
+      await recordAudit(db, { actorId: null, action: 'jobs.type_resumed', targetType: 'job', targetId: type, details: { via: 'command line' } });
+    }
+    const state = getPausedJobTypes(baseDir);
+    if (args.includes('--json')) return JSON.stringify({ resumed, ...state }, null, 2);
+    return resumed ? `Resumed ${type}.` : `${type} was not paused.`;
+  }
+
+  if (command === 'jobs:retry-policy') {
+    const { readRetrySettings } = await import('./services/jobs/retry-settings.js');
+    const { listJobRetryPolicies } = await import('./services/jobs/job-queue.js');
+    const { getDatabase } = await database();
+    const retry = await readRetrySettings(getDatabase(dbPath).db);
+    const registeredPolicies = listJobRetryPolicies();
+    if (args.includes('--json')) return JSON.stringify({ ...retry, registeredPolicies }, null, 2);
+    const lines = [
+      `Job tries (when the caller does not set its own): ${retry.defaultMaxAttempts}`,
+      `Longest wait between tries: ${retry.backoffCapSeconds} seconds`,
+      retry.deadNoticeHours === 0
+        ? 'Gave-up mail: off'
+        : `Gave-up mail: at most one per job type every ${retry.deadNoticeHours} hour(s)`,
+    ];
+    for (const policy of registeredPolicies) {
+      lines.push(`Own retry policy in code: ${policy.type} waits ${policy.delaysMs.join(', ')} ms`);
+    }
+    return lines.join('\n');
+  }
+
+  if (command === 'settings:history') {
+    await database();
+    const { listSettingsHistory } = await import('./services/system/settings-transfer.js');
+    const items = (await listSettingsHistory()).map((h) => ({
+      id: h.id, at: h.at, action: h.action, changedKeys: h.diff.map((d) => d.key),
+    }));
+    if (args.includes('--json')) return JSON.stringify({ history: items }, null, 2);
+    if (items.length === 0) return 'No settings history entries.';
+    return items.map((h) => `${h.at}\t${h.action}\t${h.changedKeys.length} changed\t${h.id}`).join('\n');
   }
 
   if (command === 'db:rollback') {
@@ -1359,6 +1924,55 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       await createSiteBackup(connection, { backupsDir: getBackupsDir(baseDir) });
     });
     return `Undid migration ${tag}. Start the older Mayo version now.`;
+  }
+
+  if (command === 'backup:destination') {
+    const { getDatabase } = await database();
+    const { backupDestinationHealth, getBackupsDir } = await import('./services/db/backup-service.js');
+    const { readOpsSettings } = await import('./services/system/ops-settings.js');
+    const ops = await readOpsSettings(getDatabase(dbPath).db);
+    const destination = backupDestinationHealth(ops, { backupsDir: getBackupsDir(baseDir) });
+    if (args.includes('--json')) return JSON.stringify({ destination }, null, 2);
+    const { local, offsite, schedule } = destination as Required<Pick<typeof destination, 'local' | 'offsite' | 'schedule'>>;
+    return [
+      `local: ${local.writable ? 'writable' : 'NOT writable'}, ${local.backupCount} backup(s), ${local.totalBytes} bytes, newest ${local.newestAt ?? 'none'}`,
+      `off-site: ${offsite.sameAsMediaBucket ? 'set to the public media bucket (not allowed)' : offsite.configured ? 'configured' : 'not set up'}`,
+      schedule.intervalHours === 0
+        ? 'schedule: off'
+        : `schedule: every ${schedule.intervalHours} hour(s), keeping ${schedule.retentionCount}, next due ${schedule.nextDueAt ?? 'now'}${schedule.overdue ? ' (OVERDUE)' : ''}`,
+    ].join('\n');
+  }
+
+  if (command === 'storage') {
+    const { measureStorageUsage, measureStorageUsageWithDatabase } = await import('./services/system/storage-usage.js');
+    const { getUploadsDir } = await import('./config/paths.js');
+    // Server engines have no database file to walk: ask the server its size.
+    // SQLite stays file-only, so measuring never creates a database file.
+    const usage = process.env.DATABASE_URL
+      ? await measureStorageUsageWithDatabase(baseDir, (await database()).getDatabase(dbPath), { uploadsDir: getUploadsDir(baseDir) })
+      : measureStorageUsage(baseDir, { uploadsDir: getUploadsDir(baseDir) });
+    if (args.includes('--json')) return JSON.stringify({ usage }, null, 2);
+    const lines = usage.sections.map((section) => `${section.label}: ${section.bytes} bytes in ${section.files} file(s)`);
+    lines.push(`total: ${usage.totalBytes} bytes${usage.truncated ? ' (at least; too many files to count exactly)' : ''}`);
+    if (usage.disk) lines.push(`disk: ${usage.disk.freeBytes} free of ${usage.disk.totalBytes} bytes`);
+    return lines.join('\n');
+  }
+
+  if (command === 'jobs:recover-stale') {
+    const { getDatabase } = await database();
+    const { recoverStaleJobs } = await import('./services/jobs/job-queue.js');
+    const { recordAudit } = await import('./services/audit/audit-log-service.js');
+    const { db } = getDatabase(dbPath);
+    const result = await recoverStaleJobs(db);
+    await recordAudit(db, {
+      actorId: null,
+      action: 'jobs.recovered_stale',
+      targetType: 'jobs',
+      targetId: null,
+      details: { recovered: result.recovered, dead: result.dead, via: 'command line' },
+    }).catch(() => undefined);
+    if (args.includes('--json')) return JSON.stringify(result, null, 2);
+    return `Recovered ${result.recovered} stuck job(s); ${result.dead} had no tries left and gave up.`;
   }
 
   if (command === 'backup:restore') {
@@ -1406,6 +2020,130 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     const name = `bundle-restored-${Date.now()}${ext}`;
     const r = await bundle.restoreBackupBundle({ bundleDir: resolve(folder), siteDir: baseDir, databaseDest: join(backupsDir, name), passphrase });
     return `Restored ${r.files} files. The database backup is saved as ${name}: run "backup:restore ${name}" to use it.`;
+  }
+
+  if (command === 'backup:rewrite-origin') {
+    const [oldOrigin, newOrigin] = args.filter((a) => !a.startsWith('--'));
+    if (!oldOrigin || !newOrigin) throw new Error('Usage: mayo backup:rewrite-origin <old-address> <new-address> [--dry-run] [--yes]');
+    const dryRun = args.includes('--dry-run');
+    if (!dryRun) await confirmDestructive(command, args, options);
+    const { getDatabase } = await database();
+    const { rewriteSiteOrigin } = await import('./services/db/site-clone.js');
+    const report = await rewriteSiteOrigin(getDatabase(dbPath).db, oldOrigin, newOrigin, { dryRun });
+    const per = Object.entries(report.tables).filter(([, n]) => n > 0).map(([name, n]) => `${name}: ${n}`).join(', ') || 'nothing';
+    return `${dryRun ? 'Dry run: would rewrite' : 'Rewrote'} ${report.oldOrigin} to ${report.newOrigin} in ${report.totalRows} rows (${per}). Also set SITE_URL to the new address and restart.`;
+  }
+
+  if (command === 'site:export' || command === 'site:check' || command === 'site:import') {
+    // HO14: finish the site here, put it online in one go. One ZIP: portable database copy plus
+    // uploads/themes/plugins; sessions, tokens, licence keys and secret settings never travel.
+    const [file] = args.filter((a) => !a.startsWith('--') && a !== flagValue(args, 'url'));
+    if (!file) throw new Error(`Usage: mayo ${command} <file.zip>${command === 'site:check' ? '' : ' [--url <address>]'}${command === 'site:import' ? ' [--yes]' : ''}`);
+    const passphrase = process.env.MAYO_BACKUP_PASSPHRASE || undefined;
+    const transfer = await import('./services/db/site-transfer.js');
+    if (command === 'site:check') {
+      const m = await transfer.checkSiteTransfer(resolve(file), passphrase);
+      const stripped = Object.entries(m.stripped).map(([t, n]) => `${t} ${n}`).join(', ') || 'none';
+      return `Transfer file is whole: ${m.parts.length} parts, made ${m.createdAt}${m.sourceUrl ? ` from ${m.sourceUrl}` : ''}${m.encrypted ? ', locked' : ''}. Left behind: ${stripped}.`;
+    }
+    const { getDatabase } = await database();
+    const conn = getDatabase(dbPath);
+    if (command === 'site:export') {
+      const out = passphrase && !file.endsWith('.enc') ? `${file}.enc` : file;
+      const r = await transfer.exportSiteTransfer({
+        conn, siteDir: baseDir, outFile: resolve(out),
+        sourceUrl: flagValue(args, 'url') ?? process.env.SITE_URL, passphrase,
+      });
+      const stripped = Object.entries(r.manifest.stripped).map(([t, n]) => `${t} ${n}`).join(', ') || 'none';
+      return [
+        `Site written to ${r.file} (${transfer.transferFileSize(r.file)} bytes, ${r.manifest.parts.length} parts${passphrase ? ', locked' : ''}).`,
+        `Left behind on purpose: ${stripped}. Two-factor, passkeys and app passwords must be set up again on the new host.`,
+        'On the new host: mayo site:import <file> --url <new address> --yes',
+      ].join('\n');
+    }
+    const manifest = await transfer.checkSiteTransfer(resolve(file), passphrase);
+    const hasContent = await transfer.targetHasContent(conn);
+    // Clear yes before anything is replaced (a site with content most of all); the safety
+    // backup inside the restore is taken either way.
+    void hasContent;
+    await confirmDestructive(command, args, options);
+    const { getBackupsDir } = await import('./services/db/backup-service.js');
+    const r = await transfer.importSiteTransfer({
+      conn, siteDir: baseDir, backupsDir: getBackupsDir(baseDir), file: resolve(file), passphrase,
+      targetUrl: flagValue(args, 'url') ?? process.env.SITE_URL,
+    });
+    return [
+      `Imported ${r.files} files and the database${manifest.sourceUrl ? ` from ${manifest.sourceUrl}` : ''}. Safety backup: ${r.safetyBackup}.`,
+      'Sign in with the same user name and password. Set up two-factor, passkeys, app passwords and webhook secrets again, then run: node scripts/host-check.mjs <address>',
+    ].join('\n');
+  }
+
+  if (command === 'maintenance:schedule') {
+    const { clearMaintenanceSchedule, setMaintenanceSchedule } = await import('./services/system/maintenance.js');
+    const [startsAt, endsAt] = args.filter((x) => !x.startsWith('--') && x !== flagValue(args, 'message'));
+    const state = args.includes('--clear')
+      ? clearMaintenanceSchedule(baseDir)
+      : startsAt && endsAt
+        ? setMaintenanceSchedule(baseDir, { startsAt, endsAt, message: flagValue(args, 'message') })
+        : null;
+    if (!state) throw new CliError(2, 'Usage: mayo maintenance:schedule <startsAt> <endsAt> [--message <text>] [--json], or --clear to cancel the plan.');
+    if (args.includes('--json')) return JSON.stringify(state, null, 2);
+    return state.scheduled
+      ? `Maintenance planned from ${state.scheduled.startsAt} to ${state.scheduled.endsAt}.`
+      : 'No maintenance window is planned.';
+  }
+
+  if (command === 'jobs:pause' || command === 'jobs:resume') {
+    const { setJobsPaused } = await import('./services/jobs/job-pause.js');
+    const state = setJobsPaused(baseDir, command === 'jobs:pause', flagValue(args, 'reason'));
+    if (args.includes('--json')) return JSON.stringify(state, null, 2);
+    return state.paused
+      ? 'Automatic background jobs are paused. Run waiting jobs by hand in Admin \u2192 Tools, or resume with: mayo jobs:resume'
+      : 'Automatic background jobs are running again.';
+  }
+
+  if (command === 'jobs:failures' || command === 'jobs:recurring') {
+    const { getDatabase } = await database();
+    const db = getDatabase(dbPath).db;
+    if (command === 'jobs:failures') {
+      const raw = flagValue(args, 'days');
+      const days = raw === undefined ? 7 : Number(raw);
+      if (!Number.isInteger(days) || days < 1 || days > 90) throw new CliError(2, '--days must be a whole number from 1 to 90.');
+      const { getJobFailureSummary } = await import('./services/jobs/job-queue.js');
+      const items = await getJobFailureSummary(db, { days });
+      if (args.includes('--json')) return JSON.stringify({ days, items }, null, 2);
+      if (!items.length) return `No background-job failures in the last ${days} day(s).`;
+      return items.map((i) => `${i.type}\tfailed ${i.failed}, gave up ${i.dead}\tlast ${i.lastAt}${i.lastError ? `\t${i.lastError}` : ''}`).join('\n');
+    }
+    const { getRecurringJobOverview } = await import('./services/jobs/job-queue.js');
+    const { getJobsPauseState } = await import('./services/jobs/job-pause.js');
+    const items = await getRecurringJobOverview(db);
+    const paused = getJobsPauseState(baseDir).paused;
+    if (args.includes('--json')) return JSON.stringify({ items, paused }, null, 2);
+    return [
+      ...(paused ? ['Automatic background jobs are PAUSED.'] : []),
+      ...items.map((i) => `${i.type}\t${i.label}\tnext ${i.nextRunAt ?? 'not queued'}\tlast finished ${i.lastCompletedAt ?? 'never'}${i.overdue ? '\tOVERDUE' : ''}`),
+    ].join('\n');
+  }
+
+  if (command === 'audit:retention') {
+    const { getDatabase } = await database();
+    const db = getDatabase(dbPath).db;
+    const { previewAuditRetention, recordAudit, runAuditRetentionCounted } = await import('./services/audit/audit-log-service.js');
+    if (args.includes('--run')) {
+      await confirmDestructive(command, args, options);
+      const result = await runAuditRetentionCounted(db);
+      await recordAudit(db, { actorId: null, action: 'audit.retention_run', targetType: 'audit', targetId: null, details: { via: 'command line', purged: result.purged, days: result.days } });
+      if (args.includes('--json')) return JSON.stringify(result, null, 2);
+      return result.days === 0
+        ? 'Audit retention is off (entries are kept forever); nothing was purged.'
+        : `Purged ${result.purged} audit entr${result.purged === 1 ? 'y' : 'ies'} older than ${result.days} days.`;
+    }
+    const preview = await previewAuditRetention(db);
+    if (args.includes('--json')) return JSON.stringify(preview, null, 2);
+    return preview.days === 0
+      ? `Audit entries are kept forever (${preview.source}); ${preview.total} stored.`
+      : `Audit entries are kept ${preview.days} days (${preview.source}); ${preview.total} stored, ${preview.expired} past retention.`;
   }
 
   if (command === 'update:check' || command === 'update' || command === 'update:status' || command === 'update:rollback') {

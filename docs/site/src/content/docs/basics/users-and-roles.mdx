@@ -38,7 +38,7 @@ For scripts, apps and other tools, create an **application password** under **My
 curl -u "admin:abcd efgh ijkl mnop" https://example.com/wp-json/wp/v2/posts?status=draft
 ```
 
-An application password acts with your permissions. It can be given an expiry when it is created (`expiresInDays`, 1–3650, in `POST /api/v1/auth/app-passwords`); without one it never expires, and an expired one is refused like a wrong password. An application password whose name starts with **"AI"** marks the caller as an AI client, so the [AI policy](/docs/ai/) applies to it.
+An application password acts with your permissions. To give a tool less, tick **scopes** when creating it (for example only `posts:read`): a scoped credential can only use those permissions, never more than you currently hold — if your role is reduced, the credential shrinks with it — and a call outside its scopes answers 403 `TOKEN_SCOPE`. For headless tools you can instead create a **Bearer API token** (`mayo_pat_…`, sent as `Authorization: Bearer …`): scopes are required, it expires after 90 days by default (at most 365), and both kinds can be **rotated** (the old secret stops working at once) or revoked under **My account**, which also shows last use and expiry. Secrets are shown once and stored only as hashes. It can be given an expiry when it is created (`expiresInDays`, 1–3650, in `POST /api/v1/auth/app-passwords`); without one it never expires, and an expired one is refused like a wrong password. An application password whose name starts with **"AI"** marks the caller as an AI client, so the [AI policy](/docs/ai/) applies to it.
 
 ## Create users from the CLI
 

@@ -28,13 +28,18 @@ export function TwoFactorCard() {
   const [error, setError] = useState<string | null>(null);
   const [codes, setCodes] = useState<string[]>([]);
   const [remaining, setRemaining] = useState<number | null>(null);
+  const [appPasswords, setAppPasswords] = useState(0);
+  const [endAppPasswords, setEndAppPasswords] = useState(false);
+  const [appPasswordWarning, setAppPasswordWarning] = useState<string | null>(null);
+  const [setupExpiresAt, setSetupExpiresAt] = useState<string | null>(null);
 
   useEffect(() => {
     void fetch('/api/v1/auth/totp')
-      .then((r) => r.json() as Promise<{ data?: { enabled: boolean; recoveryCodesRemaining?: number } }>)
+      .then((r) => r.json() as Promise<{ data?: { enabled: boolean; recoveryCodesRemaining?: number; applicationPasswords?: number } }>)
       .then((j) => {
         setMode(j.data?.enabled ? 'on' : 'off');
         setRemaining(j.data?.recoveryCodesRemaining ?? null);
+        setAppPasswords(j.data?.applicationPasswords ?? 0);
       })
       .catch(() => setMode('off'));
   }, []);
@@ -63,6 +68,7 @@ export function TwoFactorCard() {
       const data = await call('/api/v1/auth/totp/setup', { password });
       setSecret(String(data.secret ?? ''));
       setOtpauthUrl(String(data.otpauthUrl ?? ''));
+      setSetupExpiresAt(typeof data.expiresAt === 'string' ? data.expiresAt : null);
       setMode('setup');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start setup.');
@@ -72,14 +78,22 @@ export function TwoFactorCard() {
   const confirm = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      const data = await call('/api/v1/auth/totp/enable', { code: code.trim() });
+      const data = await call('/api/v1/auth/totp/enable', { code: code.trim(), endApplicationPasswords: endAppPasswords });
+      setAppPasswordWarning(typeof data.applicationPasswordWarning === 'string' ? data.applicationPasswordWarning : null);
+      setAppPasswords(typeof data.applicationPasswordsRemaining === 'number' ? data.applicationPasswordsRemaining : 0);
       setCodes((data.recoveryCodes as string[] | undefined) ?? []);
       setRemaining(((data.recoveryCodes as string[] | undefined) ?? []).length);
       setCode('');
       setSecret('');
       setMode('on');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'That code is not valid.');
+      const message = err instanceof Error ? err.message : 'That code is not valid.';
+      setError(message);
+      if (message.includes('expired')) {
+        setSecret('');
+        setOtpauthUrl('');
+        setMode('off');
+      }
     }
   };
 
@@ -145,7 +159,27 @@ export function TwoFactorCard() {
             </li>
             <li>Type the 6-digit code the app shows.</li>
           </ol>
+          <p className="text-xs text-slate-400">
+            Finish within 30 minutes{setupExpiresAt ? ` (by ${new Date(setupExpiresAt).toLocaleTimeString()})` : ''} — after that this setup
+            expires and you start again, so an abandoned setup key cannot be used later.
+          </p>
           <QrCode text={otpauthUrl} />
+          {appPasswords > 0 && (
+            <div className="rounded border border-amber-500/40 p-3 space-y-2">
+              <p className="text-xs text-amber-200">
+                {appPasswords} application password{appPasswords === 1 ? '' : 's'} can sign in without a two-factor code.
+                They keep working unless you end them here.
+              </p>
+              <label className="flex items-center gap-2 text-xs text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={endAppPasswords}
+                  onChange={(e) => setEndAppPasswords(e.target.checked)}
+                />
+                End all application passwords when two-factor turns on
+              </label>
+            </div>
+          )}
           <label htmlFor="twofa-code" className="block text-xs text-slate-300">
             6-digit code
           </label>
@@ -173,6 +207,11 @@ export function TwoFactorCard() {
           <p className="text-sm text-emerald-300 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4" aria-hidden="true" /> Two-factor login is on.
           </p>
+          {appPasswordWarning && (
+            <p className="text-xs text-amber-200" role="status">
+              {appPasswordWarning}
+            </p>
+          )}
           {codes.length > 0 && (
             <div className="rounded border border-amber-500/40 p-3 space-y-2" role="status">
               <p className="text-xs text-amber-200">Save these recovery codes now. Each works once, and they are not shown again.</p>

@@ -17,5 +17,15 @@
   "0015_job_unique_key_lease.sql": "03ab8590a65d8b5676e1d83ac959d6ecfe82cf111ad9332bdadfb5602cd8a5ba",
   "0016_idempotency_keys.sql": "d3bf1b872f90757902a71547ce4952ec37d84626d9dda4c519f9970c704f7eb0",
   "0017_media_trash.sql": "bc5e4dc63f113ce357120bf6e7d616c78fabb553a2201c3cf6e7bf520173e195",
-  "0018_posts_parent_fk.sql": "0998ae3d20095123cf1b372f91f024449504e57c1e371a8a3a6e48a102a9eeb0"
+  "0018_posts_parent_fk.sql": "0998ae3d20095123cf1b372f91f024449504e57c1e371a8a3a6e48a102a9eeb0",
+  "0019_notifications.sql": "8d8b6d33240d00be3f7a182b40254e419d7b6bd334c4dfb0fe5f9e11caa1b49b",
+  "0020_scoped_api_keys.sql": "35daf2bc334d1d7d9293d515211c8e17a43afecd2b7028ac5d0832e5c8c86fc8",
+  "0021_redirect_is_regex.sql": "9ad56e16ef1c78492d77fbbbfa7b1ddd141cb52e5de29bf8d82f09801e391f3f",
+  "0022_jobs_priority_seo_fields.sql": "224edcd80755d700676feb8cd06ae34221b680310b6ee2da57255fb0a86570d4",
+  "0023_webhook_dual_signature.sql": "09d6ef2885fac3dc9edbccf6e304e9c43e252dd77eee225cfd1ac31ae866d87b",
+  "0024_plugin_migrations.sql": "5d6e45f1caa25daa6deec0f883f7f39a9294a95e35701da468cc6f7074111053",
+  "0025_model_snapshots.sql": "c93d820df1a375b95e28558ab5931274ea6f1aeca3ca0bb4797ca603c7492f36",
+  "0026_plugin_health.sql": "7930d974293dd844f14bdc00537adff3d9bca2d98ae12b0c2dd993cc2ef68c7e",
+  "0027_media_usage.sql": "5efd454bbb71ece6396ae4679d20ba2820eaab12c4fb14a9db130a1c0166b92a",
+  "0028_menu_order.sql": "2220f343584a716e6a5e0d880e2be66a47b623a612592a37d0ac857e68b46ac6"
 }

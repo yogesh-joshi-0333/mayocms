@@ -13,10 +13,25 @@ const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'webp', '
 export function uploadResponseHeaders(filePath: string): Record<string, string> {
   const headers: Record<string, string> = { 'X-Content-Type-Options': 'nosniff' };
   const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
-  if (ext === 'pdf') {
-    headers['Content-Disposition'] = 'inline';
-  } else if (IMAGE_EXTENSIONS.has(ext)) {
+  const disposition = storageContentDisposition(filePath);
+  if (disposition) headers['Content-Disposition'] = disposition;
+  if (ext !== 'pdf' && IMAGE_EXTENSIONS.has(ext)) {
     headers['Content-Security-Policy'] = "default-src 'none'; sandbox";
   }
   return headers;
+}
+
+/**
+ * Content-Disposition for an upload stored on object storage (S3/Blob), where Mayo cannot set
+ * response headers per request: PDFs open inline in the viewer, SVG downloads on a direct visit
+ * (an <img> still shows it; a top-level navigation must never run it as a page on the storage
+ * origin, which has no sandbox CSP). Null means the storage default is fine. `nosniff` and the
+ * sandbox CSP cannot be set as S3 object metadata; a CDN in front of the bucket must add them
+ * (docs: media storage), which is why the content type is always stored explicitly.
+ */
+export function storageContentDisposition(filePath: string): string | null {
+  const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
+  if (ext === 'pdf') return 'inline';
+  if (ext === 'svg' || ext === 'svgz') return 'attachment';
+  return null;
 }

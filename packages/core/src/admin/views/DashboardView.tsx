@@ -1,11 +1,12 @@
 import { brandStyle } from '../ui';
 import { BetaNotice } from '../BetaNotice';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowUpCircle, FileText, MessageSquare, Palette, Send, ShieldCheck, Users, X } from 'lucide-react';
 import { FirstStepsCard } from '../components/FirstStepsCard';
 import { SiteKindCard } from '../components/SiteKindCard';
 import { fetchSiteHealth, type SiteHealthView } from '../components/SiteHealthCard';
 import type { AdminUser, SiteBrandingSettings } from '../types';
+import { roleLabel } from '../plain-labels';
 
 interface DashboardStats {
   posts: number;
@@ -16,6 +17,15 @@ interface DashboardStats {
   media: number;
   forms: number;
   emailConfigured?: boolean;
+}
+
+interface DashboardWidget {
+  plugin: string;
+  pluginName: string;
+  id: string;
+  title: string;
+  description: string | null;
+  adminPath: string | null;
 }
 
 interface DashboardViewProps {
@@ -37,6 +47,8 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
   const canManageSite = can('settings:manage');
   const canSeeUsers = can('users:manage');
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [statsError, setStatsError] = useState(false);
+  const [widgets, setWidgets] = useState<DashboardWidget[]>([]);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftBody, setDraftBody] = useState('');
   const [savingDraft, setSavingDraft] = useState(false);
@@ -53,9 +65,29 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
   const [health, setHealth] = useState<SiteHealthView | null>(null);
   const [lastUpdate, setLastUpdate] = useState<{ status: string; from?: string; to?: string; message?: string } | null>(null);
 
+  const loadStats = useCallback(async () => {
+    try {
+      const res = await fetch('/api/v1/tools/dashboard-stats');
+      const json = res.ok ? ((await res.json()) as { success: boolean; data?: DashboardStats }) : null;
+      if (json?.success && json.data) {
+        setStats(json.data);
+        setStatsError(false);
+      } else {
+        setStatsError(true);
+      }
+    } catch {
+      setStatsError(true);
+    }
+  }, []);
+
   useEffect(() => {
     void (async () => {
       try {
+        const widgetRes = await fetch('/api/v1/plugins/dashboard-widgets');
+        if (widgetRes.ok) {
+          const widgetJson = (await widgetRes.json()) as { success: boolean; data?: { items: DashboardWidget[] } };
+          if (widgetJson.success && widgetJson.data) setWidgets(widgetJson.data.items);
+        }
         const res = await fetch('/api/v1/tools/dashboard-stats');
         if (res.ok) {
           const json = (await res.json()) as { success: boolean; data?: DashboardStats };
@@ -105,7 +137,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
         }
       }
     })();
-  }, [user.role, user.permissions]);
+  }, [user.role, user.permissions, loadStats]);
 
   const handleQuickDraft = async (e: FormEvent) => {
     e.preventDefault();
@@ -139,9 +171,21 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
     }
   };
 
+  const emailBanner =
+    stats?.emailConfigured === false && (user.role === 'super-admin' || user.permissions.includes('settings:manage'));
+  // The email banner above already covers the email check; do not say it twice (U26).
+  const otherHealthProblems = (health?.checks ?? []).filter((c) => c.status !== 'ok' && !(emailBanner && c.id === 'email'));
+
   return (
     <div className="space-y-6">
       <BetaNotice dismissible />
+      <div className="rounded-3xl glass p-7">
+        <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-50">Welcome back, {user.displayName}</h1>
+        <p className="text-base text-slate-300 mt-2">
+          Managing <strong className="text-slate-200">{settings.siteTitle}</strong>
+          {settings.siteTagline ? ` — ${settings.siteTagline}` : ''}
+        </p>
+      </div>
       {updateInfo && (
         <div className="rounded-3xl glass p-4 border border-blue-500/40 flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-3">
@@ -199,7 +243,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
         </div>
       )}
 
-      {stats && stats.emailConfigured === false && (user.role === 'super-admin' || user.permissions.includes('settings:manage')) && (
+      {emailBanner && (
         <div role="note" className="rounded-3xl glass p-4 border border-amber-500/40 text-sm text-slate-100">
           <span className="font-semibold">This site cannot send email yet.</span>{' '}
           <span className="text-slate-400">
@@ -208,14 +252,35 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
         </div>
       )}
 
+      {widgets.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {widgets.map((widget) => (
+            <div key={`${widget.plugin}/${widget.id}`} className="rounded-3xl glass p-5">
+              <p className="text-xs uppercase tracking-wide text-slate-400">{widget.pluginName}</p>
+              <h2 className="text-lg font-bold text-slate-50 mt-1">{widget.title}</h2>
+              {widget.description && <p className="text-sm text-slate-300 mt-1">{widget.description}</p>}
+              {widget.adminPath && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate(widget.adminPath!.startsWith('/admin') ? widget.adminPath! : `/admin${widget.adminPath}`)}
+                  className="text-blue-400 underline hover:text-blue-300 text-sm mt-3"
+                >
+                  Open {widget.pluginName}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
       <FirstStepsCard onNavigate={onNavigate} />
       <SiteKindCard onNavigate={onNavigate} />
 
-      {health && health.problems > 0 && (
+      {otherHealthProblems.length > 0 && (
         <div role="note" className="rounded-3xl glass p-4 border border-amber-500/40 flex items-center justify-between gap-4 flex-wrap text-sm text-slate-100">
           <span>
-            <span className="font-semibold">Site health: {health.problems} {health.problems === 1 ? 'thing needs' : 'things need'} attention.</span>{' '}
-            <span className="text-slate-400">{health.checks.find((c) => c.status !== 'ok')?.message}</span>
+            <span className="font-semibold">Site health: {otherHealthProblems.length} {otherHealthProblems.length === 1 ? 'thing needs' : 'things need'} attention.</span>{' '}
+            <span className="text-slate-400">{otherHealthProblems[0]?.message}</span>
           </span>
           <button type="button" onClick={() => onNavigate('/admin/tools')} className="text-blue-400 underline hover:text-blue-300">
             Open Tools
@@ -253,13 +318,15 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
         </div>
       )}
 
-      <div className="rounded-3xl glass p-7">
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-50">Welcome back, {user.displayName}</h1>
-        <p className="text-base text-slate-300 mt-2">
-          Managing <strong className="text-slate-200">{settings.siteTitle}</strong>
-          {settings.siteTagline ? ` — ${settings.siteTagline}` : ''}
-        </p>
-      </div>
+
+      {statsError && !stats && (
+        <div role="alert" className="rounded-3xl glass p-4 border border-amber-500/40 flex items-center justify-between gap-4 flex-wrap text-sm text-slate-100">
+          <span>The counts below could not be loaded.</span>
+          <button type="button" onClick={() => void loadStats()} className="text-blue-400 underline hover:text-blue-300">
+            Try again
+          </button>
+        </div>
+      )}
 
       {/* At a Glance */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -296,18 +363,24 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
             <MessageSquare className="w-5 h-5" aria-hidden="true" /> Comments
           </div>
           <p className="text-4xl font-extrabold text-slate-50 mt-3">{stats?.totalComments ?? '—'}</p>
-          <p className="text-sm text-slate-300 mt-2">
-            {stats?.pendingComments ?? 0} pending moderation
+          <p className={`text-sm mt-2 ${(stats?.pendingComments ?? 0) > 0 ? 'text-amber-300 font-semibold' : 'text-slate-300'}`}>
+            {(stats?.pendingComments ?? 0) > 0
+              ? `${stats?.pendingComments} waiting for approval — review them`
+              : 'None waiting for approval'}
           </p>
         </button>
 
-        <div className="rounded-3xl glass p-5">
+        <button
+          type="button"
+          onClick={() => onNavigate(canSeeUsers ? '/admin/users' : '/admin/media')}
+          className="text-left rounded-3xl glass p-5"
+        >
           <div className="flex items-center gap-2.5 text-slate-100 text-base font-bold">
             <Users className="w-5 h-5" aria-hidden="true" /> {canSeeUsers ? 'Users & Media' : 'Media'}
           </div>
           <p className="text-4xl font-extrabold text-slate-50 mt-3">{canSeeUsers ? (stats?.users ?? '—') : (stats?.media ?? '—')}</p>
           <p className="text-sm text-slate-300 mt-2">{canSeeUsers ? `${stats?.media ?? 0} media files` : 'files in the library'}</p>
-        </div>
+        </button>
       </div>
 
       {/* Quick Draft + Quick Actions */}
@@ -319,7 +392,12 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
         >
           <h2 className="text-2xl font-extrabold text-slate-50">Quick Draft</h2>
           {draftSaved && (
-            <p className="text-xs text-emerald-400">Draft saved! View it in Posts.</p>
+            <p role="status" className="text-sm text-emerald-300">
+              Draft saved.{' '}
+              <button type="button" onClick={() => onNavigate('/admin/content/post')} className="underline hover:text-emerald-200">
+                View it in Posts
+              </button>
+            </p>
           )}
           {draftError && (
             <p role="alert" className="text-xs text-red-400">{draftError}</p>
@@ -357,11 +435,11 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
           <div className="text-sm text-slate-300 space-y-2">
             <p className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5" aria-hidden="true" />
-              Role: <strong>{user.role}</strong> ({user.permissions.length} permissions)
+              Your role: <strong>{roleLabel(user.role)}</strong>
             </p>
             <p className="flex items-center gap-2">
               <Palette className="w-5 h-5" aria-hidden="true" />
-              White-label Brand: <strong>{settings.brandName}</strong>
+              Admin brand: <strong>{settings.brandName}</strong>
             </p>
           </div>
           {canManageSite && (

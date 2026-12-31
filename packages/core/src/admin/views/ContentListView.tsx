@@ -1,11 +1,12 @@
 import { brandStyle, failureMessage } from '../ui';
 import { formatSiteDate } from '../../shared/site-date';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../types';
 import { confirmDialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { ContentCalendar, type CalendarItem } from './ContentCalendar';
+import { BulkBar, BulkResultNotice, PageSizeSelect, SortableHeader, bulkResultSummary, canSelectAllMatching, nextSort, parsePageSize, type AdminPageSize } from '../components/AdminList';
 
 interface ContentListViewProps {
   postType: CustomPostType;
@@ -20,9 +21,8 @@ interface ContentListViewProps {
   canDelete?: boolean;
 }
 
-const PAGE_SIZE = 50;
 
-export type ContentListSort = 'createdAt-desc' | 'createdAt-asc' | 'updatedAt-desc' | 'publishedAt-desc' | 'title-asc' | 'title-desc';
+export type ContentListSort = 'createdAt-desc' | 'createdAt-asc' | 'updatedAt-desc' | 'publishedAt-desc' | 'title-asc' | 'title-desc' | 'menuOrder-asc';
 export const CONTENT_LIST_SORTS: Array<{ value: ContentListSort; label: string }> = [
   { value: 'createdAt-desc', label: 'Newest first' },
   { value: 'createdAt-asc', label: 'Oldest first' },
@@ -30,11 +30,12 @@ export const CONTENT_LIST_SORTS: Array<{ value: ContentListSort; label: string }
   { value: 'publishedAt-desc', label: 'Recently published' },
   { value: 'title-asc', label: 'Title A-Z' },
   { value: 'title-desc', label: 'Title Z-A' },
+  { value: 'menuOrder-asc', label: 'Manual order' },
 ];
 export const CONTENT_LIST_STATUSES = ['all', 'published', 'draft', 'pending', 'private', 'scheduled', 'archived', 'trash'];
 
-export interface ContentListState { status: string; search: string; page: number; sort: ContentListSort }
-const DEFAULT_LIST_STATE: ContentListState = { status: 'all', search: '', page: 1, sort: 'createdAt-desc' };
+export interface ContentListState { status: string; search: string; page: number; sort: ContentListSort; perPage: AdminPageSize }
+const DEFAULT_LIST_STATE: ContentListState = { status: 'all', search: '', page: 1, sort: 'createdAt-desc', perPage: 50 };
 
 /** List state from the address (?status=&search=&page=&sort=), so a reload or a shared link keeps the view. */
 export function parseContentListSearch(search: string): ContentListState {
@@ -47,6 +48,7 @@ export function parseContentListSearch(search: string): ContentListState {
     search: params.get('search') ?? '',
     page: Number.isInteger(page) && page >= 1 ? page : 1,
     sort: CONTENT_LIST_SORTS.some((o) => o.value === sort) ? (sort as ContentListSort) : DEFAULT_LIST_STATE.sort,
+    perPage: parsePageSize(params.get('perPage')),
   };
 }
 
@@ -57,13 +59,14 @@ export function contentListSearch(state: ContentListState): string {
   if (state.search.trim()) params.set('search', state.search.trim());
   if (state.page > 1) params.set('page', String(state.page));
   if (state.sort !== DEFAULT_LIST_STATE.sort) params.set('sort', state.sort);
+  if (state.perPage !== DEFAULT_LIST_STATE.perPage) params.set('perPage', String(state.perPage));
   const query = params.toString();
   return query ? `?${query}` : '';
 }
 
 /** Query string for one page of the list (the API caps `limit` at 100). */
-export function contentListQuery(status: string, search: string, page: number, sort?: ContentListSort): string {
-  const params = new URLSearchParams({ status, limit: String(PAGE_SIZE), summary: '1', page: String(Math.max(1, page)) });
+export function contentListQuery(status: string, search: string, page: number, sort?: ContentListSort, perPage: AdminPageSize = DEFAULT_LIST_STATE.perPage): string {
+  const params = new URLSearchParams({ status, limit: String(perPage), summary: '1', page: String(Math.max(1, page)) });
   if (search.trim()) params.set('search', search.trim());
   if (sort) {
     const [field, order] = sort.split('-');
@@ -79,13 +82,36 @@ export function bulkActionsFor(perms: { canEdit: boolean; canDelete: boolean }):
     ...(perms.canEdit ? [
       { value: 'publish', label: 'Publish' },
       { value: 'unpublish', label: 'Move to draft' },
+      { value: 'archive', label: 'Archive' },
+      { value: 'unarchive', label: 'Unarchive (to draft)' },
+      { value: 'pending', label: 'Submit for review' },
+      { value: 'private', label: 'Make private' },
       { value: 'restore', label: 'Restore from trash' },
+      { value: 'stick', label: 'Stick to the top' },
+      { value: 'unstick', label: 'Unstick' },
+      { value: 'visibility:public', label: 'Make public' },
+      { value: 'visibility:members', label: 'Members only' },
+      { value: 'duplicate', label: 'Duplicate as drafts' },
+      { value: 'embeds-on', label: 'Embeds: click to load' },
+      { value: 'embeds-off', label: 'Embeds: load at once' },
+      { value: 'embeds-default', label: 'Embeds: site setting' },
     ] : []),
     ...(perms.canDelete ? [
       { value: 'trash', label: 'Move to trash' },
       { value: 'delete', label: 'Delete for good' },
     ] : []),
   ];
+}
+
+/** The request body for one bulk action; the server enum has no `visibility:*` or `embeds-*` values. */
+export function bulkRequestBody(action: string, ids: string[]): Record<string, unknown> {
+  if (action.startsWith('embeds-')) {
+    return { action: 'embeds', ids, embedsClickToLoad: action === 'embeds-on' ? true : action === 'embeds-off' ? false : null };
+  }
+  if (action.startsWith('visibility:')) {
+    return { action: 'visibility', ids, visibility: action.slice('visibility:'.length) };
+  }
+  return { action, ids };
 }
 
 /** One row checkbox toggled; never a duplicate id. */
@@ -175,10 +201,12 @@ export function ContentListView({
   const [search, setSearch] = useState<string>(initial.search);
   const [page, setPage] = useState(initial.page);
   const [sort, setSort] = useState<ContentListSort>(initial.sort);
+  const [perPage, setPerPage] = useState<AdminPageSize>(initial.perPage);
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkAction, setBulkAction] = useState<string>('');
   const [bulkResult, setBulkResult] = useState<string | null>(null);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
+  const [counts, setCounts] = useState<Record<string, number> | null>(null);
   // Editorial calendar (task 70): scheduled items on a month grid.
   const [view, setView] = useState<'list' | 'calendar'>('list');
   const [calendarItems, setCalendarItems] = useState<CalendarItem[] | null>(null);
@@ -188,12 +216,25 @@ export function ContentListView({
     if (view !== 'calendar') return;
     let stopped = false;
     setCalendarError(null);
-    void fetch(`/api/v1/content/${postType.slug}?status=scheduled&limit=100&summary=1&sort=publishedAt&order=asc`)
-      .then(async (res) => {
+    void Promise.all([
+      fetch(`/api/v1/content/${postType.slug}?status=scheduled&limit=100&summary=1&sort=publishedAt&order=asc`),
+      // Assignment due dates for this post type (task 70); a failure here only loses the due entries.
+      fetch('/api/v1/content/assignments').catch(() => null),
+    ])
+      .then(async ([res, assignmentsRes]) => {
         const json = (await res.json().catch(() => null)) as { data?: { items: CalendarItem[] } } | null;
         if (stopped) return;
         if (!res.ok || !json?.data) throw new Error('load failed');
-        setCalendarItems(json.data.items);
+        const due: CalendarItem[] = [];
+        if (assignmentsRes?.ok) {
+          const aJson = (await assignmentsRes.json().catch(() => null)) as { data?: { items: Array<{ postId: string; title: string; status: string; postType: string; dueAt?: string | null; assigneeName: string }> } } | null;
+          for (const a of aJson?.data?.items ?? []) {
+            if (a.postType === postType.slug && a.dueAt) {
+              due.push({ id: a.postId, title: a.title, status: a.status, publishedAt: a.dueAt, kind: 'due', assigneeName: a.assigneeName });
+            }
+          }
+        }
+        setCalendarItems([...json.data.items, ...due]);
       })
       .catch(() => { if (!stopped) setCalendarError('The calendar could not be loaded. Check your connection and try again.'); });
     return () => { stopped = true; };
@@ -201,11 +242,11 @@ export function ContentListView({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const query = contentListSearch({ status: statusFilter, search, page, sort });
+    const query = contentListSearch({ status: statusFilter, search, page, sort, perPage });
     if (window.location.search !== query) {
       window.history.replaceState({}, '', `${window.location.pathname}${query}`);
     }
-  }, [statusFilter, search, page, sort]);
+  }, [statusFilter, search, page, sort, perPage]);
 
   const resetList = () => { setPage(1); setSelected([]); setBulkResult(null); };
 
@@ -215,7 +256,7 @@ export function ContentListView({
     setError(null);
     setLoadFailed(false);
     try {
-      const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, page, sort)}`);
+      const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, page, sort, perPage)}`);
       const json = (await res.json()) as {
         success: boolean;
         data?: { items: ContentPostItem[]; pagination?: { total: number; totalPages: number } };
@@ -240,11 +281,20 @@ export function ContentListView({
     } finally {
       if (gate.current.isLatest(ticket)) setLoading(false);
     }
-  }, [postType.slug, statusFilter, search, page, sort]);
+  }, [postType.slug, statusFilter, search, page, sort, perPage]);
 
   useEffect(() => {
     void loadPosts();
   }, [loadPosts]);
+
+  const loadCounts = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/v1/content/${postType.slug}/counts`);
+      const json = (await res.json().catch(() => null)) as { data?: Record<string, number> } | null;
+      if (res.ok && json?.data) setCounts(json.data);
+    } catch { /* counts are a label nicety; the list itself still works */ }
+  }, [postType.slug]);
+  useEffect(() => { void loadCounts(); }, [loadCounts, items]);
 
   const actions = (item: ContentPostItem) => contentRowActions(item.status, { canEdit, canDelete });
   const state = contentListState({ loading, loadFailed, count: items.length });
@@ -285,6 +335,24 @@ export function ContentListView({
     await loadPosts();
   };
 
+  // In Manual order, arrows swap an item with its neighbour in the same
+  // parent group on this page and renumber that group on the server.
+  const moveItem = async (item: ContentPostItem, delta: number) => {
+    const group = items.filter((x) => (x.parentId ?? null) === (item.parentId ?? null));
+    const at = group.findIndex((x) => x.id === item.id);
+    const to = at + delta;
+    if (at < 0 || to < 0 || to >= group.length) return;
+    const next = [...group];
+    [next[at], next[to]] = [next[to]!, next[at]!];
+    const res = await fetch(`/api/v1/content/${postType.slug}/reorder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: next.map((x) => x.id), parentId: item.parentId ?? null }),
+    });
+    if (res.ok) { setError(null); await loadPosts(); }
+    else setError(await failureMessage(res, 'Failed to change the order.'));
+  };
+
   const handleUndo = async () => {
     if (!undoItem) return;
     const item = undoItem;
@@ -319,15 +387,50 @@ export function ContentListView({
     const res = await fetch(`/api/v1/content/${postType.slug}/bulk`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, ids: selected }),
+      body: JSON.stringify(bulkRequestBody(action, selected)),
     });
     if (!res.ok) {
       setError(await failureMessage(res, 'Bulk action failed.'));
       return;
     }
-    const json = (await res.json()) as { data: { ok: number; failed: number; results: Array<{ ok: boolean; error?: string }> } };
-    const firstError = json.data.results.find((r) => !r.ok)?.error;
-    setBulkResult(`${json.data.ok} done${json.data.failed ? `, ${json.data.failed} failed${firstError ? ` (${firstError})` : ''}` : ''}.`);
+    const json = (await res.json()) as { data: { ok: number; failed: number; results: Array<{ id: string; ok: boolean; error?: string }> } };
+    setBulkResult(bulkResultSummary(json.data.results));
+    setSelected([]);
+    await loadPosts();
+  };
+
+  const [sortField, sortDirection] = sort.split('-') as [string, 'asc' | 'desc'];
+  const sortByHeader = (field: string) => {
+    const next = nextSort({ field: sortField, direction: sortDirection }, field);
+    const value = `${next.field}-${next.direction}` as ContentListSort;
+    if (CONTENT_LIST_SORTS.some((o) => o.value === value)) { setSort(value); resetList(); }
+  };
+  // Select every row matching the current filter, up to the bulk endpoint's
+  // 200-id cap; the bar says so plainly when more than 200 match.
+  const selectAllMatching = async () => {
+    const ids: string[] = [];
+    for (let p = 1; ids.length < 200; p += 1) {
+      const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, p, sort, 100)}`);
+      if (!res.ok) { setError(await failureMessage(res, 'Could not select all matching items.')); return; }
+      const json = (await res.json()) as { data: { items: Array<{ id: string }> } };
+      ids.push(...json.data.items.map((i) => i.id));
+      if (json.data.items.length < 100) break;
+    }
+    setSelected([...new Set(ids)].slice(0, 200));
+  };
+
+  const emptyTrash = async () => {
+    const sure = await confirmDialog({
+      title: `Empty the trash?`,
+      message: 'Every trashed item here is deleted for good. It cannot be restored after this.',
+      confirmText: 'Empty trash',
+      danger: true,
+    });
+    if (!sure) return;
+    const res = await fetch(`/api/v1/content/${postType.slug}/empty-trash`, { method: 'POST' });
+    if (!res.ok) { setError(await failureMessage(res, 'Could not empty the trash.')); return; }
+    const json = (await res.json()) as { data: { deleted: number } };
+    setBulkResult(`${json.data.deleted} item${json.data.deleted === 1 ? '' : 's'} deleted for good.`);
     setSelected([]);
     await loadPosts();
   };
@@ -381,14 +484,9 @@ export function ContentListView({
           }}
           className="px-3.5 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 text-sm"
         >
-          <option value="all">All Statuses</option>
-          <option value="published">Published</option>
-          <option value="draft">Draft</option>
-          <option value="pending">Pending review</option>
-          <option value="private">Private</option>
-          <option value="scheduled">Scheduled</option>
-          <option value="archived">Archived</option>
-          <option value="trash">Trash</option>
+          {([['all', 'All Statuses'], ['published', 'Published'], ['draft', 'Draft'], ['pending', 'Pending review'], ['private', 'Private'], ['scheduled', 'Scheduled'], ['archived', 'Archived'], ['trash', 'Trash']] as const).map(([value, label]) => (
+            <option key={value} value={value}>{label}{counts ? ` (${counts[value] ?? 0})` : ''}</option>
+          ))}
         </select>
         <div className="flex rounded border border-slate-800 overflow-hidden" role="group" aria-label="List or calendar">
           {(['list', 'calendar'] as const).map((v) => (
@@ -411,6 +509,7 @@ export function ContentListView({
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
+        <PageSizeSelect value={perPage} onChange={(size) => { setPerPage(size); resetList(); }} />
       </div>
 
       {selected.length > 0 && bulkActions.length > 0 && (
@@ -431,6 +530,13 @@ export function ContentListView({
           </button>
           <button type="button" onClick={() => setSelected([])} className="underline text-slate-400">
             Clear selection
+          </button>
+        </div>
+      )}
+      {statusFilter === 'trash' && canDelete && (counts?.trash ?? items.length) > 0 && (
+        <div>
+          <button type="button" onClick={() => void emptyTrash()} className="inline-flex items-center gap-2 px-3.5 py-2 rounded bg-red-500/15 text-red-300 hover:bg-red-500/25 text-sm font-medium">
+            <Trash2 className="w-4 h-4" /> Empty trash{counts ? ` (${counts.trash})` : ''}
           </button>
         </div>
       )}
@@ -506,10 +612,10 @@ export function ContentListView({
                     />
                   </th>
                 )}
-                <th className="px-5 py-3.5">Title</th>
+                <SortableHeader field="title" label="Title" sort={{ field: sortField, direction: sortDirection }} onSort={sortByHeader} />
                 <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5 hidden md:table-cell">Author</th>
-                <th className="px-5 py-3.5 hidden md:table-cell">Updated</th>
+                <SortableHeader field="updatedAt" label="Updated" sort={{ field: sortField, direction: sortDirection }} onSort={sortByHeader} className="hidden md:table-cell" />
                 <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
@@ -557,6 +663,20 @@ export function ContentListView({
                   </td>
                   <td className="px-5 py-3.5 text-right">
                     <div className="inline-flex items-center gap-1">
+                      {sort === 'menuOrder-asc' && canEdit && (
+                        <>
+                          <button type="button" onClick={() => void moveItem(item, -1)}
+                            className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                            title={`Move ${item.title} up`} aria-label={`Move ${item.title} up`}>
+                            <ChevronUp className="w-4 h-4" />
+                          </button>
+                          <button type="button" onClick={() => void moveItem(item, 1)}
+                            className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                            title={`Move ${item.title} down`} aria-label={`Move ${item.title} down`}>
+                            <ChevronDown className="w-4 h-4" />
+                          </button>
+                        </>
+                      )}
                       {item.status === 'published' && (
                         <a
                           href={getPublicUrl(item)}

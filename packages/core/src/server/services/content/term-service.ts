@@ -38,6 +38,25 @@ export async function mergeTerms(conn: DatabaseConnection, sourceId: string, tar
   });
 }
 
+/** Gives a term the numeric id WordPress-style clients address it by, when it has none yet
+ *  (SQLite/PostgreSQL do not fill wp_id by themselves). Retries if two creations race. */
+export async function ensureTermWpId(conn: DatabaseConnection, termId: string): Promise<number> {
+  const sql = sqlFor(conn);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const rows = (await sql.all('SELECT wp_id FROM terms WHERE id = ?', [termId])) as Array<{ wp_id: number | null }>;
+    if (rows[0]?.wp_id) return Number(rows[0].wp_id);
+    const maxRows = (await sql.all('SELECT COALESCE(MAX(wp_id), 0) AS m FROM terms', [])) as Array<{ m: number }>;
+    const next = Number(maxRows[0]?.m ?? 0) + 1;
+    try {
+      await sql.run('UPDATE terms SET wp_id = ? WHERE id = ? AND wp_id IS NULL', [next, termId]);
+    } catch {
+      continue; // another creation took that number; recompute
+    }
+  }
+  const rows = (await sql.all('SELECT wp_id FROM terms WHERE id = ?', [termId])) as Array<{ wp_id: number | null }>;
+  return Number(rows[0]?.wp_id ?? 0);
+}
+
 /** Sites installed before terms:manage existed: add the permission and give it to admin and editor. */
 export async function ensureTermsPermission(conn: DatabaseConnection): Promise<void> {
   if (permissionReady.has(conn)) return;

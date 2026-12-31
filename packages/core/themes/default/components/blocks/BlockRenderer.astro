@@ -8,8 +8,14 @@ import FormBlock from './FormBlock.astro';
 import ColumnsBlock from './ColumnsBlock.astro';
 import ButtonBlock from './ButtonBlock.astro';
 import {
+  CODE_LANGUAGES,
   escapeHtml,
+  footnoteSectionHtml,
+  highlightCode,
+  type FootnoteContext,
   extractPlainText,
+  headingAnchors,
+  renderLayoutBlockHtml,
   renderInlineHtml,
   renderListItemHtml,
   renderTableHtml,
@@ -44,6 +50,8 @@ for (const b of blocks) {
 }
 const focalPoints = imageUrls.length > 0 ? await getFocalPoints(imageUrls) : new Map();
 let tableCount = 0;
+const anchors = headingAnchors(blocks);
+const footnotes: FootnoteContext = { notes: [] };
 ---
 
 <div class="ap-blocks">
@@ -52,22 +60,25 @@ let tableCount = 0;
       switch (block.type) {
         case 'heading': {
           const level = Number(block.attrs?.level ?? 2);
-          return <HeadingBlock level={level} text={extractPlainText(block)} />;
+          return <HeadingBlock level={level} text={extractPlainText(block)} id={anchors.find((a) => a.block === block)?.id} />;
         }
 
         case 'paragraph': {
-          const html = renderInlineHtml(block.content);
+          const html = renderInlineHtml(block.content, footnotes);
           if (!html.trim()) return null;
           return <p class="ap-p" set:html={html}></p>;
         }
 
         case 'blockquote': {
-          const html = renderInlineHtml(block.content);
+          const html = renderInlineHtml(block.content, footnotes);
           return <blockquote class="ap-quote" set:html={html}></blockquote>;
         }
 
         case 'codeBlock': {
-          const codeHtml = '<code>' + escapeHtml(extractPlainText(block)) + '</code>';
+          const language = typeof block.attrs?.language === 'string' && CODE_LANGUAGES.has(block.attrs.language) ? block.attrs.language : null;
+          const codeHtml = language
+            ? '<code class="language-' + language + '">' + highlightCode(extractPlainText(block), language) + '</code>'
+            : '<code>' + escapeHtml(extractPlainText(block)) + '</code>';
           return <pre class="ap-code" set:html={codeHtml}></pre>;
         }
 
@@ -76,7 +87,7 @@ let tableCount = 0;
           return (
             <ul class="ap-ul">
               {items.map((item) => (
-                <li set:html={renderListItemHtml(item)}></li>
+                <li set:html={renderListItemHtml(item, footnotes)}></li>
               ))}
             </ul>
           );
@@ -87,7 +98,7 @@ let tableCount = 0;
           return (
             <ol class="ap-ol">
               {items.map((item) => (
-                <li set:html={renderListItemHtml(item)}></li>
+                <li set:html={renderListItemHtml(item, footnotes)}></li>
               ))}
             </ol>
           );
@@ -161,7 +172,7 @@ let tableCount = 0;
           // Numbered so several tables on a page get distinct region names.
           const label = `Table ${tableCount}${summary ? `: ${summary}` : ''}`;
           return (
-            <div class="ap-table-wrap" role="region" aria-label={label} tabindex="0" set:html={renderTableHtml(block)}></div>
+            <div class="ap-table-wrap" role="region" aria-label={label} tabindex="0" set:html={renderTableHtml(block, footnotes)}></div>
           );
         }
 
@@ -172,6 +183,13 @@ let tableCount = 0;
 
         case 'embed':
           return <Fragment set:html={renderEmbedBlock(block.attrs, embedsClickToLoad)} />;
+        case 'toc':
+        case 'details':
+        case 'beforeAfter':
+        case 'video':
+        case 'audio':
+          // Built by the shared renderer from escaped text and checked URLs, like the HTML themes.
+          return <Fragment set:html={renderLayoutBlockHtml(block, { embedsClickToLoad, headingAnchors: anchors }) ?? ''} />;
         case 'pluginForm':
           return <Fragment set:html={renderPluginForm(block.attrs)} />;
         case 'rawHtml': {
@@ -184,4 +202,5 @@ let tableCount = 0;
       }
     })
   }
+  <Fragment set:html={footnoteSectionHtml(footnotes)} />
 </div>

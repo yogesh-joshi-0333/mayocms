@@ -7,6 +7,7 @@
 import { sql } from 'drizzle-orm';
 import type { DatabaseConnection } from '../../db/client.js';
 import { readPoolSettings } from '../../db/pool-settings.js';
+import { getEnvConfig } from '../../config/env.js';
 import { readSlowQueryMs } from '../../db/slow-query-log.js';
 
 export interface DbDiagnostics {
@@ -43,7 +44,7 @@ export async function getDbDiagnostics(conn: DatabaseConnection, env: Record<str
       statementTimeoutMs: p.statementTimeoutMs,
       ssl: p.ssl === undefined ? 'default' : p.ssl === false ? 'off' : p.ssl.rejectUnauthorized ? 'verified' : 'encrypted',
     };
-    slowQueryMs = readSlowQueryMs(env);
+    slowQueryMs = env === process.env ? getEnvConfig().DATABASE_LOG_SLOW_MS : readSlowQueryMs(env);
   } catch { /* a wrong setting is reported by `mayo doctor`; the page still opens */ }
 
   let latencyMs: number | null = null;

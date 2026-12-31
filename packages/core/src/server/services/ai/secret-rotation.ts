@@ -42,8 +42,10 @@ export async function rotateSecrets(conn: DatabaseConnection): Promise<RotationR
   }
 
   for (const row of await sql.all('SELECT id, sealed_key FROM licences')) {
+    if (row.sealed_key == null || row.sealed_key === '') continue; // no key stored: nothing to rotate
     await attempt(`licences:${String(row.id)}`, async () => {
-      await sql.run('UPDATE licences SET sealed_key = ? WHERE id = ?', [reseal(String(row.sealed_key), LICENCE_PURPOSE), row.id]);
+      if (typeof row.sealed_key !== 'string') throw new Error('damaged licence key');
+      await sql.run('UPDATE licences SET sealed_key = ? WHERE id = ?', [reseal(row.sealed_key, LICENCE_PURPOSE), row.id]);
     });
   }
 
@@ -54,6 +56,8 @@ export async function rotateSecrets(conn: DatabaseConnection): Promise<RotationR
     const rest = row.key.slice('plugin_secret:'.length);
     const purpose = `plugin-secret:${rest}`;
     await attempt(row.key, async () => {
+      // `<slug>:<name>` with both parts present, or the purpose would not match the one it was sealed under.
+      if (!/^[^:]+:.+$/.test(rest) || typeof row.value !== 'string') throw new Error('damaged plugin secret key');
       const plain = row.value.startsWith('enc1:') ? decryptSecret(row.value.slice(5), purpose) : row.value;
       await execRun(conn.db.update(siteSettings).set({ value: `enc1:${encryptSecret(plain, purpose)}` }).where(eq(siteSettings.key, row.key)));
     });
@@ -72,15 +76,28 @@ export async function rotateSecrets(conn: DatabaseConnection): Promise<RotationR
 
   for (const row of await sql.all("SELECT name, value FROM mayo_ai_settings WHERE name IN ('assistant', 'server')")) {
     const name = String(row.name);
-    const data = JSON.parse(String(row.value)) as Record<string, unknown>;
+    // Parsed and validated inside the attempt: a damaged row is reported and left alone, and the
+    // rest of the rotation still runs. A row is only written once every secret in it re-sealed.
     await attempt(`mayo_ai_settings:${name}`, async () => {
+      const data = JSON.parse(String(row.value)) as unknown;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('damaged settings row');
+      const record = data as Record<string, unknown>;
       if (name === 'assistant') {
-        if (typeof data.apiKeyBox === 'string' && data.apiKeyBox) data.apiKeyBox = reseal(data.apiKeyBox, 'ai-provider-key');
+        if (record.apiKeyBox !== null && record.apiKeyBox !== undefined && record.apiKeyBox !== '') {
+          if (typeof record.apiKeyBox !== 'string') throw new Error('damaged assistant key');
+          record.apiKeyBox = reseal(record.apiKeyBox, 'ai-provider-key');
+        }
       } else {
-        const secrets = (data.secrets ?? {}) as Record<string, string>;
-        for (const [key, box] of Object.entries(secrets)) secrets[key] = reseal(box, `setting:${key}`);
+        const secrets = record.secrets ?? {};
+        if (!secrets || typeof secrets !== 'object' || Array.isArray(secrets)) throw new Error('damaged server secrets');
+        const resealed: Record<string, string> = {};
+        for (const [key, box] of Object.entries(secrets as Record<string, unknown>)) {
+          if (typeof box !== 'string' || !box) throw new Error('damaged server secret');
+          resealed[key] = reseal(box, `setting:${key}`);
+        }
+        record.secrets = resealed;
       }
-      await sql.run('UPDATE mayo_ai_settings SET value = ? WHERE name = ?', [JSON.stringify(data), name]);
+      await sql.run('UPDATE mayo_ai_settings SET value = ? WHERE name = ?', [JSON.stringify(record), name]);
     });
   }
   return report;

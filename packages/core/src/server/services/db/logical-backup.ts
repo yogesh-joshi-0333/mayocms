@@ -26,6 +26,7 @@ import { Transform } from 'node:stream';
 import { createGunzip, createGzip } from 'node:zlib';
 import { and, eq, getTableName } from 'drizzle-orm';
 import { isEmailConfigured, sendMail } from '../email/mailer.js';
+import { getBrandName } from '../system/brand.js';
 import { schemaFor, TABLE_KEYS, type DatabaseConnection, type DatabaseDialect } from '../../db/client.js';
 import * as sqliteSchema from '../../db/schema.js';
 import { execAll } from '../../db/async-adapter.js';
@@ -176,7 +177,7 @@ export async function createLogicalBackup(
     rmSync(partial, { force: true });
     throw err;
   }
-  if (options.maxRetained && options.maxRetained > 0) pruneOldBackups(backupsDir, options.maxRetained);
+  if (options.maxRetained && options.maxRetained > 0) pruneOldBackups(backupsDir, options.maxRetained, fileName);
   const stats = statSync(path);
   return { fileName, sizeBytes: stats.size, createdAt: stats.mtime.toISOString() };
 }
@@ -184,11 +185,18 @@ export async function createLogicalBackup(
 const corrupt = (message: string) => new BackupError('BACKUP_CORRUPT', message, 400);
 const notABackup = () => new BackupError('BACKUP_INVALID_SCHEMA', 'File is not a Mayo logical backup.', 400);
 
-/** Every core table must be listed with the number of rows found. Table names are the same on every engine. */
+/**
+ * Every core table must be listed with the number of rows found. Table names are the same on every
+ * engine. A core table missing from the manifest entirely is one the backup predates (it joined
+ * TABLE_KEYS after the backup was made, e.g. mayo_model_snapshots): it restores as empty, like a
+ * runtime table an older backup lacks. Rows found for an unlisted table are still corrupt.
+ */
 function checkCounts(manifest: LogicalBackupManifest, found: Map<string, number>): void {
   for (const key of TABLE_KEYS) {
     const name = getTableName(sqliteSchema[key] as Parameters<typeof getTableName>[0]);
-    if (manifest.tables?.[name] !== (found.get(`core:${key}`) ?? 0)) throw corrupt(`Row count of ${key} does not match the manifest.`);
+    const listed = manifest.tables?.[name];
+    if (listed === undefined && (found.get(`core:${key}`) ?? 0) === 0) continue;
+    if (listed !== (found.get(`core:${key}`) ?? 0)) throw corrupt(`Row count of ${key} does not match the manifest.`);
   }
   const coreNames = new Set(TABLE_KEYS.map((k) => getTableName(sqliteSchema[k] as Parameters<typeof getTableName>[0])));
   for (const [table, expected] of Object.entries(manifest.tables)) {
@@ -484,10 +492,11 @@ export async function verifyLatestBackup(
         const users = coreTables(conn).users as Record<string, never>;
         const admins = await execAll((conn.db as unknown as DrizzleSelect).select({ email: users.email }).from(users as never)
           .where(and(eq(users.roleId, 'super-admin'), eq(users.status, 'active'))));
+        const brand = await getBrandName(conn.db);
         for (const a of admins as Array<{ email: string }>) {
           await sendMail({
             to: a.email,
-            subject: 'Your latest Mayo backup failed verification',
+            subject: `Your latest ${brand} backup failed verification`,
             text: `The backup ${latest.fileName} cannot be restored: ${error.slice(0, 300)}\n\nCreate a new one under Admin → Tools → Backups.`,
           });
         }

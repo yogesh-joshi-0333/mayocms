@@ -4,7 +4,7 @@
  * Imports categories, tags, posts, and pages safely inside transactions.
  */
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -17,7 +17,7 @@ import { hashPostPassword, POST_PASSWORD_MAX } from '../content/post-password.js
 import { syncPostToFts } from '../content/search-service.js';
 import { parseGutenbergToTipTap } from './gutenberg-parser.js';
 import { convertShortcodes, oldSiteLinks, PictureCopier, rewriteAddresses, type WpAttachment } from './wxr-content.js';
-import { slugifyText } from '../slugify.js';
+import { slugifyImportedSlug, slugifyText } from '../slugify.js';
 
 export interface ImportReport {
   importedTerms: number;
@@ -33,14 +33,28 @@ export interface ImportReport {
   renamed?: number;
   /** What was skipped, by WordPress type (attachments, menu items, custom types). */
   skippedTypes?: Record<string, number>;
-  /** Pictures now in this site's media library. */
+  /** Pictures now in this site's media library. In a preview: pictures an import would try to copy. */
   pictures?: number;
+  /** Attachment items in the file that carry a file address (copied with pictures on, referenced or not). */
+  attachments?: number;
   /** Pictures that still load from the old site. */
   picturesFailed?: Array<{ url: string; error: string }>;
   /** Links in the text that still point to the old site. */
   oldLinks?: number;
   /** Shortcodes left as text, by name. */
   shortcodes?: Record<string, number>;
+}
+
+/**
+ * Exact-repeat fingerprint of one WXR item (task 76): type, address, title,
+ * status and raw body. Re-importing the same file finds the fingerprint of
+ * the post it already made and skips the item instead of duplicating it
+ * under a new address; a changed item fingerprints differently and imports.
+ */
+export function wxrItemFingerprint(item: { postType: string; slug: string; title: string; status: string; rawHtml: string }): string {
+  return createHash('sha256')
+    .update([item.postType, item.slug, item.title, item.status, item.rawHtml].join('\0'))
+    .digest('hex');
 }
 
 export interface ImportOptions {
@@ -139,7 +153,7 @@ export async function importWxrXml(
     throw new Error('Invalid WordPress WXR XML file (missing <rss> or WordPress export namespace).');
   }
 
-  const { posts, postTerms, terms } = schemaFor(db);
+  const { posts, postTerms, terms, siteSettings } = schemaFor(db);
   const report: ImportReport = {
     importedTerms: 0,
     importedPosts: 0,
@@ -151,6 +165,7 @@ export async function importWxrXml(
     renamed: 0,
     skippedTypes: {},
     pictures: 0,
+    attachments: 0,
     picturesFailed: [],
     oldLinks: 0,
     shortcodes: {},
@@ -183,7 +198,7 @@ export async function importWxrXml(
     ['wp:tag', 'post_tag', 'wp:tag_slug', 'wp:tag_name'],
   ] as const) {
     for (const xml of xmlContent.match(new RegExp(`<${block}>[\\s\\S]*?</${block}>`, 'gi')) ?? []) {
-      const slug = extractTag(xml, slugTag) || slugify(extractTag(xml, nameTag));
+      const slug = slugifyImportedSlug(extractTag(xml, slugTag), extractTag(xml, nameTag)) || slugify(extractTag(xml, nameTag));
       if (slug) await ensureTerm(taxonomy, slug, extractTag(xml, nameTag) || slug);
     }
   }
@@ -194,7 +209,8 @@ export async function importWxrXml(
   const byPath = new Map<string, string>();
   const byId = new Map<string, string>();
   const usedSlugs = new Set<string>();
-  const plans: Array<{ itemXml: string; title: string; wpId: string; wpType: 'post' | 'page'; status: MayoStatus; slug: string; from: string | null; to: string }> = [];
+  const plans: Array<{ itemXml: string; title: string; wpId: string; wpType: 'post' | 'page'; status: MayoStatus; slug: string; from: string | null; to: string; fingerprint: string }> = [];
+  const seenFingerprints = new Set<string>();
   for (const itemXml of itemMatches) {
     const wpType = extractTag(itemXml, 'wp:post_type') || 'post';
     const wpId = extractTag(itemXml, 'wp:post_id');
@@ -216,6 +232,27 @@ export async function importWxrXml(
 
     const addressOf = (s: string) => (wpType === 'page' ? `/${s}` : `/${wpType}/${s}`);
     let slug = extractTag(itemXml, 'wp:post_name') || slugify(title);
+    const fingerprint = wxrItemFingerprint({
+      postType: wpType, slug, title, status,
+      rawHtml: extractTag(itemXml, 'content:encoded'),
+    });
+    // Exact repeat (same file imported again, or the item twice in one file): skip, keep links pointing at the first copy.
+    const priorRow = seenFingerprints.has(fingerprint)
+      ? null
+      : await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, `wxr_fingerprint:${fingerprint}`)));
+    const priorPost = priorRow?.value
+      ? await execGet(db.select({ slug: posts.slug, postTypeSlug: posts.postTypeSlug }).from(posts).where(eq(posts.id, priorRow.value)))
+      : null;
+    if (seenFingerprints.has(fingerprint) || priorPost) {
+      report.skipped += 1;
+      report.skippedTypes!['already-imported'] = (report.skippedTypes!['already-imported'] ?? 0) + 1;
+      const existingTo = priorPost ? (priorPost.postTypeSlug === 'page' ? `/${priorPost.slug}` : `/${priorPost.postTypeSlug}/${priorPost.slug}`) : addressOf(slug);
+      const old = oldPath(extractTag(itemXml, 'link'));
+      if (old) byPath.set(old, existingTo);
+      if (wpId) byId.set(wpId, existingTo);
+      continue;
+    }
+    seenFingerprints.add(fingerprint);
     const dup = usedSlugs.has(addressOf(slug)) || (await execGet(db
       .select({ id: posts.id })
       .from(posts)
@@ -223,9 +260,13 @@ export async function importWxrXml(
     // An address this site already serves must keep showing what it shows now.
     const taken = dup ? addressOf(slug) : null;
     if (dup) {
-      const base = `${slug}-${Date.now().toString(36)}`;
-      slug = base;
-      for (let n = 2; usedSlugs.has(addressOf(slug)); n++) slug = `${base}-${n}`;
+      const base = slug;
+      for (let n = 2; ; n++) {
+        slug = `${base}-${n}`;
+        if (usedSlugs.has(addressOf(slug))) continue;
+        const clash = await execGet(db.select({ id: posts.id }).from(posts).where(and(eq(posts.postTypeSlug, wpType), eq(posts.slug, slug))));
+        if (!clash) break;
+      }
       report.renamed! += 1;
     }
     const to = addressOf(slug);
@@ -236,10 +277,13 @@ export async function importWxrXml(
     if (old) byPath.set(old, to);
     if (wpId) byId.set(wpId, to);
     const from = options.redirects && status === 'published' && old !== taken && old !== to ? old : null;
-    plans.push({ itemXml, title, wpId, wpType, status, slug, from, to });
+    plans.push({ itemXml, title, wpId, wpType, status, slug, from, to, fingerprint });
     if (plans.length % 50 === 0) await new Promise(setImmediate);
   }
 
+  report.attachments = attachments.size;
+  /** Distinct picture addresses a preview says an import would copy (each address once, like the copier). */
+  const previewPictures = new Set<string>();
   const { isOld, target } = oldSiteLinks(
     [extractTag(xmlContent, 'wp:base_blog_url'), extractTag(xmlContent, 'wp:base_site_url'), extractTag(xmlContent.slice(0, xmlContent.indexOf('<item>') >>> 0), 'link')],
     byPath,
@@ -265,16 +309,36 @@ export async function importWxrXml(
 
   // Pass 3: Posts & Pages
   let done = 0;
-  for (const { itemXml, title, wpId, wpType, status, slug, from, to } of plans) {
+  for (const { itemXml, title, wpId, wpType, status, slug, from, to, fingerprint } of plans) {
     try {
       const rawHtml = extractTag(itemXml, 'content:encoded').replace(/\[\/?caption[^[\]]*\]/gi, '');
       const contentBlocks = convertShortcodes(parseGutenbergToTipTap(rawHtml), wpId, attachments, report.shortcodes!);
       const itemTerms: string[] = [];
       for (const [, taxonomy, termSlug, label] of itemXml.matchAll(/<category\s+[^>]*domain="(category|post_tag)"[^>]*nicename="([^"]+)"[^>]*>([\s\S]*?)<\/category>/gi)) {
-        itemTerms.push(await ensureTerm(taxonomy!, termSlug!, decodeXmlText(label!.trim()) || termSlug!));
+        const termName = decodeXmlText(label!.trim());
+        itemTerms.push(await ensureTerm(taxonomy!, slugifyImportedSlug(termSlug!, termName) || slugify(termName), termName || termSlug!));
       }
       if (options.preview) {
         if (from) report.redirects! += 1;
+        // Count exactly what a real import would copy, without fetching anything:
+        // old-site/own pictures in the text, old-site file links, and the featured picture.
+        const countPicture = async (src: string): Promise<string> => {
+          if (options.pictures && (isOld(src) || ownPictures.has(src))) previewPictures.add(src);
+          return src;
+        };
+        await rewriteAddresses(contentBlocks, countPicture, async (href) => {
+          const url = isOld(href);
+          if (!url) return href;
+          if (target(url)) return href;
+          if (/\.(jpe?g|png|gif|webp|avif|pdf)$/i.test(url.pathname)) {
+            await countPicture(href);
+            if (options.pictures) return href;
+          }
+          report.oldLinks! += 1;
+          return href;
+        });
+        const thumb = options.pictures ? attachments.get(postMeta(itemXml, '_thumbnail_id')) : undefined;
+        if (thumb) previewPictures.add(thumb.url);
       } else {
         await rewriteAddresses(contentBlocks, picture, newLink);
         const thumbnail = options.pictures ? attachments.get(postMeta(itemXml, '_thumbnail_id')) : undefined;
@@ -292,10 +356,14 @@ export async function importWxrXml(
         const ownExcerpt = extractTag(itemXml, 'excerpt:encoded');
         // A protected post keeps its own excerpt only: a summary cut from its text would show the text.
         const excerpt = ownExcerpt || (visibility === 'password' ? null : stripHtmlTags(rawHtml.replace(/\[[^[\]]*\]/g, ' ')).slice(0, 160) || null);
-        const row = { id: randomUUID(), postTypeSlug: wpType, title, slug, excerpt, contentBlocks: JSON.stringify(contentBlocks), status, visibility, postPasswordHash: visibility === 'password' ? passwordHash : null } as const;
+        const wpMenuOrder = Number.parseInt(extractTag(itemXml, 'wp:menu_order'), 10);
+        const menuOrder = Number.isInteger(wpMenuOrder) ? Math.max(-1000000, Math.min(1000000, wpMenuOrder)) : 0;
+        const row = { id: randomUUID(), postTypeSlug: wpType, title, slug, excerpt, contentBlocks: JSON.stringify(contentBlocks), status, visibility, menuOrder, postPasswordHash: visibility === 'password' ? passwordHash : null } as const;
         // One item is written whole or not at all, and one transaction is much faster than many writes.
         await execTransaction(db, async (tx) => {
           await execRun(tx.insert(posts).values({ ...row, authorId: actorUserId, featuredImageId, publishedAt, createdAt: nowIso, updatedAt: nowIso }));
+          await execRun(tx.insert(siteSettings).values({ key: `wxr_fingerprint:${fingerprint}`, value: row.id, isPublic: false })
+            .onConflictDoUpdate({ target: siteSettings.key, set: { value: row.id, isPublic: false } }));
           for (const termId of itemTerms) await execRun(tx.insert(postTerms).values({ postId: row.id, termId }).onConflictDoNothing());
           if (options.sqlite) syncPostToFts(options.sqlite, row);
           if (from) {
@@ -321,7 +389,18 @@ export async function importWxrXml(
     // SQLite answers without waiting, so without this no visitor is served until the import ends.
     await new Promise(setImmediate);
   }
-  report.pictures = copier.copied;
+  // Attachments no post references still belong in the media library.
+  if (options.pictures) {
+    for (const attachment of attachments.values()) {
+      if (!/\.(jpe?g|png|gif|webp|avif|svg|pdf)(\?|$)/i.test(attachment.url)) continue;
+      if (options.preview) previewPictures.add(attachment.url);
+      else {
+        await copier.copy(attachment.url);
+        await new Promise(setImmediate);
+      }
+    }
+  }
+  report.pictures = options.preview ? previewPictures.size : copier.copied;
   report.picturesFailed = copier.failed;
 
   if (!options.preview) {
@@ -348,6 +427,7 @@ const JsonPostRow = z.object({
   visibility: z.enum(['public', 'members', 'password']).optional(),
   postPasswordHash: short.nullable().optional(),
   isSticky: z.boolean().optional(),
+  menuOrder: z.number().int().min(-1000000).max(1000000).optional(),
   publishedAt: maybe,
   seoTitle: maybe,
   seoDescription: maybe,

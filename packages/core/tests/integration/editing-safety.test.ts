@@ -131,10 +131,13 @@ describe('editing and managing never loses work', () => {
   it('keeps at least one active super-admin', async () => {
     const list = (await (await send('owner', 'GET', '/api/v1/users')).json()) as { data: { items: Array<{ id: string; username: string }> } };
     const owner = list.data.items.find((u) => u.username === 'owner')!.id;
+    // The owner is the only super-admin and cannot demote or suspend
+    // themselves either: the stricter self-change guard answers first
+    // (400 CANNOT_CHANGE_SELF); LAST_SUPER_ADMIN still guards other callers.
     for (const body of [{ roleId: 'editor' }, { status: 'suspended' }]) {
       const res = await send('owner', 'PATCH', `/api/v1/users/${owner}`, body);
-      expect(res.status).toBe(409);
-      expect(((await res.json()) as { error: { code: string } }).error.code).toBe('LAST_SUPER_ADMIN');
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe('CANNOT_CHANGE_SELF');
     }
     expect((await send('owner', 'PATCH', `/api/v1/users/${owner}`, { displayName: 'Boss' })).status).toBe(200);
   });
@@ -149,7 +152,8 @@ describe('editing and managing never loses work', () => {
     const refused = await send('owner', 'DELETE', `/api/v1/users/${leaving}`);
     expect(refused.status).toBe(409);
     expect(((await refused.json()) as { error: { code: string; details: { posts: number } } }).error).toMatchObject({ code: 'USER_HAS_CONTENT', details: { posts: 1 } });
-    expect((await send('owner', 'DELETE', `/api/v1/users/${leaving}?reassignTo=${leaving}`)).status).toBe(409);
+    // Reassigning to the user being deleted is an invalid target (400).
+    expect((await send('owner', 'DELETE', `/api/v1/users/${leaving}?reassignTo=${leaving}`)).status).toBe(400);
     expect((await send('owner', 'DELETE', `/api/v1/users/${leaving}?reassignTo=${staying}`)).status).toBe(200);
     expect(((await read(post.id)).post as unknown as { author: { id: string } }).author.id).toBe(staying);
     expect((await send('owner', 'DELETE', `/api/v1/users/${await mk('empty')}`)).status).toBe(200);

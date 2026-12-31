@@ -23,7 +23,7 @@ const SITE_FILES: Record<string, string> = {
   { method: 'GET', path: '/products/:slug', controller: 'ProductController.show' },
   { method: 'GET', path: '/latest', controller: 'ProductController.latest' },
   { method: 'GET', path: '/members-area', controller: 'ProductController.me', middleware: ['member'] },
-  { method: 'GET', path: '/account', controller: 'ProductController.me', middleware: ['auth'] },
+  { method: 'GET', path: '/my-account', controller: 'ProductController.me', middleware: ['auth'] },
   { method: 'GET', path: '/editors', controller: 'ProductController.me', middleware: ['role:editor'] },
   { method: 'GET', path: '/vip', controller: 'misc.vip', middleware: ['requireVip'] },
   { method: 'post', path: '/orders', controller: 'misc.order', middleware: ['auth'] },
@@ -127,14 +127,14 @@ describe('F10: developer routes, controllers, middleware and views', () => {
   });
 
   it('applies built-in auth, member and role middleware', async () => {
-    expect((await send('GET', '/account')).status).toBe(401);
+    expect((await send('GET', '/my-account')).status).toBe(401);
     const anon = await send('GET', '/members-area');
     expect(anon.status).toBe(302);
     expect(anon.headers.get('location')).toBe('/login?next=%2Fmembers-area');
 
     const login = await send('POST', '/api/v1/auth/login', { email: 'admin', password: 'SuperSecret123!' });
     cookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
-    for (const path of ['/account', '/members-area', '/editors']) {
+    for (const path of ['/my-account', '/members-area', '/editors']) {
       const res = await send('GET', path);
       expect(res.status, path).toBe(200);
       expect(res.headers.get('cache-control')).toBe('private, no-store');
@@ -188,6 +188,7 @@ describe('F10: routes.ts mistakes fail at startup with a clear message', () => {
     ['/api/v1/hello', 'Home.index', [], /reserved by Mayo/],
     ['/wp-json', 'Home.index', [], /reserved by Mayo/],
     ['/setup', 'Home.index', [], /reserved by Mayo/],
+    ['/account', 'Home.index', [], /reserved by Mayo/],
     ['/x', 'Missing.index', [], /controllers\/Missing\.ts \(or \.js\/\.mjs\) not found/],
     ['/x', 'Home.nope', [], /has no "nope" function/],
     ['/x', '../evil.index', [], /must look like "ProductController\.show"/],

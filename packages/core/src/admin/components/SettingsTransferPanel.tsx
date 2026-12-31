@@ -29,6 +29,7 @@ export function SettingsTransferPanel({ adminColor }: { adminColor?: string }) {
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ file: unknown; diff: DiffItem[] } | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [preview, setPreview] = useState<{ id: string; items: DiffItem[] } | null>(null);
 
   const call = async <T,>(path: string, init?: RequestInit): Promise<T | null> => {
     setBusy(true);
@@ -110,6 +111,11 @@ export function SettingsTransferPanel({ adminColor }: { adminColor?: string }) {
     await loadHistory();
   };
 
+  const showPreview = async (item: HistoryItem) => {
+    const result = await call<{ revertWouldChange: DiffItem[] }>(`/history/${item.id}/diff`);
+    if (result) setPreview({ id: item.id, items: result.revertWouldChange });
+  };
+
   const revert = async (item: HistoryItem) => {
     if (!(await confirmDialog({ title: 'Put back earlier settings?', message: `The settings from before this ${item.action} (${new Date(item.at).toLocaleString()}) are restored.`, confirmText: 'Put back' }))) return;
     const result = await post(`/history/${item.id}/revert`);
@@ -189,9 +195,19 @@ export function SettingsTransferPanel({ adminColor }: { adminColor?: string }) {
                 <span className="capitalize">{item.action}</span>
                 <span className="text-slate-400">{new Date(item.at).toLocaleString()}</span>
                 <span className="text-slate-400">({item.diff.length} changed)</span>
+                <button type="button" disabled={busy} onClick={() => void showPreview(item)} className={GHOST}>
+                  What would putting back change?
+                </button>
                 <button type="button" disabled={busy} onClick={() => void revert(item)} className={GHOST}>
                   Put back settings from before
                 </button>
+                {preview?.id === item.id && (
+                  <span className="w-full text-xs font-mono text-slate-400">
+                    {preview.items.length
+                      ? preview.items.map((d) => `${d.scope}:${d.key}: ${JSON.stringify(d.from)} \u2192 ${JSON.stringify(d.to)}`).join('; ')
+                      : 'Nothing: current settings already match the snapshot from before this change.'}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

@@ -16,7 +16,11 @@ import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
+import { pageParams, paginate, sendError, setPaginationLinks } from '../http/respond.js';
 import { slugifyText } from '../services/slugify.js';
+import { applyFields, parseListQuery, sendListQueryError } from '../http/list-query.js';
+import { answerNotModified, etagOf, ifMatchFailed } from '../http/etag.js';
+import { deleteMenuMeta, getMenuMeta, getMenuMetas, setMenuMeta } from '../services/content/menu-meta.js';
 
 const MenuItemSchema = z
   .object({
@@ -41,6 +45,10 @@ const UpsertMenuSchema = z
     name: z.string().trim().min(1).max(80),
     location: z.enum(['header', 'footer', 'none']).default('none'),
     items: z.array(MenuItemSchema).max(200).default([]),
+    /** Stored beside the menu (menu-meta service); omitted on update = keep. */
+    description: z.string().trim().max(500).optional(),
+    /** Add new top-level published pages to this menu automatically. */
+    autoAdd: z.boolean().optional(),
   })
   .refine(
     (m) => {
@@ -60,23 +68,73 @@ function getDbPath(): string {
 export function menusRouter(): Router {
   const router = Router();
 
-  router.get('/', requirePermission('posts:read'), async (_req: Request, res: Response) => {
+  const menuDto = (m: { id: string; name: string; slug: string; location: string; itemsJson: string; updatedAt: string }) => ({
+    id: m.id,
+    name: m.name,
+    slug: m.slug,
+    location: m.location,
+    items: JSON.parse(m.itemsJson) as Array<z.infer<typeof MenuItemSchema>>,
+    updatedAt: m.updatedAt,
+  });
+
+  router.get('/', requirePermission('posts:read'), async (req: Request, res: Response) => {
+    let q;
+    try {
+      q = parseListQuery(req.query as Record<string, unknown>, {
+        sorts: ['name', 'slug', 'updatedAt'],
+        defaultSort: 'name',
+        fields: ['id', 'name', 'slug', 'location', 'items', 'updatedAt'],
+      });
+    } catch (err) {
+      if (sendListQueryError(res, err)) return;
+      throw err;
+    }
+    // Config/picker list: strict page/limit (400 on junk, capped at 500,
+    // default 500) like the other picker lists; sort/fields stay as parsed.
+    const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
+    if (!params) {
+      sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
+      return;
+    }
     const { db } = getDatabase(getDbPath());
     const rows = await execAll(db.select().from(menus));
+    const metas = await getMenuMetas(db, rows.map((m) => m.id));
     const items = rows.map((m) => ({
       id: m.id,
       name: m.name,
       slug: m.slug,
       location: m.location,
       items: JSON.parse(m.itemsJson) as Array<z.infer<typeof MenuItemSchema>>,
+      description: metas.get(m.id)?.description ?? '',
+      autoAdd: metas.get(m.id)?.autoAdd ?? false,
       updatedAt: m.updatedAt,
     }));
 
+    const key = q.sort as 'name' | 'slug' | 'updatedAt';
+    items.sort((a, b) => {
+      const cmp = String(a[key]).localeCompare(String(b[key])) || a.id.localeCompare(b.id);
+      return q.order === 'desc' ? -cmp : cmp;
+    });
+    const { items: pageItems, pagination } = paginate(items, params);
+    setPaginationLinks(req, res, pagination);
     res.status(200).json({
       success: true,
-      data: { items },
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      data: { items: applyFields(pageItems as unknown as Array<Record<string, unknown>>, q.fields) },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination },
     });
+  });
+
+  /** GET /api/v1/menus/:id — one menu, ETag/304 (task 141). */
+  router.get('/:id', requirePermission('posts:read'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const row = await execGet(db.select().from(menus).where(eq(menus.id, String(req.params.id))));
+    if (!row) {
+      res.status(404).json({ success: false, error: { code: 'MENU_NOT_FOUND', message: 'This menu does not exist.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const item = menuDto(row);
+    if (answerNotModified(req, res, item)) return;
+    res.status(200).json({ success: true, data: { item }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
   router.post('/', requirePermission('settings:manage'), async (req: Request, res: Response) => {
@@ -114,10 +172,12 @@ export function menusRouter(): Router {
         }));
     });
 
+    const meta = { description: parsed.data.description ?? '', autoAdd: parsed.data.autoAdd ?? false };
+    await setMenuMeta(db, id, meta);
     publicRouteCache.invalidateAll();
     res.status(201).json({
       success: true,
-      data: { id, name: parsed.data.name, location: parsed.data.location, items: parsed.data.items },
+      data: { id, name: parsed.data.name, location: parsed.data.location, items: parsed.data.items, ...meta },
       meta: { timestamp: nowIso, version: API_VERSION },
     });
   });
@@ -136,6 +196,19 @@ export function menusRouter(): Router {
 
     const { db } = getDatabase(getDbPath());
     const nowIso = new Date().toISOString();
+    if (req.header('if-match') !== undefined) {
+      const row = await execGet(db.select().from(menus).where(eq(menus.id, id)));
+      if (!row) {
+        res.status(404).json({ success: false, error: { code: 'MENU_NOT_FOUND', message: 'This menu does not exist.', httpStatus: 404 }, meta: { timestamp: nowIso, version: API_VERSION } });
+        return;
+      }
+      const current = menuDto(row);
+      if (ifMatchFailed(req, current)) {
+        res.set('ETag', etagOf(current));
+        res.status(412).json({ success: false, error: { code: 'PRECONDITION_FAILED', message: 'This menu changed since you loaded it. Reload and try again.', httpStatus: 412 }, meta: { timestamp: nowIso, version: API_VERSION } });
+        return;
+      }
+    }
 
     const found = await execTransaction(db, async (tx) => {
       if (!(await execGet(tx.select({ id: menus.id }).from(menus).where(eq(menus.id, id))))) return false;
@@ -164,10 +237,48 @@ export function menusRouter(): Router {
       return;
     }
 
+    const existingMeta = await getMenuMeta(db, id);
+    const meta = {
+      description: parsed.data.description ?? existingMeta.description,
+      autoAdd: parsed.data.autoAdd ?? existingMeta.autoAdd,
+    };
+    await setMenuMeta(db, id, meta);
     publicRouteCache.invalidateAll();
     res.status(200).json({
       success: true,
-      data: { id, name: parsed.data.name, location: parsed.data.location, items: parsed.data.items },
+      data: { id, name: parsed.data.name, location: parsed.data.location, items: parsed.data.items, ...meta },
+      meta: { timestamp: nowIso, version: API_VERSION },
+    });
+  });
+
+  /** POST /api/v1/menus/:id/duplicate: a copy with the same items, assigned to no location. */
+  router.post('/:id/duplicate', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const { db } = getDatabase(getDbPath());
+    const src = await execGet(db.select().from(menus).where(eq(menus.id, id)));
+    const nowIso = new Date().toISOString();
+    if (!src) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'MENU_NOT_FOUND', message: 'This menu does not exist.', httpStatus: 404 },
+        meta: { timestamp: nowIso, version: API_VERSION },
+      });
+      return;
+    }
+    const copyId = randomUUID();
+    const name = `${src.name} copy`.slice(0, 80);
+    const slug = `${slugifyText(name, 200) || 'menu'}-${Date.now().toString(36)}`;
+    await execRun(db.insert(menus).values({
+      id: copyId,
+      name,
+      slug,
+      location: 'none',
+      itemsJson: src.itemsJson,
+      updatedAt: nowIso,
+    }));
+    res.status(201).json({
+      success: true,
+      data: { id: copyId, name, location: 'none', items: JSON.parse(src.itemsJson) as unknown[] },
       meta: { timestamp: nowIso, version: API_VERSION },
     });
   });
@@ -175,7 +286,17 @@ export function menusRouter(): Router {
   router.delete('/:id', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
+    const existing = await execGet(db.select({ id: menus.id }).from(menus).where(eq(menus.id, id)));
+    if (!existing) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'MENU_NOT_FOUND', message: 'This menu does not exist.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     await execRun(db.delete(menus).where(eq(menus.id, id)));
+    await deleteMenuMeta(db, id);
     publicRouteCache.invalidateAll();
     res.status(200).json({
       success: true,

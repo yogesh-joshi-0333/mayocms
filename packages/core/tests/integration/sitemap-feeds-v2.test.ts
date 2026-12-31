@@ -138,12 +138,12 @@ describe('sitemap v2 and feeds', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('application/atom+xml');
     const xml = await res.text();
-    expect(xml).toContain('<feed xmlns="http://www.w3.org/2005/Atom">');
+    expect(xml).toContain('<feed xmlns="http://www.w3.org/2005/Atom"');
     expect(xml).toContain('rel="self"');
     expect(xml).toContain('/feed.atom');
     expect(xml).toContain('<title>Hello &#38; welcome</title>');
     expect(xml).toContain('<name>Bea &#60;B&#62;</name>');
-    expect(xml).toContain('<category term="news" label="News &#38; Views"/>');
+    expect(xml).toContain('<category term="news" scheme="http://localhost:4444/category" label="News &#38; Views"/>');
     expect(xml).not.toContain('members-only');
     expect(xml).not.toContain('draft-post');
   });

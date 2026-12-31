@@ -21,46 +21,99 @@ import {
 import { isSecretSettingKey } from '../services/shared/secret-settings.js';
 import { requirePermission, requireSuperAdmin } from '../middleware/auth.js';
 import { runAccessibilityAudit } from '../services/ai/a11y-audit.js';
-import { restoreKeepingAudit } from '../services/audit/audit-log-service.js';
+import { restoreKeepingAudit, recordAudit, previewAuditRetention, runAuditRetentionCounted } from '../services/audit/audit-log-service.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { enqueueLinkCheck, getLinkReport, isSafeReplaceTarget, replaceLinkEverywhere } from '../services/content/link-checker.js';
-import { recordAudit } from '../services/audit/audit-log-service.js';
+import { findReplaceInContent } from '../services/content/find-replace.js';
+
 import { canViewWholeSite } from './mcp.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
 import { importJsonExport, importWxrXml, type ImportReport } from '../services/importer/wxr-importer.js';
+import {
+  beginImportProgress,
+  failImportProgress,
+  finishImportProgress,
+  readImportProgress,
+  updateImportProgress,
+} from '../services/importer/import-progress.js';
 import { exportJsonChunks } from '../services/importer/json-exporter.js';
 import { exportWxrChunks } from '../services/importer/wxr-exporter.js';
+import { exportMarkdownChunks } from '../services/importer/markdown-exporter.js';
 import {
+  backupSummary,
   BackupError,
+  backupDestinationHealth,
   deleteDatabaseBackup,
   getBackupsDir,
   listDatabaseBackups,
+  pruneBackups,
   resolveBackupFilePath,
 } from '../services/db/backup-service.js';
-import { createSiteBackup, restoreSiteBackup } from '../services/db/logical-backup.js';
+import { createSiteBackup, restoreSiteBackup, verifyBackupFile } from '../services/db/logical-backup.js';
+import { listRecurringJobs, runRecurringJobNow } from '../services/jobs/recurring-jobs.js';
 import {
   cancelJob,
+  countJobs,
   deleteJob,
+  isValidJobType,
   drainJobQueue,
+  getJob,
+  getJobFailureSummary,
   getJobStats,
+  JOB_SORT_FIELDS,
+  JobValidationError,
+  getRecurringJobOverview,
+  listJobRetryPolicies,
   listJobs,
+  previewJobHistory,
   pruneCompletedJobs,
+  pruneJobHistory,
   purgeDeadJobs,
+  retryFailedJobs,
+  recoverStaleJobs,
+  rescheduleJob,
   retryJob,
+  retryJobsByIds,
+  type JobSortField,
   type JobStatus,
 } from '../services/jobs/job-queue.js';
-import { getSiteDir } from '../config/paths.js';
+import {
+  applyFields,
+  parseFields,
+  parseSearch,
+  parseSort,
+  sendListQueryError,
+} from '../http/list-contract.js';
+
+const JOB_FIELDS = [
+  'id', 'type', 'payload', 'status', 'attempts', 'maxAttempts', 'runAt',
+  'uniqueKey', 'lockedAt', 'completedAt', 'lastError', 'createdAt', 'updatedAt',
+] as const;
+import { getJobsPauseState, setJobsPaused } from '../services/jobs/job-pause.js';
+
+import { readRetrySettings } from '../services/jobs/retry-settings.js';
+import { getSiteDir, getUploadsDir } from '../config/paths.js';
+import { getPausedJobTypes, pauseJobType, resumeJobType } from '../services/jobs/job-type-pause.js';
 import { getEnvConfig } from '../config/env.js';
 import { isEmailConfigured } from '../services/email/mailer.js';
 import { resetMaintenanceCache } from '../middleware/maintenance.js';
-import { getMaintenanceState, setMaintenance } from '../services/system/maintenance.js';
+import { clearMaintenanceSchedule, getMaintenanceState, MaintenanceScheduleError, setMaintenance, setMaintenanceSchedule, validateAllowedIps } from '../services/system/maintenance.js';
+import { cronStatus } from '../services/jobs/cron-heartbeat.js';
+import { readOpsRetention } from '../services/system/ops-retention.js';
 import { getUpdateNotice, resetUpdateNoticeCache } from '../services/system/updater/notice.js';
 import { checkForRelease } from '../services/system/updater/service.js';
 import { UpdateError } from '../services/system/updater/manifest.js';
 import { isPackageInstall, listSnapshots, readUpdateState, requestRollback, requestUpdate } from '../services/system/updater/updater.js';
 import { getMayoVersion } from '../config/version.js';
 import { API_VERSION } from '../http/api-version.js';
+import { pageParams, paginate, sendError, sendPagedItems, setPaginationLinks, rejectNonEmptyBody } from '../http/respond.js';
+import { answerNotModified } from '../http/etag.js';
 
+import { refuseUnexpectedInput } from '../http/strict-input.js';
+
+import { listScheduledTasks, runScheduledTaskNow, setScheduledTaskEnabled } from '../services/jobs/scheduler-registry.js';
+import { measureStorageUsage, measureStorageUsageWithDatabase } from '../services/system/storage-usage.js';
+import { readOpsSettings } from '../services/system/ops-settings.js';
 const importUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 25 * 1024 * 1024 },
@@ -81,6 +134,22 @@ const backupOwnerOnly = requireSuperAdmin('Only a super-admin can download, rest
 
 export function toolsRouter(): Router {
   const router = Router();
+  /** Audit an ops action (who did it, never payloads or secret values). */
+  const audit = async (
+    req: Request,
+    action: string,
+    targetType: string,
+    targetId: string | null,
+    details: Record<string, unknown>
+  ): Promise<void> => {
+    await recordAudit(getDatabase(getDbPath()).db, {
+      actorId: req.userSession?.user.id ?? null,
+      action,
+      targetType,
+      targetId,
+      details,
+    });
+  };
 
   /**
    * GET /api/v1/tools/dashboard-stats
@@ -142,6 +211,38 @@ export function toolsRouter(): Router {
     res.json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
+  /**
+   * POST /api/v1/tools/find-replace { find, replace, apply?, caseSensitive?, wholeWord? }:
+   * without apply=true only lists what would change. Text fields and block prose only —
+   * never URLs/ids inside blocks, never trash. The search text is not audited.
+   */
+  router.post('/find-replace', requirePermission('posts:edit-others'), async (req: Request, res: Response) => {
+    const parsed = z.object({
+      find: z.string().min(1).max(200),
+      replace: z.string().max(500),
+      apply: z.boolean().optional(),
+      caseSensitive: z.boolean().optional(),
+      wholeWord: z.boolean().optional(),
+    }).safeParse(req.body);
+    if (!parsed.success || parsed.data.find === parsed.data.replace) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'find is required and must differ from replace.' } });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const data = await findReplaceInContent(db, { ...parsed.data, apply: parsed.data.apply === true });
+    if (data.applied && data.replacements > 0) {
+      publicRouteCache.invalidateAll();
+      await recordAudit(db, {
+        actorId: req.userSession!.user.id,
+        action: 'content.find_replaced',
+        targetType: 'post',
+        targetId: null,
+        details: { replacements: data.replacements, posts: data.posts.length },
+      });
+    }
+    res.json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
   router.get('/dashboard-stats', requirePermission('posts:read'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
 
@@ -196,11 +297,31 @@ export function toolsRouter(): Router {
   /**
    * GET /api/v1/tools/export
    * WordPress-style JSON Export of site content, post types, terms, menus, and forms.
+   * `?format=wxr` is the WordPress file; `?format=markdown` is one Markdown document per post.
    */
   router.get('/export', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
 
-    if (String(req.query.format ?? '').toLowerCase() === 'wxr') {
+    const format = String(req.query.format ?? '').toLowerCase();
+    if (format === 'markdown' || format === 'md') {
+      res.setHeader('Content-Disposition', 'attachment; filename="mayo-export.md"');
+      res.status(200).type('text/markdown; charset=utf-8');
+      try {
+        for await (const part of exportMarkdownChunks(db)) {
+          if (!res.write(part)) await new Promise<void>((resolve) => {
+              res.once('drain', () => resolve());
+              res.once('close', () => resolve());
+            });
+          if (res.destroyed) return;
+        }
+        res.end();
+      } catch (error) {
+        res.destroy(error instanceof Error ? error : undefined);
+      }
+      return;
+    }
+
+    if (format === 'wxr') {
       // Written in parts, so a large site is never held in memory as one string.
       res.setHeader('Content-Disposition', 'attachment; filename="mayo-export.wxr.xml"');
       res.status(200).type('application/xml; charset=utf-8');
@@ -237,12 +358,22 @@ export function toolsRouter(): Router {
     }
   });
 
-  // shortcut: kept in this process, so with several copies of Mayo only the one that imports can answer; store it when that matters.
-  let importState: { running: boolean; done: number; total: number; report?: ImportReport; error?: string } = { running: false, done: 0, total: 0 };
-
+  // Same-process guard, set synchronously: the stored check below is async,
+  // so without this two requests in this process could both start.
+  let importRunningHere = false;
+  // Progress is stored (services/importer/import-progress.ts), so any copy of
+  // Mayo can answer and a restart does not lose the last report. A run left
+  // marked running but silent for a long while reads as interrupted and may
+  // be started again with the same file.
   /** GET /api/v1/tools/import/status: how far the running import is, or the report of the last one. */
-  router.get('/import/status', requirePermission('settings:manage'), (_req: Request, res: Response) => {
-    res.status(200).json({ success: true, data: importState, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  router.get('/import/status', requirePermission('settings:manage'), async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { db } = getDatabase(getDbPath());
+      const state = (await readImportProgress(db)) ?? { running: false, done: 0, total: 0 };
+      res.status(200).json({ success: true, data: state, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      next(err);
+    }
   });
 
   /**
@@ -311,7 +442,8 @@ export function toolsRouter(): Router {
 
       const { db, sqlite } = getDatabase(getDbPath());
       const actorId = req.userSession!.user.id;
-      if (importState.running) {
+      const previous = await readImportProgress(db);
+      if (importRunningHere || (previous?.running && !previous.interrupted)) {
         res.status(409).json({
           success: false,
           error: { code: 'IMPORT_RUNNING', message: 'Another import is still running. Wait until it is finished.', httpStatus: 409 },
@@ -319,7 +451,12 @@ export function toolsRouter(): Router {
         });
         return;
       }
-      importState = { running: true, done: 0, total: 0 };
+      importRunningHere = true;
+      await beginImportProgress(db, format);
+      let lastWritten = 0;
+      // Progress writes are chained so a late one cannot land after the
+      // finish write and mark a completed import running again.
+      let progressWrites: Promise<void> = Promise.resolve();
       let report: ImportReport;
       try {
         report =
@@ -330,12 +467,23 @@ export function toolsRouter(): Router {
                 redirects: req.body?.redirects !== 'false',
                 pictures: req.body?.pictures === 'true',
                 sqlite,
-                onProgress: (done, total) => Object.assign(importState, { done, total }),
+                // Stored progress, throttled: every 5 items and at the end is
+                // plenty for a status poll and keeps writes off the hot path.
+                onProgress: (done, total) => {
+                  if (done - lastWritten >= 5 || done >= total) {
+                    lastWritten = done;
+                    progressWrites = progressWrites.then(() => updateImportProgress(db, done, total)).catch(() => undefined);
+                  }
+                },
               });
-        importState = { ...importState, running: false, report };
+        await progressWrites;
+        await finishImportProgress(db, report);
       } catch (err) {
-        importState = { ...importState, running: false, error: 'The import stopped because of an error on the server.' };
+        await progressWrites;
+        await failImportProgress(db, 'The import stopped because of an error on the server.').catch(() => undefined);
         throw err;
+      } finally {
+        importRunningHere = false;
       }
 
       res.status(200).json({
@@ -362,15 +510,115 @@ export function toolsRouter(): Router {
   router.get('/maintenance', requirePermission('settings:manage'), (_req: Request, res: Response) => {
     res.status(200).json({ success: true, data: getMaintenanceState(getBaseDir()), meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
-  router.put('/maintenance', requirePermission('settings:manage'), (req: Request, res: Response) => {
-    const body = (req.body ?? {}) as { enabled?: unknown; message?: unknown };
-    if (typeof body.enabled !== 'boolean' || (body.message !== undefined && typeof body.message !== 'string')) {
-      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Send { enabled: boolean, message?: string }.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  router.put('/maintenance', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { enabled?: unknown; message?: unknown; allowedIps?: unknown };
+    if (typeof body.enabled !== 'boolean' || (body.message !== undefined && (typeof body.message !== 'string' || body.message.length > 300))) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Send { enabled: boolean, message?: string, allowedIps?: string[] }.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
     }
-    const state = setMaintenance(getBaseDir(), body.enabled, body.message);
+    let allowedIps: string[] | undefined;
+    if (body.allowedIps !== undefined) {
+      const checked = validateAllowedIps(body.allowedIps);
+      if (!checked.ok) {
+        res.status(422).json({ success: false, error: { code: 'VALIDATION_ERROR', message: checked.message, httpStatus: 422 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+        return;
+      }
+      allowedIps = checked.ips;
+    }
+    const state = setMaintenance(getBaseDir(), body.enabled, body.message, Date.now, allowedIps);
+    resetMaintenanceCache();
+    await audit(req, 'maintenance.updated', 'maintenance', null, { enabled: body.enabled });
+    res.status(200).json({ success: true, data: state, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  /** PUT /api/v1/tools/maintenance/schedule — plan a window; DELETE cancels the plan. */
+  router.put('/maintenance/schedule', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { startsAt?: unknown; endsAt?: unknown; message?: unknown };
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    if (typeof body.startsAt !== 'string' || typeof body.endsAt !== 'string' || (body.message !== undefined && typeof body.message !== 'string')) {
+      res.status(422).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Send { startsAt, endsAt, message? } with dates and times.', httpStatus: 422 }, meta });
+      return;
+    }
+    try {
+      const state = setMaintenanceSchedule(getBaseDir(), { startsAt: body.startsAt, endsAt: body.endsAt, message: body.message });
+      resetMaintenanceCache();
+      res.status(200).json({ success: true, data: state, meta });
+    } catch (err) {
+      if (err instanceof MaintenanceScheduleError) {
+        res.status(422).json({ success: false, error: { code: err.code, message: err.message, httpStatus: 422 }, meta });
+        return;
+      }
+      throw err;
+    }
+  });
+  router.delete('/maintenance/schedule', requirePermission('settings:manage'), (_req: Request, res: Response) => {
+    const state = clearMaintenanceSchedule(getBaseDir());
     resetMaintenanceCache();
     res.status(200).json({ success: true, data: state, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  /**
+   * GET /api/v1/tools/diagnostics/bundle — the support bundle as a download:
+   * versions, setting names, health and ops state, secrets scrubbed, no paths.
+   */
+  router.get('/diagnostics/bundle', requirePermission('settings:manage'), async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { buildDiagnosticsBundle, getSecurityChecks } = await import('../services/system/diagnostics.js');
+      const { evaluateSiteHealth } = await import('../services/system/site-health.js');
+      const { getHealthReport, checkForUpdate } = await import('../services/system/system-info.js');
+      const { isDiskless, getCapabilities } = await import('../services/system/hosting.js');
+      const db = getDatabase(getDbPath()).db;
+      const report = await getHealthReport(db);
+      const backups = listDatabaseBackups(getBackupsDir(getBaseDir()));
+      const maintenance = getMaintenanceState(getBaseDir());
+      const pause = getJobsPauseState(getBaseDir());
+      const stats = await getJobStats(db).catch(() => null);
+      const retention = await previewAuditRetention(db).catch(() => null);
+      const checks = evaluateSiteHealth({
+        env: process.env,
+        nodeVersion: process.version,
+        diskless: isDiskless(),
+        emailConfigured: isEmailConfigured(),
+        jobs: report.jobs,
+        lastBackupAt: backups.map((b) => b.createdAt).sort().pop() ?? null,
+        backupsAvailable: getCapabilities(process.env).localBackups.available,
+        updateAvailable: Boolean(((await checkForUpdate().catch(() => null)) as { updateAvailable?: boolean } | null)?.updateAvailable),
+        maintenance: { active: maintenance.active, since: maintenance.since ?? null, scheduledStartsAt: maintenance.scheduled?.startsAt ?? null },
+        jobsPaused: pause,
+      });
+      const text = buildDiagnosticsBundle({
+        version: getMayoVersion(),
+        checks: [...checks.map((c) => ({ name: `site-health ${c.id}`, status: c.status, detail: c.message })), ...getSecurityChecks(getBaseDir())],
+        extraLines: [
+          `maintenance: ${maintenance.active ? 'on' : 'off'}${maintenance.scheduled ? `, planned ${maintenance.scheduled.startsAt} to ${maintenance.scheduled.endsAt}` : ''}`,
+          `jobs: ${pause.paused ? `paused since ${pause.since ? new Date(pause.since).toISOString() : 'unknown'}` : 'running'}${stats ? `, pending ${stats.byStatus.pending}, failed ${stats.byStatus.failed}, dead ${stats.byStatus.dead}` : ''}`,
+          `backups: ${backups.length} kept${backups.length ? `, newest ${backups.map((b) => b.createdAt).sort().pop()}` : ''}`,
+          ...(retention ? [`audit log: ${retention.total} entries, kept ${retention.days === 0 ? 'forever' : `${retention.days} days`} (${retention.source})`] : []),
+        ],
+      });
+      res.set({ 'Content-Disposition': 'attachment; filename="mayo-diagnostics.txt"', 'Cache-Control': 'no-store' });
+      res.status(200).type('text/plain; charset=utf-8').send(text + '\n');
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  /** GET /api/v1/tools/audit-retention — preview; POST .../run purges now. */
+  router.get('/audit-retention', requirePermission('settings:manage'), async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await previewAuditRetention(getDatabase(getDbPath()).db);
+      res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      next(err);
+    }
+  });
+  router.post('/audit-retention/run', requirePermission('settings:manage'), async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await runAuditRetentionCounted(getDatabase(getDbPath()).db);
+      res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      next(err);
+    }
   });
 
   // ---- Admin → Updates (super-admin only: it installs software and can replace the database) ----
@@ -439,12 +687,16 @@ export function toolsRouter(): Router {
   // What this host can do and what is missing (HO5, HO13). Names of settings only, never values.
   router.get('/hosting', requirePermission('settings:manage'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const { getCapabilities, getHostingChecks } = await import('../services/system/hosting.js');
+      const { getCapabilities, getHostingChecks, effectiveHostingEnv } = await import('../services/system/hosting.js');
       const { getMfaRequiredRoles } = await import('../services/auth/mfa-policy.js');
+      const { refreshServerSettings } = await import('../services/system/server-settings.js');
       const twoFactorOn = (await getMfaRequiredRoles(getDatabase(getDbPath()).db)).length > 0;
+      // Judge what is in use, including values saved in Admin → Settings, not only the host environment.
+      await refreshServerSettings(true);
+      const env = effectiveHostingEnv(process.env, getEnvConfig() as unknown as Record<string, unknown>);
       res.status(200).json({
         success: true,
-        data: { capabilities: getCapabilities(process.env, { supervised: canActOnUpdates() }), checks: getHostingChecks(process.env, { twoFactorOn }) },
+        data: { capabilities: getCapabilities(env, { supervised: canActOnUpdates() }), checks: getHostingChecks(env, { twoFactorOn }) },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
@@ -525,23 +777,43 @@ export function toolsRouter(): Router {
     try {
       const { evaluateSiteHealth, summarizeSiteHealth } = await import('../services/system/site-health.js');
       const { getHealthReport, checkForUpdate } = await import('../services/system/system-info.js');
-      const { isDiskless, getCapabilities } = await import('../services/system/hosting.js');
+      const { isDiskless, getCapabilities, effectiveHostingEnv } = await import('../services/system/hosting.js');
+      const { refreshServerSettings } = await import('../services/system/server-settings.js');
       const { isEmailConfigured } = await import('../services/email/mailer.js');
       const t0 = Date.now();
       const report = await getHealthReport(getDatabase(getDbPath()).db);
       const database = { ok: report.database === 'ok', latencyMs: Date.now() - t0 };
       const backups = listDatabaseBackups(getBackupsDir(getBaseDir()));
+      const { scheduledChangeHealth } = await import('../services/content/content-lifecycle.js');
+      const scheduledChanges = await scheduledChangeHealth(getDatabase(getDbPath()).db).catch(() => undefined);
       const update = await checkForUpdate().catch(() => null);
+      await refreshServerSettings(true);
+      const env = effectiveHostingEnv(process.env, getEnvConfig() as unknown as Record<string, unknown>);
+      const jobStats = await getJobStats(getDatabase(getDbPath()).db).catch(() => null);
+      const ops = await readOpsSettings(getDatabase(getDbPath()).db).catch(() => null);
+      const { getJobStats: jobStatsForHealth } = await import('../services/jobs/job-queue.js');
+      const stuck = await jobStatsForHealth(getDatabase(getDbPath()).db).then((st) => st.stuckRunning).catch(() => 0);
+      const retention = await readOpsRetention(getDatabase(getDbPath()).db);
+      const cron = await cronStatus(process.env.CRON_SECRET);
       const checks = evaluateSiteHealth({
         env: process.env,
+        backupAgeAlertDays: retention.backupAgeAlertDays,
+        // Only judge the scheduler where one is expected: a diskless host, a
+        // configured cron secret, or a cron call that has happened before.
+        ...(isDiskless() || cron.secretConfigured || cron.cron.status !== 'never' ? { cron: cron.cron } : {}),
         database,
         nodeVersion: process.version,
-        diskless: isDiskless(),
+        diskless: isDiskless(env),
         emailConfigured: isEmailConfigured(),
-        jobs: report.jobs,
+        jobs: report.jobs ? { ...report.jobs, stuck } : report.jobs,
         lastBackupAt: backups.map((b) => b.createdAt).sort().pop() ?? null,
-        backupsAvailable: getCapabilities(process.env).localBackups.available,
+        backupsAvailable: getCapabilities(env).localBackups.available,
         updateAvailable: Boolean((update as { updateAvailable?: boolean } | null)?.updateAvailable),
+        scheduledChanges,
+        backupIntervalHours: ops?.backupIntervalHours,
+        disk: measureStorageUsage(getBaseDir(), { uploadsDir: getUploadsDir(getBaseDir()) }).disk,
+        maintenance: (() => { const m = getMaintenanceState(getBaseDir()); return { active: m.active, since: m.since ?? null, scheduledStartsAt: m.scheduled?.startsAt ?? null }; })(),
+        jobsPaused: getJobsPauseState(getBaseDir()),
       });
       res.status(200).json({ success: true, data: { checks, ...summarizeSiteHealth(checks) }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
@@ -549,12 +821,47 @@ export function toolsRouter(): Router {
     }
   });
 
-  router.get('/backups', requirePermission('settings:manage'), (_req: Request, res: Response) => {
-    const items = listDatabaseBackups(getBackupsDir(getBaseDir())).slice(0, 500); // newest 500
+  /** GET /api/v1/tools/storage: disk used by uploads/backups/database/themes/plugins (counts only). */
+  router.get('/storage', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    // WithDatabase: on PostgreSQL/MySQL the database has no local file, so its
+    // server-reported size is what keeps the database section from reading 0.
+    const usage = await measureStorageUsageWithDatabase(getBaseDir(), getDatabase(getDbPath()), { uploadsDir: getUploadsDir(getBaseDir()) });
     res.status(200).json({
       success: true,
-      data: { items },
+      data: { usage },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /** GET /api/v1/tools/backups/destination: where backups go and whether the schedule keeps up. */
+  router.get(
+    '/backups/destination',
+    requirePermission('settings:manage'),
+    backupOwnerOnly,
+    async (_req: Request, res: Response, next: NextFunction) => {
+      try {
+        const ops = await readOpsSettings(getDatabase(getDbPath()).db);
+        const destination = backupDestinationHealth(ops, { backupsDir: getBackupsDir(getBaseDir()) });
+        res.status(200).json({
+          success: true,
+          data: { destination },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.get('/backups', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
+    if (!params) return sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
+    const { items, pagination } = paginate(listDatabaseBackups(getBackupsDir(getBaseDir())), params);
+    setPaginationLinks(req, res, pagination);
+    res.status(200).json({
+      success: true,
+      data: { items, summary: backupSummary(getBackupsDir(getBaseDir())) },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination },
     });
   });
 
@@ -568,8 +875,12 @@ export function toolsRouter(): Router {
       try {
         const conn = getDatabase(getDbPath());
         const rawMax = (req.body as { maxRetained?: unknown } | undefined)?.maxRetained;
-        const maxRetained =
-          typeof rawMax === 'number' && Number.isInteger(rawMax) ? Math.max(rawMax, 10) : 10; // a lower number would delete older backups
+        const ops = await readOpsSettings(conn.db).catch(() => null);
+        if (rawMax !== undefined && (typeof rawMax !== 'number' || !Number.isInteger(rawMax) || rawMax < 3 || rawMax > 1000)) {
+          res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'maxRetained must be a whole number from 3 to 1000.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+          return;
+        }
+        const maxRetained = typeof rawMax === 'number' ? rawMax : (ops?.backupRetentionCount ?? 10);
         const backup = await createSiteBackup(conn, {
           backupsDir: getBackupsDir(getBaseDir()),
           maxRetained,
@@ -594,6 +905,80 @@ export function toolsRouter(): Router {
   );
 
   /**
+   * POST /api/v1/tools/backups/prune { keepCount?, olderThanDays?, dryRun? }
+   * Super-admin like delete. Dry-run unless dryRun is exactly false, so a
+   * preview can never delete. Safety and update-snapshot backups are protected.
+   */
+  router.post('/backups/prune', requirePermission('settings:manage'), backupOwnerOnly, (req: Request, res: Response) => {
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    const parsed = z
+      .object({
+        keepCount: z.number().int().min(1).max(1000).optional(),
+        olderThanDays: z.number().int().min(0).max(3650).optional(),
+        dryRun: z.boolean().optional(),
+      })
+      .strict()
+      .safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'keepCount must be 1-1000 and olderThanDays 0-3650.', httpStatus: 400 },
+        meta,
+      });
+      return;
+    }
+    const result = pruneBackups(getBackupsDir(getBaseDir()), {
+      keepCount: parsed.data.keepCount ?? 10,
+      olderThanDays: parsed.data.olderThanDays,
+      dryRun: parsed.data.dryRun !== false,
+    });
+    res.status(200).json({ success: true, data: result, meta });
+  });
+
+  /** GET /api/v1/tools/cache: page-cache counts for this server (no page addresses). */
+  router.get('/cache', requirePermission('settings:manage'), (_req: Request, res: Response) => {
+    res.status(200).json({
+      success: true,
+      data: { cache: publicRouteCache.stats() },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * POST /api/v1/tools/cache/purge { paths? }: no paths clears every cached
+   * page (and tells other servers through the shared version); paths clears
+   * only those pages. Audited as cache.purged (field names only).
+   */
+  router.post('/cache/purge', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    const parsed = z
+      .object({
+        paths: z
+          .array(z.string().trim().min(1).max(2000).regex(/^(\/|xml:)/, 'A path must start with / (or xml: for feeds).'))
+          .min(1)
+          .max(100)
+          .optional(),
+      })
+      .strict()
+      .safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'paths must be 1-100 page paths starting with /.', httpStatus: 400 },
+        meta,
+      });
+      return;
+    }
+    const paths = parsed.data.paths;
+    const dropped = paths ? publicRouteCache.invalidatePaths(paths) : publicRouteCache.invalidateAll();
+    res.status(200).json({
+      success: true,
+      data: { dropped, scope: paths ? 'paths' : 'all', cache: publicRouteCache.stats() },
+      meta,
+    });
+  });
+
+  /**
    * GET /api/v1/tools/backups/:fileName/download
    */
   router.get(
@@ -601,7 +986,7 @@ export function toolsRouter(): Router {
     requirePermission('settings:manage'),
     // A backup holds every password hash and secret, and restoring rolls back role changes: super-admin only.
     backupOwnerOnly,
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       try {
         const fileName = String(req.params.fileName ?? '');
         const fullPath = resolveBackupFilePath(fileName, getBackupsDir(getBaseDir()));
@@ -614,6 +999,44 @@ export function toolsRouter(): Router {
           return;
         }
         res.download(fullPath, fileName);
+      } catch (err) {
+        if (err instanceof BackupError) {
+          res.status(err.httpStatus).json({
+            success: false,
+            error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+          });
+          return;
+        }
+        next(err);
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/tools/backups/:fileName/verify  (restore drill: checks the
+   * backup can be restored, changes nothing; super-admin like restore)
+   */
+  router.post(
+    '/backups/:fileName/verify',
+    requirePermission('settings:manage'),
+    backupOwnerOnly,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const fileName = String(req.params.fileName ?? '');
+        const report = await verifyBackupFile(getDatabase(getDbPath()), { fileName, backupsDir: getBackupsDir(getBaseDir()) });
+        await recordAudit(getDatabase(getDbPath()).db, {
+          actorId: req.userSession!.user.id,
+          action: 'backup.verified',
+          targetType: 'backup',
+          targetId: fileName,
+          details: { format: report.format, tables: Object.keys(report.tables).length },
+        });
+        res.status(200).json({
+          success: true,
+          data: { verified: true, report },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
       } catch (err) {
         if (err instanceof BackupError) {
           res.status(err.httpStatus).json({
@@ -667,7 +1090,7 @@ export function toolsRouter(): Router {
     '/backups/:fileName',
     requirePermission('settings:manage'),
     backupOwnerOnly,
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       try {
         const fileName = String(req.params.fileName ?? '');
         deleteDatabaseBackup(fileName, getBackupsDir(getBaseDir()));
@@ -705,10 +1128,265 @@ export function toolsRouter(): Router {
       return;
     }
     const type = typeof req.query.type === 'string' ? req.query.type : undefined;
-    const items = await listJobs(db, { status, type });
+    if (type !== undefined && !isValidJobType(type)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Unknown job type filter: a type is letters, digits, ":", ".", "_" or "-", starting with a letter or digit (max 200).', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const params = pageParams(req.query as Record<string, unknown>, { limit: 50 });
+    if (!params) { res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'page and limit must be positive whole numbers.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } }); return; }
+    const { page, limit } = params;
+    const queue = typeof req.query.queue === 'string' ? req.query.queue : undefined;
+    if (queue !== undefined && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(queue)) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Unknown job queue filter.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const dueRaw = typeof req.query.due === 'string' ? req.query.due : undefined;
+    if (dueRaw !== undefined && !['overdue', 'upcoming'].includes(dueRaw)) {
+      sendListQueryError(res, [{ path: 'due', message: 'due must be overdue or upcoming.' }]);
+      return;
+    }
+    const sort = parseSort(res, req.query.sort, ['createdAt', 'runAt', 'attempts', 'type']);
+    if (sort === null) return;
+    const fields = parseFields(res, req.query.fields, JOB_FIELDS);
+    if (fields === null) return;
+    const search = parseSearch(req.query.search);
+    const all = await listJobs(db, { status, type, queue, due: dueRaw as 'overdue' | 'upcoming' | undefined, search, sort: sort ? { field: sort.field as JobSortField, direction: sort.direction } : undefined, limit: 200 });
+    const total = all.length;
+    const items = applyFields(all.slice((page - 1) * limit, page * limit) as unknown as Array<Record<string, unknown>>, fields ?? undefined);
+    const pagination = { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) };
     res.status(200).json({
       success: true,
       data: { items },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination },
+    });
+  });
+
+  /** GET /api/v1/tools/jobs/recurring: core maintenance jobs and when each next runs. */
+  router.get('/jobs/recurring', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    res.status(200).json({
+      success: true,
+      data: { items: await getRecurringJobOverview(db), paused: getJobsPauseState(getBaseDir()).paused },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * POST /api/v1/tools/jobs/recurring/:type/run: bring one core maintenance
+   * job forward to now (allowlist only; audited as jobs.recurring_run).
+   */
+  router.post('/jobs/recurring/:type/run', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    const { db } = getDatabase(getDbPath());
+    const result = await runRecurringJobNow(db, String(req.params.type ?? ''));
+    if (result.outcome === 'unknown-type') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'That is not a core maintenance job that can be run now.', httpStatus: 400 },
+        meta,
+      });
+      return;
+    }
+    if (result.outcome === 'already-running') {
+      res.status(409).json({
+        success: false,
+        error: { code: 'JOB_RUNNING', message: 'That job is running now.', httpStatus: 409 },
+        meta,
+      });
+      return;
+    }
+    res.status(202).json({ success: true, data: result, meta });
+  });
+
+  /**
+   * POST /api/v1/tools/jobs/recover-stale: hand stuck (cut-off) running jobs
+   * back to the queue now instead of waiting for the next worker pass.
+   */
+  router.post('/jobs/recover-stale', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const raw = await recoverStaleJobs(db);
+    const result = { recovered: raw.recovered - raw.dead, dead: raw.dead };
+    await recordAudit(db, {
+      actorId: req.userSession?.user.id ?? null,
+      action: 'jobs.recovered_stale',
+      targetType: 'jobs',
+      targetId: null,
+      details: { recovered: result.recovered, dead: result.dead },
+    });
+    res.status(200).json({
+      success: true,
+      data: result,
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /** GET /api/v1/tools/cron — when scheduled work last ran (cron address and built-in worker). */
+  router.get('/cron', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    res.status(200).json({
+      success: true,
+      data: await cronStatus(process.env.CRON_SECRET),
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /** GET /api/v1/tools/jobs/history-retention — saved choice + what a clean-up would delete. */
+  router.get('/jobs/history-retention', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    res.status(200).json({
+      success: true,
+      data: await previewJobHistory(db),
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /** POST /api/v1/tools/jobs/history-retention/run — delete finished jobs past the saved choice now. */
+  router.post('/jobs/history-retention/run', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const result = await pruneJobHistory(db);
+    res.status(200).json({
+      success: true,
+      data: result,
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * PATCH /api/v1/tools/jobs/:id  { runAt?, maxAttempts? }
+   * Reschedules a waiting job; running/completed/dead jobs refuse.
+   */
+  router.patch('/jobs/:id', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const unknown = Object.keys(body).filter((k) => k !== 'runAt' && k !== 'maxAttempts');
+    if (unknown.length > 0) {
+      sendListQueryError(res, [{ path: unknown[0]!, message: `Unknown field '${unknown[0]}'. Use runAt or maxAttempts.` }]);
+      return;
+    }
+    if (body.runAt !== undefined && typeof body.runAt !== 'string') {
+      sendListQueryError(res, [{ path: 'runAt', message: 'runAt must be a date/time string.' }]);
+      return;
+    }
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    try {
+      const { db } = getDatabase(getDbPath());
+      const job = await rescheduleJob(db, String(req.params.id ?? ''), {
+        runAt: body.runAt as string | undefined,
+        maxAttempts: body.maxAttempts as number | undefined,
+      });
+      if (job === null) {
+        res.status(404).json({ success: false, error: { code: 'JOB_NOT_FOUND', message: 'Background job not found.', httpStatus: 404 }, meta });
+        return;
+      }
+      if (job === 'running') {
+        res.status(409).json({ success: false, error: { code: 'JOB_RUNNING', message: 'This job is running now and cannot be rescheduled.', httpStatus: 409 }, meta });
+        return;
+      }
+      if (job === 'not_reschedulable') {
+        res.status(409).json({ success: false, error: { code: 'JOB_NOT_RESCHEDULABLE', message: 'Only a waiting or failed job can be rescheduled. Retry a dead job instead.', httpStatus: 409 }, meta });
+        return;
+      }
+      await recordAudit(db, {
+        actorId: req.userSession!.user.id,
+        action: 'job.rescheduled',
+        targetType: 'job',
+        targetId: job.id,
+        details: { runAt: job.runAt, maxAttempts: job.maxAttempts },
+      });
+      res.status(200).json({ success: true, data: { job }, meta });
+    } catch (err) {
+      if (err instanceof JobValidationError) {
+        sendListQueryError(res, [{ path: 'runAt', message: err.message }]);
+        return;
+      }
+      throw err;
+    }
+  });
+
+  /**
+   * POST /api/v1/tools/jobs/pause — hold automatic jobs (worker + cron);
+   * an explicit run-now below still runs them. Body: { paused, reason? }.
+   */
+  router.post('/jobs/pause', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { paused?: unknown; reason?: unknown };
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    if (typeof body.paused !== 'boolean' || (body.reason !== undefined && typeof body.reason !== 'string')) {
+      res.status(422).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Send { paused: boolean, reason?: string }.', httpStatus: 422 }, meta });
+      return;
+    }
+    const data = setJobsPaused(getBaseDir(), body.paused, body.reason);
+    res.status(200).json({ success: true, data, meta });
+  });
+
+  /** GET /api/v1/tools/jobs/failures?days=1..90 — failures grouped by type, errors scrubbed. */
+  router.get('/jobs/failures', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const raw = typeof req.query.days === 'string' ? req.query.days : undefined;
+    const days = raw === undefined ? 7 : Number(raw);
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    if (!Number.isInteger(days) || days < 1 || days > 90) {
+      res.status(422).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'days must be a whole number from 1 to 90.', httpStatus: 422 }, meta });
+      return;
+    }
+    const items = await getJobFailureSummary(getDatabase(getDbPath()).db, { days });
+    res.status(200).json({ success: true, data: { days, items }, meta });
+  });
+
+  /** GET /api/v1/tools/jobs/recurring — built-in schedules: next due, last finished, overdue. */
+  router.get('/jobs/recurring', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    const items = await getRecurringJobOverview(getDatabase(getDbPath()).db);
+    res.status(200).json({
+      success: true,
+      data: { items, paused: getJobsPauseState(getBaseDir()).paused },
+    });
+  });
+
+  /**
+   * GET /api/v1/tools/jobs/paused-types  (kinds of job the automatic worker skips)
+   */
+  router.get('/jobs/paused-types', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    const state = getPausedJobTypes(getBaseDir());
+    res.status(200).json({
+      success: true,
+      data: { types: state.types, corrupt: state.corrupt },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * POST /api/v1/tools/jobs/paused-types  { type, reason? }
+   * Pauses one kind of job for the automatic worker; running waiting jobs by
+   * hand still runs them.
+   */
+  router.post('/jobs/paused-types', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { type?: unknown; reason?: unknown };
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    try {
+      const state = pauseJobType(
+        getBaseDir(),
+        typeof body.type === 'string' ? body.type : '',
+        typeof body.reason === 'string' ? body.reason : ''
+      );
+      res.status(200).json({ success: true, data: { types: state.types, corrupt: false }, meta });
+    } catch (err) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: err instanceof Error ? err.message : 'That job type cannot be paused.', httpStatus: 422 },
+        meta,
+      });
+    }
+  });
+
+  /**
+   * DELETE /api/v1/tools/jobs/paused-types/:type  (resume one kind of job)
+   */
+  router.delete('/jobs/paused-types/:type', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const resumed = resumeJobType(getBaseDir(), String(req.params.type ?? ''));
+    const state = getPausedJobTypes(getBaseDir());
+    res.status(200).json({
+      success: true,
+      data: { resumed, types: state.types, corrupt: state.corrupt },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
@@ -719,10 +1397,25 @@ export function toolsRouter(): Router {
   router.post(
     '/jobs/process',
     requirePermission('settings:manage'),
-    async (_req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
+      const parsed = z.object({
+        limit: z.number().int().min(1).max(100).optional(),
+        maxJobs: z.number().int().min(1).max(200).optional(),
+        concurrency: z.number().int().min(1).max(8).optional(),
+        types: z.array(z.string().refine(isValidJobType, 'Unknown job type shape.')).min(1).max(20).optional(),
+      }).strict().safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Use limit 1-100, concurrency 1-8 and types as job type names.', details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })), httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
       try {
         const { db } = getDatabase(getDbPath());
-        const processed = await drainJobQueue(db);
+        const processed = await drainJobQueue(db, parsed.data.limit ?? parsed.data.maxJobs ?? 20, { concurrency: parsed.data.concurrency, types: parsed.data.types });
+        await audit(req, 'jobs.processed', 'job', null, { processed });
         res.status(200).json({
           success: true,
           data: { processed },
@@ -735,9 +1428,36 @@ export function toolsRouter(): Router {
   );
 
   /**
+   * POST /api/v1/tools/jobs/retry-bulk  { ids: string[] }  (selected failed/gave-up jobs, max 100)
+   */
+  router.post('/jobs/retry-bulk', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const parsed = z.object({ ids: z.array(z.string().trim().min(1).max(200)).min(1).max(100) }).strict().safeParse(req.body ?? {});
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Give ids: a list of 1 to 100 job ids to retry.', httpStatus: 400 },
+        meta,
+      });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const result = await retryJobsByIds(db, parsed.data.ids);
+    await recordAudit(db, {
+      actorId: req.userSession!.user.id,
+      action: 'jobs.retried_selected',
+      targetType: 'job',
+      targetId: null,
+      details: { retried: result.retried.length, skipped: result.skipped.length, notFound: result.notFound.length },
+    });
+    res.status(200).json({ success: true, data: result, meta });
+  });
+
+  /**
    * POST /api/v1/tools/jobs/:id/retry
    */
   router.post('/jobs/:id/retry', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    if (rejectNonEmptyBody(req, res)) return;
     const { db } = getDatabase(getDbPath());
     const job = await retryJob(db, String(req.params.id ?? ''));
     if (job === 'running') {
@@ -756,6 +1476,7 @@ export function toolsRouter(): Router {
       });
       return;
     }
+    await audit(req, 'jobs.retried', 'job', job.id, { type: job.type });
     res.status(200).json({
       success: true,
       data: { job },
@@ -764,9 +1485,25 @@ export function toolsRouter(): Router {
   });
 
   /**
+   * POST /api/v1/tools/jobs/retry-failed  (failed + dead back to pending, optional ?type=, capped)
+   */
+  router.post('/jobs/retry-failed', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const type = typeof req.query.type === 'string' && req.query.type ? req.query.type : undefined;
+    if (type !== undefined && type.length > 200) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Unknown job type filter.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const result = await retryFailedJobs(db, { type });
+    await recordAudit(db, { actorId: req.userSession?.user.id ?? null, action: 'jobs.retried_bulk', targetType: 'jobs', targetId: null, details: { type: type ?? null, retried: result.retried } });
+    res.status(200).json({ success: true, data: result, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  /**
    * DELETE /api/v1/tools/jobs/:id  (cancels a pending/failed job, deletes a dead/completed one)
    */
   router.delete('/jobs/:id', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    if (refuseUnexpectedInput(req, res)) return;
     const { db } = getDatabase(getDbPath());
     const result = await deleteJob(db, String(req.params.id ?? ''));
     const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
@@ -778,6 +1515,7 @@ export function toolsRouter(): Router {
       res.status(409).json({ success: false, error: { code: 'JOB_RUNNING', message: 'A running job cannot be removed.', httpStatus: 409 }, meta });
       return;
     }
+    await audit(req, 'jobs.deleted', 'job', String(req.params.id ?? ''), {});
     res.status(200).json({ success: true, data: { deleted: true }, meta });
   });
 
@@ -787,17 +1525,69 @@ export function toolsRouter(): Router {
   router.get('/jobs/stats', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const stats = await getJobStats(db);
+    const retry = await readRetrySettings(db);
     res.status(200).json({
       success: true,
-      data: { stats },
+      data: { stats: { ...stats, paused: getJobsPauseState(getBaseDir()).paused }, retryPolicy: { ...retry, registeredPolicies: listJobRetryPolicies() } },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
   /**
+   * GET /api/v1/tools/jobs/:id  (one job for the inspector; secret-looking payload values redacted)
+   */
+  router.get('/jobs/:id', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    // The scheduler registry list lives at /jobs/scheduled, registered below.
+    if (req.params.id === 'scheduled') return next();
+    const { db } = getDatabase(getDbPath());
+    const job = await getJob(db, String(req.params.id ?? ''));
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    if (!job) {
+      res.status(404).json({ success: false, error: { code: 'JOB_NOT_FOUND', message: 'Background job not found.', httpStatus: 404 }, meta });
+      return;
+    }
+    if (answerNotModified(req, res, job)) return;
+    res.status(200).json({ success: true, data: { job }, meta });
+  });
+
+  /**
+   * GET /api/v1/tools/diagnostics  (support bundle, task 164: versions, setting names,
+   * security checks and job counts; secret values never included, every line scrubbed)
+   */
+  router.get('/diagnostics', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    const { buildDiagnosticsBundle, getSecurityChecks } = await import('../services/system/diagnostics.js');
+    const checks = getSecurityChecks(getBaseDir());
+    const { db } = getDatabase(getDbPath());
+    let jobs: Awaited<ReturnType<typeof getJobStats>> | null = null;
+    try {
+      jobs = await getJobStats(db);
+      checks.push({ name: 'database', status: 'ok', detail: 'database answered' });
+      if (jobs.oldestPendingAlert) {
+        checks.push({
+          name: 'background jobs',
+          status: 'warn',
+          detail: `oldest waiting job is ${jobs.oldestPendingAgeSeconds} seconds old (warning after ${jobs.alertThresholdMinutes} minutes)`,
+        });
+      } else {
+        checks.push({ name: 'background jobs', status: 'ok', detail: `${jobs.byStatus.pending} waiting, ${jobs.byStatus.dead} gave up` });
+      }
+    } catch {
+      checks.push({ name: 'database', status: 'fail', detail: 'database did not answer' });
+    }
+    const version = getMayoVersion();
+    res.set('Cache-Control', 'no-store').status(200).json({
+      success: true,
+      data: { version, checks, jobs, bundle: buildDiagnosticsBundle({ version, checks }) },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+
+  /**
    * POST /api/v1/tools/jobs/:id/cancel  (pending/failed only; finished jobs are history)
    */
   router.post('/jobs/:id/cancel', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    if (rejectNonEmptyBody(req, res)) return;
     const { db } = getDatabase(getDbPath());
     const result = await cancelJob(db, String(req.params.id ?? ''));
     const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
@@ -813,6 +1603,7 @@ export function toolsRouter(): Router {
       res.status(409).json({ success: false, error: { code: 'JOB_NOT_CANCELLABLE', message: 'Only a waiting or failed job can be cancelled.', httpStatus: 409 }, meta });
       return;
     }
+    await audit(req, 'jobs.cancelled', 'job', String(req.params.id ?? ''), {});
     res.status(200).json({ success: true, data: { cancelled: true }, meta });
   });
 
@@ -820,6 +1611,7 @@ export function toolsRouter(): Router {
    * POST /api/v1/tools/jobs/purge-completed  (optional ?olderThanDays=1..365, default 7)
    */
   router.post('/jobs/purge-completed', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    if (rejectNonEmptyBody(req, res)) return;
     const raw = typeof req.query.olderThanDays === 'string' ? req.query.olderThanDays : undefined;
     const days = raw === undefined ? 7 : Number(raw);
     const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
@@ -833,16 +1625,99 @@ export function toolsRouter(): Router {
     }
     const { db } = getDatabase(getDbPath());
     const purged = await pruneCompletedJobs(db, new Date(Date.now() - days * 86_400_000).toISOString());
+    await audit(req, 'jobs.purged', 'job', null, { kind: 'completed', purged, olderThanDays: days });
     res.status(200).json({ success: true, data: { purged }, meta });
+  });
+
+  /**
+   * GET /api/v1/tools/jobs/scheduled  (scheduler registry: cron in the site time zone)
+   */
+  router.get('/jobs/scheduled', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const items = await listScheduledTasks(db);
+    res.status(200).json({
+      success: true,
+      data: { items },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * POST /api/v1/tools/jobs/scheduled/:id/run  (queue a manual run; schedule unchanged)
+   */
+  router.post('/jobs/scheduled/:id/run', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const jobId = await runScheduledTaskNow(db, String(req.params.id ?? ''));
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    if (!jobId) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'SCHEDULED_TASK_NOT_FOUND', message: 'Scheduled task not found.', httpStatus: 404 },
+        meta,
+      });
+      return;
+    }
+    await recordAudit(db, {
+      actorId: req.userSession!.user.id,
+      action: 'jobs.scheduled_run_now',
+      targetType: 'scheduled_task',
+      targetId: String(req.params.id),
+      details: { jobId },
+    }).catch(() => undefined);
+    res.status(200).json({ success: true, data: { jobId }, meta });
+  });
+
+  /**
+   * POST /api/v1/tools/jobs/scheduled/:id/enable  ({ enabled: boolean })
+   */
+  router.post('/jobs/scheduled/:id/enable', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const enabled = (req.body as { enabled?: unknown } | undefined)?.enabled;
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    if (typeof enabled !== 'boolean') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'enabled must be true or false.', httpStatus: 400 },
+        meta,
+      });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const task = await setScheduledTaskEnabled(db, String(req.params.id ?? ''), enabled);
+    if (!task) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'SCHEDULED_TASK_NOT_FOUND', message: 'Scheduled task not found.', httpStatus: 404 },
+        meta,
+      });
+      return;
+    }
+    await recordAudit(db, {
+      actorId: req.userSession!.user.id,
+      action: enabled ? 'jobs.scheduled_enabled' : 'jobs.scheduled_disabled',
+      targetType: 'scheduled_task',
+      targetId: task.id,
+      details: {},
+    }).catch(() => undefined);
+    res.status(200).json({ success: true, data: { task }, meta });
   });
 
   /**
    * POST /api/v1/tools/jobs/purge-dead  (optional ?type=)
    */
   router.post('/jobs/purge-dead', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    if (rejectNonEmptyBody(req, res)) return;
     const { db } = getDatabase(getDbPath());
     const type = typeof req.query.type === 'string' ? req.query.type : undefined;
+    if (type !== undefined && !isValidJobType(type)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Unknown job type filter.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     const purged = await purgeDeadJobs(db, type);
+    await audit(req, 'jobs.purged', 'job', null, { kind: 'dead', purged, ...(type ? { type } : {}) });
     res.status(200).json({
       success: true,
       data: { purged },

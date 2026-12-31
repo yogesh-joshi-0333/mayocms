@@ -28,6 +28,17 @@ export function referrerHostOf(referer: string | undefined): string | null {
   }
 }
 
+/**
+ * A visitor who sent Do Not Track (`DNT: 1`) or Global Privacy Control (`Sec-GPC: 1`)
+ * asked not to be counted: the `page_view` hook (and therefore visitor stats) stays silent
+ * for them, whatever a plugin would have done with it. Consent categories are separate —
+ * this is the browser-level signal, honoured before any plugin sees the view.
+ */
+export function hasPrivacySignal(headers: Record<string, string | string[] | undefined>): boolean {
+  const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.trim();
+  return first(headers.dnt) === '1' || first(headers['sec-gpc']) === '1';
+}
+
 function isPrefetch(req: Request): boolean {
   const purpose = `${req.get('sec-purpose') ?? ''} ${req.get('purpose') ?? ''} ${req.get('x-moz') ?? ''}`.toLowerCase();
   return purpose.includes('prefetch') || purpose.includes('prerender');
@@ -41,6 +52,7 @@ export function pageViewMiddleware() {
       req.path.startsWith('/_astro') ||
       req.query.mayo_preview !== undefined ||
       isPrefetch(req) ||
+      hasPrivacySignal(req.headers) ||
       isBotAgent(req.get('user-agent'))
     ) {
       next();

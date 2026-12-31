@@ -62,7 +62,7 @@ describe('scheduled publishing has the same side effects as publishing by hand',
       const res = await fetch(`${baseUrl}/api/v1/content/post`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Origin: baseUrl, Cookie: cookie },
-        body: JSON.stringify({ title, slug, status: 'scheduled', publishedAt: new Date(Date.now() + 3_600_000).toISOString(), ...extra }),
+        body: JSON.stringify({ title, slug, status: 'scheduled', publishedAt: new Date(Date.now() - 3_600_000).toISOString(), ...extra }),
       });
       expect(res.status).toBe(201);
       return ((await res.json()) as { data: { post: { id: string } } }).data.post.id;
@@ -75,7 +75,7 @@ describe('scheduled publishing has the same side effects as publishing by hand',
       saved.push(p);
     }, 10, 'test');
 
-    const later = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    const later = new Date().toISOString();
     expect(await publishDueScheduledPosts(db(), later)).toBe(2);
 
     const search = (await (await fetch(`${baseUrl}/api/v1/search?q=Quokkalicious`)).json()) as { data: { items: Array<{ id: string }> } };

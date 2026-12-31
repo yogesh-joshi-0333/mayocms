@@ -1,17 +1,31 @@
 ---
 import { applyThemeFilter, getCanonicalUrl, getDefaultSettings, getSlot } from 'mayocms/theme';
 import { resolveLogoUrl } from '../../shared/logo-url';
-import { buildBreadcrumbJsonLd, buildJsonLd, jsonLdScript, ogLocales } from '../../shared/seo';
+import { buildBreadcrumbJsonLd, buildJsonLd, cleanMetaDescription, jsonLdScript, ogLocales, twitterCardType, cleanMetaText, appHeadMeta, ogImageSecureUrl, ogImageType, dublinCoreMeta, externalImageOrigin, archiveFeedLinks, cleanAuthorMeta, twitterDomain } from '../../shared/seo';
 
 interface Props {
   title?: string;
   description?: string;
-  type?: 'website' | 'article';
+  type?: 'website' | 'article' | 'profile';
   publishedAt?: string | null;
   modifiedAt?: string | null;
   authorName?: string;
+  authorUrl?: string | null;
+  keywords?: string[];
+  section?: string | null;
+  wordCount?: number | null;
   image?: string | null;
+  imageWidth?: number | null;
+  imageHeight?: number | null;
+  imageAlt?: string | null;
+  /** Alt text of the shared picture (`og:image:alt`); defaults to the route's featured-image alt. */
+  /** Category printed as `article:section`; defaults to the route's first category. */
+  articleSection?: string | null;
+  /** Tags printed as `article:tag`; defaults to the route's tags. */
+  articleTags?: string[];
   alternates?: Array<{ locale: string; href: string }>;
+  /** Register the offline service worker (default true; pass false to ship no script). */
+  serviceWorker?: boolean;
 }
 
 const settings = await getDefaultSettings();
@@ -22,13 +36,23 @@ const slotHeadHtml = await getSlot('head', { path: currentPath });
 
 const {
   title = settings.siteTitle,
-  description = settings.siteTagline,
+  description: givenDescription,
   type = 'website',
   publishedAt,
   modifiedAt,
   authorName,
+  authorUrl,
+  keywords = Astro.locals.mayoKeywords ?? [],
+  section = Astro.locals.mayoSection ?? null,
+  wordCount = Astro.locals.mayoWordCount ?? null,
   image,
+  imageWidth = Astro.locals.mayoImageWidth,
+  imageHeight = Astro.locals.mayoImageHeight,
+  imageAlt = Astro.locals.mayoImageAlt,
+  articleSection = Astro.locals.mayoArticleSection,
+  articleTags = Astro.locals.mayoArticleTags ?? [],
   alternates = Astro.locals.mayoAlternates ?? [],
+  serviceWorker = true,
 } = Astro.props;
 
 const rawImage = image || Astro.locals.mayoImage || settings.logoUrl;
@@ -45,11 +69,20 @@ if (rawImage && rawImage.trim()) {
 }
 
 const og = ogLocales(Astro.locals.mayoLang, alternates);
+const description = cleanMetaDescription(givenDescription || Astro.locals.mayoDescription || settings.siteTagline);
+const iconUrl = settings.faviconUrl || settings.logoUrl;
+const cleanImageAlt = absoluteImage ? cleanMetaText(imageAlt) : null;
+const cleanSection = type === 'article' ? cleanMetaText(articleSection, 100) : null;
+const cleanTags = type === 'article' ? articleTags.map((t) => cleanMetaText(t, 100)).filter((t): t is string => t !== null).slice(0, 10) : [];
+const app = appHeadMeta(settings.siteTitle, settings.primaryColor);
+const imageType = ogImageType(absoluteImage);
+const imageSecureUrl = ogImageSecureUrl(absoluteImage);
+const domain = twitterDomain(canonical);
 
 const fullTitle = title === settings.siteTitle ? settings.siteTitle : `${title} | ${settings.siteTitle}`;
 
 const jsonLd = buildJsonLd({
-  type,
+  type: type === 'article' ? 'article' : 'website',
   title,
   description,
   url: canonical,
@@ -57,13 +90,37 @@ const jsonLd = buildJsonLd({
   publishedAt,
   modifiedAt,
   authorName,
+  authorUrl,
+  keywords,
+  section,
+  wordCount,
+  language: Astro.locals.mayoLang,
   image: absoluteImage,
+  imageWidth,
+  imageHeight,
+  imageAlt,
   logoUrl: resolveLogoUrl(settings.logoUrl, canonical),
 });
 // Set by the theme's router from getRouteSeo() (theme API).
 const breadcrumbLd = buildBreadcrumbJsonLd(Astro.locals.mayoBreadcrumbs ?? []);
+const authorMeta = cleanAuthorMeta(authorName);
 const prevUrl = Astro.locals.mayoPrev;
+// On a category/tag/author/date/search archive, also advertise that archive's own feed.
+const archiveFeed = Astro.locals.mayoFeed ?? archiveFeedLinks(currentPath, Astro.url.search);
 const nextUrl = Astro.locals.mayoNext;
+const robots = Astro.locals.mayoRobots;
+const dcMeta = dublinCoreMeta({
+  title,
+  description,
+  authorName,
+  publishedAt,
+  language: Astro.locals.mayoLang,
+  url: canonical,
+  siteTitle: settings.siteTitle,
+  type,
+});
+// A picture kept on another host (cloud storage, a CDN): warm that connection early.
+const imageOrigin = externalImageOrigin(absoluteImage, canonical);
 ---
 
 {settings.faviconUrl ? (
@@ -71,15 +128,43 @@ const nextUrl = Astro.locals.mayoNext;
 ) : (
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 )}
+{robots && <meta name="robots" content={robots} />}
+{iconUrl && <link rel="apple-touch-icon" href={iconUrl} />}
+{iconUrl && iconUrl.endsWith('.svg') && <link rel="mask-icon" href={iconUrl} color={settings.primaryColor} />}
 <title>{fullTitle}</title>
 <link rel="canonical" href={canonical} />
+{Astro.locals.mayoShortlink && <link rel="shortlink" href={Astro.locals.mayoShortlink} />}
+{Astro.locals.mayoCommentsFeed && <link rel="alternate" type="application/rss+xml" title="Comments feed" href={Astro.locals.mayoCommentsFeed} />}
+{type === 'article' && absoluteImage && image && <link rel="preload" as="image" href={absoluteImage} fetchpriority="high" />}
 {alternates.map((a) => <link rel="alternate" hreflang={a.locale} href={a.href} />)}
 {prevUrl && <link rel="prev" href={prevUrl} />}
 {nextUrl && <link rel="next" href={nextUrl} />}
 <link rel="alternate" type="application/rss+xml" title="RSS feed" href="/feed.xml" />
 <link rel="alternate" type="application/atom+xml" title="Atom feed" href="/feed.atom" />
 <link rel="alternate" type="application/feed+json" title="JSON feed" href="/feed.json" />
+<link rel="search" type="application/opensearchdescription+xml" title={settings.siteTitle} href="/opensearch.xml" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="alternate" type="application/json+oembed" title="oEmbed" href={`/oembed?url=${encodeURIComponent(canonical)}&format=json`} />
+{/^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/.test(settings.primaryColor.trim()) && (
+  <meta name="theme-color" content={settings.primaryColor.trim().toLowerCase()} />
+)}
+{archiveFeed && <link rel="alternate" type="application/rss+xml" title="Archive RSS feed" href={archiveFeed.rss} />}
+{archiveFeed && <link rel="alternate" type="application/atom+xml" title="Archive Atom feed" href={archiveFeed.atom} />}
+{archiveFeed && <link rel="alternate" type="application/feed+json" title="Archive JSON feed" href={archiveFeed.json} />}
+<link rel="alternate" type="text/x-opml" title="Feed directory (OPML)" href="/opml.xml" />
+{type === 'article' && <link rel="alternate" type="text/markdown" title="Markdown version" href={`${new URL(canonical).pathname}.md`} />}
+<link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+{authorMeta && <meta name="author" content={authorMeta} />}
+<link rel="search" href="/search" title={`Search ${settings.siteTitle}`} />
 {description && <meta name="description" content={description} />}
+{app.appName && <meta name="application-name" content={app.appName} />}
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+{app.appName && <meta name="apple-mobile-web-app-title" content={app.appName} />}
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+{app.tileColor && <meta name="msapplication-TileColor" content={app.tileColor} />}
+<meta name="msapplication-config" content="/browserconfig.xml" />
+<meta name="msapplication-starturl" content="/" />
 <meta property="og:type" content={type} />
 <meta property="og:title" content={fullTitle} />
 {description && <meta property="og:description" content={description} />}
@@ -88,16 +173,39 @@ const nextUrl = Astro.locals.mayoNext;
 {og.locale && <meta property="og:locale" content={og.locale} />}
 {og.alternates.map((l) => <meta property="og:locale:alternate" content={l} />)}
 {absoluteImage && <meta property="og:image" content={absoluteImage} />}
+{absoluteImage && imageWidth && <meta property="og:image:width" content={String(imageWidth)} />}
+{absoluteImage && imageHeight && <meta property="og:image:height" content={String(imageHeight)} />}
+{cleanImageAlt && <meta property="og:image:alt" content={cleanImageAlt} />}
+{imageSecureUrl && <meta property="og:image:secure_url" content={imageSecureUrl} />}
+{imageType && <meta property="og:image:type" content={imageType} />}
+{(modifiedAt || publishedAt) && <meta property="og:updated_time" content={modifiedAt ?? publishedAt ?? ''} />}
 {type === 'article' && publishedAt && <meta property="article:published_time" content={publishedAt} />}
 {type === 'article' && (modifiedAt || publishedAt) && <meta property="article:modified_time" content={modifiedAt ?? publishedAt ?? ''} />}
+{type === 'article' && authorName && <meta property="article:author" content={authorUrl ?? authorName} />}
+{type === 'article' && section && <meta property="article:section" content={section} />}
+{type === 'article' && keywords.map((tag) => <meta property="article:tag" content={tag} />)}
+{type === 'profile' && Astro.locals.mayoProfileUsername && <meta property="profile:username" content={Astro.locals.mayoProfileUsername} />}
+{cleanSection && <meta property="article:section" content={cleanSection} />}
+{cleanTags.map((t) => <meta property="article:tag" content={t} />)}
 
+{/* Dates and numbers in text must not turn into phone links on iOS; a real tel: link still works. */}
+<meta name="format-detection" content="telephone=no" />
 <meta name="twitter:card" content="summary_large_image" />
+{domain && <meta name="twitter:domain" content={domain} />}
+<meta name="twitter:url" content={canonical} />
 <meta name="twitter:title" content={fullTitle} />
 {description && <meta name="twitter:description" content={description} />}
 {absoluteImage && <meta name="twitter:image" content={absoluteImage} />}
+{absoluteImage && imageAlt && <meta name="twitter:image:alt" content={imageAlt} />}
+{cleanImageAlt && <meta name="twitter:image:alt" content={cleanImageAlt} />}
 
+{dcMeta.map((entry) => <meta name={entry.name} content={entry.content} />)}
+{imageOrigin && <link rel="preconnect" href={imageOrigin} crossorigin />}
+{imageOrigin && <link rel="dns-prefetch" href={imageOrigin} />}
+{serviceWorker && <script src="/mayo-sw-register.js" defer is:inline></script>}
 <script type="application/ld+json" set:html={jsonLdScript(jsonLd)} />
 {breadcrumbLd && <script type="application/ld+json" set:html={jsonLdScript(breadcrumbLd)} />}
 {Astro.locals.mayoProductJsonLd && <script type="application/ld+json" set:html={jsonLdScript(Astro.locals.mayoProductJsonLd)} />}
+{Astro.locals.mayoPageJsonLd && <script type="application/ld+json" set:html={jsonLdScript(Astro.locals.mayoPageJsonLd)} />}
 {wpHeadHtml && <Fragment set:html={wpHeadHtml} />}
 {slotHeadHtml && <Fragment set:html={slotHeadHtml} />}

@@ -5,10 +5,10 @@
  * oldest rows. Works on SQLite, PostgreSQL and MySQL.
  */
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, sql, type SQL } from 'drizzle-orm';
-import type { MayoDB } from '../../db/client.js';
-import { schemaFor } from '../../db/client.js';
+import { MayoDB, schemaFor, DatabaseConnection } from '../../db/client.js';
+
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
-import type { DatabaseConnection } from '../../db/client.js';
+
 import { sqlFor } from '../schema/model-service.js';
 import {
   canonicalJson,
@@ -174,10 +174,102 @@ export async function recordAudit(db: MayoDB, input: Omit<AuditEntryInput, 'at'>
   }
 }
 
+/** Retention choices the owner may pick in Settings (days); 0 keeps entries forever. */
+export const AUDIT_RETENTION_CHOICES = [0, 30, 90, 180, 365, 730] as const;
+export const DEFAULT_AUDIT_RETENTION_DAYS = 365;
+
+/**
+ * Parses the saved `audit_retention_days` setting. Only a listed choice is
+ * honoured: a corrupt or hand-edited value falls back to the default, so it
+ * can never silently disable purging (0) or purge almost everything.
+ */
+export function parseAuditRetentionDays(raw: string | number | null | undefined): number {
+  const n = typeof raw === 'number' ? raw : raw == null || raw === '' ? NaN : Number(raw);
+  return (AUDIT_RETENTION_CHOICES as readonly number[]).includes(n) ? n : DEFAULT_AUDIT_RETENTION_DAYS;
+}
+
 /** Default retention for audit entries, in days (override with AUDIT_RETENTION_DAYS; 0 disables purging). */
 export function auditRetentionDays(env: NodeJS.ProcessEnv = process.env): number {
   const raw = Number(env.AUDIT_RETENTION_DAYS);
-  return Number.isFinite(raw) && raw >= 0 && env.AUDIT_RETENTION_DAYS !== undefined && env.AUDIT_RETENTION_DAYS !== '' ? Math.floor(raw) : 365;
+  return Number.isFinite(raw) && raw >= 0 && env.AUDIT_RETENTION_DAYS !== undefined && env.AUDIT_RETENTION_DAYS !== '' ? Math.floor(raw) : DEFAULT_AUDIT_RETENTION_DAYS;
+}
+
+export interface AuditRetentionPreview {
+  days: number;
+  /** Where the effective value came from: the environment wins over the saved setting. */
+  source: 'environment' | 'setting' | 'default';
+  cutoff: string | null;
+  total: number;
+  expired: number;
+  oldestAt: string | null;
+  newestAt: string | null;
+}
+
+/**
+ * Effective retention for this site: AUDIT_RETENTION_DAYS when the host set
+ * it, else the owner's saved setting, else the default. The source is named
+ * so the admin screen can say why changing the setting would not take effect.
+ */
+export async function effectiveAuditRetention(
+  db: MayoDB,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ days: number; source: AuditRetentionPreview['source'] }> {
+  if (env.AUDIT_RETENTION_DAYS !== undefined && env.AUDIT_RETENTION_DAYS !== '') {
+    return { days: auditRetentionDays(env), source: 'environment' };
+  }
+  try {
+    const { siteSettings } = schemaFor(db);
+    const row = await execGet<{ value: string }>(
+      db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'audit_retention_days')),
+    );
+    if (row) return { days: parseAuditRetentionDays(row.value), source: 'setting' };
+  } catch {
+    /* settings table not ready yet (before setup): the default applies */
+  }
+  return { days: DEFAULT_AUDIT_RETENTION_DAYS, source: 'default' };
+}
+
+/** Counts what a retention purge would delete, without deleting anything. */
+export async function previewAuditRetention(
+  db: MayoDB,
+  now: Date = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<AuditRetentionPreview> {
+  const { days, source } = await effectiveAuditRetention(db, env);
+  const cutoff = days > 0 ? new Date(now.getTime() - days * 86_400_000).toISOString() : null;
+  const { auditLog } = schemaFor(db);
+  const count = async (where?: SQL): Promise<number> => {
+    const q = db.select({ n: sql<number>`count(*)` }).from(auditLog);
+    const rows = await execAll<{ n: number | string }>(where ? q.where(where) : q);
+    return Number(rows[0]?.n ?? 0);
+  };
+  const edge = async (dir: 'asc' | 'desc'): Promise<string | null> => {
+    const rows = await execAll<{ at: string }>(
+      db.select({ at: auditLog.at }).from(auditLog).orderBy(dir === 'asc' ? asc(auditLog.at) : desc(auditLog.at)).limit(1),
+    );
+    return rows[0]?.at ?? null;
+  };
+  return {
+    days,
+    source,
+    cutoff,
+    total: await count(),
+    expired: cutoff ? await count(lt(auditLog.at, cutoff)) : 0,
+    oldestAt: await edge('asc'),
+    newestAt: await edge('desc'),
+  };
+}
+
+/** Runs the purge now and reports how many entries went (preview counted first). */
+export async function runAuditRetentionCounted(
+  db: MayoDB,
+  now: Date = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<AuditRetentionPreview & { purged: number }> {
+  const preview = await previewAuditRetention(db, now, env);
+  if (!preview.cutoff || preview.expired === 0) return { ...preview, purged: 0 };
+  await purgeAuditBefore(db, preview.cutoff);
+  return { ...preview, purged: preview.expired, total: preview.total - preview.expired, expired: 0 };
 }
 
 /** Purges entries past retention. Returns the cutoff used, or null when retention is disabled. */
@@ -192,7 +284,10 @@ export async function runAuditRetention(db: MayoDB, now: Date = new Date(), days
 export function startAuditRetention(getDb: () => MayoDB, intervalMs: number = 24 * 60 * 60 * 1000): () => void {
   const sweep = () => {
     try {
-      void runAuditRetention(getDb()).catch((err) => console.error('[audit] retention failed:', err instanceof Error ? err.message : err));
+      const db = getDb();
+      void effectiveAuditRetention(db)
+        .then(({ days }) => runAuditRetention(db, new Date(), days))
+        .catch((err) => console.error('[audit] retention failed:', err instanceof Error ? err.message : err));
     } catch {
       // Database not created yet (before setup).
     }

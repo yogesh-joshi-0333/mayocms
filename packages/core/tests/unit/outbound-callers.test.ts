@@ -31,6 +31,7 @@ const FIXED_TARGET: Record<string, string> = {
   'services/system/telemetry.ts': 'fixed telemetry endpoint, opt-in',
   'services/db/backup-service.ts': 'passes the storage client through',
   'services/email/mailer.ts': 'SMTP host set by the owner',
+  'routes/embed.ts': 'fixed YouTube/Vimeo/Spotify oEmbed hosts, validated id only, redirects refused, signed-in editors only',
 };
 
 function walk(dir: string, out: string[] = []): string[] {

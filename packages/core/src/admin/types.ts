@@ -30,16 +30,40 @@ export interface SiteBrandingSettings {
   commentsEnabled?: boolean;
   commentModeration?: boolean;
   revisionsPerPost?: number;
+  mediaQuotaMb?: number;
   trashRetentionDays?: number;
   aiCrawlersAllowed?: boolean;
   formSubmissionRetentionDays?: number;
+  aiCrawlersBlocked?: string[];
+  commentIpRetentionDays?: number;
+  commentSpamRetentionDays?: number;
   embedsClickToLoad?: boolean;
   webhookAutoDisableAfter?: number;
+  auditRetentionDays?: number;
   aiMonthlyBudgetTokens?: number;
+  jobWorkerConcurrency?: number;
+  jobStaleMinutes?: number;
+  jobDefaultMaxAttempts?: number;
+  jobRetryBackoffCapSeconds?: number;
+  jobDeadNoticeHours?: number;
+  settingsHistoryKeep?: number;
   /** Block publishing while an image has no description and is not decorative. Default off (warning only). */
   requireAltText?: boolean;
+  sitemapExcludedPostTypes?: string;
+  jobsOldestPendingAlertMinutes?: number;
+  pageCacheMaxEntries?: number;
+  pageCacheTtlMinutes?: number;
+  backupIntervalHours?: number;
+  backupRetentionCount?: number;
+  jobHistoryRetentionDays?: number;
+  backupAgeAlertDays?: number;
+  defaultCategoryId?: string;
   timezone?: string;
   dateFormat?: string;
+  /** White-label: comma-separated admin menu ids to hide. */
+  hiddenAdminMenus?: string;
+  /** Client limits: comma-separated role ids that cannot change page layout. */
+  layoutLockedRoles?: string;
 }
 
 export interface ManagedUser {
@@ -51,6 +75,11 @@ export interface ManagedUser {
   roleId: string;
   status: 'active' | 'suspended' | 'pending';
   createdAt: string;
+  pendingLinkExpiresAt?: string | null;
+  twoFactorEnabled?: boolean;
+  passkeyCount?: number;
+  appPasswordCount?: number;
+  sessionCount?: number;
 }
 
 export interface RoleOption {
@@ -117,6 +146,8 @@ export interface ContentPostItem {
   publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  parentId?: string | null;
+  menuOrder?: number;
   customFields: Record<string, unknown>;
 }
 

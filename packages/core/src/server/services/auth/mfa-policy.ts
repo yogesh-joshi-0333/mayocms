@@ -5,8 +5,8 @@
  * Related: AUTH-MFA-001
  */
 import { eq } from 'drizzle-orm';
-import type { MayoDB } from '../../db/client.js';
-import { schemaFor } from '../../db/client.js';
+import { MayoDB, schemaFor } from '../../db/client.js';
+
 import { execGet } from '../../db/async-adapter.js';
 import { isTotpEnabled } from './totp-service.js';
 
@@ -41,8 +41,13 @@ export async function getMfaRequiredRoles(db: MayoDB): Promise<string[]> {
 }
 
 /** True when this user's role requires 2FA and they have not enrolled. */
-export async function mustEnrolMfa(db: MayoDB, user: { id: string; roleId: string }): Promise<boolean> {
+export async function mustEnrolMfa(
+  db: MayoDB,
+  user: { id: string; roleId: string; ownerRoleId?: string }
+): Promise<boolean> {
   const roles = await getMfaRequiredRoles(db);
-  if (!roles.includes(user.roleId)) return false;
+  // A scoped credential presents roleId 'scoped-token'; the gate follows
+  // the credential owner's role, so scoping a credential cannot skip it.
+  if (!roles.includes(user.ownerRoleId ?? user.roleId)) return false;
   return !(await isTotpEnabled(db, user.id));
 }

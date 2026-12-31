@@ -4,7 +4,7 @@
  */
 
 import { createHash, createPublicKey, randomBytes, randomUUID, verify, type JsonWebKey } from 'node:crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { passkeys, users } from '../../db/schema.js';
@@ -22,9 +22,9 @@ export function pendingChallengeCount(): number {
 }
 
 export function getPasskeyUserVerification(): 'required' | 'preferred' | 'discouraged' {
-  const mode = (process.env.PASSKEY_USER_VERIFICATION ?? 'required').toLowerCase();
-  if (mode === 'preferred' || mode === 'discouraged') return mode;
-  return 'required';
+  // Through getEnvConfig(), so the admin setting applies without a restart;
+  // an environment value still wins and locks the setting.
+  return getEnvConfig().PASSKEY_USER_VERIFICATION;
 }
 
 export function isPasskeyUserVerificationRequired(): boolean {
@@ -72,22 +72,42 @@ async function consumeChallenge(challenge: string, expectedUserId?: string): Pro
 
 export async function listUserPasskeys(db: MayoDB, userId: string) {
   return await execAll(db
+    // Name and date are all the owner needs to recognise a key; the
+    // credential id and sign counter stay on the server.
     .select({
       id: passkeys.id,
       name: passkeys.name,
-      credentialId: passkeys.credentialId,
-      algorithm: passkeys.algorithm,
-      counter: passkeys.counter,
       createdAt: passkeys.createdAt,
     })
     .from(passkeys)
     .where(eq(passkeys.userId, userId))
-    .orderBy(desc(passkeys.createdAt)));
+    .orderBy(desc(passkeys.createdAt))
+    .limit(500));
 }
 
-export async function deletePasskey(db: MayoDB, userId: string, id: string): Promise<void> {
+export async function renamePasskey(
+  db: MayoDB,
+  userId: string,
+  id: string,
+  name: string
+): Promise<{ id: string; name: string; createdAt: string }> {
+  const mine = await listUserPasskeys(db, userId);
+  const target = mine.find((row) => row.id === id);
+  if (!target) throw new AuthError('NOT_FOUND', 'Passkey not found.', 404);
+  const wanted = name.trim().toLowerCase();
+  if (mine.some((row) => row.id !== id && row.name.trim().toLowerCase() === wanted)) {
+    throw new AuthError('PASSKEY_NAME_EXISTS', 'You already have a passkey with that name.', 409);
+  }
+  await execRun(db.update(passkeys).set({ name: name.trim() }).where(and(eq(passkeys.id, id), eq(passkeys.userId, userId))));
+  return { id, name: name.trim(), createdAt: target.createdAt };
+}
+
+export async function deletePasskey(db: MayoDB, userId: string, id: string): Promise<boolean> {
+  const existing = await execGet(db.select({ id: passkeys.id }).from(passkeys).where(and(eq(passkeys.id, id), eq(passkeys.userId, userId))));
+  if (!existing) return false;
   await execRun(db.delete(passkeys)
     .where(and(eq(passkeys.id, id), eq(passkeys.userId, userId))));
+  return true;
 }
 
 /** COSE algorithms we accept: ES256 (P-256), RS256, EdDSA (Ed25519). */
@@ -127,6 +147,9 @@ function coseToSpki(cose: CborValue): { spki: Buffer; algorithm: number } {
  * Attestation statements are not verified (no attestation trust / certificate chain):
  * any `fmt` is accepted, since Mayo does not restrict which authenticators users may use.
  */
+/** Most passkeys one account may hold. */
+export const MAX_PASSKEYS_PER_USER = 20;
+
 export async function registerPasskeyCredential(
   db: MayoDB,
   input: {
@@ -136,6 +159,16 @@ export async function registerPasskeyCredential(
     attestationObject: string;
   }
 ) {
+  const [held] = await execAll(
+    db.select({ total: count() }).from(passkeys).where(eq(passkeys.userId, input.userId))
+  );
+  if (Number(held?.total ?? 0) >= MAX_PASSKEYS_PER_USER) {
+    throw new AuthError(
+      'PASSKEY_LIMIT',
+      `This account already has ${MAX_PASSKEYS_PER_USER} passkeys. Remove one you no longer use first.`,
+      409,
+    );
+  }
   let clientData: { type?: unknown; challenge?: unknown; origin?: unknown };
   try {
     clientData = JSON.parse(Buffer.from(input.clientDataJSON, 'base64url').toString('utf8')) as typeof clientData;

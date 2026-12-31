@@ -184,14 +184,17 @@ export const myPosts = mysqlTable(
     visibility: str('visibility').notNull().default('public'),
     postPasswordHash: longtext('post_password_hash'),
     isSticky: boolean('is_sticky').notNull().default(false),
+    /** Manual (drag) order within the post type and parent; lower shows first. */
+    menuOrder: int('menu_order').notNull().default(0),
     /** Per-post/page embed override: null = follow the global embeds_click_to_load setting. */
     embedsClickToLoad: boolean('embeds_click_to_load'),
     publishedAt: str('published_at'),
     seoTitle: longtext('seo_title'),
     seoDescription: longtext('seo_description'),
     ogImage: longtext('og_image'),
-    /** Parent post (same type, checked in the app); FK SET NULL is the delete backstop (mysql-migrations/0018). */
-    parentId: id('parent_id').references((): AnyMySqlColumn => myPosts.id, { onDelete: 'set null' }),
+    canonicalUrl: longtext('canonical_url'),
+    seoRobots: str('seo_robots'),
+    parentId: id('parent_id'),
     locale: str('locale').notNull().default('en'),
     translationGroupId: id('translation_group_id'),
     createdAt: createdAt(),
@@ -212,6 +215,7 @@ export const myPosts = mysqlTable(
     index('idx_posts_locale').on(table.locale),
     index('idx_posts_translation_group').on(table.translationGroupId),
     index('idx_posts_parent').on(table.parentId),
+    index('idx_posts_type_parent_order').on(table.postTypeSlug, table.parentId, table.menuOrder),
   ]
 );
 
@@ -299,11 +303,18 @@ export const myTerms = mysqlTable(
     name: longtext('name').notNull(),
     slug: str('slug').notNull(),
     description: longtext('description'),
+    seoTitle: longtext('seo_title'),
+    seoDescription: longtext('seo_description'),
+    canonicalUrl: longtext('canonical_url'),
+    seoRobots: str('seo_robots'),
     parentId: id('parent_id'),
+    /** Manual (drag) order within the taxonomy and parent; lower shows first. */
+    menuOrder: int('menu_order').notNull().default(0),
     createdAt: createdAt(),
   },
   (table) => [
     uniqueIndex('uq_terms_tax_slug').on(table.taxonomySlug, table.slug),
+    index('idx_terms_tax_parent_order').on(table.taxonomySlug, table.parentId, table.menuOrder),
     uniqueIndex('idx_terms_wp_id').on(table.wpId),
   ]
 );
@@ -358,11 +369,14 @@ export const myApplicationPasswords = mysqlTable(
       .references(() => myUsers.id, { onDelete: 'cascade' }),
     name: longtext('name').notNull(),
     tokenHash: str('token_hash').notNull(),
+    kind: str('kind').notNull().default('app-password'),
+    scopesJson: longtext('scopes_json'),
     expiresAt: str('expires_at'),
     lastUsedAt: str('last_used_at'),
+    lastUsedIp: str('last_used_ip'),
     createdAt: createdAt(),
   },
-  (table) => [index('idx_app_passwords_user').on(table.userId)]
+  (table) => [index('idx_app_passwords_user').on(table.userId), index('idx_app_passwords_token_hash').on(table.tokenHash)]
 );
 
 export const myPasskeys = mysqlTable(
@@ -399,6 +413,8 @@ export const myBackgroundJobs = mysqlTable(
     maxAttempts: int('max_attempts').notNull().default(3),
     runAt: str('run_at').notNull(),
     uniqueKey: str('unique_key'),
+    priority: int('priority').notNull().default(0),
+    queue: str('queue').notNull().default('default'),
     leaseToken: str('lease_token'),
     lockedAt: str('locked_at'),
     completedAt: str('completed_at'),
@@ -408,6 +424,7 @@ export const myBackgroundJobs = mysqlTable(
   },
   (table) => [
     index('idx_background_jobs_status_run_at').on(table.status, table.runAt),
+    index('idx_background_jobs_queue_priority').on(table.queue, table.status, table.priority, table.runAt),
     index('idx_background_jobs_type').on(table.type),
     uniqueIndex('uq_background_jobs_unique_key').on(table.uniqueKey),
   ]
@@ -419,6 +436,8 @@ export const myWebhooks = mysqlTable('webhooks', {
   url: longtext('url').notNull(),
   eventsJson: longtext('events_json').notNull(),
   secret: longtext('secret').notNull(),
+  previousSecret: longtext('previous_secret'),
+  previousSecretExpiresAt: varchar('previous_secret_expires_at', { length: 255 }),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -511,6 +530,7 @@ export const myRedirects = mysqlTable('redirects', {
   fromPath: varchar('from_path', { length: 768 }).notNull().unique(),
   toUrl: longtext('to_url').notNull(),
   statusCode: int('status_code').notNull().default(301),
+  isRegex: boolean('is_regex').notNull().default(false),
   hits: int('hits').notNull().default(0),
   createdAt: createdAt(),
 });
@@ -544,6 +564,24 @@ export const myIdempotencyKeys = mysqlTable(
   (table) => [index('idx_idempotency_keys_expires_at').on(table.expiresAt), index('idx_idempotency_keys_scope').on(table.scope)]
 );
 
+/** Applied declarative plugin migration steps (task 135b); one row per plugin + step, never re-run. */
+export const myPluginMigrations = mysqlTable(
+  'plugin_migrations',
+  {
+    id: id('id').primaryKey(),
+    pluginSlug: varchar('plugin_slug', { length: 191 }).notNull(),
+    stepId: varchar('step_id', { length: 191 }).notNull(),
+    pluginVersion: varchar('plugin_version', { length: 64 }).notNull(),
+    checksum: varchar('checksum', { length: 64 }).notNull(),
+    destructive: int('destructive').notNull().default(0),
+    appliedAt: varchar('applied_at', { length: 64 }).notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_plugin_migrations_plugin_step').on(table.pluginSlug, table.stepId),
+    index('idx_plugin_migrations_plugin').on(table.pluginSlug),
+  ]
+);
+
 export const mySharedState = mysqlTable(
   'shared_state',
   {
@@ -553,4 +591,82 @@ export const mySharedState = mysqlTable(
     expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
   },
   (table) => [index('idx_shared_state_expires_at').on(table.expiresAt)]
+);
+
+export const myNotifications = mysqlTable(
+  'notifications',
+  {
+    id: id('id').primaryKey(),
+    userId: id('user_id').notNull(),
+    category: varchar('category', { length: 64 }).notNull(),
+    title: longtext('title').notNull(),
+    body: longtext('body').notNull(),
+    link: longtext('link'),
+    emailState: varchar('email_state', { length: 16 }).notNull().default('none'),
+    readAt: varchar('read_at', { length: 64 }),
+    createdAt: varchar('created_at', { length: 64 }).notNull(),
+  },
+  (table) => [
+    index('idx_notifications_user_created').on(table.userId, table.createdAt),
+    index('idx_notifications_user_read').on(table.userId, table.readAt),
+    index('idx_notifications_email_state').on(table.emailState),
+  ]
+);
+
+export const myNotificationPreferences = mysqlTable(
+  'notification_preferences',
+  {
+    userId: id('user_id').notNull(),
+    category: varchar('category', { length: 64 }).notNull(),
+    inApp: boolean('in_app').notNull().default(true),
+    emailMode: varchar('email_mode', { length: 16 }).notNull().default('instant'),
+    updatedAt: varchar('updated_at', { length: 64 }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.category] })]
+);
+
+export const myPluginHealth = mysqlTable(
+  'plugin_health',
+  {
+    slug: varchar('slug', { length: 255 }).primaryKey(),
+    failures: int('failures').notNull().default(0),
+    lastFailureAt: varchar('last_failure_at', { length: 64 }),
+    crashes: longtext('crashes').notNull(),
+    updatedAt: varchar('updated_at', { length: 64 }).notNull(),
+  },
+  (table) => [index('idx_plugin_health_last_failure_at').on(table.lastFailureAt)]
+);
+
+export const myMediaUsage = mysqlTable(
+  'media_usage',
+  {
+    mediaId: id('media_id')
+      .notNull()
+      .references(() => myMediaAssets.id, { onDelete: 'cascade' }),
+    kind: varchar('kind', { length: 32 }).notNull(),
+    referrerId: varchar('referrer_id', { length: 191 }).notNull(),
+    label: longtext('label').notNull(),
+    updatedAt: varchar('updated_at', { length: 64 }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.mediaId, table.kind, table.referrerId] }),
+    index('idx_media_usage_referrer').on(table.kind, table.referrerId),
+  ]
+);
+
+// Model Builder DDL snapshots (mysql-migrations 0025); see schema.ts modelSnapshots.
+export const myModelSnapshots = mysqlTable(
+  'mayo_model_snapshots',
+  {
+    id: id('id').primaryKey(),
+    model: varchar('model', { length: 191 }).notNull(),
+    prevDefinition: longtext('prev_definition'),
+    nextDefinition: longtext('next_definition'),
+    rowsJson: longtext('rows_json'),
+    rowCount: int('row_count').notNull().default(0),
+    createdAt: varchar('created_at', { length: 64 }).notNull(),
+    expiresAt: varchar('expires_at', { length: 64 }).notNull(),
+    rolledBackAt: varchar('rolled_back_at', { length: 64 }),
+  },
+  (table) => [index('idx_model_snapshots_model').on(table.model)]
 );

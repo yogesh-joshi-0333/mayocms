@@ -105,7 +105,7 @@ describe('Plugin services and password settings', () => {
 
   it('refuses a service without its permission, and an answer that is too large', async () => {
     expect((await ask('owner/customers')).error).toContain('services:owner/customers');
-    expect((await ask('owner/orders', { big: true })).error).toContain('larger than');
+    expect((await ask('owner/orders', { big: true })).error).toContain('at most 262144 bytes');
   });
 
   it('gives null when the owner fails or is switched off', async () => {

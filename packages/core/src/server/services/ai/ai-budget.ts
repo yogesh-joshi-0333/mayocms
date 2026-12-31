@@ -29,15 +29,27 @@ export interface AiBudgetState {
   exhausted: boolean;
 }
 
+const MAX_TOKENS = 1_000_000_000;
+
 /** Setting value (`ai_monthly_budget_tokens`): 0 (off) unless a positive cap is saved. */
 export function parseAiMonthlyBudgetTokens(value: string | undefined | null): number {
-  const n = Number.parseInt(value ?? '', 10);
-  return Number.isFinite(n) && n > 0 ? Math.min(n, 1_000_000_000) : 0;
+  // Plain digits only: "10abc"/"1e6"/"100.9" are a damaged setting, not a cap to guess at.
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!/^\d+$/.test(text)) return 0;
+  const n = Number(text);
+  return n > 0 ? Math.min(n, MAX_TOKENS) : 0;
+}
+
+/** A token count from storage/a provider: finite, non-negative, bounded; damaged counts as null. */
+function saneTokens(value: unknown): number | null {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && /^\d+(\.\d+)?$/.test(value.trim()) ? Number(value) : Number.NaN;
+  return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), MAX_TOKENS) : null;
 }
 
 export function aiBudgetState(usedTokens: number, capTokens: number): AiBudgetState {
-  const used = Math.max(0, Math.floor(usedTokens));
-  const cap = Math.max(0, Math.floor(capTokens));
+  const cap = saneTokens(capTokens) ?? 0;
+  // Damaged usage with a set cap fails closed (exhausted), never reads as "nothing used".
+  const used = saneTokens(usedTokens) ?? (cap > 0 ? cap : 0);
   return {
     capTokens: cap,
     usedTokens: used,
@@ -63,10 +75,11 @@ async function readUsed(conn: DatabaseConnection, now: Date, sqlArg?: Sql): Prom
   if (!row) return 0;
   try {
     const parsed = JSON.parse(String(row.value)) as { tokens?: unknown };
-    const n = Number(parsed.tokens);
-    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    // A damaged stored count with a cap set is handled by aiBudgetState failing closed;
+    // here it must not silently become a fresh month, so report the cap-sized sentinel via NaN path.
+    return saneTokens(parsed?.tokens) ?? Number.NaN;
   } catch {
-    return 0;
+    return Number.NaN;
   }
 }
 
@@ -91,14 +104,15 @@ export async function assertAiBudget(conn: DatabaseConnection, now: Date = new D
 
 /** Adds one provider call's tokens to this month and returns the new state. */
 export async function recordAiUsage(conn: DatabaseConnection, tokens: number, now: Date = new Date()): Promise<AiBudgetState> {
-  const add = Math.max(0, Math.floor(tokens));
+  const add = saneTokens(tokens) ?? 0;
   if (add > 0) {
     await ensureAiTables(conn);
     // Read + delete + insert in one transaction: concurrent calls cannot
     // interleave (lost increments, UNIQUE-constraint failures) and a crash
     // between delete and insert cannot wipe the month's usage.
     await inTransaction(conn, async (tx) => {
-      const used = (await readUsed(conn, now, tx)) + add;
+      const prior = await readUsed(conn, now, tx);
+      const used = Math.min((Number.isFinite(prior) ? prior : 0) + add, MAX_TOKENS);
       await tx.run('DELETE FROM mayo_ai_settings WHERE name = ?', [monthKey(now)]);
       await tx.run('INSERT INTO mayo_ai_settings (name, value) VALUES (?, ?)', [
         monthKey(now),
@@ -116,18 +130,19 @@ export async function recordAiUsage(conn: DatabaseConnection, tokens: number, no
  * without usage still count against a set cap.
  */
 export function usageTokens(data: Record<string, unknown>, fallbackText: string): number {
-  const usage = (data.usage ?? {}) as Record<string, unknown>;
-  const total = Number(usage.total_tokens);
-  if (Number.isFinite(total) && total > 0) return Math.floor(total);
-  const input = Number(usage.input_tokens);
-  const output = Number(usage.output_tokens);
-  if (Number.isFinite(input) || Number.isFinite(output)) {
-    return Math.max(0, Math.floor((Number.isFinite(input) ? input : 0) + (Number.isFinite(output) ? output : 0)));
+  const usage = (data && typeof data === 'object' && data.usage && typeof data.usage === 'object' ? data.usage : {}) as Record<string, unknown>;
+  const total = saneTokens(usage.total_tokens);
+  if (total !== null && total > 0) return total;
+  for (const [a, b] of [
+    ['input_tokens', 'output_tokens'],
+    ['prompt_tokens', 'completion_tokens'],
+  ] as const) {
+    const x = saneTokens(usage[a]);
+    const y = saneTokens(usage[b]);
+    if (x !== null || y !== null) {
+      const sum = Math.min((x ?? 0) + (y ?? 0), MAX_TOKENS);
+      if (sum > 0) return sum;
+    }
   }
-  const prompt = Number(usage.prompt_tokens);
-  const completion = Number(usage.completion_tokens);
-  if (Number.isFinite(prompt) || Number.isFinite(completion)) {
-    return Math.max(0, Math.floor((Number.isFinite(prompt) ? prompt : 0) + (Number.isFinite(completion) ? completion : 0)));
-  }
-  return Math.ceil(fallbackText.length / 4);
+  return Math.min(Math.ceil((typeof fallbackText === 'string' ? fallbackText.length : 0) / 4), MAX_TOKENS);
 }

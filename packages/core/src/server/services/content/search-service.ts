@@ -21,14 +21,68 @@ export interface FtsSearchHit {
  * Published, public posts matching `query` on the active engine: SQLite FTS5, PostgreSQL
  * `tsvector` or MySQL FULLTEXT. Members-only and unpublished posts never match.
  */
+export interface PublishedSearchHit {
+  id: string;
+  title: string;
+  slug: string;
+  postTypeSlug?: string;
+  excerpt?: string | null;
+  /** Match snippet with `<mark>` around the matched words, on every engine. */
+  snippet?: string;
+}
+
 export async function searchPublished(
   connection: DatabaseConnection,
   query: string,
   limit: number
-): Promise<Array<{ id: string; title: string; slug: string }>> {
+): Promise<PublishedSearchHit[]> {
   if (connection.sqlite) return searchPublishedFts(connection.sqlite, query, limit);
-  if (connection.mysql) return connection.mysql.searchPostsFulltext(query, limit);
-  return connection.postgres!.searchPostsTsvector(query, limit);
+  const hits = connection.mysql
+    ? await connection.mysql.searchPostsFulltext(query, limit)
+    : await connection.postgres!.searchPostsTsvector(query, limit);
+  // PostgreSQL/MySQL have no FTS5 snippet(); build the same <mark> snippet from
+  // the excerpt/body text they return, so the API shape does not change by engine.
+  return hits.map(({ bodyText, ...hit }) => {
+    const snippet = buildSearchSnippet(query, hit.excerpt, bodyText);
+    return snippet ? { ...hit, snippet } : hit;
+  });
+}
+
+/**
+ * A `<mark>` snippet around the first matched word, for engines without FTS5's
+ * snippet(). The text is marked with private characters first and HTML-escaped
+ * by renderSnippet, so post text can never reach a page as markup. MySQL's
+ * content_text is a JSON array of the block texts; it is read back as plain text.
+ */
+export function buildSearchSnippet(query: string, excerpt: string | null | undefined, bodyText: string | null | undefined): string {
+  let body = bodyText ?? '';
+  if (body.trimStart().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(body) as unknown;
+      if (Array.isArray(parsed)) body = parsed.filter((part): part is string => typeof part === 'string').join(' ');
+    } catch {
+      // Truncated (the query caps body text) or not JSON after all: drop the
+      // array punctuation so the snippet reads as text either way.
+      body = body.trimStart().replace(/^\["/, '').replace(/"\]$/, '').replace(/\\"/g, '"').replace(/\\n/g, ' ');
+    }
+  }
+  const text = [excerpt ?? '', body].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  const tokens = query
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/[^\p{L}\p{M}\p{N}_-]/gu, ''))
+    .filter(Boolean);
+  if (tokens.length === 0) return '';
+  const pattern = new RegExp(
+    `(?<![\\p{L}\\p{M}\\p{N}_-])((?:${tokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})[\\p{L}\\p{M}\\p{N}_-]*)`,
+    'giu'
+  );
+  const first = pattern.exec(text);
+  const start = first ? Math.max(0, first.index - 60) : 0;
+  const window = text.slice(start, start + 180);
+  const marked = window.replace(pattern, `${MARK_OPEN}$1${MARK_CLOSE}`);
+  return `${start > 0 ? '...' : ''}${renderSnippet(marked)}${start + window.length < text.length ? '...' : ''}`;
 }
 
 export function extractPlainTextFromBlocks(contentBlocksJson: string): string {
@@ -173,10 +227,10 @@ export function searchPublishedFts(
   const ftsQuery = sanitizeFtsQuery(rawQuery);
   if (!ftsQuery) return [];
 
-  const size = Math.min(Math.max(limit, 1), 50);
+  const size = Math.min(Math.max(limit, 1), 100);
   const columns = `post_id as id, post_type as postTypeSlug, slug, title, excerpt,
          snippet(posts_fts, 5, '${MARK_OPEN}', '${MARK_CLOSE}', '...', 24) as snippet`;
-  const visible = `EXISTS (SELECT 1 FROM posts p WHERE p.id = posts_fts.post_id AND p.status = 'published' AND p.visibility = 'public')`;
+  const visible = `EXISTS (SELECT 1 FROM posts p WHERE p.id = posts_fts.post_id AND p.status = 'published' AND p.visibility = 'public' AND (p.published_at IS NULL OR p.published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))`;
 
   // Rank first, then check and print only the best candidates: on a large site a common word matches
   // tens of thousands of posts, and doing that work for each of them took over a second.

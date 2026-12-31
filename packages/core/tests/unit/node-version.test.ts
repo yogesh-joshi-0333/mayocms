@@ -21,7 +21,7 @@ describe('release inputs', () => {
     expect(head).not.toMatch(/^- /m);
     const out = nextChangelog(text, '9.9.9', '2027-01-01') as string;
     const section = out.slice(out.indexOf('## [9.9.9]'), out.indexOf('## [0.1.0]'));
-    expect(section).toContain('RSS feed');
+    expect(section).toContain('Feeds at `/feed.xml`');
     expect(section).toContain('WordPress import');
   });
   it('the release workflow builds first, checks the package and publishes the file it checked', () => {

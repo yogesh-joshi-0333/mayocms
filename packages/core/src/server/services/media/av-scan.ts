@@ -24,6 +24,11 @@ function isExecutable(file: string): boolean {
   }
 }
 
+/** True when uploads must be refused without a working scanner (MEDIA_REQUIRE_AV; 1 and true both mean on). */
+export function requireAvScanner(vars: NodeJS.ProcessEnv = process.env): boolean {
+  return vars.MEDIA_REQUIRE_AV === '1' || vars.MEDIA_REQUIRE_AV === 'true';
+}
+
 /** Absolute path of the scanner to use, or null when the host has none. */
 export function findScanner(vars: NodeJS.ProcessEnv = process.env): string | null {
   const forced = vars.AV_SCANNER_PATH?.trim();

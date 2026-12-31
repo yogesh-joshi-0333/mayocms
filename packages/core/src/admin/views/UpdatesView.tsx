@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpCircle, CheckCircle2, History, Loader2, RefreshCw, Undo2 } from 'lucide-react';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
+import { formatSiteDateTime } from '../../shared/site-date';
 import { confirmDialog } from '../components/Dialog';
 import type { SiteBrandingSettings } from '../types';
 import { CapabilityNote, useHosting } from '../hooks-hosting';
@@ -48,7 +49,7 @@ export function UpdatesView({ settings }: { settings: SiteBrandingSettings }) {
     try {
       const res = await fetch(`/api/v1/tools/updates${refresh ? '?refresh=1' : ''}`);
       if (res.status === 403) {
-        setError('Only a super-admin can update or roll back Mayo.');
+        setError('Only the site owner can update or roll back Mayo. Ask them to sign in and open this screen.');
         return;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -63,9 +64,10 @@ export function UpdatesView({ settings }: { settings: SiteBrandingSettings }) {
         setError('');
         setOfflineSince(null);
       }
-    } catch {
+    } catch (err) {
       // The server is restarting during an update: keep trying, and say so.
       setOfflineSince((t) => t ?? Date.now());
+      setError(plainErrorMessage(err, 'Mayo could not be reached.'));
     }
   }, []);
 
@@ -107,6 +109,9 @@ export function UpdatesView({ settings }: { settings: SiteBrandingSettings }) {
       setError('');
       await load();
       return true;
+    } catch (err) {
+      setError(plainErrorMessage(err, 'That did not work. Nothing was changed.'));
+      return false;
     } finally {
       setBusyAction(false);
     }
@@ -138,6 +143,10 @@ export function UpdatesView({ settings }: { settings: SiteBrandingSettings }) {
     return (
       <div className="rounded-3xl glass p-6" role="alert">
         <p className="text-slate-100">{error}</p>
+        <p className="text-sm text-slate-400 mt-1">Mayo keeps trying by itself. You can also try again now.</p>
+        <button type="button" onClick={() => void load(true)} className="mt-4 px-4 py-2 rounded-lg bg-slate-100 text-slate-900 text-sm font-semibold">
+          Try again
+        </button>
       </div>
     );
   }
@@ -171,7 +180,7 @@ export function UpdatesView({ settings }: { settings: SiteBrandingSettings }) {
         </button>
       </div>
 
-      {error && (
+      {error && !waiting && (
         <div role="alert" className="rounded-3xl glass p-4 text-sm text-red-300">
           {error}
         </div>
@@ -258,7 +267,7 @@ export function UpdatesView({ settings }: { settings: SiteBrandingSettings }) {
               <li key={snap.id} className="py-3 flex items-center justify-between gap-3 flex-wrap">
                 <div>
                   <p className="font-semibold text-slate-100">Mayo {snap.from}</p>
-                  <p className="text-xs text-slate-400">Saved {new Date(snap.createdAt).toLocaleString()}</p>
+                  <p className="text-xs text-slate-400">Saved {formatSiteDateTime(snap.createdAt, settings)}</p>
                 </div>
                 <div className="flex gap-2 flex-wrap">
                   <button

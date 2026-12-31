@@ -5,6 +5,8 @@ import { safeLocalPath } from '../../shared/safe-local-path';
 
 const settings = await getPublicSiteSettings();
 Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+Astro.locals.mayoRobots = 'noindex, nofollow';
 const verifyToken = Astro.url.searchParams.get('token') ?? '';
 const isVerify = Astro.url.searchParams.get('verify') === '1' && verifyToken.length > 0;
 const nextPath = safeLocalPath(Astro.url.searchParams.get('next'), '/account');

@@ -312,17 +312,36 @@ export interface PluginFetchInit {
 }
 
 /** Validates a plugin-supplied fetch init; throws on anything unsafe. */
+const MAX_HEADERS = 50;
+const MAX_HEADER_BYTES = 16 * 1024;
+
 export function normalizePluginFetchInit(init: unknown): { method: string; headers: Record<string, string>; body?: string } {
-  const i = (init && typeof init === 'object' ? init : {}) as PluginFetchInit;
+  if (init !== undefined && init !== null && (typeof init !== 'object' || Array.isArray(init))) {
+    throw new Error('fetch init must be an object such as { method: "POST", headers: {}, body: "..." }.');
+  }
+  const i = (init ?? {}) as PluginFetchInit;
+  const unknownKeys = Object.keys(i).filter((k) => !['method', 'headers', 'body'].includes(k));
+  if (unknownKeys.length > 0) throw new Error(`Unknown fetch option "${unknownKeys[0]}" (only method, headers and body are supported).`);
+  if (i.method !== undefined && typeof i.method !== 'string') throw new Error('HTTP method must be a string.');
   const method = String(i.method ?? 'GET').toUpperCase();
   if (!ALLOWED_METHODS.has(method)) throw new Error(`HTTP method "${method}" is not allowed.`);
   const headers: Record<string, string> = {};
   if (i.headers !== undefined && i.headers !== null) {
     if (typeof i.headers !== 'object' || Array.isArray(i.headers)) throw new Error('headers must be an object.');
-    for (const [k, v] of Object.entries(i.headers)) {
+    const entries = Object.entries(i.headers);
+    if (entries.length > MAX_HEADERS) throw new Error(`At most ${MAX_HEADERS} headers are allowed.`);
+    const seen = new Set<string>();
+    let headerBytes = 0;
+    for (const [k, v] of entries) {
       if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(k)) throw new Error(`Invalid header name "${k}".`);
       if (FORBIDDEN_HEADERS.has(k.toLowerCase())) throw new Error(`Header "${k}" is not allowed.`);
+      // Header names are case-insensitive: X-A and x-a in one object would
+      // otherwise both be sent, with the receiver picking one.
+      if (seen.has(k.toLowerCase())) throw new Error(`Header "${k}" was given twice.`);
+      seen.add(k.toLowerCase());
       if (typeof v !== 'string' || /[\r\n\0]/.test(v)) throw new Error(`Invalid value for header "${k}".`);
+      headerBytes += Buffer.byteLength(k) + Buffer.byteLength(v);
+      if (headerBytes > MAX_HEADER_BYTES) throw new Error(`Headers are larger than ${MAX_HEADER_BYTES} bytes in total.`);
       headers[k] = v;
     }
   }
@@ -342,15 +361,27 @@ export async function safePluginFetch(
   options?: SafePluginFetchOptions,
   init?: unknown
 ): Promise<{ status: number; body: string }> {
+  if (typeof urlStr !== 'string' || urlStr.length > 8192) throw new Error('fetch url must be a string of at most 8192 characters.');
   const initialUrl = new URL(urlStr);
   if (initialUrl.protocol !== 'https:') {
     throw new Error('Only HTTPS requests are allowed.');
+  }
+  // Credentials in the address would be silently dropped by the pinned
+  // request (or leak into logs); use an Authorization header / secret instead.
+  if (initialUrl.username || initialUrl.password) {
+    throw new Error('URLs with a user name or password are not allowed; use an Authorization header instead.');
   }
   requirePerm(`http:fetch:${initialUrl.host}`);
   const req = normalizePluginFetchInit(init);
   // Redirects may only stay on this host (checked below), so resolving the
   // secret for the first host covers every hop.
   await resolveSecretRefs(req, options?.resolveSecret, initialUrl.host);
+  if (req.body !== undefined && Buffer.byteLength(req.body) > MAX_REQUEST_BODY) {
+    throw new Error(`Request body is larger than ${MAX_REQUEST_BODY} bytes.`);
+  }
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (Buffer.byteLength(v) > MAX_HEADER_BYTES) throw new Error(`Value for header "${k}" is too large.`);
+  }
 
   const lookupFn = options?.lookup ?? ((host: string) => dnsLookup(host, { all: true }));
   const fetchFn = options?.fetchFn;
@@ -389,6 +420,9 @@ export async function safePluginFetch(
         throw new Error('Redirect response missing Location header.');
       }
       const nextUrl = new URL(locationHeader, currentUrl);
+      if (nextUrl.username || nextUrl.password) {
+        throw new Error('Redirect to a URL with a user name or password is not allowed.');
+      }
       if (nextUrl.protocol !== 'https:') {
         throw new Error('Redirect to non-HTTPS URL is not allowed.');
       }

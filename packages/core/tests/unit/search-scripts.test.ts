@@ -4,10 +4,10 @@ import { ensureFtsIndex, searchPublishedFts } from '../../src/server/services/co
 
 describe('search finds words written in other scripts', () => {
   const sqlite = new Database(':memory:');
-  sqlite.exec('CREATE TABLE posts (id TEXT PRIMARY KEY, post_type_slug TEXT, slug TEXT, title TEXT, excerpt TEXT, content_blocks TEXT, status TEXT, visibility TEXT)');
+  sqlite.exec('CREATE TABLE posts (id TEXT PRIMARY KEY, post_type_slug TEXT, slug TEXT, title TEXT, excerpt TEXT, content_blocks TEXT, status TEXT, visibility TEXT, published_at TEXT)');
   ensureFtsIndex(sqlite);
   const post = (id: string, title: string, text: string) => {
-    sqlite.prepare('INSERT INTO posts VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, 'post', id, title, '', '[]', 'published', 'public');
+    sqlite.prepare('INSERT INTO posts VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)').run(id, 'post', id, title, '', '[]', 'published', 'public');
     sqlite.prepare('INSERT INTO posts_fts (post_id, post_type, slug, title, excerpt, content_text) VALUES (?, ?, ?, ?, ?, ?)').run(id, 'post', id, title, '', text);
   };
   post('gu', 'ગુજરાતી સમાચાર', 'આજનો દિવસ સરસ છે');

@@ -7,7 +7,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { and, asc, desc, eq, inArray, lt, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, ne, or, sql, isNotNull } from 'drizzle-orm';
 import { getDatabase, schemaFor, type MayoDB } from '../../db/client.js';
 import { getSiteDir } from '../../config/paths.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
@@ -58,6 +58,8 @@ export interface UserSession {
   aiClient?: boolean;
   /** The application password used, when the caller signed in with one (per-token limits). */
   appPasswordId?: string;
+  /** Scopes of the API credential used; undefined for browser sessions and legacy unscoped credentials. */
+  credentialScopes?: string[];
 }
 
 export class AuthError extends Error {
@@ -103,11 +105,14 @@ export async function verifyCredentials(
   const { users } = schemaFor(db);
   const normalized = params.identifier.trim().toLowerCase();
 
+  // One identity in any letter case, on every database: SQLite compares
+  // case-sensitively while MySQL's default collation does not, and older or
+  // imported rows may hold a mixed-case email.
   const user = await execGet(
     db
       .select()
       .from(users)
-      .where(or(eq(users.email, normalized), eq(users.username, params.identifier.trim())))
+      .where(or(sql`lower(${users.email}) = ${normalized}`, sql`lower(${users.username}) = ${normalized}`))
   );
 
   if (!user) {
@@ -267,9 +272,38 @@ export async function cleanupExpiredSessions(db: MayoDB): Promise<void> {
   await execRun(db.delete(sessions).where(lt(sessions.expiresAt, new Date().toISOString())));
   const idleMs = getSessionIdleTimeoutMs();
   if (idleMs > 0) {
-    const cutoff = new Date(Date.now() - idleMs).toISOString();
-    await execRun(db.delete(sessions).where(lt(sessions.lastSeenAt, cutoff)));
+    const cutoffMs = Date.now() - idleMs;
+    await execRun(db.delete(sessions).where(lt(sessions.lastSeenAt, new Date(cutoffMs).toISOString())));
+    // Rows from before last_seen_at existed count from creation (resolveSession
+    // does the same); their legacy timestamp format cannot be compared as text.
+    const rows = await execAll<{ id: string; lastSeenAt: string | null; createdAt: string }>(
+      db.select({ id: sessions.id, lastSeenAt: sessions.lastSeenAt, createdAt: sessions.createdAt }).from(sessions)
+    );
+    const ids = rows
+      .filter((r) => !r.lastSeenAt)
+      .filter((r) => {
+        const seen = parseStoredTime(r.createdAt);
+        return !Number.isFinite(seen) || seen <= cutoffMs;
+      })
+      .map((r) => r.id);
+    if (ids.length > 0) await execRun(db.delete(sessions).where(inArray(sessions.id, ids)));
   }
+}
+
+/**
+ * Sweeps emailed-link tokens that can never work again: expired ones, and
+ * spent ones a week after use. Live links are untouched. Without this the
+ * table only grows (every reset, invite and verification leaves a row).
+ */
+export async function cleanupExpiredAuthTokens(db: MayoDB, now: Date = new Date()): Promise<void> {
+  const { passwordResetTokens } = schemaFor(db);
+  await execRun(db.delete(passwordResetTokens).where(lt(passwordResetTokens.expiresAt, now.toISOString())));
+  const spentBefore = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  await execRun(
+    db
+      .delete(passwordResetTokens)
+      .where(and(isNotNull(passwordResetTokens.usedAt), lt(passwordResetTokens.usedAt, spentBefore)))
+  );
 }
 
 /** Sweeps expired sessions now and then every `intervalMs` (default 6 h). Returns a stop function. */
@@ -277,7 +311,8 @@ export function startSessionCleanup(intervalMs: number = 6 * 60 * 60 * 1000): ()
   const sweep = () => {
     try {
       const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
-      void cleanupExpiredSessions(getDatabase(dbPath).db).catch(() => {
+      const { db } = getDatabase(dbPath);
+      void Promise.all([cleanupExpiredSessions(db), cleanupExpiredAuthTokens(db)]).catch(() => {
         // Next sweep retries; an expired row is harmless because resolveSession rejects it.
       });
     } catch {
@@ -299,8 +334,16 @@ const publicSessionId = (hash: string): string => hash.slice(0, 16);
 
 async function enforceSessionCap(db: MayoDB, userId: string): Promise<void> {
   const { sessions } = schemaFor(db);
+  // Dead sessions never count against the cap (or push a live one out).
+  await execRun(
+    db.delete(sessions).where(and(eq(sessions.userId, userId), lt(sessions.expiresAt, new Date().toISOString())))
+  );
   const rows = await execAll<{ id: string }>(
-    db.select({ id: sessions.id }).from(sessions).where(eq(sessions.userId, userId)).orderBy(asc(sessions.createdAt))
+    db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.userId, userId))
+      .orderBy(asc(sessions.createdAt), asc(sessions.id))
   );
   const excess = rows.length - (MAX_SESSIONS_PER_USER - 1);
   if (excess > 0) {
@@ -319,9 +362,18 @@ export async function listUserSessions(db: MayoDB, userId: string, currentToken:
       .where(eq(sessions.userId, userId))
       .orderBy(desc(sessions.createdAt))
   );
-  const now = new Date().toISOString();
+  const nowMs = Date.now();
+  const idleMs = getSessionIdleTimeoutMs();
   return rows
-    .filter((r) => r.expiresAt > now)
+    .filter((r) => {
+      if (new Date(r.expiresAt).getTime() <= nowMs) return false;
+      // A session past the idle limit is already signed out; do not list it.
+      if (idleMs > 0) {
+        const seen = parseStoredTime(r.lastSeenAt ?? r.createdAt);
+        if (!Number.isFinite(seen) || seen + idleMs <= nowMs) return false;
+      }
+      return true;
+    })
     .map((r) => ({
       id: publicSessionId(r.id),
       current: r.id === currentHash,
@@ -329,14 +381,17 @@ export async function listUserSessions(db: MayoDB, userId: string, currentToken:
       ip: truncateIp(r.ipAddress),
       createdAt: r.createdAt,
       expiresAt: r.expiresAt,
-      lastSeenAt: r.lastSeenAt,
+      lastSeenAt: r.lastSeenAt ?? r.createdAt,
     }));
 }
 
 export function truncateIp(ip: string | null): string | null {
   if (!ip) return null;
   if (ip.includes(':')) return `${ip.split(':').slice(0, 3).join(':')}:…`;
-  return `${ip.split('.').slice(0, 3).join('.')}.x`;
+  const parts = ip.split('.');
+  // Not an IPv4 address (a proxy placeholder such as "unknown"): say nothing.
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part))) return null;
+  return `${parts.slice(0, 3).join('.')}.x`;
 }
 
 /** Revokes one of the user's sessions by its public id (never the current one). Returns true if removed. */
@@ -350,8 +405,11 @@ export async function revokeUserSession(db: MayoDB, userId: string, publicId: st
   return true;
 }
 
-/** Signs the user out everywhere except the current session. */
-export async function revokeOtherSessions(db: MayoDB, userId: string, currentToken: string): Promise<void> {
+/** Signs the user out everywhere except the current session. Answers how many sessions were ended. */
+export async function revokeOtherSessions(db: MayoDB, userId: string, currentToken: string): Promise<number> {
   const { sessions } = schemaFor(db);
-  await execRun(db.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, hashSessionToken(currentToken)))));
+  const where = and(eq(sessions.userId, userId), ne(sessions.id, hashSessionToken(currentToken)));
+  const rows = await execAll<{ id: string }>(db.select({ id: sessions.id }).from(sessions).where(where));
+  if (rows.length > 0) await execRun(db.delete(sessions).where(where));
+  return rows.length;
 }

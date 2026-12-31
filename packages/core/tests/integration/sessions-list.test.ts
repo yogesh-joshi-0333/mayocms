@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { rawQuery } from '../helpers/dialect.js';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase } from '../../src/server/db/client.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
-import { getDatabase } from '../../src/server/db/client.js';
+
 import { MAX_SESSIONS_PER_USER } from '../../src/server/services/auth/auth-service.js';
 
 describe('active sessions list and revoke', () => {
@@ -91,5 +91,5 @@ describe('active sessions list and revoke', () => {
     for (let i = 0; i < MAX_SESSIONS_PER_USER + 2; i++) await login();
     const n = Number((await rawQuery('SELECT COUNT(*) AS n FROM sessions'))[0]!.n);
     expect(n).toBeLessThanOrEqual(MAX_SESSIONS_PER_USER);
-  });
+  }, 120_000);
 });

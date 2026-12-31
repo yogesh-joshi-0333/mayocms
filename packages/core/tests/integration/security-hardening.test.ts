@@ -70,8 +70,11 @@ describe('security hardening', () => {
 
   it('only a super-admin deletes backups, and nobody prunes them by asking for a low limit', async () => {
     const made: string[] = [];
+    // Asking for a low retention limit is refused outright now (under 3),
+    // so it can never prune older backups away.
+    expect((await send('manager', 'POST', '/api/v1/tools/backups', { maxRetained: 1 })).status).toBe(400);
     for (let i = 0; i < 2; i++) {
-      const res = await send('manager', 'POST', '/api/v1/tools/backups', { maxRetained: 1 });
+      const res = await send('manager', 'POST', '/api/v1/tools/backups', {});
       expect(res.status).toBe(201);
       made.push(((await res.json()) as { data: { backup: { fileName: string } } }).data.backup.fileName);
       await new Promise((r) => setTimeout(r, 1100)); // file names carry the second

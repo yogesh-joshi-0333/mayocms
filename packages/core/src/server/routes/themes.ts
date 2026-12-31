@@ -36,8 +36,10 @@ import { themeZip } from '../services/themes/theme-download.js';
 import { listThemeFileBackups, listThemeFiles, readThemeFile, restoreThemeFileBackup, saveThemeFile } from '../services/themes/theme-file-editor.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { recordAudit } from '../services/audit/audit-log-service.js';
-import { getSiteDir } from '../config/paths.js';
+import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
+import { pageParams, paginate, refuseUnexpectedInput, sendError, setPaginationLinks } from '../http/respond.js';
+import { answerNotModified } from '../http/etag.js';
 
 function getBaseDir(): string {
   return getSiteDir();
@@ -78,26 +80,43 @@ export function themesRouter(): Router {
 
   /** GET starter.zip?slug=my-starter&kind=astro — a working starter to build your own from. */
   router.get('/starter.zip', requirePermission('settings:manage'), (req: Request, res: Response) => {
-    const raw = String(req.query.slug ?? 'my-theme').toLowerCase();
-    const slug = /^[a-z0-9-]{2,60}$/.test(raw) ? raw : 'my-theme';
+    // An invalid slug/kind used to be silently replaced with my-theme/theme,
+    // so the download was not the starter that was asked for.
+    if (refuseUnexpectedInput(req, res, { body: null, query: ['slug', 'kind'] })) return;
+    const slug = typeof req.query.slug === 'string' ? req.query.slug.toLowerCase() : 'my-theme';
+    if (!/^[a-z0-9-]{2,60}$/.test(slug)) {
+      sendError(res, 400, 'VALIDATION_ERROR', 'Invalid starter query.', [{ path: 'slug', message: "Query parameter 'slug' must be 2-60 lowercase letters, digits or hyphens." }]);
+      return;
+    }
+    if (req.query.kind !== undefined && req.query.kind !== 'astro' && req.query.kind !== 'theme') {
+      sendError(res, 400, 'VALIDATION_ERROR', 'Invalid starter query.', [{ path: 'kind', message: "Query parameter 'kind' must be 'theme' or 'astro'." }]);
+      return;
+    }
     const kind = req.query.kind === 'astro' ? 'astro-theme' : 'theme';
+    res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${slug}.zip"`);
     res.status(200).send(starterZip(kind, slug));
   });
 
-  router.get('/', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+  router.get('/', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    if (refuseUnexpectedInput(req, res, { body: null, query: ['page', 'limit'] })) return;
+    const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
+    if (!params) return sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
     const { db } = getDatabase(getDbPath());
     const installedPlugins = runningPlugins();
-    const items = (await listInstalledThemes(db, getBaseDir())).map((t) => {
+    const all = (await listInstalledThemes(db, getBaseDir())).map((t) => {
       const unmet = unmetRecommendations(t.recommends, installedPlugins);
       return unmet.length > 0 ? { ...t, unmetRecommends: unmet } : t;
     });
-
+    const { items, pagination } = paginate(all, params);
+    res.setHeader('Cache-Control', 'private, no-cache');
+    if (answerNotModified(req, res, { items })) return;
+    setPaginationLinks(req, res, pagination);
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination },
     });
   });
 
@@ -122,6 +141,12 @@ export function themesRouter(): Router {
         return;
       }
 
+      const extraFields = Object.keys(req.body ?? {}).filter((k) => k !== 'confirmSha256');
+      if (extraFields.length > 0 || Object.keys(req.query).length > 0) {
+        sendError(res, 400, 'VALIDATION_ERROR', 'Unexpected input was refused; nothing was changed.',
+          [...extraFields, ...Object.keys(req.query)].map((k) => ({ path: k, message: `Unknown field '${k}'.` })));
+        return;
+      }
       try {
         const { db } = getDatabase(getDbPath());
         const user = req.userSession!.user;
@@ -150,6 +175,12 @@ export function themesRouter(): Router {
     '/:slug/activate',
     requirePermission('settings:manage'),
     async (req: Request, res: Response, next: NextFunction) => {
+      // A mistyped confirmRisk must not be silently dropped while the switch runs.
+      if (refuseUnexpectedInput(req, res, { body: ['confirmRisk'], query: [] })) return;
+      if (req.body?.confirmRisk !== undefined && typeof req.body.confirmRisk !== 'boolean') {
+        sendError(res, 400, 'VALIDATION_ERROR', 'Invalid theme body.', [{ path: 'confirmRisk', message: "Field 'confirmRisk' must be true or false." }]);
+        return;
+      }
       try {
         const { db } = getDatabase(getDbPath());
         const slug = String(req.params.slug);
@@ -197,6 +228,11 @@ export function themesRouter(): Router {
     '/:slug/rollback',
     requirePermission('settings:manage'),
     async (req: Request, res: Response, next: NextFunction) => {
+      if (refuseUnexpectedInput(req, res, { body: ['confirmRisk'], query: [] })) return;
+      if (req.body?.confirmRisk !== undefined && typeof req.body.confirmRisk !== 'boolean') {
+        sendError(res, 400, 'VALIDATION_ERROR', 'Invalid theme body.', [{ path: 'confirmRisk', message: "Field 'confirmRisk' must be true or false." }]);
+        return;
+      }
       try {
         const { db } = getDatabase(getDbPath());
         const slug = String(req.params.slug);
@@ -252,6 +288,8 @@ export function themesRouter(): Router {
     res.status(status).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
 
   router.get('/:slug/sample-content', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    if (refuseUnexpectedInput(req, res, { body: null, query: [] })) return;
+    res.setHeader('Cache-Control', 'private, no-cache');
     try {
       const slug = String(req.params.slug);
       const { db, sample } = await sampleContentFor(slug);
@@ -263,11 +301,12 @@ export function themesRouter(): Router {
   });
 
   router.post('/:slug/sample-content', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    if (refuseUnexpectedInput(req, res, { body: null, query: [] })) return;
     try {
       const slug = String(req.params.slug);
       const { db, sqlite, sample } = await sampleContentFor(slug);
       if (!sample) throw new ThemeError('THEME_NO_SAMPLE', 'This theme has no sample content.', 404);
-      const plan = await addSampleContent(db, slug, sample, req.userSession!.user.id, { sqlite });
+      const plan = await addSampleContent(db, slug, sample, req.userSession!.user.id, { sqlite, themeDir: join(getBaseDir(), 'themes', slug), uploadsDir: getUploadsDir(getBaseDir()) });
       sendOk(res, 200, { plan });
     } catch (err) {
       handleThemeError(err, res, next);
@@ -275,6 +314,7 @@ export function themesRouter(): Router {
   });
 
   router.delete('/:slug/sample-content', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    if (refuseUnexpectedInput(req, res, { body: null, query: [] })) return;
     try {
       const slug = String(req.params.slug);
       const { db, sqlite } = await sampleContentFor(slug);
@@ -292,6 +332,8 @@ export function themesRouter(): Router {
     '/:slug/build',
     requirePermission('settings:manage'),
     async (req: Request, res: Response, next: NextFunction) => {
+      if (refuseUnexpectedInput(req, res, { body: null, query: [] })) return;
+      res.setHeader('Cache-Control', 'private, no-cache');
       try {
         const { db } = getDatabase(getDbPath());
         const slug = String(req.params.slug);
@@ -314,6 +356,7 @@ export function themesRouter(): Router {
     '/:slug/rebuild',
     requirePermission('settings:manage'),
     async (req: Request, res: Response, next: NextFunction) => {
+      if (refuseUnexpectedInput(req, res, { body: null, query: [] })) return;
       try {
         const user = req.userSession!.user;
         if (user.roleId !== 'super-admin') {
@@ -351,6 +394,8 @@ export function themesRouter(): Router {
   const superAdminOnly = requireSuperAdmin('Only super-admins can edit theme files.');
 
   router.get('/:slug/files', requirePermission('settings:manage'), superAdminOnly, (req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (refuseUnexpectedInput(req, res, { body: null, query: [] })) return;
     try {
       const files = listThemeFiles(String(req.params.slug), getBaseDir());
       res.status(200).json({ success: true, data: { items: files }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
@@ -360,6 +405,8 @@ export function themesRouter(): Router {
   });
 
   router.get('/:slug/files/content', requirePermission('settings:manage'), superAdminOnly, (req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (refuseUnexpectedInput(req, res, { body: null, query: ['path'] })) return;
     try {
       const file = readThemeFile(String(req.params.slug), String(req.query.path ?? ''), getBaseDir());
       res.status(200).json({ success: true, data: file, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
@@ -369,6 +416,7 @@ export function themesRouter(): Router {
   });
 
   router.put('/:slug/files/content', requirePermission('settings:manage'), superAdminOnly, async (req: Request, res: Response, next: NextFunction) => {
+    if (refuseUnexpectedInput(req, res, { body: ['path', 'content'], query: [] })) return;
     try {
       const body = (req.body ?? {}) as { path?: unknown; content?: unknown };
       if (typeof body.path !== 'string' || typeof body.content !== 'string') {
@@ -389,6 +437,8 @@ export function themesRouter(): Router {
 
   /** GET /api/v1/themes/:slug/files/backups?path=…  backups of one file, newest first. */
   router.get('/:slug/files/backups', requirePermission('settings:manage'), superAdminOnly, (req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (refuseUnexpectedInput(req, res, { body: null, query: ['path'] })) return;
     try {
       const items = listThemeFileBackups(String(req.params.slug), String(req.query.path ?? ''), getBaseDir()).slice(0, 500); // newest 500
       res.status(200).json({ success: true, data: { items }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
@@ -399,6 +449,7 @@ export function themesRouter(): Router {
 
   /** POST /api/v1/themes/:slug/files/restore  { path, backup } puts an older version back (as a new save). */
   router.post('/:slug/files/restore', requirePermission('settings:manage'), superAdminOnly, async (req: Request, res: Response, next: NextFunction) => {
+    if (refuseUnexpectedInput(req, res, { body: ['path', 'backup'], query: [] })) return;
     try {
       const body = (req.body ?? {}) as { path?: unknown; backup?: unknown };
       if (typeof body.path !== 'string' || typeof body.backup !== 'string') {
@@ -416,7 +467,6 @@ export function themesRouter(): Router {
       handleThemeError(err, res, next);
     }
   });
-
 
   /** Astro themes hold server code: only a super-admin may take their files or remove them (the same right as uploading or copying one). */
   const astroForSuperAdminOnly = (action: string) => async (req: Request, res: Response, next: NextFunction) => {
@@ -442,6 +492,8 @@ export function themesRouter(): Router {
 
   /** GET /api/v1/themes/:slug/download  the theme's files as a ZIP (uploaded themes; not the built-in default). */
   router.get('/:slug/download', requirePermission('settings:manage'), astroForSuperAdminOnly('Downloading'), (req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (refuseUnexpectedInput(req, res, { body: null, query: [] })) return;
     try {
       const slug = String(req.params.slug);
       const zip = themeZip(slug, getBaseDir());
@@ -457,6 +509,7 @@ export function themesRouter(): Router {
    * Copying an Astro theme creates server code, so it needs the same right as uploading one (super-admin only).
    */
   router.post('/:slug/duplicate', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    if (refuseUnexpectedInput(req, res, { body: ['slug', 'name'], query: [] })) return;
     try {
       const body = (req.body ?? {}) as { slug?: unknown; name?: unknown };
       if (typeof body.slug !== 'string' || typeof body.name !== 'string') {
@@ -494,6 +547,7 @@ export function themesRouter(): Router {
     requirePermission('settings:manage'),
     astroForSuperAdminOnly('Deleting'),
     async (req: Request, res: Response, next: NextFunction) => {
+      if (refuseUnexpectedInput(req, res, { body: null, query: [] })) return;
       try {
         const { db } = getDatabase(getDbPath());
         const slug = String(req.params.slug);

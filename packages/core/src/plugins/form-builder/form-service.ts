@@ -16,14 +16,37 @@ import { getPublicSiteSettings } from '../../server/services/content/public-cont
 import { formatSiteDateTime } from '../../shared/site-date.js';
 import { sendMail } from '../../server/services/email/mailer.js';
 
+export const FORM_FIELD_TYPES = [
+  'text', 'email', 'textarea', 'select', 'phone', 'date', 'number', 'checkbox', 'radio', 'consent',
+] as const;
+export type FormFieldType = (typeof FORM_FIELD_TYPES)[number];
+
 export interface FormFieldConfig {
   key: string;
   label: string;
-  type: 'text' | 'email' | 'textarea' | 'select';
+  type: FormFieldType;
   required: boolean;
   placeholder?: string;
   options?: string[];
+  /** Help text shown under the label (task 130). */
+  helpText?: string;
+  /** Step number for a multi-step form (1-based; absent = step 1). */
+  step?: number;
+  /** Show/require this field only when another field has this value. */
+  showIf?: { field: string; equals: string };
+  /** Number fields only. */
+  min?: number;
+  max?: number;
 }
+
+/** True when the field applies to this submission (no condition, or it matches). */
+export function formFieldVisible(field: FormFieldConfig, payload: Record<string, unknown>): boolean {
+  if (!field.showIf) return true;
+  const other = payload[field.showIf.field];
+  return String(other ?? '').trim() === field.showIf.equals;
+}
+
+const TRUTHY = new Set(['true', 'on', 'yes', '1']);
 
 export interface FormDTO {
   id: string;
@@ -201,26 +224,46 @@ export async function submitForm(
     payload: Record<string, unknown>;
     ipAddress?: string;
   }
-): Promise<{ submissionId: string; message: string; isSpam: boolean }> {
+): Promise<{ submissionId: string; message: string; isSpam: boolean; data: Record<string, string> }> {
   const form = await getFormByIdOrSlug(db, params.formIdOrSlug);
   if (!form) {
     throw new FormError('FORM_NOT_FOUND', 'Form not found.', 404);
   }
 
-  // Honeypot spam protection: if _hp hidden field is non-empty, silently pretend success
+  // Honeypot spam protection: any non-empty _hp value (a bot need not send a
+  // string) silently pretends success and stores/fires nothing.
   const honeypot = params.payload._hp;
-  if (typeof honeypot === 'string' && honeypot.trim().length > 0) {
+  if (honeypot !== undefined && honeypot !== null && String(honeypot).trim().length > 0) {
     return {
       submissionId: 'spam-ignored',
       message: form.successMessage,
       isSpam: true,
+      data: {},
     };
+  }
+
+  // A field value is one piece of text: objects/arrays used to be stored as
+  // "[object Object]" / comma-joined text instead of being refused.
+  for (const field of form.fields) {
+    const raw = params.payload[field.key];
+    if (raw !== undefined && raw !== null && typeof raw === 'object') {
+      throw new FormError('VALIDATION_ERROR', `Field '${field.label}' must be a single value.`, 400);
+    }
   }
 
   const sanitizedData: Record<string, string> = {};
   for (const field of form.fields) {
+    // A field hidden by its condition is neither required nor stored: the
+    // visitor never saw it, so a value sent for it is not theirs to give.
+    if (!formFieldVisible(field, params.payload)) {
+      sanitizedData[field.key] = '';
+      continue;
+    }
     const raw = params.payload[field.key];
-    const str = raw === undefined || raw === null ? '' : String(raw).trim();
+    let str = raw === undefined || raw === null ? '' : String(raw).trim();
+    if (field.type === 'checkbox' || field.type === 'consent') {
+      str = TRUTHY.has(str.toLowerCase()) || raw === true ? 'yes' : '';
+    }
 
     if (field.required && !str) {
       throw new FormError(
@@ -238,12 +281,41 @@ export async function submitForm(
       );
     }
 
-    if (field.type === 'select' && str && !(field.options ?? []).includes(str)) {
+    if ((field.type === 'select' || field.type === 'radio') && str && !(field.options ?? []).includes(str)) {
       throw new FormError(
         'VALIDATION_ERROR',
         `Field '${field.label}' must be one of the listed options.`,
         400
       );
+    }
+
+    if (field.type === 'phone' && str && !/^\+?[0-9][0-9\s().-]{5,19}$/.test(str)) {
+      throw new FormError('VALIDATION_ERROR', `Field '${field.label}' must be a phone number.`, 400);
+    }
+
+    if (field.type === 'date' && str) {
+      const parsed = /^\d{4}-\d{2}-\d{2}$/.test(str) ? new Date(`${str}T00:00:00Z`) : null;
+      if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== str) {
+        throw new FormError('VALIDATION_ERROR', `Field '${field.label}' must be a date (YYYY-MM-DD).`, 400);
+      }
+    }
+
+    if (field.type === 'number' && str) {
+      const n = Number(str);
+      if (!Number.isFinite(n)) {
+        throw new FormError('VALIDATION_ERROR', `Field '${field.label}' must be a number.`, 400);
+      }
+      if (field.min !== undefined && n < field.min) {
+        throw new FormError('VALIDATION_ERROR', `Field '${field.label}' must be at least ${field.min}.`, 400);
+      }
+      if (field.max !== undefined && n > field.max) {
+        throw new FormError('VALIDATION_ERROR', `Field '${field.label}' must be at most ${field.max}.`, 400);
+      }
+      str = String(n);
+    }
+
+    if (str.length > 10_000) {
+      throw new FormError('VALIDATION_ERROR', `Field '${field.label}' is too long.`, 400);
     }
 
     sanitizedData[field.key] = str;
@@ -284,5 +356,7 @@ export async function submitForm(
     submissionId,
     message: form.successMessage,
     isSpam: false,
+    // The stored values only: hook listeners never see stray keys or _hp.
+    data: sanitizedData,
   };
 }

@@ -49,9 +49,12 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
     setError(null);
     try {
       const [catRes, updRes] = await Promise.all([fetch('/api/v1/marketplace/catalog'), fetch('/api/v1/marketplace/updates')]);
-      const cat = (await catRes.json()) as { data?: { items: CatalogItem[] }; error?: { message: string } };
+      const cat = (await catRes.json()) as { data?: { items: CatalogItem[]; dropped?: number }; error?: { message: string } };
       if (!catRes.ok || !cat.data) throw new Error(cat.error?.message ?? 'The marketplace could not be reached.');
       setItems(cat.data.items);
+      if (cat.data.dropped) {
+        setNotice(`${cat.data.dropped} catalogue ${cat.data.dropped === 1 ? 'entry was' : 'entries were'} left out because they did not validate. Everything else is shown.`);
+      }
       const upd = (await updRes.json().catch(() => null)) as { data?: { items: UpdateItem[] } } | null;
       setUpdates(upd?.data?.items ?? []);
     } catch (err) {

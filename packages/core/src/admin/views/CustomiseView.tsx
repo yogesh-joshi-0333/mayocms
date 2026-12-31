@@ -1,4 +1,4 @@
-import { brandStyle, SITE_PRESETS } from '../ui';
+import { brandStyle, failureMessage, SITE_PRESETS } from '../ui';
 import { ColorPalette } from '../components/ColorPalette';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -175,7 +175,11 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
     window.clearTimeout(timer.current);
     await pending.current?.catch(() => false);
     try {
-      await fetch('/api/v1/customizer/draft', { method: 'DELETE' });
+      const res = await fetch('/api/v1/customizer/draft', { method: 'DELETE' });
+      if (!res.ok) {
+        setError(await failureMessage(res, 'Could not discard the draft. Your changes are still saved as a draft.'));
+        return;
+      }
       setForm(saved);
       guard.markSaved(JSON.stringify(saved));
       setError(null);

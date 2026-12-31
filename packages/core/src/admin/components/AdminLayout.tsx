@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ColorPalette } from './ColorPalette';
 import { AdminViewPicker } from './AdminViewPicker';
 import { CommandPalette } from './CommandPalette';
+import { NotificationBell } from './NotificationBell';
 import { ADMIN_PRESETS } from '../ui';
 import { helpUrlFor } from '../help-links';
+import { roleLabel } from '../plain-labels';
 import { postTypeIcon } from '../post-type-icons';
 import {
   LayoutDashboard,
@@ -45,6 +47,7 @@ import {
 } from 'lucide-react';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from '../types';
 import type { AccessibleModel } from '../views/model-types';
+import { adminMenuId, parseHiddenAdminMenus } from '../../shared/white-label';
 
 /** Admin menus and pages from active plugins (GET /api/v1/plugins/admin-pages). */
 export interface PluginAdminData {
@@ -87,7 +90,12 @@ export function dataMenuModels<T extends { slug: string; file?: string }>(models
   return models.filter((m) => !pluginLinked.has(`/admin/data/${m.slug}`) && !m.file?.startsWith('plugin:'));
 }
 
-export function isNavItemVisible(item: NavItem, user: { role: string; permissions: string[] }): boolean {
+export function isNavItemVisible(
+  item: NavItem,
+  user: { role: string; permissions: string[] },
+  hiddenAdminMenus: string = ''
+): boolean {
+  if (user.role !== 'super-admin' && parseHiddenAdminMenus(hiddenAdminMenus).includes(adminMenuId(item.path))) return false;
   return !item.requiredPermission || (user.role === 'super-admin' || user.permissions.includes(item.requiredPermission));
 }
 
@@ -101,6 +109,7 @@ export const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/theme-builder', label: 'Theme Builder', icon: LayoutTemplate, requiredPermission: 'settings:manage' },
   { path: '/admin/customise', label: 'Customise', icon: SlidersHorizontal, requiredPermission: 'settings:manage' },
   { path: '/admin/menus', label: 'Menus', icon: MenuIcon, requiredPermission: 'settings:manage' },
+  { path: '/admin/widgets', label: 'Widgets', icon: LayoutTemplate, requiredPermission: 'settings:manage' },
   { path: '/admin/redirects', label: 'Redirects', icon: ArrowRightLeft, requiredPermission: 'settings:manage' },
   { path: '/admin/routes', label: 'Routes', icon: RouteIcon, requiredPermission: 'settings:manage', advanced: true },
   { path: '/admin/plugins', label: 'Plugins', icon: Plug, requiredPermission: 'plugins:manage' },
@@ -186,7 +195,7 @@ export function AdminLayout({
   // Models a plugin menu already links to are listed there, not again under Data.
   const pluginLinked = new Set(pluginMenus.flatMap((m) => m.items.map((i) => i.path)));
   const dataModels = dataMenuModels(models, pluginLinked);
-  const visibleSystemNav = SYSTEM_NAV_ITEMS.filter((item) => isNavItemVisible(item, user));
+  const visibleSystemNav = SYSTEM_NAV_ITEMS.filter((item) => isNavItemVisible(item, user, settings.hiddenAdminMenus ?? ''));
   const everydayNav = visibleSystemNav.filter((item) => !item.advanced);
   const advancedNav = visibleSystemNav.filter((item) => item.advanced);
   const matchedPostType = postTypes.find((t) => `/admin/content/${t.slug}` === currentPath);
@@ -219,7 +228,7 @@ export function AdminLayout({
   const labelCls = hideLabels ? 'lg:sr-only' : '';
 
   const navButton = (path: string, label: string, Icon: typeof LayoutDashboard) => {
-    const isActive = currentPath === path;
+    const isActive = currentPath === path || (path !== '/admin' && currentPath.startsWith(`${path}/`));
     return (
       <button
         key={path}
@@ -390,6 +399,7 @@ export function AdminLayout({
               <span className="hidden sm:inline">Search</span>{' '}
               <kbd className="hidden md:inline text-xs text-slate-400">{shortcutLabel}</kbd>
             </button>
+            <NotificationBell onNavigate={onNavigate} />
             <AdminViewPicker />
             {onAdminColorChange && hasPermission('settings:manage') && (
               <div ref={paletteRef} className="relative">
@@ -419,7 +429,7 @@ export function AdminLayout({
             <div className="hidden sm:flex items-center gap-2.5 pl-3.5 pr-1.5 py-1.5 rounded-full glass">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" aria-hidden="true" />
               <span className="text-sm font-semibold text-slate-100">{user.displayName}</span>
-              <span className="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-200">{user.role}</span>
+              <span className="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-200">{roleLabel(user.role)}</span>
             </div>
             <button
               type="button"
@@ -447,7 +457,7 @@ export function AdminLayout({
         open={searchOpen}
         onOpenChange={setSearchOpen}
         user={user}
-        navItems={SYSTEM_NAV_ITEMS}
+        navItems={visibleSystemNav}
         postTypes={postTypes}
         models={models}
         pluginMenus={pluginMenus}

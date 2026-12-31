@@ -37,20 +37,23 @@ export class UpdateError extends Error {
   }
 }
 
-const SEMVER = /^\d+\.\d+\.\d+$/;
+const SEMVER = /^(0|[1-9]\d{0,14})\.(0|[1-9]\d{0,14})\.(0|[1-9]\d{0,14})$/;
 const MAX_MANIFEST_BYTES = 64 * 1024;
 
 const ManifestSchema = z
   .object({
     version: z.string().regex(SEMVER),
-    publishedAt: z.string().max(40),
+    publishedAt: z
+      .string()
+      .max(40)
+      .refine((v) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/.test(v) && Number.isFinite(Date.parse(v)), 'must be an ISO timestamp'),
     notes: z.string().max(20_000),
     minNode: z.string().regex(SEMVER),
     /** npm's SRI string for the published tarball. */
     integrity: z.string().regex(/^sha512-[A-Za-z0-9+/]{86}==$/),
     migrations: z.boolean(),
     keyId: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/),
-    signature: z.string().min(80).max(100),
+    signature: z.string().regex(/^[A-Za-z0-9+/]{86}==$/, 'must be a base64 Ed25519 signature'),
   })
   .strict();
 
@@ -72,12 +75,20 @@ export function canonicalManifest(body: Omit<ReleaseManifest, 'signature'>): Buf
   );
 }
 
-/** Strict semver precedence for plain `x.y.z` versions. Returns 1, 0 or -1. */
+/** Strict semver precedence for plain `x.y.z` versions. Returns 1, 0 or -1. Damaged versions throw. */
 export function compareVersions(a: string, b: string): number {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
+  const parts = (v: string): string[] => {
+    if (typeof v !== 'string' || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(v)) throw new UpdateError('BAD_MANIFEST', 'A version in the release information is not valid.');
+    return v.split('.');
+  };
+  const pa = parts(a);
+  const pb = parts(b);
   for (let i = 0; i < 3; i++) {
-    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0) ? 1 : -1;
+    const x = pa[i]!;
+    const y = pb[i]!;
+    // Compare as decimal strings: Number() would round parts past 2^53 and call a newer release equal.
+    if (x.length !== y.length) return x.length > y.length ? 1 : -1;
+    if (x !== y) return x > y ? 1 : -1;
   }
   return 0;
 }
@@ -97,7 +108,9 @@ export interface InstallCheckContext {
 
 /** Throws unless this manifest may be installed now. Returns it unchanged so calls can be chained. */
 export function checkManifestForInstall(manifest: ReleaseManifest, ctx: InstallCheckContext): ReleaseManifest {
-  const key = ctx.keys.get(manifest.keyId);
+  // Re-validate: a caller that skipped parseReleaseManifest must not bypass the field rules.
+  manifest = parseReleaseManifest(manifest);
+  const key = ctx?.keys instanceof Map ? ctx.keys.get(manifest.keyId) : undefined;
   const { signature, ...body } = manifest;
   if (!key || !verifyPackageSignature(canonicalManifest(body), signature, key)) {
     throw new UpdateError('BAD_SIGNATURE', 'The release is not signed by a trusted publisher, so it was not installed.');
@@ -126,6 +139,7 @@ export async function fetchReleaseManifest(url: string, options: FetchManifestOp
   } catch {
     throw new UpdateError('UNREACHABLE', 'The update address is not valid.');
   }
+  if (parsedUrl.username || parsedUrl.password) throw new UpdateError('UNREACHABLE', 'The update address is not valid.');
   const localHttp = options.allowLocalHttp === true && parsedUrl.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsedUrl.hostname);
   if (parsedUrl.protocol !== 'https:' && !localHttp) {
     throw new UpdateError('UNREACHABLE', 'Updates are only fetched over HTTPS.');
@@ -135,13 +149,16 @@ export async function fetchReleaseManifest(url: string, options: FetchManifestOp
   try {
     const res = await (options.fetchFn ?? fetch)(parsedUrl, {
       redirect: 'error',
-      signal: AbortSignal.timeout(options.timeoutMs ?? 8000),
+      signal: AbortSignal.timeout(Number.isFinite(options.timeoutMs) ? Math.min(60_000, Math.max(100, Math.floor(options.timeoutMs!))) : 8000),
       headers: { Accept: 'application/json', 'User-Agent': 'Mayo-Updater/1.0' },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const declared = Number(res.headers?.get?.('content-length'));
+    if (Number.isFinite(declared) && declared > MAX_MANIFEST_BYTES) tooLarge = true;
     // Read only as much as the limit allows: a server that never stops cannot fill the memory.
-    const reader = res.body?.getReader();
-    if (!reader) text = await res.text();
+    const reader = tooLarge ? null : res.body?.getReader();
+    if (tooLarge) text = '';
+    else if (!reader) text = await res.text();
     else {
       const chunks: Uint8Array[] = [];
       let size = 0;

@@ -4,6 +4,8 @@ import { getPublicSiteSettings } from '../../server/services/content/public-cont
 
 const settings = await getPublicSiteSettings();
 Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+Astro.locals.mayoRobots = 'noindex, nofollow';
 ---
 
 <ThemeLayout title="Create Account" description="Sign up for a member account">

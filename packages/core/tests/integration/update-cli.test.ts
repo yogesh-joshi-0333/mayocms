@@ -20,7 +20,7 @@ describe('mayo update commands', () => {
   beforeAll(async () => {
     site = mkdtempSync(join(tmpdir(), 'mayo-update-cli-'));
     release = createServer((_req, res) => {
-      const body = { version, publishedAt: '2026-12-20', notes: 'Better things.', minNode: '22.0.0', integrity: `sha512-${Buffer.alloc(64, 1).toString('base64')}`, migrations: false, keyId: pair.keyId };
+      const body = { version, publishedAt: '2026-12-20T00:00:00.000Z', notes: 'Better things.', minNode: '22.0.0', integrity: `sha512-${Buffer.alloc(64, 1).toString('base64')}`, migrations: false, keyId: pair.keyId };
       const signature = sign(null, canonicalManifest(body), createPrivateKey(pair.privateKeyPem)).toString('base64');
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ ...body, signature }));

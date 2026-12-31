@@ -31,7 +31,13 @@ const ContentFieldSchema = z
     options: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
     default: z.string().max(500).optional(),
   })
-  .refine((f) => !['select', 'multiselect'].includes(f.type) || (f.options?.length ?? 0) > 0, 'Select fields need options.');
+  .refine((f) => !['select', 'multiselect'].includes(f.type) || (f.options?.length ?? 0) > 0, 'Select fields need options.')
+  .refine((f) => ['select', 'multiselect'].includes(f.type) || !f.options?.length, 'Only select fields have options.')
+  .refine((f) => new Set(f.options ?? []).size === (f.options ?? []).length, 'Field options must be unique.')
+  .refine(
+    (f) => f.type !== 'select' || f.default === undefined || (f.options ?? []).includes(f.default),
+    'A select field default must be one of its options.'
+  );
 
 const PostTypeSchema = z.object({
   slug: Slug,
@@ -89,19 +95,28 @@ export class PluginContentError extends Error {
 
 const ownershipKey = (plugin: string) => `plugin_content:${plugin}`;
 
+const OWNED_SLUG = /^[a-z][a-z0-9_-]{1,31}$/;
+
+function cleanOwned(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  // A damaged or imported record must not claim core types: "delete data" would
+  // otherwise delete the post type (and its posts) or taxonomy it names.
+  return [...new Set(value.filter((x): x is string => typeof x === 'string' && OWNED_SLUG.test(x) && !RESERVED.has(x)))];
+}
+
 export async function ownedPluginContent(db: MayoDB, plugin: string): Promise<Owned> {
-  const { customPostTypes, siteSettings, taxonomies } = schemaFor(db);
+  const { siteSettings } = schemaFor(db);
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, ownershipKey(plugin))));
   try {
     const v = JSON.parse(row?.value ?? '{}') as Partial<Owned>;
-    return { postTypes: Array.isArray(v.postTypes) ? v.postTypes : [], taxonomies: Array.isArray(v.taxonomies) ? v.taxonomies : [] };
+    return { postTypes: cleanOwned(v.postTypes), taxonomies: cleanOwned(v.taxonomies) };
   } catch {
     return { postTypes: [], taxonomies: [] };
   }
 }
 
 async function saveOwned(db: MayoDB, plugin: string, owned: Owned): Promise<void> {
-  const { customPostTypes, siteSettings, taxonomies } = schemaFor(db);
+  const { siteSettings } = schemaFor(db);
   const key = ownershipKey(plugin);
   if (owned.postTypes.length === 0 && owned.taxonomies.length === 0) {
     await execRun(db.delete(siteSettings).where(eq(siteSettings.key, key)));
@@ -138,6 +153,13 @@ export async function syncPluginContent(db: MayoDB, plugin: string, content: Plu
   if (conflicts.length > 0) throw new PluginContentError(`Cannot add plugin content: ${conflicts.join('; ')}.`);
 
   const created: string[] = [];
+  // Record ownership as each type/taxonomy is created: a failure part-way (a
+  // field that will not save) must not leave a type the retry calls taken.
+  const recorded: Owned = { postTypes: [...owned.postTypes], taxonomies: [...owned.taxonomies] };
+  const record = async (kind: 'postTypes' | 'taxonomies', slug: string) => {
+    if (!recorded[kind].includes(slug)) recorded[kind].push(slug);
+    await saveOwned(db, plugin, recorded);
+  };
   for (const t of wanted.postTypes) {
     let type = await getPostTypeBySlug(db, t.slug);
     const labels = {
@@ -153,6 +175,7 @@ export async function syncPluginContent(db: MayoDB, plugin: string, content: Plu
     if (!type) {
       type = await registerPostType(db, { slug: t.slug, ...labels, description: labels.description ?? undefined, supportsCustomFields: true });
       created.push(`post type ${t.slug}`);
+      await record('postTypes', t.slug);
     } else {
       type = await updatePostType(db, type.id, labels);
     }
@@ -176,6 +199,7 @@ export async function syncPluginContent(db: MayoDB, plugin: string, content: Plu
     } else {
       await execRun(db.insert(taxonomies).values({ id: randomUUID(), slug: t.slug, name: t.name, hierarchical: t.hierarchical, createdAt: new Date().toISOString() }));
       created.push(`taxonomy ${t.slug}`);
+      await record('taxonomies', t.slug);
     }
   }
   await saveOwned(db, plugin, {
@@ -187,7 +211,7 @@ export async function syncPluginContent(db: MayoDB, plugin: string, content: Plu
 
 /** For "delete the plugin and its data": its post types (with their posts) and taxonomies (with terms). */
 export async function deletePluginContent(db: MayoDB, plugin: string): Promise<string[]> {
-  const { customPostTypes, siteSettings, taxonomies } = schemaFor(db);
+  const { taxonomies } = schemaFor(db);
   const owned = await ownedPluginContent(db, plugin);
   const deleted: string[] = [];
   for (const slug of owned.postTypes) {
@@ -208,13 +232,13 @@ export async function deletePluginContent(db: MayoDB, plugin: string): Promise<s
 
 /** The plugin that owns this post type, or null (admin-made types and post/page). */
 export async function postTypeOwner(db: MayoDB, slug: string): Promise<string | null> {
-  const { customPostTypes, siteSettings, taxonomies } = schemaFor(db);
+  const { siteSettings } = schemaFor(db);
   const rows = await execAll(db.select().from(siteSettings).where(like(siteSettings.key, 'plugin_content:%')));
   for (const row of rows) {
     if (!row.key.startsWith('plugin_content:')) continue;
     try {
       const owned = JSON.parse(row.value) as Partial<Owned>;
-      if (Array.isArray(owned.postTypes) && owned.postTypes.includes(slug)) return row.key.slice('plugin_content:'.length);
+      if (cleanOwned(owned.postTypes).includes(slug)) return row.key.slice('plugin_content:'.length);
     } catch {
       // Ignore a damaged entry.
     }

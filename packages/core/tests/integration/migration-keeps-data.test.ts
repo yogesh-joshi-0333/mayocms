@@ -32,6 +32,9 @@ function seedEveryTable(sqlite: Database.Database, tag: string): Map<string, str
     const cols = sqlite.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string; type: string; pk: number }>;
     const marker = `${tag}-${table}`;
     const values = cols.map((c) => {
+      // posts.parent_id is a real foreign key (0032): a placeholder parent is orphan data the
+      // key exists to refuse, so seed it null like a real top-level post.
+      if (table === 'posts' && c.name === 'parent_id') return null;
       if (/INT/i.test(c.type)) return c.pk ? null : 0;
       if (/REAL|NUM|FLOAT|DOUBLE/i.test(c.type)) return 0;
       return `${marker}-${c.name}`;

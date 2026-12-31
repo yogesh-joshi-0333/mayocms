@@ -65,9 +65,13 @@ export function checkJsonSize(
   value: unknown,
   limits: { maxBytes?: number; maxChars?: number; maxDepth?: number }
 ): JsonSizeCheck {
-  const maxBytes = limits.maxBytes ?? Number.POSITIVE_INFINITY;
-  const maxChars = limits.maxChars ?? Number.POSITIVE_INFINITY;
-  const maxDepth = limits.maxDepth ?? MAX_JSON_DEPTH;
+  const maxBytes = limits?.maxBytes ?? Number.POSITIVE_INFINITY;
+  const maxChars = limits?.maxChars ?? Number.POSITIVE_INFINITY;
+  const maxDepth = limits?.maxDepth ?? MAX_JSON_DEPTH;
+  // A damaged limit must not quietly become "no limit" (or reject everything
+  // for the wrong reason): the check itself is unusable, so refuse the value.
+  const usable = (n: number) => typeof n === 'number' && !Number.isNaN(n) && n >= 0;
+  if (!usable(maxBytes) || !usable(maxChars) || !usable(maxDepth)) return { ok: false, reason: 'unsupported' };
   let bytes = 0;
   let chars = 0;
   const add = (nChars: number, nBytes: number): boolean => {
@@ -106,6 +110,13 @@ export function checkJsonSize(
         if (frame.depth > maxDepth) return { ok: false, reason: 'too-deep' };
         if (ancestors.has(v)) return { ok: false, reason: 'circular' };
         if (typeof (v as { toJSON?: unknown }).toJSON === 'function') return { ok: false, reason: 'unsupported' };
+        // Only plain objects and arrays are JSON data. A Map, Set, RegExp,
+        // typed array or boxed primitive would serialize as {} or reshaped
+        // entries, silently losing what the caller sent.
+        if (!Array.isArray(v)) {
+          const proto = Object.getPrototypeOf(v) as unknown;
+          if (proto !== Object.prototype && proto !== null) return { ok: false, reason: 'unsupported' };
+        }
         ancestors.add(v);
         stack.push({ exit: v });
         if (Array.isArray(v)) {

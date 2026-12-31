@@ -31,5 +31,15 @@
   "0029_job_unique_key_lease.sql": "b3c3ca3221273484873eb0a0f83d65b89838726e6ae2a1396169ae3a555efe9d",
   "0030_idempotency_keys.sql": "902642465cb12ea49c463d65fcb83a44ea1725a290ca03dbf28a518a35bdd31e",
   "0031_media_trash.sql": "b15fbd1b4e15136c9768a20a354b9a2867ed77ef41a5c2f0dd4db110ceb6e462",
-  "0032_posts_parent_fk.sql": "6d7942eb0b7870f46e1823e46326fb6afc6c54c879eb2c54d3a457682706179b"
+  "0032_posts_parent_fk.sql": "6d7942eb0b7870f46e1823e46326fb6afc6c54c879eb2c54d3a457682706179b",
+  "0033_notifications.sql": "94320b4cb4badaea4a4ac867771bebea27e2936cf1fcd9943bb0a285490531aa",
+  "0034_scoped_api_keys.sql": "f3ab0ea46acbfa7c3acda3009aaa027d932fd02907be2a86591b3f0416c7a569",
+  "0035_redirect_is_regex.sql": "5a6d9a33db5ae9ab22d1e74e243120dd49bfc65a16da20662526527cf79e0a5f",
+  "0036_jobs_priority_seo_fields.sql": "0b5522f914e4c21ebb48899c8448c38793b027c82d63450ddbbfabfdfa02a74b",
+  "0037_webhook_dual_signature.sql": "7ca69f121286ab180b832dd2c782c6604da61863355be44b3812ba73f5ce4855",
+  "0038_plugin_migrations.sql": "a48ea4bb89542aed11c86e476996fecaa8f319931882e7c2fc0bcc9e291c15b5",
+  "0039_model_snapshots.sql": "e696cb2014867b14147eaf37abe02f0ca62260771d8c7aab2029d4a7ccb86e6e",
+  "0040_plugin_health.sql": "3d82da816bb9fbd957fbfa9aa5bea036ed4718a0a9b983c31562adeb482af368",
+  "0041_media_usage.sql": "5f6573e975382289b1bf426a36feab811420d27d823a6d3b6da4ab4d21dddbc6",
+  "0042_menu_order.sql": "20abb4498944b27dbdcc0770f17cdc8be5f237b5b7a4783c758cd36159d234d5"
 }

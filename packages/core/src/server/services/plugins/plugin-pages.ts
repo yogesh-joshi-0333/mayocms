@@ -14,6 +14,7 @@
 import { formatSeoPrice, safeSitePath, type PluginPageSeoData } from '../../../shared/seo.js';
 import { isReservedPath } from '../content/redirect-service.js';
 import { getDeveloperRoutePatterns, routeShapeKey } from '../routes/developer-patterns.js';
+import { noCodeGetConflict } from '../routes/no-code-shapes.js';
 import { sanitizePluginHtml, stripAllTags } from '../content/html-sanitizer.js';
 import type { PublicPostDTO } from '../content/public-content-service.js';
 import { pluginEngine } from './plugin-engine.js';
@@ -48,8 +49,15 @@ export function claimPluginPage(path: unknown, pluginSlug: string): string | nul
   if (isReservedPath(path) || THEME_PATHS.includes(first)) return `The path "${path}" is reserved by Mayo.`;
   const owner = pages.get(path);
   if (owner && owner.plugin !== pluginSlug) return `The path "${path}" is already used by the plugin "${owner.plugin}".`;
+  // Same shape with a different param name (/courses/:id vs /courses/:slug) is the
+  // same route: activation is refused instead of silently shadowing (task 147).
+  const shapeOwner = [...pages.values()].find((e) => e.plugin !== pluginSlug && routeShapeKey(e.path) === routeShapeKey(path));
+  if (shapeOwner) return `The path "${path}" has the same shape as "${shapeOwner.path}", already used by the plugin "${shapeOwner.plugin}".`;
   const developer = getDeveloperRoutePatterns().find((r) => r.method === 'GET' && routeShapeKey(r.path) === routeShapeKey(path));
   if (developer) return `The path "${path}" is already answered by the developer route GET ${developer.path} in routes.ts.`;
+  // No-code routes are served before plugin pages: claiming the same shape would be shadowed.
+  const noCode = noCodeGetConflict(path);
+  if (noCode) return `The path "${path}" is already answered by the no-code route GET ${noCode} (Admin → Routes); pick another path or delete that route.`;
   const keys: string[] = [];
   const pattern = path
     .split('/')

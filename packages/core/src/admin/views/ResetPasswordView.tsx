@@ -1,4 +1,4 @@
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, KeyRound, Loader2 } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -47,7 +47,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
       }
       setDone(json.data?.message ?? 'Done.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+      setError(plainErrorMessage(err, 'Something went wrong. Please try again.'));
     } finally {
       setLoading(false);
     }

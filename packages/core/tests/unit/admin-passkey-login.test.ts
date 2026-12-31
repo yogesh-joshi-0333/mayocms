@@ -26,6 +26,8 @@ describe('admin two-factor sign-in (U43)', () => {
     const recovery = src.match(/useRecovery\s*\?\s*(\{[^}]*\})/)?.[1] ?? '';
     expect(Number(recovery.match(/maxLength: (\d+)/)?.[1])).toBeGreaterThanOrEqual('abcd-efgh-jkmn'.length);
     expect(recovery).not.toMatch(/pattern|numeric/);
-    expect(src).toContain('Use a recovery code');
+    expect(src).toContain("t('login.useRecovery')");
+    const i18n = readFileSync(resolve(process.cwd(), 'src/admin/i18n.ts'), 'utf8');
+    expect(i18n).toContain('Use a recovery code');
   });
 });

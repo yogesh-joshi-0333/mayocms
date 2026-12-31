@@ -4,8 +4,8 @@
  * reach the rest of Mayo through `getEnvConfig()`, so they work at once and without a restart. A value the server's
  * environment sets wins and is shown as locked. Passwords and keys are encrypted (`secret-box.ts`) and never returned.
  *
- * Left out on purpose: the database, host and port, MAYO_SECRET_KEY, marketplace keys, MAYO_DISABLE_FILE_EDIT (a mistake
- * or a stolen login there costs the whole server) and payment keys (environment only, docs/payments.md).
+ * Left out on purpose: the database connection, host and port, MAYO_SECRET_KEY, marketplace keys, MAYO_DISABLE_FILE_EDIT (a mistake
+ * or a stolen login there costs the whole server) and payment settings including PAYMENTS_CURRENCIES (environment only, docs/payments.md).
  */
 
 import { randomUUID } from 'node:crypto';
@@ -14,14 +14,16 @@ import { z } from 'zod';
 import { EnvSchema, getEnvConfig, setSavedSettings, type EnvConfig } from '../../config/env.js';
 import { getSiteDir, getUploadsDir } from '../../config/paths.js';
 import { getDatabase } from '../../db/client.js';
-import { createLogger } from '../../logger.js';
+import { applySavedLogLevel, createLogger } from '../../logger.js';
 import { aiTables } from '../ai/proposals.js';
 import { decryptSecret, encryptSecret } from '../ai/secret-box.js';
 import { ToolError } from '../ai/tool-registry.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { sendMail } from '../email/mailer.js';
+import { getBrandName } from './brand.js';
 import { isSystemInstalled } from '../installer/health-check.js';
 import { getStorageProvider } from '../media/storage-provider.js';
+import { corsOriginsProblem } from '../../http/cors-profiles.js';
 
 type Key = keyof EnvConfig;
 
@@ -66,6 +68,9 @@ const isProxy = (value: string) => {
   return version > 0 && more === undefined && (bits === undefined || (/^\d{1,3}$/.test(bits) && Number(bits) <= (version === 4 ? 32 : 128)));
 };
 
+const bucketName = (v: string) =>
+  /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(v) && !v.includes('..') ? null : 'Enter the bucket name only, like my-site-media (lowercase letters, numbers and hyphens).';
+
 /** The admin groups; the settings registry (settings-registry.ts) derives its server entries from these. */
 export const SERVER_SETTING_GROUPS: Group[] = [
   {
@@ -107,17 +112,17 @@ export const SERVER_SETTING_GROUPS: Group[] = [
     fields: [
       { key: 'STORAGE_PROVIDER', label: 'Keep uploads', type: 'select', options: [{ value: 'local', label: 'On this server' }, { value: 's3', label: 'In S3-compatible cloud storage' }, { value: 'vercel-blob', label: 'In Vercel Blob (sites on Vercel)' }], help: 'Files you already uploaded are NOT moved. Copy them to the new place first, or their pictures will be missing.' },
       { key: 'S3_ENDPOINT', label: 'Endpoint', type: 'text', placeholder: 'https://s3.eu-central-1.amazonaws.com', help: 'The address of the storage service, without the bucket name.', check: webAddress },
-      { key: 'S3_REGION', label: 'Region', type: 'text', help: 'For example eu-central-1. Some services use "auto".' },
-      { key: 'S3_BUCKET', label: 'Media bucket', type: 'text', help: 'Visitors load pictures from this bucket, so its files must be publicly readable.' },
+      { key: 'S3_REGION', label: 'Region', type: 'text', help: 'For example eu-central-1. Some services use "auto".', check: (v) => (/^[a-z0-9][a-z0-9-]*$/i.test(v) ? null : 'Enter a region like eu-central-1, or auto.') },
+      { key: 'S3_BUCKET', label: 'Media bucket', type: 'text', help: 'Visitors load pictures from this bucket, so its files must be publicly readable.', check: bucketName },
       { key: 'S3_ACCESS_KEY_ID', label: 'Access key ID', type: 'text', help: 'Use a key that can only reach these buckets.' },
       { key: 'S3_SECRET_ACCESS_KEY', label: 'Secret access key', type: 'secret', help: 'Shown once by the storage service when you create the key.' },
       { key: 'S3_PUBLIC_URL', label: 'Public file address (optional)', type: 'text', placeholder: 'https://media.example.com', help: 'Only when files are served from another address, such as a CDN.', check: webAddress },
-      { key: 'BACKUP_S3_BUCKET', label: 'Backup bucket (optional)', type: 'text', help: 'Each scheduled backup is also copied here. It must be a different, PRIVATE bucket: backups hold account data.' },
-      { key: 'BACKUP_S3_PREFIX', label: 'Backup folder', type: 'text', help: 'Folder inside the backup bucket.' },
+      { key: 'BACKUP_S3_BUCKET', label: 'Backup bucket (optional)', type: 'text', help: 'Each scheduled backup is also copied here. It must be a different, PRIVATE bucket: backups hold account data.', check: bucketName },
+      { key: 'BACKUP_S3_PREFIX', label: 'Backup folder', type: 'text', help: 'Folder inside the backup bucket.', check: (v) => (!v.startsWith('/') && !v.includes('\\') && !v.split('/').includes('..') ? null : 'Enter a folder inside the bucket, like mayo-backups/, without a leading / or ..') },
     ],
     check: (v, hasSecret) => {
       if (v.BACKUP_S3_BUCKET && v.BACKUP_S3_BUCKET === v.S3_BUCKET) return 'Backup bucket (BACKUP_S3_BUCKET): use a different, private bucket. The media bucket is public.';
-      if (v.STORAGE_PROVIDER === 'vercel-blob' && !process.env.BLOB_STORE_ID) return 'Keep uploads (STORAGE_PROVIDER): connect a Blob store to this project in Vercel first.';
+      if (v.STORAGE_PROVIDER === 'vercel-blob' && !getEnvConfig().BLOB_STORE_ID) return 'Keep uploads (STORAGE_PROVIDER): connect a Blob store to this project in Vercel first.';
       if (v.STORAGE_PROVIDER !== 's3' && !v.BACKUP_S3_BUCKET) return null;
       const missing = [['Endpoint (S3_ENDPOINT)', v.S3_ENDPOINT], ['Media bucket (S3_BUCKET)', v.STORAGE_PROVIDER !== 's3' || v.S3_BUCKET], ['Access key ID (S3_ACCESS_KEY_ID)', v.S3_ACCESS_KEY_ID], ['Secret access key (S3_SECRET_ACCESS_KEY)', hasSecret('S3_SECRET_ACCESS_KEY')]].filter(([, set]) => !set);
       return missing.length ? `Cloud storage also needs: ${missing.map(([label]) => label).join(', ')}.` : null;
@@ -126,10 +131,32 @@ export const SERVER_SETTING_GROUPS: Group[] = [
   {
     id: 'uploads',
     title: 'Upload limits',
-    description: 'The largest files people may upload to the media library.',
+    description: 'The largest files people may upload to the media library, and the folder cloud uploads go in.',
     fields: [
       { key: 'MAX_UPLOAD_SIZE_MB', label: 'Images and PDFs (MB)', type: 'number', help: 'From 1 to 100. Your hosting may have its own, lower limit.' },
       { key: 'MAX_AUDIO_UPLOAD_SIZE_MB', label: 'Audio, MP3 and M4A (MB)', type: 'number', help: 'From 1 to 100.' },
+      { key: 'MAX_VIDEO_UPLOAD_SIZE_MB', label: 'Video, MP4 and WebM (MB)', type: 'number', help: 'From 1 to 200.' },
+      {
+        // Deliberately not in the storage account group above: a folder set
+        // in the environment must lock only itself, not the whole account.
+        key: 'S3_KEY_PREFIX',
+        label: 'Cloud storage folder (optional)',
+        type: 'text',
+        placeholder: 'site-a/',
+        help: 'Folder inside the media bucket every upload goes under, for sharing one bucket between sites. Only used with S3-compatible cloud storage. Files you already uploaded are NOT moved: changing this makes their pictures missing until you copy them into the new folder.',
+        check: (v) => (v.includes('\\') || v.split('/').some((part) => part === '.' || part === '..') ? 'Enter a plain folder like site-a/ or sites/site-a/, without . or .. parts.' : null),
+      },
+      // Outside the storage account group on purpose: Vercel sets this in the
+      // environment, and that must lock only itself, not the whole group.
+      {
+        key: 'BLOB_STORE_ID',
+        label: 'Vercel Blob store ID (optional)',
+        type: 'text',
+        placeholder: 'store_…',
+        help: 'Only for sites on Vercel that keep uploads in Vercel Blob. Copy it from the connected Blob store; existing files are not moved.',
+        check: (v) => (/^(store_)?[A-Za-z0-9]+$/.test(v) ? null : 'Enter the store ID only, like store_aBc123, without an address.'),
+      },
+      { key: 'MEDIA_REQUIRE_AV', label: 'Require an antivirus scan for uploads', type: 'select', options: [{ value: 'false', label: 'Off' }, { value: 'true', label: 'On' }], help: 'On: every upload is refused when the server has no working antivirus scanner (clamscan or clamdscan). Turn it on only when a scanner is installed, or nobody can upload. Off: uploads are scanned when a scanner exists and skipped when none does.' },
     ],
   },
   {
@@ -138,12 +165,26 @@ export const SERVER_SETTING_GROUPS: Group[] = [
     description: 'Sign-in time and limits against password guessing and spam. The defaults suit most sites.',
     fields: [
       { key: 'SESSION_TTL_DAYS', label: 'Stay signed in (days)', type: 'number', help: 'From 1 to 365. Applies to new sign-ins.' },
+      { key: 'SESSION_IDLE_TIMEOUT_HOURS', label: 'Sign out after no use (hours)', type: 'number', help: 'From 0 to 8760. 0 (default) turns it off: only the stay-signed-in time above ends a session. When set, a session with no use for this long is signed out.' },
       { key: 'NEW_DEVICE_ALERT', label: 'Email on sign-in from a new browser', type: 'select', options: [{ value: 'false', label: 'Off' }, { value: 'true', label: 'On' }], help: 'Sends the person one email when they sign in with a browser they have not used before. Needs working email settings.' },
+      {
+        key: 'PASSKEY_USER_VERIFICATION',
+        label: 'Passkey fingerprint, face or PIN check',
+        type: 'select',
+        options: [
+          { value: 'required', label: 'Always required' },
+          { value: 'preferred', label: 'Preferred, when the device offers it' },
+          { value: 'discouraged', label: 'Not asked for' },
+        ],
+        help: 'What a passkey sign-in asks the device to check. "Always required" is the safest; choose "Preferred" only if some devices cannot do the check and their owners are locked out.',
+      },
       { key: 'LOGIN_RATE_LIMIT_MAX', label: 'Failed logins allowed', type: 'number', help: 'Per account and address, every 15 minutes. 0 turns the limit off, which lets anyone guess passwords without end.' },
       { key: 'PUBLIC_RATE_LIMIT_MAX', label: 'Form and comment requests per minute', type: 'number', help: 'Per visitor, also for password resets. 0 turns the limit off.' },
       { key: 'SEARCH_RATE_LIMIT_MAX', label: 'Searches per minute', type: 'number', help: 'Per visitor. 0 turns the limit off.' },
       { key: 'AI_RATE_LIMIT_MAX', label: 'AI calls per minute', type: 'number', help: 'Per application password or user, for MCP and AI-flagged API calls. 0 turns the limit off.' },
       { key: 'AI_RATE_LIMIT_DAILY_MAX', label: 'AI calls per day', type: 'number', help: 'The same AI calls per day. 0 turns the limit off.' },
+      { key: 'HSTS_MAX_AGE', label: 'Always use HTTPS for (seconds)', type: 'number', help: 'How long browsers remember to use HTTPS for this site (Strict-Transport-Security, sent only on HTTPS visits). The default is 15552000 (180 days). 0 turns the header off, which lets a first visit use plain HTTP.' },
+      { key: 'HSTS_INCLUDE_SUBDOMAINS', label: 'Always use HTTPS for sub-domains too', type: 'select', options: [{ value: 'true', label: 'On' }, { value: 'false', label: 'Off' }], help: 'On (default) adds includeSubDomains to the header above. Turn it off only when a sub-domain still uses plain HTTP.' },
       {
         key: 'TRUST_PROXY',
         label: 'Proxies in front of Mayo',
@@ -154,12 +195,82 @@ export const SERVER_SETTING_GROUPS: Group[] = [
       },
       {
         key: 'CORS_ORIGIN',
-        label: 'Other websites that may use the API',
+        label: 'Your own websites that may use the API',
         type: 'text',
         placeholder: 'https://app.example.com',
         help: 'Full addresses separated by commas, only for sites you control: they can act for people who are signed in here. Leave empty if you have no separate front end.',
-        check: (v) => (v.split(',').every((part) => isOrigin(part.trim())) ? null : 'Enter full addresses like https://app.example.com, separated by commas.'),
+        check: corsOriginsProblem,
       },
+      {
+        key: 'CORS_PUBLIC_ORIGIN',
+        label: 'Other websites that may read the API',
+        type: 'text',
+        placeholder: 'https://reader.example.com',
+        help: 'Full addresses separated by commas. These sites can only read public answers in a browser: never sign-in details, and they cannot save anything. Leave empty if no other site needs this.',
+        check: corsOriginsProblem,
+      },
+    ],
+    check: (v) => {
+      const perMinute = Number(v.AI_RATE_LIMIT_MAX);
+      const perDay = Number(v.AI_RATE_LIMIT_DAILY_MAX);
+      return perMinute > 0 && perDay > 0 && perDay < perMinute
+        ? 'AI calls per day (AI_RATE_LIMIT_DAILY_MAX) is lower than AI calls per minute, so the daily limit would always win. Raise the daily limit or lower the minute limit.'
+        : null;
+    },
+  },
+  {
+    id: 'operations',
+    title: 'Server operation',
+    description: 'How much Mayo writes to its log, how much memory building a theme may use, and the address media links start with. The defaults suit most sites.',
+    fields: [
+      {
+        key: 'LOG_LEVEL',
+        label: 'Log detail',
+        type: 'select',
+        options: [
+          { value: '', label: 'Automatic (debug in development, info in production)' },
+          { value: 'fatal', label: 'Fatal only' },
+          { value: 'error', label: 'Errors' },
+          { value: 'warn', label: 'Warnings and errors' },
+          { value: 'info', label: 'Normal (info)' },
+          { value: 'debug', label: 'Debug (a lot; for finding a problem)' },
+          { value: 'trace', label: 'Trace (the most; for finding a problem)' },
+          { value: 'silent', label: 'Silent (no log at all)' },
+        ],
+        help: 'Applies at once, without a restart. Turn it up while you look for a problem, then put it back: debug and trace fill the log quickly, and silent hides the errors you would need.',
+      },
+      {
+        key: 'THEME_BUILD_MEMORY_MB',
+        label: 'Memory for building a theme (MB)',
+        type: 'number',
+        help: 'From 64 to 16384. Only used when a theme is installed from its source and built on this server, in its own process. Raise it when a theme build runs out of memory and the server has room; ready-built themes do not use it.',
+      },
+      {
+        key: 'MEDIA_BASE_URL',
+        label: 'Media address (optional)',
+        type: 'text',
+        placeholder: 'https://media.example.com',
+        help: 'Only when uploaded files are served from another address, such as a CDN in front of this site. It replaces the start of every media link, so the files must really be reachable there. Leave empty to serve media from this site (or from the cloud storage address above).',
+        check: webAddress,
+      },
+    ],
+  },
+  {
+    id: 'plugins',
+    title: 'Plugins',
+    description: 'How much room plugins may use. Each running plugin is its own process, so the count is what a small server feels first.',
+    fields: [
+      { key: 'MAYO_MAX_ACTIVE_PLUGINS', label: 'Plugins that may run at once', type: 'number', help: 'From 1 to 1000. The default 20 suits a server with about 1 GB of memory; raise it only when the host has room. Lowering it does not stop plugins that already run.' },
+      { key: 'MAYO_PLUGIN_STORAGE_MAX_MB', label: 'Storage per plugin (MB)', type: 'number', help: 'The settings/data space (ctx.storage) one plugin may fill. Lowering it does not delete what a plugin already stored; it only refuses new writes past the limit.' },
+      { key: 'MAYO_PLUGIN_FILES_MAX_MB', label: 'Private files per plugin (MB)', type: 'number', help: 'The private-file space (ctx.files) one plugin may fill. Existing files are not deleted when this is lowered.' },
+    ],
+  },
+  {
+    id: 'database',
+    title: 'Database',
+    description: 'Finding a slow database. The connection itself stays in the server environment.',
+    fields: [
+      { key: 'DATABASE_LOG_SLOW_MS', label: 'Log queries slower than (ms)', type: 'number', help: 'PostgreSQL/MySQL only; 0 turns it off. A line holds the time and the query shape, never values. 200 is a useful start; a very low number logs nearly every query and fills the log.' },
     ],
   },
 ];
@@ -215,10 +326,12 @@ export async function refreshServerSettings(force = false): Promise<void> {
     }
   }
   const next = JSON.stringify(values);
-  if (next === current) return;
-  current = next;
-  setSavedSettings(values);
-  publicRouteCache.invalidateAll(); // pages hold the site address and media addresses
+  if (next !== current) {
+    current = next;
+    setSavedSettings(values);
+    publicRouteCache.invalidateAll(); // pages hold the site address and media addresses
+  }
+  applySavedLogLevel(); // loggers made at import time follow the saved level too
 }
 
 /** What the admin screen shows. Secrets are only "saved" or "not saved". */
@@ -289,7 +402,8 @@ function planGroupSave(
     }
     const value = String(sent).trim() || defaultOf(field.key);
     const shape = EnvSchema.shape[field.key].safeParse(value);
-    const problem = /[\r\n\0]/.test(value) ? 'Enter one line.' : !shape.success ? (shape.error.issues[0]?.message ?? 'Invalid value.') : value ? (value === defaultOf(field.key) ? null : (field.check?.(value) ?? null)) : null;
+    // An empty value whose default is empty means "automatic" (LOG_LEVEL): the env shape has no empty member.
+    const problem = /[\r\n\0]/.test(value) ? 'Enter one line.' : !value && defaultOf(field.key) === '' ? null : !shape.success ? (shape.error.issues[0]?.message ?? 'Invalid value.') : value ? (value === defaultOf(field.key) ? null : (field.check?.(value) ?? null)) : null;
     if (problem) throw new ToolError('VALIDATION_ERROR', `${field.label} (${field.key}): ${problem}`, 422, false, [{ path: field.key, message: problem }]);
     values[field.key] = field.key === 'SITE_URL' ? new URL(value).origin : value;
   }
@@ -337,7 +451,8 @@ function mailProblem(raw: string): string {
 export async function testServerSettings(groupId: string, userEmail: string): Promise<string> {
   await refreshServerSettings(true);
   if (groupId === 'email') {
-    const result = await sendMail({ to: userEmail, subject: 'Test email from your Mayo site', text: 'It works: this site can send email.' });
+    const brand = await getBrandName(getDatabase().db);
+    const result = await sendMail({ to: userEmail, subject: `Test email from your ${brand} site`, text: 'It works: this site can send email.' });
     if (result.sent) {
       const { markEmailTested } = await import('./first-steps.js');
       await markEmailTested(getDatabase().db).catch(() => undefined);
@@ -438,7 +553,7 @@ export async function replaceSavedServerSettings(values: Record<string, string>)
       if (raw !== undefined && isLocked(group, field.key)) skippedLocked.push(field.key);
       const value = (raw === undefined || isLocked(group, field.key) ? defaultOf(field.key) : raw.trim()) || defaultOf(field.key);
       const shape = EnvSchema.shape[field.key].safeParse(value);
-      const problem = /[\r\n\0]/.test(value) ? 'Enter one line.' : !shape.success ? (shape.error.issues[0]?.message ?? 'Invalid value.') : value === defaultOf(field.key) ? null : (field.check?.(value) ?? null);
+      const problem = /[\r\n\0]/.test(value) ? 'Enter one line.' : !value && defaultOf(field.key) === '' ? null : !shape.success ? (shape.error.issues[0]?.message ?? 'Invalid value.') : value === defaultOf(field.key) ? null : (field.check?.(value) ?? null);
       if (problem) throw new ToolError('VALIDATION_ERROR', `${field.label} (${field.key}): ${problem}`, 422, false, [{ path: field.key, message: problem }]);
       mine[field.key] = field.key === 'SITE_URL' ? new URL(value).origin : value;
       if (mine[field.key] !== defaultOf(field.key) && !isLocked(group, field.key)) nextValues[field.key] = mine[field.key]!;

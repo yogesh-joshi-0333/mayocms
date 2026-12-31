@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabase, requireSqlite, type DatabaseConnection } from '../../src/server/db/client.js';
@@ -173,6 +173,47 @@ describe.skipIf(!onSqlite)('sample content add and remove', () => {
     expect((raw.prepare('SELECT name FROM terms').get() as { name: string }).name).toBe('My news');
   });
 
+  it('imports sample pictures, wires featured image and sample: addresses, trashes on removal', async () => {
+    const themeDir = join(dir, 'theme');
+    mkdirSync(join(themeDir, 'sample'), { recursive: true });
+    // A real 1x1 PNG, so the normal media pipeline accepts and processes it.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+    writeFileSync(join(themeDir, 'sample', 'hero.png'), png);
+    const file = JSON.stringify({
+      version: 1,
+      media: [{ file: 'sample/hero.png', alt: 'Hero picture' }],
+      posts: [{
+        type: 'post', slug: 'with-picture', title: 'With picture', featuredImage: 'sample/hero.png',
+        content: { type: 'doc', content: [{ type: 'image', attrs: { src: 'sample:sample/hero.png', alt: 'Hero picture' } }] },
+      }],
+    });
+    const sample = parseSampleContent(file);
+    expect(await planSampleContent(conn.db, sample)).toMatchObject({ addMedia: 1, addPosts: 1 });
+    const opts = { themeDir, uploadsDir: join(dir, 'uploads') };
+    await addSampleContent(conn.db, 'verbena', sample, 'u1', opts);
+    expect(count('media_assets')).toBe(1);
+    const post = raw.prepare("SELECT featured_image_id, content_blocks FROM posts WHERE slug='with-picture'").get() as { featured_image_id: string; content_blocks: string };
+    expect(post.featured_image_id).toBeTruthy();
+    expect(post.content_blocks).toContain('/uploads/');
+    expect(post.content_blocks).not.toContain('sample:');
+    // Adding again reuses the picture.
+    const again = await addSampleContent(conn.db, 'verbena', sample, 'u1', opts);
+    expect(again.addMedia).toBe(0);
+    expect(count('media_assets')).toBe(1);
+    // Removal removes the post and trashes the now-unused picture.
+    await removeSampleContent(conn.db, 'verbena');
+    expect(count('posts')).toBe(0);
+    const asset = raw.prepare('SELECT deleted_at FROM media_assets').get() as { deleted_at: string | null };
+    expect(asset.deleted_at).toBeTruthy();
+  });
+
+  it('refuses picture paths outside the theme and unknown featured pictures', () => {
+    const escape = JSON.stringify({ version: 1, media: [{ file: '../secret.png' }] });
+    expect(() => parseSampleContent(escape)).toThrow(/not valid/);
+    const unknown = JSON.stringify({ version: 1, posts: [{ type: 'post', slug: 'a', title: 'A', content: doc('x'), featuredImage: 'sample/nope.png' }] });
+    expect(() => parseSampleContent(unknown)).toThrow(/unknown picture/);
+  });
+
   it('removing twice or without adding does nothing', async () => {
     expect(await removeSampleContent(conn.db, 'verbena')).toEqual({ removed: 0, kept: 0 });
     await addSampleContent(conn.db, 'verbena', parseSampleContent(FILE), 'u1');
@@ -180,5 +221,70 @@ describe.skipIf(!onSqlite)('sample content add and remove', () => {
     expect(count('posts')).toBe(0);
     expect(count('terms')).toBe(0);
     expect(await removeSampleContent(conn.db, 'verbena')).toEqual({ removed: 0, kept: 0 });
+  });
+
+  it('adds sample menus linked to sample pages, never overwrites the owner menu, removes only unedited', async () => {
+    const file = JSON.stringify({
+      version: 1,
+      posts: [{ type: 'page', slug: 'about-sample', title: 'About', content: doc('About us') }],
+      menus: [{
+        name: 'Main', slug: 'sample-main', location: 'header',
+        items: [
+          { label: 'Home', type: 'custom', url: '/' },
+          { label: 'About', type: 'page', ref: 'about-sample' },
+          { label: 'Team', type: 'page', ref: 'team', parentLabel: 'About' },
+        ],
+      }],
+    });
+    const sample = parseSampleContent(file);
+    expect(await planSampleContent(conn.db, sample)).toMatchObject({ addMenus: 1, skipped: [] });
+    await addSampleContent(conn.db, 'verbena', sample, 'u1');
+    expect(count('menus')).toBe(1);
+    const menu = raw.prepare('SELECT name, slug, location, items_json FROM menus').get() as { name: string; slug: string; location: string; items_json: string };
+    expect(menu).toMatchObject({ name: 'Main', slug: 'sample-main', location: 'header' });
+    const items = JSON.parse(menu.items_json) as Array<{ id: string; label: string; type: string; url: string; refId?: string; parentId?: string }>;
+    const about = items.find((i) => i.label === 'About')!;
+    expect(about.type).toBe('page');
+    expect(about.refId).toBeTruthy();
+    // Unknown page slug falls back to its address; submenu parent resolves by label.
+    const team = items.find((i) => i.label === 'Team');
+    expect(team).toMatchObject({ type: 'custom', url: '/team', parentId: about.id });
+    // Adding again adds nothing twice.
+    const again = await addSampleContent(conn.db, 'verbena', sample, 'u1');
+    expect(again.skipped).toContain('menu:sample-main');
+    expect(count('menus')).toBe(1);
+    // Edited menu stays on removal; the sample page goes.
+    raw.prepare("UPDATE menus SET name = 'My main'").run();
+    const result = await removeSampleContent(conn.db, 'verbena');
+    expect(result.kept).toBe(1);
+    expect(count('menus')).toBe(1);
+    expect(count('posts')).toBe(0);
+  });
+
+  it('skips a sample menu when the owner already has a menu in that location', async () => {
+    raw.prepare("INSERT INTO menus (id, name, slug, location, items_json) VALUES ('mine', 'Mine', 'mine', 'header', '[]')").run();
+    const sample = parseSampleContent(JSON.stringify({
+      version: 1,
+      menus: [{ name: 'Main', slug: 'sample-main', location: 'header', items: [{ label: 'Home', url: '/' }] }],
+    }));
+    expect(await planSampleContent(conn.db, sample)).toMatchObject({ addMenus: 0, skipped: ['menu:sample-main'] });
+    await addSampleContent(conn.db, 'verbena', sample, 'u1');
+    expect(count('menus')).toBe(1);
+    expect((raw.prepare('SELECT name FROM menus').get() as { name: string }).name).toBe('Mine');
+  });
+
+  it('refuses a menu listed twice, a bad link and a submenu under a missing item', () => {
+    const dup = JSON.stringify({ version: 1, menus: [
+      { name: 'A', slug: 'a', items: [] }, { name: 'B', slug: 'a', items: [] },
+    ] });
+    expect(() => parseSampleContent(dup)).toThrow(/twice/);
+    const badLink = JSON.stringify({ version: 1, menus: [
+      { name: 'A', slug: 'a', items: [{ label: 'X', url: 'javascript:alert(1)' }] },
+    ] });
+    expect(() => parseSampleContent(badLink)).toThrow(/not valid/);
+    const orphan = JSON.stringify({ version: 1, menus: [
+      { name: 'A', slug: 'a', items: [{ label: 'X', url: '/', parentLabel: 'Nope' }] },
+    ] });
+    expect(() => parseSampleContent(orphan)).toThrow(/not an earlier/);
   });
 });

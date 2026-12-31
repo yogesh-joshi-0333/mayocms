@@ -54,10 +54,13 @@ export function recordPluginHostCall(slug: string, method: string, refused = fal
 
 export function getPluginDiagnostics(slug: string, now = Date.now()) {
   const s = store.get(slug);
-  if (!s) return { logs: [] as PluginLogLine[], hostCalls: { total: 0, lastMinute: 0, refused: 0, byMethod: {} as Record<string, number> } };
+  if (!s) return { logs: [] as PluginLogLine[], logCounts: { info: 0, warn: 0, error: 0 }, hostCalls: { total: 0, lastMinute: 0, refused: 0, byMethod: {} as Record<string, number> } };
   const cutoff = now - 60_000;
+  const logCounts = { info: 0, warn: 0, error: 0 };
+  for (const line of s.logs) logCounts[line.level] += 1;
   return {
     logs: [...s.logs],
+    logCounts,
     hostCalls: {
       total: s.calls,
       lastMinute: s.recent.filter((t) => t >= cutoff).length,

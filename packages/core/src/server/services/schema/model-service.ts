@@ -18,6 +18,7 @@ import type { DatabaseConnection } from '../../db/client.js';
 import { execTransaction, waitForForeignSqliteTx } from '../../db/async-adapter.js';
 import { sanitizePluginHtml } from '../content/html-sanitizer.js';
 import { SchemaError } from './schema-service.js';
+import { etagMatches, etagOf } from '../../http/etag.js';
 import { compileComputedFields, evaluateExpression, expressionRefs, parseExpression, type ExprType } from './model-expression.js';
 import {
   builtinExprTypes,
@@ -26,6 +27,7 @@ import {
   isValidDateOnly,
   joinTableName,
   ModelInputSchema,
+  isSafeTypeConversion,
   planModelChange,
   tableName,
   type DestructiveChange,
@@ -70,6 +72,26 @@ export function canAccessModel(model: ModelDefinition, actor: ModelActor | null 
 }
 
 /** Readers without update permission see only published records of a publishable model. */
+/** Private fields (task 150): only model:<slug>:update holders see/write them. No actor key = site-internal call. */
+export function canSeePrivateFields(model: ModelDefinition, opts: { actor?: ModelActor | null }): boolean {
+  if (!('actor' in opts)) return true;
+  const actor = opts.actor;
+  return Boolean(actor && (actor.roleId === 'super-admin' || actor.permissions.includes(modelPermission(model.slug, 'update'))));
+}
+export function privateFieldNames(model: ModelDefinition): Set<string> {
+  const priv = new Set(model.fields.filter((f) => f.access === 'private').map((f) => f.name));
+  // A computed field reading a private field would leak it: hide dependents too.
+  return priv.size ? withDependentComputed(model, priv) : priv;
+}
+function stripPrivate(model: ModelDefinition, record: ModelRecord, opts: { actor?: ModelActor | null }): ModelRecord {
+  if (canSeePrivateFields(model, opts)) return record;
+  const hidden = privateFieldNames(model);
+  if (!hidden.size) return record;
+  const out: Row = { ...record };
+  for (const name of hidden) delete out[name];
+  return out as ModelRecord;
+}
+
 export function publishedOnlyFor(model: ModelDefinition, actor: ModelActor | null | undefined): boolean {
   return Boolean(model.publishable) && !canAccessModel(model, actor, 'update');
 }
@@ -173,6 +195,11 @@ async function ensureTables(conn: DatabaseConnection): Promise<Sql> {
     await sql.run(
       'CREATE TABLE IF NOT EXISTS mayo_model_changes (id VARCHAR(255) PRIMARY KEY, model TEXT NOT NULL, statements TEXT NOT NULL, hash TEXT NOT NULL, backup TEXT, applied_by TEXT, applied_at TEXT NOT NULL)'
     );
+    // Per-table snapshot taken before every DDL change (task 149, migration 0039
+    // creates the same table; this keeps runtime-created databases working).
+    await sql.run(
+      'CREATE TABLE IF NOT EXISTS mayo_model_snapshots (id VARCHAR(255) PRIMARY KEY, model TEXT NOT NULL, prev_definition TEXT, next_definition TEXT, rows_json TEXT, row_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, rolled_back_at TEXT)'
+    );
     // Models made before an action existed (e.g. publish) get its permission now.
     for (const row of await sql.all('SELECT slug FROM mayo_models')) {
       for (const action of MODEL_ACTIONS) await addPermission(sql, String(row.slug), action, DEFAULT_ROLES[action]);
@@ -246,7 +273,7 @@ async function measureImpact(conn: DatabaseConnection, changes: DestructiveChang
     const query =
       c.joinTable
         ? `SELECT COUNT(*) AS n FROM ${quote(c.joinTable)}`
-        : c.column && c.kind === 'removeField'
+        : c.column && (c.kind === 'removeField' || c.kind === 'typeChange')
           ? `SELECT COUNT(*) AS n FROM ${quote(c.table)} WHERE ${quote(c.column)} IS NOT NULL`
           : `SELECT COUNT(*) AS n FROM ${quote(c.table)}`;
     const [row] = await sql.all(query);
@@ -262,7 +289,80 @@ async function backupBefore(conn: DatabaseConnection, model: ModelDefinition): P
   return (await createSiteBackup(conn, { prefix: `mayo-before-model-${model.slug.replace(/_/g, '-')}` })).fileName;
 }
 
+/** Snapshots are kept this long for `models:rollback` (task 149). */
+export const MODEL_SNAPSHOT_RETENTION_DAYS = 30;
+/** Above this size the snapshot records counts only and rollback refuses (full backup still taken). */
+export const MODEL_SNAPSHOT_MAX_BYTES = 16 * 1024 * 1024;
+
+interface SnapshotData {
+  rowsJson: string | null;
+  rowCount: number;
+}
+
+/** Reads the whole model table + join tables before DDL, so the change can be rolled back. */
+async function captureSnapshot(conn: DatabaseConnection, prev: ModelDefinition | null): Promise<SnapshotData> {
+  if (!prev) return { rowsJson: JSON.stringify({ rows: [], joins: {} }), rowCount: 0 };
+  const { quote } = dialectDdl(conn.dialect);
+  const sql = sqlFor(conn);
+  const rows = await sql.all(`SELECT * FROM ${quote(tableName(prev.slug))}`);
+  const joins: Record<string, Row[]> = {};
+  for (const f of prev.fields) {
+    if (f.type === 'manyToMany') joins[f.name] = await sql.all(`SELECT * FROM ${quote(joinTableName(prev.slug, f.name))}`);
+  }
+  const rowsJson = JSON.stringify({ rows, joins });
+  return { rowsJson: rowsJson.length <= MODEL_SNAPSHOT_MAX_BYTES ? rowsJson : null, rowCount: rows.length };
+}
+
+function conversionValueOk(field: ModelField, value: unknown): boolean {
+  if (value === null || value === undefined || value === '') return true;
+  const text = String(value);
+  switch (field.type) {
+    case 'number':
+    case 'decimal':
+      return Number.isFinite(Number(text));
+    case 'boolean':
+      return ['0', '1', 'true', 'false', 't', 'f', 'yes', 'no'].includes(text.toLowerCase());
+    case 'email':
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text);
+    case 'url':
+      try { return ['http:', 'https:'].includes(new URL(text).protocol); } catch { return false; }
+    case 'slug':
+      return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(text);
+    case 'date':
+      return isValidDateOnly(text);
+    case 'datetime':
+      return !Number.isNaN(Date.parse(text));
+    case 'select':
+      return (field.options ?? []).includes(text);
+    default:
+      return true;
+  }
+}
+
+/** Guided conversion guard (task 149): rows that cannot convert refuse the change, named by id. */
+async function refuseIncompatibleConversions(conn: DatabaseConnection, prev: ModelDefinition | null, next: ModelDefinition | null): Promise<void> {
+  if (!prev || !next) return;
+  const { quote } = dialectDdl(conn.dialect);
+  const before = new Map(prev.fields.map((f) => [f.id, f]));
+  for (const n of next.fields) {
+    const f = before.get(n.id);
+    if (!f || f.type === n.type || !isSafeTypeConversion(f.type, n.type)) continue;
+    const rows = await sqlFor(conn).all(`SELECT ${quote('id')} AS id, ${quote(f.name)} AS v FROM ${quote(tableName(prev.slug))} WHERE ${quote(f.name)} IS NOT NULL`);
+    const bad = rows.filter((r) => !conversionValueOk(n, r.v));
+    if (bad.length > 0) {
+      throw new SchemaError(
+        'TYPE_CONVERSION_INCOMPATIBLE',
+        `Field "${n.name}" cannot become ${n.type}: ${bad.length} record(s) hold values that do not convert. Fix or clear them first; nothing was changed.`,
+        409,
+        { field: n.name, from: f.type, to: n.type, total: bad.length, incompatible: bad.slice(0, 20).map((r) => ({ id: String(r.id), value: String(r.v).slice(0, 100) })) }
+      );
+    }
+  }
+}
+
 export interface ModelChangeResult {
+  /** Id of the recorded change; pass it to rollbackModelChange / `mayo models:rollback`. */
+  changeId?: string;
   model: ModelDefinition | null;
   statements: string[];
   backup: string | null;
@@ -281,6 +381,12 @@ async function applyChange(
   } catch (err) {
     throw new SchemaError('UNSUPPORTED_CHANGE', err instanceof Error ? err.message : String(err), 400);
   }
+  // Data blockers first, before any backup or DDL: MySQL/MariaDB commit DDL
+  // statement by statement, so an over-long value must refuse the whole
+  // change up front, never part-way through (or silently truncate).
+  await refuseTooLongForKey(conn, prev, next);
+  await refuseIncompatibleConversions(conn, prev, next);
+  await refuseDuplicates(conn, prev, next);
   let backup: string | null = null;
   if (plan.destructive.length > 0) {
     if (!opts.confirm) {
@@ -295,8 +401,8 @@ async function applyChange(
     backup = await backupBefore(conn, prev!);
   }
 
-  await refuseDuplicates(conn, prev, next);
-  await refuseTooLongForKey(conn, prev, next);
+  const changeId = randomUUID();
+  const snapshot = plan.statements.length > 0 ? await captureSnapshot(conn, prev) : null;
 
   // MySQL commits every DDL statement on its own, so there the DDL runs first and the definition
   // is only written after all of it succeeded. Elsewhere DDL and definition share one transaction.
@@ -339,8 +445,14 @@ async function applyChange(
       const text = plan.statements.join(';\n');
       await sql.run(
         'INSERT INTO mayo_model_changes (id, model, statements, hash, backup, applied_by, applied_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [randomUUID(), next?.slug ?? prev!.slug, text, createHash('sha256').update(text).digest('hex'), backup, opts.actor ?? null, now]
+        [changeId, next?.slug ?? prev!.slug, text, createHash('sha256').update(text).digest('hex'), backup, opts.actor ?? null, now]
       );
+      const expires = new Date(Date.now() + MODEL_SNAPSHOT_RETENTION_DAYS * 86_400_000).toISOString();
+      await sql.run(
+        'INSERT INTO mayo_model_snapshots (id, model, prev_definition, next_definition, rows_json, row_count, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [changeId, next?.slug ?? prev!.slug, prev ? JSON.stringify(prev) : null, next ? JSON.stringify(next) : null, snapshot?.rowsJson ?? null, snapshot?.rowCount ?? 0, now, expires]
+      );
+      await sql.run('DELETE FROM mayo_model_snapshots WHERE expires_at < ? AND rolled_back_at IS NULL', [now]);
     }
   });
   // SQLite/PostgreSQL: one transaction (DDL included), so a refused statement changes nothing.
@@ -353,15 +465,15 @@ async function applyChange(
       409
     );
   });
-  return { model: next, statements: plan.statements, backup };
+  return { model: next, statements: plan.statements, backup, ...(plan.statements.length > 0 ? { changeId } : {}) };
 }
 
 /**
  * A new unique index over duplicate values would fail half-way through the change on MySQL
  * (no transactional DDL), so check the data first on every engine.
  */
-async function refuseDuplicates(conn: DatabaseConnection, prev: ModelDefinition | null, next: ModelDefinition | null): Promise<void> {
-  if (!prev || !next) return;
+async function duplicateBlocker(conn: DatabaseConnection, prev: ModelDefinition | null, next: ModelDefinition | null): Promise<string | null> {
+  if (!prev || !next) return null;
   const { quote } = dialectDdl(conn.dialect);
   const before = new Map(prev.fields.map((f) => [f.id, f]));
   for (const n of next.fields) {
@@ -371,37 +483,47 @@ async function refuseDuplicates(conn: DatabaseConnection, prev: ModelDefinition 
     const [dup] = await sqlFor(conn).all(
       `SELECT ${col} AS v FROM ${quote(tableName(prev.slug))} WHERE ${col} IS NOT NULL GROUP BY ${col} HAVING COUNT(*) > 1 LIMIT 1`
     );
-    if (dup) {
-      throw new SchemaError('SCHEMA_CHANGE_FAILED', `The database refused the change, nothing was changed: field "${n.name}" has duplicate values, so it cannot be unique.`, 409);
-    }
+    if (dup) return `Field "${n.name}" has duplicate values, so it cannot be unique.`;
   }
+  return null;
+}
+
+async function refuseDuplicates(conn: DatabaseConnection, prev: ModelDefinition | null, next: ModelDefinition | null): Promise<void> {
+  const blocker = await duplicateBlocker(conn, prev, next);
+  if (blocker) throw new SchemaError('SCHEMA_CHANGE_FAILED', `The database refused the change, nothing was changed: ${blocker}`, 409);
 }
 
 /**
- * On MySQL a text column that becomes unique or indexed is first turned into VARCHAR(255);
- * a longer existing value would fail (or be truncated) part-way through, and MySQL DDL is
- * not transactional, so refuse before any statement runs.
+ * On MySQL/MariaDB a text column that becomes unique or indexed is first turned into
+ * VARCHAR(255); a longer existing value would fail (or, on MariaDB's default sql_mode,
+ * silently truncate) part-way through, and MySQL DDL is not transactional, so refuse
+ * before any statement runs. A field gaining unique *or* index is checked even when it
+ * already had the other flag, and when a type conversion lands it in a key column.
  */
-async function refuseTooLongForKey(conn: DatabaseConnection, prev: ModelDefinition | null, next: ModelDefinition | null): Promise<void> {
-  if (!prev || !next || conn.dialect !== 'mysql') return;
+export async function tooLongBlocker(conn: DatabaseConnection, prev: ModelDefinition | null, next: ModelDefinition | null): Promise<string | null> {
+  if (!prev || !next || conn.dialect !== 'mysql') return null;
   const { quote } = dialectDdl(conn.dialect);
-  const textLike = new Set(['text', 'slug', 'email', 'url']);
+  // Stored as text and turned into VARCHAR(255) when unique/indexed (see columnType).
+  const textLike = new Set(['text', 'slug', 'email', 'url', 'select', 'date', 'datetime', 'media']);
   const before = new Map(prev.fields.map((f) => [f.id, f]));
   for (const n of next.fields) {
     const f = before.get(n.id);
-    if (!f || !(n.unique || n.index) || f.unique || f.index || !textLike.has(f.type) || !textLike.has(n.type)) continue;
+    const gainsKey = Boolean(n.unique && !f?.unique) || Boolean(n.index && !f?.index);
+    if (!f || !gainsKey || (!textLike.has(f.type) && !textLike.has(n.type))) continue;
     const col = quote(f.name);
     const [long] = await sqlFor(conn).all(
       `SELECT 1 AS x FROM ${quote(tableName(prev.slug))} WHERE ${col} IS NOT NULL AND CHAR_LENGTH(${col}) > ${MYSQL_KEY_LENGTH} LIMIT 1`
     );
     if (long) {
-      throw new SchemaError(
-        'SCHEMA_CHANGE_FAILED',
-        `The database refused the change: field "${n.name}" has values longer than ${MYSQL_KEY_LENGTH} characters, so it cannot be ${n.unique ? 'unique' : 'indexed'} on MySQL, and nothing was changed. Shorten those values first.`,
-        409
-      );
+      return `Field "${n.name}" has values longer than ${MYSQL_KEY_LENGTH} characters, so it cannot be ${n.unique ? 'unique' : 'indexed'} on MySQL. Shorten those values first; nothing was changed.`;
     }
   }
+  return null;
+}
+
+async function refuseTooLongForKey(conn: DatabaseConnection, prev: ModelDefinition | null, next: ModelDefinition | null): Promise<void> {
+  const blocker = await tooLongBlocker(conn, prev, next);
+  if (blocker) throw new SchemaError('SCHEMA_CHANGE_FAILED', blocker, 409);
 }
 
 // Plain SELECT-then-INSERT (no ON CONFLICT / INSERT IGNORE) so the same SQL runs on every engine.
@@ -510,6 +632,99 @@ export async function updateModel(
   });
 }
 
+export interface ModelPlanBlocker {
+  code: string;
+  message: string;
+}
+
+export interface ModelUpdatePlan {
+  slug: string;
+  nextSlug: string;
+  recordCount: number;
+  /** DDL the update would run, in order. Empty when nothing structural changes or a blocker stops it. */
+  statements: string[];
+  /** Destructive steps with the number of rows holding data in each. */
+  destructive: Array<{ kind: DestructiveChange['kind']; description: string; rowsAffected: number }>;
+  /** True when applying needs confirm: true (and takes a backup first). */
+  requiresConfirm: boolean;
+  /** Reasons the update would be refused today; empty means it can be applied. */
+  blockers: ModelPlanBlocker[];
+}
+
+/**
+ * Dry run of updateModel (task 149): the same validation, DDL plan, impact
+ * counts and refusal checks, but nothing is applied, backed up or recorded.
+ * Refusals that updateModel throws become `blockers` here, so an admin screen
+ * can show every problem at once before anyone confirms.
+ */
+export async function planModelUpdate(
+  conn: DatabaseConnection,
+  slug: string,
+  input: ModelInput | unknown
+): Promise<ModelUpdatePlan> {
+  const prev = await requireModel(conn, slug);
+  const blockers: ModelPlanBlocker[] = [];
+  const add = (code: string, message: string) => blockers.push({ code, message });
+  if (prev.file) {
+    const owner = prev.file.startsWith('plugin:') ? `the plugin "${prev.file.slice(7)}". Update the plugin instead` : `${prev.file}. Edit that file instead`;
+    add('CODE_OWNED', `Model '${prev.slug}' is defined in ${owner}.`);
+  }
+  let next: ModelDefinition;
+  try {
+    next = parseInput(input);
+  } catch (err) {
+    if (err instanceof SchemaError) add(err.code, err.message);
+    else add('VALIDATION_ERROR', err instanceof Error ? err.message : String(err));
+    const prevById = new Map(prev.fields.map((f) => [f.id, f]));
+    for (const f of (input as { fields?: Array<{ id?: string; type?: string; name?: string }> }).fields ?? []) {
+      const old = f.id ? prevById.get(f.id) : undefined;
+      if (old && f.type && f.type !== old.type) add('UNSUPPORTED_CHANGE', `Field "${old.name}" cannot change type from ${old.type} to ${f.type}.`);
+      if (f.id && !old && !blockers.some((b) => b.message.includes(f.id!))) add('VALIDATION_ERROR', `Unknown field id '${f.id}'. Leave id out for new fields.`);
+    }
+    return { slug: prev.slug, nextSlug: prev.slug, recordCount: await countRows(conn, prev.slug), statements: [], destructive: [], requiresConfirm: false, blockers };
+  }
+  const known = new Set(prev.fields.map((f) => f.id));
+  for (const f of (input as { fields?: Array<{ id?: string }> }).fields ?? []) {
+    if (f.id && !known.has(f.id)) add('VALIDATION_ERROR', `Unknown field id '${f.id}'. Leave id out for new fields.`);
+  }
+  const renamed = prev.slug !== next.slug;
+  if (renamed && WP_RESERVED_SLUGS.has(next.slug)) {
+    add('VALIDATION_ERROR', `'${next.slug}' is a WordPress REST API name (/wp-json/wp/v2/${next.slug}). Pick another model slug.`);
+  }
+  if (renamed && (await getModel(conn, next.slug))) add('MODEL_ALREADY_EXISTS', `Model '${next.slug}' already exists.`);
+  if (renamed) for (const f of next.fields) if (f.target === prev.slug) f.target = next.slug;
+  for (const f of next.fields) {
+    if (f.target && f.target !== prev.slug && f.target !== next.slug && !(await getModel(conn, f.target))) {
+      add('VALIDATION_ERROR', `Relation "${f.name}" points to unknown model '${f.target}'.`);
+    }
+  }
+  let statements: string[] = [];
+  let destructive: ModelUpdatePlan['destructive'] = [];
+  try {
+    const plan = planModelChange(prev, next, conn.dialect);
+    statements = plan.statements;
+    destructive = await measureImpact(conn, plan.destructive).then((impact) =>
+      plan.destructive.map((c, i) => ({ kind: c.kind, description: c.description, rowsAffected: impact[i]?.rowsAffected ?? 0 }))
+    );
+  } catch (err) {
+    add('UNSUPPORTED_CHANGE', err instanceof Error ? err.message : String(err));
+  }
+  try { await refuseIncompatibleConversions(conn, prev, next); } catch (err) { add('UNSUPPORTED_CHANGE', err instanceof Error ? err.message : String(err)); }
+  const dup = await duplicateBlocker(conn, prev, next);
+  if (dup) add('SCHEMA_CHANGE_FAILED', dup);
+  const long = await tooLongBlocker(conn, prev, next);
+  if (long) add('SCHEMA_CHANGE_FAILED', long);
+  return {
+    slug: prev.slug,
+    nextSlug: next.slug,
+    recordCount: await countRows(conn, prev.slug),
+    statements,
+    destructive,
+    requiresConfirm: destructive.length > 0,
+    blockers,
+  };
+}
+
 export async function deleteModel(
   conn: DatabaseConnection,
   slug: string,
@@ -572,6 +787,139 @@ export async function listModelChanges(
   }));
 }
 
+
+export interface ModelSnapshotRecord {
+  /** Same id as the change in mayo_model_changes: the rollback handle. */
+  id: string;
+  model: string;
+  rowCount: number;
+  /** False when the table was too large to snapshot; rollback then refuses. */
+  restorable: boolean;
+  createdAt: string;
+  expiresAt: string;
+  rolledBackAt: string | null;
+}
+
+export async function listModelSnapshots(conn: DatabaseConnection, slug?: string): Promise<ModelSnapshotRecord[]> {
+  const sql = await ensureTables(conn);
+  const rows = slug
+    ? await sql.all('SELECT * FROM mayo_model_snapshots WHERE model = ? ORDER BY created_at, id', [slug])
+    : await sql.all('SELECT * FROM mayo_model_snapshots ORDER BY created_at, id');
+  return rows.map((r) => ({
+    id: String(r.id),
+    model: String(r.model),
+    rowCount: Number(r.row_count ?? 0),
+    restorable: r.rows_json !== null && r.rows_json !== undefined,
+    createdAt: String(r.created_at),
+    expiresAt: String(r.expires_at),
+    rolledBackAt: (r.rolled_back_at as string | null) ?? null,
+  }));
+}
+
+export interface ModelRollbackResult {
+  model: ModelDefinition | null;
+  restoredRows: number;
+  /** The snapshot taken before the rollback itself, so the rollback can be undone. */
+  changeId?: string;
+}
+
+/**
+ * Rolls one model change back (task 149): restores the definition and the exact
+ * rows captured before it. Only the latest change of a model can roll back
+ * (older snapshots would silently drop newer schema), the snapshot must be
+ * unexpired and restorable, and `confirm: true` is required — a full backup
+ * and a fresh snapshot are taken first, so the rollback itself is undoable.
+ */
+export async function rollbackModelChange(
+  conn: DatabaseConnection,
+  changeId: string,
+  opts: { confirm?: boolean; actor?: string } = {}
+): Promise<ModelRollbackResult> {
+  if (!opts.confirm) {
+    throw new SchemaError('CONFIRMATION_REQUIRED', 'Rolling back replaces the model definition and its records with the snapshot. Confirm to continue; a backup is taken first.', 409);
+  }
+  const sql = await ensureTables(conn);
+  const [snap] = await sql.all('SELECT * FROM mayo_model_snapshots WHERE id = ?', [changeId]);
+  if (!snap) throw new SchemaError('SNAPSHOT_NOT_FOUND', `No model snapshot '${changeId}'. See: mayo models:snapshots`, 404);
+  if (snap.rolled_back_at) throw new SchemaError('ALREADY_ROLLED_BACK', 'This change was already rolled back.', 409);
+  if (String(snap.expires_at) < new Date().toISOString()) {
+    throw new SchemaError('SNAPSHOT_EXPIRED', `This snapshot expired on ${String(snap.expires_at)} (kept ${MODEL_SNAPSHOT_RETENTION_DAYS} days). Restore the full backup instead.`, 409);
+  }
+  if (snap.rows_json === null || snap.rows_json === undefined) {
+    throw new SchemaError('SNAPSHOT_TOO_LARGE', 'This table was too large to snapshot, so it cannot roll back. Restore the full backup taken before the change instead.', 409);
+  }
+  const prev = snap.prev_definition ? (JSON.parse(String(snap.prev_definition)) as ModelDefinition) : null;
+  const next = snap.next_definition ? (JSON.parse(String(snap.next_definition)) as ModelDefinition) : null;
+  const modelSlug = next?.slug ?? prev!.slug;
+  const [latest] = await sql.all('SELECT id FROM mayo_model_changes WHERE model = ? ORDER BY applied_at DESC, id DESC LIMIT 1', [modelSlug]);
+  // A rename records under the new slug; the pre-rename history sits under the old one.
+  if (latest && String(latest.id) !== changeId) {
+    throw new SchemaError('ROLLBACK_NOT_LATEST', 'Only the latest change of a model can roll back. Roll back the newer change first.', 409, { latestChangeId: String(latest.id) });
+  }
+  const current = next ? await getModel(conn, next.slug) : null;
+  if (next && !current) throw new SchemaError('MODEL_NOT_FOUND', `Model '${next.slug}' no longer exists, so this change cannot roll back.`, 409);
+  if (prev?.file || current?.file) {
+    throw new SchemaError('CODE_OWNED', 'This model is defined in code; change its file instead of rolling back.', 409);
+  }
+  const data = JSON.parse(String(snap.rows_json)) as { rows: Row[]; joins: Record<string, Row[]> };
+
+  // Relations pointing at records that no longer exist would fail mid-restore: refuse first.
+  if (prev) {
+    const { quote } = dialectDdl(conn.dialect);
+    for (const f of prev.fields) {
+      if (f.type !== 'belongsTo' || !f.target || f.target === prev.slug) continue;
+      const wanted = [...new Set(data.rows.map((r) => r[f.name]).filter((v) => v !== null && v !== undefined).map(String))];
+      if (wanted.length === 0) continue;
+      const found = await sql.all(
+        `SELECT ${quote('id')} AS id FROM ${quote(tableName(f.target))} WHERE ${quote('id')} IN (${wanted.map(() => '?').join(', ')})`,
+        wanted
+      );
+      if (found.length < wanted.length) {
+        throw new SchemaError('ROLLBACK_TARGET_MISSING', `Snapshot records point at ${wanted.length - found.length} '${f.target}' record(s) that no longer exist. Restore those first.`, 409);
+      }
+    }
+  }
+
+  // Row replacement is destructive even when the DDL is not: always back up first.
+  if (current ?? prev) await backupBefore(conn, (current ?? prev)!);
+  const applied = await applyChange(conn, current, prev, { confirm: true, actor: opts.actor });
+  let restoredRows = 0;
+  if (prev) {
+    const { quote } = dialectDdl(conn.dialect);
+    const columns = [
+      'id', 'created_at', 'updated_at',
+      ...(prev.publishable ? ['status'] : []),
+      ...(prev.ownerOnly ? ['owner_id'] : []),
+      ...prev.fields.filter(hasColumn).map((f) => f.name),
+    ];
+    await inTransaction(conn, async (tx) => {
+      for (const f of prev.fields) {
+        if (f.type === 'manyToMany') await tx.run(`DELETE FROM ${quote(joinTableName(prev.slug, f.name))}`);
+      }
+      await tx.run(`DELETE FROM ${quote(tableName(prev.slug))}`);
+      for (const row of data.rows) {
+        const present = columns.filter((c) => c in row);
+        await tx.run(
+          `INSERT INTO ${quote(tableName(prev.slug))} (${present.map(quote).join(', ')}) VALUES (${present.map(() => '?').join(', ')})`,
+          present.map((c) => row[c] ?? null)
+        );
+        restoredRows += 1;
+      }
+      for (const f of prev.fields) {
+        if (f.type !== 'manyToMany') continue;
+        for (const link of data.joins[f.name] ?? []) {
+          await tx.run(
+            `INSERT INTO ${quote(joinTableName(prev.slug, f.name))} (${quote('source_id')}, ${quote('target_id')}) VALUES (?, ?)`,
+            [link.source_id, link.target_id]
+          );
+        }
+      }
+    });
+  }
+  await sql.run('UPDATE mayo_model_snapshots SET rolled_back_at = ? WHERE id = ?', [new Date().toISOString(), changeId]);
+  return { model: prev, restoredRows, ...(applied.changeId ? { changeId: applied.changeId } : {}) };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Records
 
@@ -581,7 +929,7 @@ const SLUG_VALUE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DECIMAL_RE = /^-?\d{1,18}(?:\.\d{1,12})?$/;
 const SEARCHABLE = new Set(['text', 'richtext', 'slug', 'email', 'url', 'select']);
 /** Query-string keys of the list endpoint that are not filters. */
-export const RESERVED_QUERY = new Set(['page', 'limit', 'search', 'sort', 'include', 'fields']);
+export const RESERVED_QUERY = new Set(['page', 'limit', 'search', 'sort', 'include', 'fields', 'cursor']);
 
 /** Unique or indexed text columns are VARCHAR(255) on MySQL (it cannot index TEXT): see `dialectDdl`. */
 const MYSQL_KEY_LENGTH = 255;
@@ -644,6 +992,23 @@ function fieldSchema(f: ModelField, dialect?: DatabaseConnection['dialect']): z.
       return z.json();
     case 'manyToMany':
       return z.array(z.string().min(1).max(100)).max(1000).transform((ids) => [...new Set(ids)]);
+    case 'repeater': {
+      const shape: Record<string, z.ZodType> = {};
+      for (const sub of f.subFields ?? []) {
+        const base =
+          sub.type === 'number' ? z.number().finite()
+          : sub.type === 'boolean' ? z.boolean()
+          : sub.type === 'date' ? z.string().refine(isValidDateOnly, 'Must be a date as YYYY-MM-DD.')
+          : sub.type === 'select' ? z.enum(sub.options as [string, ...string[]])
+          : sub.type === 'email' ? z.string().max(254).pipe(z.email())
+          : sub.type === 'url' ? z.string().max(2000).pipe(z.url({ protocol: /^https?$/ }))
+          : z.string().max(10_000);
+        shape[sub.name] = sub.required ? base : base.nullable().optional();
+      }
+      const row = z.object(shape).strict();
+      const arr = z.array(row).max(100);
+      return f.required ? arr.refine((v) => v.length > 0, 'Add at least one row.') : arr;
+    }
     case 'computed':
       return z.never();
   }
@@ -669,13 +1034,13 @@ export function recordSchema(model: ModelDefinition, partial = false, dialect?: 
 function toDb(f: ModelField, v: unknown, conn: DatabaseConnection): unknown {
   if (v === null || v === undefined) return null;
   if (f.type === 'boolean') return dialectDdl(conn.dialect).bool(Boolean(v));
-  if (f.type === 'json' || f.type === 'multiselect') return JSON.stringify(v);
+  if (f.type === 'json' || f.type === 'multiselect' || f.type === 'repeater') return JSON.stringify(v);
   if (f.type === 'richtext') return sanitizePluginHtml(String(v));
   return v;
 }
 
 function fromDb(f: ModelField, v: unknown, dialect: DatabaseConnection['dialect']): unknown {
-  if (v === null || v === undefined) return f.type === 'multiselect' ? [] : null;
+  if (v === null || v === undefined) return f.type === 'multiselect' || f.type === 'repeater' ? [] : null;
   switch (f.type) {
     case 'boolean':
       return v === true || v === 1 || v === '1' || v === 't';
@@ -686,6 +1051,10 @@ function fromDb(f: ModelField, v: unknown, dialect: DatabaseConnection['dialect'
       return dialect === 'mysql' ? String(v).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : String(v);
     case 'json':
       return typeof v === 'string' ? (JSON.parse(v) as unknown) : v;
+    case 'repeater': {
+      if (Array.isArray(v)) return v;
+      try { const parsed = JSON.parse(String(v)) as unknown; return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+    }
     case 'multiselect': {
       if (Array.isArray(v)) return v;
       try { const parsed = JSON.parse(String(v)) as unknown; return Array.isArray(parsed) ? parsed : []; } catch { return []; }
@@ -695,9 +1064,9 @@ function fromDb(f: ModelField, v: unknown, dialect: DatabaseConnection['dialect'
   }
 }
 
-async function loadRecords(conn: DatabaseConnection, model: ModelDefinition, rows: Row[]): Promise<ModelRecord[]> {
+async function loadRecords(conn: DatabaseConnection, model: ModelDefinition, rows: Row[], txSql?: Sql): Promise<ModelRecord[]> {
   const { quote } = dialectDdl(conn.dialect);
-  const sql = sqlFor(conn);
+  const sql = txSql ?? sqlFor(conn);
   const records = rows.map((row) => {
     const rec: Row = { id: row.id, created_at: row.created_at, updated_at: row.updated_at };
     if (model.publishable) rec.status = row.status;
@@ -773,6 +1142,23 @@ export interface ListRecordsQuery {
   actor?: ModelActor | null;
   /** Only `status = 'published'` records (publishable models; see publishedOnlyFor). */
   publishedOnly?: boolean;
+  /** Cursor paging (task 140): '' starts, then pass pagination.nextCursor. Keyset on created_at/updated_at/id sorts only. */
+  cursor?: string;
+}
+
+const CURSOR_SORTS = new Set(['created_at', 'updated_at', 'id']);
+export function encodeListCursor(sort: string, value: string, id: string): string {
+  return Buffer.from(JSON.stringify({ s: sort, v: value, id }), 'utf8').toString('base64url');
+}
+export function decodeListCursor(raw: string): { s: string; v: string; id: string } {
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as { s?: unknown; v?: unknown; id?: unknown };
+    if (typeof parsed.s !== 'string' || typeof parsed.v !== 'string' || typeof parsed.id !== 'string' || !parsed.id) throw new Error('bad');
+    return { s: parsed.s, v: parsed.v, id: parsed.id };
+  } catch {
+    throw new SchemaError('VALIDATION_ERROR', 'That cursor is not valid. Start again without a cursor.', 400,
+      [{ path: 'cursor', message: 'Malformed cursor.' }]);
+  }
 }
 
 const builtinColumns = (model: ModelDefinition) => ['id', 'created_at', 'updated_at', ...(model.publishable ? ['status'] : []), ...(model.ownerOnly ? ['owner_id'] : [])];
@@ -814,13 +1200,21 @@ export function projectFields(model: ModelDefinition, record: ModelRecord, wante
   return out as ModelRecord;
 }
 
-export async function listRecords(conn: DatabaseConnection, slug: string, q: ListRecordsQuery = {}): Promise<{ items: ModelRecord[]; total: number; page: number; limit: number }> {
+export async function listRecords(conn: DatabaseConnection, slug: string, q: ListRecordsQuery = {}): Promise<{ items: ModelRecord[]; total: number; page: number; limit: number; nextCursor: string | null }> {
   const model = await requireModel(conn, slug);
   const { quote } = dialectDdl(conn.dialect);
   const fields = new Map(model.fields.map((f) => [f.name, f]));
   const where: string[] = [];
   const params: unknown[] = [];
 
+  if (!canSeePrivateFields(model, q)) {
+    const hidden = privateFieldNames(model);
+    for (const key of Object.keys(q.filters ?? {})) {
+      if (hidden.has(key.split('.')[0]!)) throw new SchemaError('VALIDATION_ERROR', `Unknown filter "${key}".`, 400);
+    }
+    if (q.sort && hidden.has(q.sort.replace(/^-/, ''))) throw new SchemaError('VALIDATION_ERROR', 'Cannot sort by that field.', 400);
+    if (q.fields?.some((n) => hidden.has(n))) throw new SchemaError('VALIDATION_ERROR', 'Unknown field in fields list.', 400);
+  }
   const filterEntries = Object.entries(q.filters ?? {});
   if (filterEntries.length > MAX_MODEL_FILTERS) {
     throw new SchemaError('VALIDATION_ERROR', `At most ${MAX_MODEL_FILTERS} filters at once.`, 400);
@@ -855,7 +1249,7 @@ export async function listRecords(conn: DatabaseConnection, slug: string, q: Lis
       } else {
         throw new SchemaError('VALIDATION_ERROR', `Relation filter "${key}" supports eq, in, nin and null.`, 400);
       }
-    } else if (f?.type === 'json' || f?.type === 'richtext' || f?.type === 'multiselect') {
+    } else if (f?.type === 'json' || f?.type === 'richtext' || f?.type === 'multiselect' || f?.type === 'repeater') {
       throw new SchemaError('VALIDATION_ERROR', `Field "${name}" cannot be filtered.`, 400);
     } else if (op === 'null') {
       if (raw !== 'true' && raw !== 'false') throw new SchemaError('VALIDATION_ERROR', `Filter "${key}" needs true or false.`, 400);
@@ -896,21 +1290,43 @@ export async function listRecords(conn: DatabaseConnection, slug: string, q: Lis
   }
 
   const search = q.search?.trim().slice(0, 200);
-  const searchable = model.fields.filter((f) => SEARCHABLE.has(f.type));
+  const searchable = model.fields.filter((f) => SEARCHABLE.has(f.type) && (canSeePrivateFields(model, q) || f.access !== 'private'));
   if (search && searchable.length > 0) {
     where.push(`(${searchable.map((f) => `LOWER(${quote(f.name)}) LIKE ? ESCAPE '!'`).join(' OR ')})`);
     for (let i = 0; i < searchable.length; i++) params.push(likePattern(search));
   }
 
   let order = `${quote('created_at')} DESC`;
+  let sortName = 'created_at';
+  let sortDesc = true;
   if (q.sort) {
     const desc = q.sort.startsWith('-');
     const name = desc ? q.sort.slice(1) : q.sort;
     const f = fields.get(name);
     if (f?.type === 'computed') throw new SchemaError('VALIDATION_ERROR', `Cannot sort by "${name}": it is a computed field.`, 400);
-    const sortable = f ? !['manyToMany', 'json', 'richtext', 'multiselect'].includes(f.type) : builtinColumns(model).includes(name);
+    const sortable = f ? !['manyToMany', 'json', 'richtext', 'multiselect', 'repeater'].includes(f.type) : builtinColumns(model).includes(name);
     if (!sortable) throw new SchemaError('VALIDATION_ERROR', `Cannot sort by "${name}".`, 400);
     order = `${quote(name)} ${desc ? 'DESC' : 'ASC'}`;
+    sortName = name;
+    sortDesc = desc;
+  }
+  const sortSpec = `${sortDesc ? '-' : ''}${sortName}`;
+  const cursorMode = q.cursor !== undefined;
+  if (cursorMode) {
+    if (!CURSOR_SORTS.has(sortName)) {
+      throw new SchemaError('VALIDATION_ERROR', 'Cursor paging works with sort on created_at, updated_at or id. Use page paging for other sorts.', 400,
+        [{ path: 'cursor', message: `Sort "${sortSpec}" cannot be used with a cursor.` }]);
+    }
+    if (q.cursor) {
+      const cur = decodeListCursor(q.cursor);
+      if (cur.s !== sortSpec) {
+        throw new SchemaError('VALIDATION_ERROR', 'That cursor was made for a different sort. Start again without a cursor.', 400,
+          [{ path: 'cursor', message: `Cursor sort "${cur.s}" does not match "${sortSpec}".` }]);
+      }
+      const cmp = sortDesc ? '<' : '>';
+      where.push(`(${quote(sortName)} ${cmp} ? OR (${quote(sortName)} = ? AND ${quote('id')} > ?))`);
+      params.push(cur.v, cur.v, cur.id);
+    }
   }
 
   const page = Math.max(1, Math.floor(q.page ?? 1) || 1);
@@ -918,14 +1334,19 @@ export async function listRecords(conn: DatabaseConnection, slug: string, q: Lis
   const table = quote(tableName(model.slug));
   const whereSql = where.length ? ` WHERE ${where.join(' AND ')}` : '';
   const sql = sqlFor(conn);
+  // In cursor mode the total counts what is left after the cursor, not the whole list.
   const [countRow] = await sql.all(`SELECT COUNT(*) AS n FROM ${table}${whereSql}`, params);
   const rows = await sql.all(`SELECT * FROM ${table}${whereSql} ORDER BY ${order}, ${quote('id')} ASC LIMIT ? OFFSET ?`, [
     ...params,
-    limit,
-    (page - 1) * limit,
+    cursorMode ? limit + 1 : limit,
+    cursorMode ? 0 : (page - 1) * limit,
   ]);
-  const items = (await loadRecords(conn, model, rows)).map((r) => projectFields(model, r, q.fields));
-  return { items, total: Number(countRow?.n ?? 0), page, limit };
+  const hasMore = cursorMode && rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const items = (await loadRecords(conn, model, pageRows)).map((r) => stripPrivate(model, projectFields(model, r, q.fields), q));
+  const last = pageRows[pageRows.length - 1];
+  const nextCursor = hasMore && last ? encodeListCursor(sortSpec, String(last[sortName]), String(last.id)) : null;
+  return { items, total: Number(countRow?.n ?? 0), page, limit, nextCursor };
 }
 
 /** Finds a record by id, or by the model's first slug field. */
@@ -945,9 +1366,12 @@ export async function getRecord(
   if (rows.length === 0 || (opts.publishedOnly && model.publishable && rows[0]!.status !== 'published')) return null;
   const scope = ownerScope(model, opts);
   if (scope !== undefined && rows[0]!.owner_id !== scope) return null;
+  if (!canSeePrivateFields(model, opts) && opts.fields?.some((n) => privateFieldNames(model).has(n))) {
+    throw new SchemaError('VALIDATION_ERROR', 'Unknown field in fields list.', 400);
+  }
   const [record] = await loadRecords(conn, model, rows);
   if (opts.withRelated) record!._related = await hasMany(conn, model.slug, record!.id, opts);
-  return projectFields(model, record!, opts.fields);
+  return stripPrivate(model, projectFields(model, record!, opts.fields), opts);
 }
 
 /** hasMany: ids of records in other models whose belongsTo field points at this record. */
@@ -969,12 +1393,19 @@ async function hasMany(conn: DatabaseConnection, slug: string, id: string, opts:
 }
 
 async function validateRecord(conn: DatabaseConnection, model: ModelDefinition, input: unknown, partial: boolean, who: { actor?: ModelActor | null }, selfId?: string): Promise<Row> {
+  if ('actor' in who && !canSeePrivateFields(model, who) && input && typeof input === 'object') {
+    const touched = model.fields.filter((f) => f.access === 'private' && Object.hasOwn(input, f.name));
+    if (touched.length > 0) {
+      throw new SchemaError('AUTH_FORBIDDEN', `Private field(s) need the ${modelPermission(model.slug, 'update')} permission.`, 403,
+        touched.map((f) => ({ path: f.name, message: 'This field is private.' })));
+    }
+  }
   const computed = model.fields.filter((f) => f.type === 'computed' && input && typeof input === 'object' && Object.hasOwn(input, f.name));
   if (computed.length > 0) {
     throw new SchemaError(
       'VALIDATION_ERROR',
       'Some fields are invalid.',
-      400,
+      422,
       computed.map((f) => ({ path: f.name, message: `"${f.name}" is a computed field and cannot be set.` }))
     );
   }
@@ -992,8 +1423,8 @@ async function validateRecord(conn: DatabaseConnection, model: ModelDefinition, 
     throw new SchemaError(
       'VALIDATION_ERROR',
       'Some fields are invalid.',
-      400,
-      parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))
+      422,
+      parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message, code: i.code }))
     );
   }
   const data = parsed.data as Row;
@@ -1022,7 +1453,7 @@ async function validateRecord(conn: DatabaseConnection, model: ModelDefinition, 
   }
   if (issues.length > 0) {
     const unique = issues.every((i) => i.message === 'This value is already used.');
-    throw new SchemaError(unique ? 'UNIQUE_VIOLATION' : 'VALIDATION_ERROR', 'Some fields are invalid.', unique ? 409 : 400, issues);
+    throw new SchemaError(unique ? 'UNIQUE_VIOLATION' : 'VALIDATION_ERROR', 'Some fields are invalid.', unique ? 409 : 422, issues);
   }
   return data;
 }
@@ -1056,6 +1487,24 @@ export interface RecordWriteOptions {
   silent?: boolean;
   /** The caller has `model:<slug>:publish`: may set a publishable record's status to or from published. */
   canPublish?: boolean;
+  /** If-Match ETag: checked again inside the write transaction (task 141); mismatch = 412, nothing written. */
+  ifMatch?: string;
+}
+
+/** Canonical record for ETag comparison, read through the transaction's own connection. */
+async function canonicalInTx(sql: Sql, conn: DatabaseConnection, model: ModelDefinition, id: string): Promise<ModelRecord | null> {
+  const { quote } = dialectDdl(conn.dialect);
+  const rows = await sql.all(`SELECT * FROM ${quote(tableName(model.slug))} WHERE id = ?`, [id]);
+  if (!rows[0]) return null;
+  const [record] = await loadRecords(conn, model, rows, sql);
+  return record ?? null;
+}
+async function checkIfMatch(sql: Sql, conn: DatabaseConnection, model: ModelDefinition, id: string, ifMatch?: string): Promise<void> {
+  if (!ifMatch) return;
+  const current = await canonicalInTx(sql, conn, model, id);
+  if (!current || !etagMatches(ifMatch, etagOf(current))) {
+    throw new SchemaError('PRECONDITION_FAILED', 'This record changed since you read it. Read it again and retry.', 412);
+  }
 }
 
 function refuseUnpublishable(model: ModelDefinition, from: unknown, to: unknown, opts: RecordWriteOptions): void {
@@ -1092,7 +1541,7 @@ export async function createRecord(conn: DatabaseConnection, slug: string, input
       .catch(uniqueConflict);
     await writeLinks(sql, conn, model, id, data);
   });
-  const created = (await getRecord(conn, model.slug, id))!;
+  const created = (await getRecord(conn, model.slug, id, 'actor' in opts ? { actor: opts.actor } : {}))!;
   announce('record_created', model.slug, id, created.owner_id, opts.silent);
   return created;
 }
@@ -1118,6 +1567,7 @@ export async function updateRecord(conn: DatabaseConnection, slug: string, id: s
   const changed = await inTransaction(conn, async (sql) => {
     // The checks above ran before this write: look again, under the row lock, that the record is still the one that was checked.
     if (!(await stillChecked(sql, conn, model, id, exists, scope, opts))) return false;
+    await checkIfMatch(sql, conn, model, id, opts.ifMatch);
     await sql
       .run(
         `UPDATE ${quote(tableName(model.slug))} SET ${['updated_at', ...status, ...scalar.map((f) => f.name)].map((c) => `${quote(c)} = ?`).join(', ')} WHERE id = ?`,
@@ -1129,7 +1579,7 @@ export async function updateRecord(conn: DatabaseConnection, slug: string, id: s
   });
   if (!changed) return null;
   announce('record_updated', model.slug, id, exists.owner_id, opts.silent);
-  return getRecord(conn, model.slug, id);
+  return getRecord(conn, model.slug, id, 'actor' in opts ? { actor: opts.actor } : {});
 }
 
 /**
@@ -1166,15 +1616,32 @@ export async function adjustRecordNumber(
   return { applied: outcome.applied, record: (await getRecord(conn, model.slug, id))! };
 }
 
-export async function deleteRecord(conn: DatabaseConnection, slug: string, id: string, opts: { actor?: ModelActor | null; silent?: boolean } = {}): Promise<boolean> {
+export async function deleteRecord(conn: DatabaseConnection, slug: string, id: string, opts: { actor?: ModelActor | null; silent?: boolean; ifMatch?: string } = {}): Promise<boolean> {
   const model = await requireModel(conn, slug);
   const { quote } = dialectDdl(conn.dialect);
   const sql = sqlFor(conn);
   const [exists] = await sql.all(`SELECT * FROM ${quote(tableName(model.slug))} WHERE id = ?`, [id]);
   const scope = ownerScope(model, opts);
   if (!exists || (scope !== undefined && exists.owner_id !== scope)) return false;
+  // Per-relation onDelete (task 151), enforced here so it also holds on tables
+  // created before the rule was set: restrict refuses, cascade removes the
+  // pointing records, set-null (default) clears the reference.
+  const incoming: Array<{ model: ModelDefinition; field: ModelField }> = [];
+  for (const m of await listModels(conn)) {
+    for (const f of m.fields) if (f.type === 'belongsTo' && f.target === slug) incoming.push({ model: m, field: f });
+  }
+  for (const { model: m, field: f } of incoming) {
+    if (f.onDelete !== 'restrict') continue;
+    const [hit] = await sql.all(`SELECT id FROM ${quote(tableName(m.slug))} WHERE ${quote(f.name)} = ? LIMIT 1`, [id]);
+    if (hit) throw new SchemaError('DELETE_RESTRICTED', `Records in "${m.slug}" still point at this record through "${f.name}". Remove or repoint them first.`, 409);
+  }
   const gone = await inTransaction(conn, async (tx) => {
     if (!(await stillChecked(tx, conn, model, id, exists, scope, { canPublish: true }))) return false;
+    await checkIfMatch(tx, conn, model, id, opts.ifMatch);
+    for (const { model: m, field: f } of incoming) {
+      if (f.onDelete === 'cascade') await tx.run(`DELETE FROM ${quote(tableName(m.slug))} WHERE ${quote(f.name)} = ?`, [id]);
+      else if (f.onDelete !== 'restrict') await tx.run(`UPDATE ${quote(tableName(m.slug))} SET ${quote(f.name)} = NULL WHERE ${quote(f.name)} = ?`, [id]);
+    }
     await tx.run(`DELETE FROM ${quote(tableName(model.slug))} WHERE id = ?`, [id]);
     return true;
   });
@@ -1201,6 +1668,10 @@ export function modelTypesSource(models: ModelDefinition[]): string {
         return f.options!.map((o) => JSON.stringify(o)).join(' | ');
       case 'manyToMany':
         return 'string[]';
+      case 'repeater': {
+        const sub = (f.subFields ?? []).map((x) => `${x.name}${x.required ? '' : '?'}: ${x.type === 'number' ? 'number' : x.type === 'boolean' ? 'boolean' : x.type === 'select' ? (x.options ?? []).map((o) => JSON.stringify(o)).join(' | ') : 'string'}${x.required ? '' : ' | null'}`).join('; ');
+        return `Array<{ ${sub} }>`;
+      }
       case 'multiselect':
         return `Array<${f.options!.map((o) => JSON.stringify(o)).join(' | ')}>`;
       default:
@@ -1218,7 +1689,7 @@ export function modelTypesSource(models: ModelDefinition[]): string {
     for (const f of m.fields) {
       const type = tsType(f, computed);
       if (f.type === 'computed') lines.push(`  /** Computed (read only): ${f.expression!.replace(/\*\//g, '* /')} */`);
-      lines.push(`  ${f.type === 'computed' ? 'readonly ' : ''}${f.name}: ${type}${f.required || f.type === 'manyToMany' || f.type === 'multiselect' || type === 'unknown' ? '' : ' | null'};`);
+      lines.push(`  ${f.type === 'computed' ? 'readonly ' : ''}${f.name}: ${type}${f.required || f.type === 'manyToMany' || f.type === 'multiselect' || f.type === 'repeater' || type === 'unknown' ? '' : ' | null'};`);
     }
     lines.push('}', '');
   }

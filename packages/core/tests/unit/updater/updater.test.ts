@@ -18,7 +18,7 @@ import {
 const INTEGRITY_NEW = `sha512-${Buffer.alloc(64, 7).toString('base64')}`;
 const INTEGRITY_OLD = `sha512-${Buffer.alloc(64, 3).toString('base64')}`;
 const manifest = (over: Partial<ReleaseManifest> = {}): ReleaseManifest => ({
-  version: '0.2.0', publishedAt: '2026-12-20', notes: '', minNode: '22.0.0', integrity: INTEGRITY_NEW,
+  version: '0.2.0', publishedAt: '2026-12-20T00:00:00.000Z', notes: '', minNode: '22.0.0', integrity: INTEGRITY_NEW,
   migrations: false, keyId: 'k', signature: 's'.repeat(88), ...over,
 });
 

@@ -196,19 +196,41 @@ const CONTENT_MARK = '<!--mayo:post-content-->';
  */
 export function formHtml(form: FormDTO): string {
   const id = (k: string) => `mayo-form-${esc(form.slug)}-${esc(k)}`;
-  const fields = form.fields
-    .map((f) => {
-      const req = f.required ? ' required' : '';
-      const ph = f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : '';
-      const label = `<label for="${id(f.key)}">${esc(f.label)}${f.required ? ' *' : ''}</label>`;
-      if (f.type === 'textarea') return `<p>${label}<textarea id="${id(f.key)}" name="${esc(f.key)}" rows="4"${req}${ph}></textarea></p>`;
-      if (f.type === 'select') {
-        const opts = (f.options ?? []).map((o) => `<option value="${esc(o)}">${esc(o)}</option>`).join('');
-        return `<p>${label}<select id="${id(f.key)}" name="${esc(f.key)}"${req}><option value="">Choose…</option>${opts}</select></p>`;
-      }
-      return `<p>${label}<input id="${id(f.key)}" type="${f.type === 'email' ? 'email' : 'text'}" name="${esc(f.key)}"${req}${ph}></p>`;
-    })
-    .join('');
+  const fieldHtml = (f: FormDTO['fields'][number]): string => {
+    const req = f.required ? ' required' : '';
+    const ph = f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : '';
+    const help = f.helpText ? `<small id="${id(f.key)}-help">${esc(f.helpText)}</small>` : '';
+    const described = f.helpText ? ` aria-describedby="${id(f.key)}-help"` : '';
+    const cond = f.showIf ? ` data-mayo-show-if="${esc(f.showIf.field)}" data-mayo-show-equals="${esc(f.showIf.equals)}"` : '';
+    const label = `<label for="${id(f.key)}">${esc(f.label)}${f.required ? ' *' : ''}</label>`;
+    if (f.type === 'textarea') return `<p${cond}>${label}${help}<textarea id="${id(f.key)}" name="${esc(f.key)}" rows="4"${req}${ph}${described}></textarea></p>`;
+    if (f.type === 'select') {
+      const opts = (f.options ?? []).map((o) => `<option value="${esc(o)}">${esc(o)}</option>`).join('');
+      return `<p${cond}>${label}${help}<select id="${id(f.key)}" name="${esc(f.key)}"${req}${described}><option value="">Choose…</option>${opts}</select></p>`;
+    }
+    if (f.type === 'radio') {
+      const opts = (f.options ?? [])
+        .map((o, i) => `<label><input type="radio" id="${id(f.key)}-${i}" name="${esc(f.key)}" value="${esc(o)}"${req}> ${esc(o)}</label>`)
+        .join(' ');
+      return `<fieldset${cond}><legend>${esc(f.label)}${f.required ? ' *' : ''}</legend>${help}${opts}</fieldset>`;
+    }
+    if (f.type === 'checkbox' || f.type === 'consent') {
+      return `<p${cond}><label><input type="checkbox" id="${id(f.key)}" name="${esc(f.key)}" value="yes"${req}${described}> ${esc(f.label)}${f.required ? ' *' : ''}</label>${help}</p>`;
+    }
+    const inputType = f.type === 'email' ? 'email' : f.type === 'phone' ? 'tel' : f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text';
+    const bounds = f.type === 'number' ? `${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}` : '';
+    return `<p${cond}>${label}${help}<input id="${id(f.key)}" type="${inputType}" name="${esc(f.key)}"${req}${ph}${bounds}${described}></p>`;
+  };
+  // Multi-step forms (task 130): one fieldset per step, in step order. Without
+  // JavaScript every step is visible and the form still submits in one POST;
+  // the server checks every rule either way.
+  const steps = [...new Set(form.fields.map((f) => f.step ?? 1))].sort((a, b) => a - b);
+  const fields =
+    steps.length > 1
+      ? steps
+          .map((step) => `<fieldset class="mayo-form-step" data-mayo-step="${step}"><legend>Step ${step} of ${steps.length}</legend>${form.fields.filter((f) => (f.step ?? 1) === step).map(fieldHtml).join('')}</fieldset>`)
+          .join('')
+      : form.fields.map(fieldHtml).join('');
   return `<form class="mayo-form" method="post" action="/api/v1/forms/${esc(form.id)}/submit"><p class="mayo-form-hp" aria-hidden="true" style="position:absolute;left:-9999px"><label>Leave this empty<input type="text" name="_hp" tabindex="-1" autocomplete="off"></label></p>${fields}<p><button type="submit" class="m-btn">Send</button></p></form>`;
 }
 

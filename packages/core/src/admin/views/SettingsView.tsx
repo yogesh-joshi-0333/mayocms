@@ -25,13 +25,14 @@ interface SettingsViewProps {
 export type SettingsTab = 'general' | 'reading' | 'discussion' | 'writing' | 'datetime' | 'languages' | 'privacy' | 'transfer' | ServerTab;
 
 /** Server settings, one tab per group of services/system/server-settings.ts; only a Super Admin sees them. */
-type ServerTab = 'address' | 'email' | 'storage' | 'uploads' | 'security';
+type ServerTab = 'address' | 'email' | 'storage' | 'uploads' | 'security' | 'operations';
 const SERVER_TABS: ReadonlyArray<readonly [ServerTab, string]> = [
   ['address', 'Site address'],
   ['email', 'Email'],
   ['storage', 'File storage'],
   ['uploads', 'Upload limits'],
   ['security', 'Security'],
+  ['operations', 'Server operation'],
 ];
 
 export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false, initialTab = 'general' }: SettingsViewProps) {
@@ -43,10 +44,25 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
     commentsEnabled: true,
     commentModeration: true,
     revisionsPerPost: 50,
+    mediaQuotaMb: 0,
     trashRetentionDays: 30,
     webhookAutoDisableAfter: 10,
+    auditRetentionDays: 365,
     aiMonthlyBudgetTokens: 0,
+    pageCacheMaxEntries: 200,
+    pageCacheTtlMinutes: 10,
+    backupIntervalHours: 24,
+    backupRetentionCount: 10,
+    jobHistoryRetentionDays: 7,
+    backupAgeAlertDays: 7,
+    jobWorkerConcurrency: 1,
+    jobStaleMinutes: 15,
+    jobDefaultMaxAttempts: 3,
+    jobRetryBackoffCapSeconds: 60,
+    jobDeadNoticeHours: 1,
+    settingsHistoryKeep: 20,
     requireAltText: false,
+    defaultCategoryId: '',
     timezone: 'UTC',
     dateFormat: 'YYYY-MM-DD',
     faviconUrl: '',
@@ -59,6 +75,13 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [restartKeys, setRestartKeys] = useState<string[]>([]);
+  const [categories, setCategories] = useState<Array<{ id: string; name: string; slug?: string }>>([]);
+  useEffect(() => {
+    void fetch('/api/v1/taxonomies/category/terms?limit=500')
+      .then((res) => res.json())
+      .then((json: { data?: { items?: Array<{ id: string; name: string; slug?: string }> } }) => setCategories(json.data?.items ?? []))
+      .catch(() => undefined);
+  }, []);
   useEffect(() => {
     if (!isSuperAdmin) return;
     void fetch('/api/v1/settings/restart-required')
@@ -354,6 +377,36 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
                       className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                     />
                   </div>
+                  <div>
+                    <label htmlFor="settings-hidden-admin-menus" className="block text-xs font-semibold text-slate-400 mb-1.5">
+                      Hidden admin menus (Optional)
+                    </label>
+                    <input
+                      id="settings-hidden-admin-menus"
+                      type="text"
+                      maxLength={500}
+                      value={form.hiddenAdminMenus ?? ''}
+                      onChange={(e) => setForm({ ...form, hiddenAdminMenus: e.target.value })}
+                      placeholder="Menu names, comma separated: media, plugins, marketplace"
+                      className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                    />
+                    <p className="text-xs text-slate-500 mt-1">For client sites. Dashboard, Settings and My account always stay, and a super-admin still sees every menu. Hiding a menu does not change permissions.</p>
+                  </div>
+                  <div>
+                    <label htmlFor="settings-layout-locked-roles" className="block text-xs font-semibold text-slate-400 mb-1.5">
+                      Layout-locked roles (Optional)
+                    </label>
+                    <input
+                      id="settings-layout-locked-roles"
+                      type="text"
+                      maxLength={500}
+                      value={form.layoutLockedRoles ?? ''}
+                      onChange={(e) => setForm({ ...form, layoutLockedRoles: e.target.value })}
+                      placeholder="Role names, comma separated: author, editor"
+                      className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                    />
+                    <p className="text-xs text-slate-500 mt-1">These roles may change words and pictures in a page, but the server refuses layout changes (adding, removing, reordering or restyling blocks).</p>
+                  </div>
                 </div>
                 <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer pt-1">
                   <input
@@ -391,6 +444,24 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
               />
               Allow search engines to index this site
             </label>
+            <div>
+              <label htmlFor="settings-default-category" className="block text-sm font-medium text-slate-200 mb-1.5">
+                Default post category
+              </label>
+              <select id="settings-default-category"
+                value={form.defaultCategoryId ?? ''}
+                onChange={(e) => setForm({ ...form, defaultCategoryId: e.target.value })}
+                className="w-64 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+              >
+                <option value="">Uncategorized</option>
+                {categories.filter((c) => c.slug !== 'uncategorized').map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+              <span className="block text-xs text-slate-400 mt-1">
+                A new post with no category gets this one. The default category cannot be deleted.
+              </span>
+            </div>
             <label className="flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer">
               <input
                 type="checkbox"
@@ -406,6 +477,19 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
                 </span>
               </span>
             </label>
+            <div>
+              <label htmlFor="settings-sitemap-excluded-types" className="block text-sm font-medium text-slate-200 mb-1.5">
+                Post types left out of the sitemap
+              </label>
+              <input id="settings-sitemap-excluded-types"
+                type="text"
+                value={form.sitemapExcludedPostTypes ?? ''}
+                onChange={(e) => setForm({ ...form, sitemapExcludedPostTypes: e.target.value })}
+                placeholder="product, event"
+                className="w-64 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+              />
+              <p className="mt-1 text-xs text-slate-400">Comma-separated post type slugs whose published posts are not listed in sitemap.xml. Leave empty to list every public type.</p>
+            </div>
           </>
         )}
 
@@ -444,6 +528,18 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
               className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             />
             <p className="mt-1 text-xs text-slate-400">How many old versions of each post are kept. 0 keeps none.</p>
+            <label htmlFor="settings-media-quota" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Media library size limit (MB)
+            </label>
+            <input id="settings-media-quota"
+              type="number"
+              min={0}
+              max={1000000}
+              value={form.mediaQuotaMb ?? 0}
+              onChange={(e) => setForm({ ...form, mediaQuotaMb: Number(e.target.value) })}
+              className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            />
+            <p className="mt-1 text-xs text-slate-400">Uploads that would take the media library over this size are refused. 0 means no limit.</p>
             <label htmlFor="settings-trash-retention" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
               Trash kept for
             </label>
@@ -472,6 +568,74 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
               <option value={0}>Never</option>
             </select>
             <p className="mt-1 text-xs text-slate-400">When a receiver keeps failing, the webhook is turned off and admins get a notice.</p>
+            <label htmlFor="settings-jobs-alert-minutes" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Warn when a background job waits longer than (minutes)
+            </label>
+            <input id="settings-jobs-alert-minutes"
+              type="number"
+              min={0}
+              max={10080}
+              value={form.jobsOldestPendingAlertMinutes ?? 60}
+              onChange={(e) => setForm({ ...form, jobsOldestPendingAlertMinutes: Number(e.target.value) })}
+              className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            />
+            <p className="mt-1 text-xs text-slate-400">The background-jobs card warns when the oldest waiting job passes this age. 0 turns the warning off.</p>
+            <label htmlFor="settings-job-tries" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Background job tries
+            </label>
+            <select id="settings-job-tries"
+              value={form.jobDefaultMaxAttempts ?? 3}
+              onChange={(e) => setForm({ ...form, jobDefaultMaxAttempts: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              <option value={1}>1 try (no retry)</option>
+              <option value={3}>3 tries</option>
+              <option value={5}>5 tries</option>
+              <option value={10}>10 tries</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">For new background jobs whose caller does not set its own number. Jobs already queued keep theirs.</p>
+            <label htmlFor="settings-job-backoff-cap" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Longest wait between job tries
+            </label>
+            <select id="settings-job-backoff-cap"
+              value={form.jobRetryBackoffCapSeconds ?? 60}
+              onChange={(e) => setForm({ ...form, jobRetryBackoffCapSeconds: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              <option value={30}>30 seconds</option>
+              <option value={60}>1 minute</option>
+              <option value={300}>5 minutes</option>
+              <option value={900}>15 minutes</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">The wait doubles after each failed try, up to this longest wait.</p>
+            <label htmlFor="settings-job-dead-notice" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Mail admins when a job gives up
+            </label>
+            <select id="settings-job-dead-notice"
+              value={form.jobDeadNoticeHours ?? 1}
+              onChange={(e) => setForm({ ...form, jobDeadNoticeHours: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              <option value={1}>At most hourly</option>
+              <option value={6}>At most every 6 hours</option>
+              <option value={24}>At most daily</option>
+              <option value={0}>Never mail</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">One mail per job type in that time, so a failing job cannot flood inboxes.</p>
+            <label htmlFor="settings-history-keep" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Settings history kept
+            </label>
+            <select id="settings-history-keep"
+              value={form.settingsHistoryKeep ?? 20}
+              onChange={(e) => setForm({ ...form, settingsHistoryKeep: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              <option value={5}>5 entries</option>
+              <option value={20}>20 entries</option>
+              <option value={50}>50 entries</option>
+              <option value={100}>100 entries</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">Import, reset and revert entries kept for undo. Lowering this drops the oldest entries at once.</p>
             <label htmlFor="settings-ai-budget" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
               Monthly AI budget (tokens, 0 = no cap)
             </label>
@@ -483,6 +647,121 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
               className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             />
             <p className="mt-1 text-xs text-slate-400">Caps the built-in AI assistant per calendar month: it warns at 80% and stops at 100%.</p>
+            <h3 className="text-sm font-bold text-slate-100 mt-7">Page cache and backups</h3>
+            <label htmlFor="settings-page-cache-size" className="block text-sm font-medium text-slate-200 mb-1.5 mt-4">
+              Pages kept in the page cache
+            </label>
+            <input id="settings-page-cache-size"
+              type="number" min={0} max={5000}
+              value={form.pageCacheMaxEntries ?? 200}
+              onChange={(e) => setForm({ ...form, pageCacheMaxEntries: Number(e.target.value) })}
+              className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            />
+            <p className="mt-1 text-xs text-slate-400">Public pages kept ready in memory (10 to 5000). 0 turns the page cache off. Applies at once.</p>
+            <label htmlFor="settings-page-cache-ttl" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Cached pages stay fresh for (minutes)
+            </label>
+            <input id="settings-page-cache-ttl"
+              type="number" min={1} max={1440}
+              value={form.pageCacheTtlMinutes ?? 10}
+              onChange={(e) => setForm({ ...form, pageCacheTtlMinutes: Number(e.target.value) })}
+              className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            />
+            <p className="mt-1 text-xs text-slate-400">After this, a page is rendered again. Editing content clears the cache straight away either way.</p>
+            <label htmlFor="settings-backup-interval" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Scheduled backup
+            </label>
+            <select id="settings-backup-interval"
+              value={form.backupIntervalHours ?? 24}
+              onChange={(e) => setForm({ ...form, backupIntervalHours: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              <option value={6}>Every 6 hours</option>
+              <option value={12}>Every 12 hours</option>
+              <option value={24}>Every day</option>
+              <option value={72}>Every 3 days</option>
+              <option value={168}>Every week</option>
+              <option value={0}>Off (by hand only)</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">Mayo makes a backup by itself this often. Applies without a restart.</p>
+            <label htmlFor="settings-backup-retention" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Backups kept
+            </label>
+            <input id="settings-backup-retention"
+              type="number" min={3} max={100}
+              value={form.backupRetentionCount ?? 10}
+              onChange={(e) => setForm({ ...form, backupRetentionCount: Number(e.target.value) })}
+              className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            />
+            <p className="mt-1 text-xs text-slate-400">When a new backup is made, older ones beyond this many are deleted.</p>
+            <label htmlFor="settings-audit-retention" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Audit log kept for
+            </label>
+            <select id="settings-audit-retention"
+              value={form.auditRetentionDays ?? 365}
+              onChange={(e) => setForm({ ...form, auditRetentionDays: Number(e.target.value) })}
+            >
+              <option value={30}>30 days</option>
+              <option value={90}>90 days</option>
+              <option value={180}>180 days</option>
+              <option value={365}>365 days</option>
+              <option value={730}>730 days</option>
+              <option value={0}>Keep forever</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">Older audit entries are deleted by a daily sweep. If the host sets AUDIT_RETENTION_DAYS, that wins over this choice. Preview and purge now in Tools.</p>
+            <label htmlFor="settings-job-history" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Finished jobs kept for
+            </label>
+            <select id="settings-job-history"
+              value={form.jobHistoryRetentionDays ?? 7}
+              onChange={(e) => setForm({ ...form, jobHistoryRetentionDays: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              <option value={7}>7 days</option>
+              <option value={30}>30 days</option>
+              <option value={90}>90 days</option>
+              <option value={180}>180 days</option>
+              <option value={0}>Keep forever</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">Finished background jobs stay in Tools as history for this long. Failed jobs are never deleted by this.</p>
+            <label htmlFor="settings-backup-age-alert" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Warn when the newest backup is older than
+            </label>
+            <select id="settings-backup-age-alert"
+              value={form.backupAgeAlertDays ?? 7}
+              onChange={(e) => setForm({ ...form, backupAgeAlertDays: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              <option value={1}>1 day</option>
+              <option value={3}>3 days</option>
+              <option value={7}>7 days</option>
+              <option value={14}>14 days</option>
+              <option value={30}>30 days</option>
+              <option value={0}>Never warn on age</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">Site Health uses this. Having no backup at all still warns.</p>
+            <label htmlFor="settings-job-concurrency" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Background jobs at once
+            </label>
+            <select id="settings-job-concurrency"
+              value={form.jobWorkerConcurrency ?? 1}
+              onChange={(e) => setForm({ ...form, jobWorkerConcurrency: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              {[1, 2, 3, 4, 6, 8].map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <p className="mt-1 text-xs text-slate-400">How many background jobs run at the same time. 1 is safest on a small server.</p>
+            <label htmlFor="settings-job-stale" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
+              Stuck job handed back after
+            </label>
+            <select id="settings-job-stale"
+              value={form.jobStaleMinutes ?? 15}
+              onChange={(e) => setForm({ ...form, jobStaleMinutes: Number(e.target.value) })}
+              className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              {[5, 15, 30, 60].map((n) => <option key={n} value={n}>{n} minutes</option>)}
+            </select>
+            <p className="mt-1 text-xs text-slate-400">A job still marked running after this counts as cut off and goes back to the queue.</p>
           </div>
         )}
 

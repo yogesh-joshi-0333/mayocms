@@ -294,9 +294,10 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
     expect((await post('name=Lamp&slug=lamp', {})).status).toBe(403);
     expect((await post('name=Lamp&slug=lamp', { Origin: 'https://evil.example' })).status).toBe(403);
     expect((await post('name=Lamp&slug=lamp', { Origin: baseUrl, 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
-    // Validated by the model's zod schema (bad slug) and the route's field allowlist (price).
+    // Validated by the model's zod schema (bad slug: model validation is 422
+    // with details, task 140) and the route's field allowlist (price: 400).
     const bad = await post('name=Lamp&slug=Not%20A%20Slug', { Origin: baseUrl });
-    expect(bad.status).toBe(400);
+    expect(bad.status).toBe(422);
     expect(await bad.text()).toContain('role="alert"');
     expect((await post('name=Lamp&slug=lamp&price=0.01', { Origin: baseUrl })).status).toBe(400);
     const ok = await post('name=Lamp&slug=lamp', { Origin: baseUrl });
@@ -305,7 +306,7 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
     expect((await send('GET', '/api/v1/models/product?slug=lamp')).json.data.items[0].price).toBeNull();
     // JSON posts get JSON errors.
     const json = await send('POST', '/suggest', { name: 'X', slug: 'BAD' }, '');
-    expect(json.status).toBe(400);
+    expect(json.status).toBe(422);
     expect(json.json.error?.code).toBe('VALIDATION_ERROR');
   });
 

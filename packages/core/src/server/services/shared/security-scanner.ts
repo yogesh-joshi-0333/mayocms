@@ -19,7 +19,7 @@ import { checkSchedule, jobFilterName, registerJobHandler, scheduleFilterName, S
 
 /** Engine filter for a plugin's activate/deactivate export (called by the plugins routes). */
 export const commandFilterName = (plugin: string, name: string) => `plugin_command:${plugin}:${name}`;
-export const lifecycleFilterName = (plugin: string, event: 'activate' | 'deactivate') => `plugin_lifecycle:${plugin}:${event}`;
+export const lifecycleFilterName = (plugin: string, event: 'activate' | 'deactivate' | 'migrate') => `plugin_lifecycle:${plugin}:${event}`;
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fork, type ChildProcess } from 'node:child_process';
@@ -516,7 +516,7 @@ export async function activatePluginInWorkerSandbox(
             pluginSlug
           );
         } else if (msg.type === 'register_lifecycle' && !isRestart) {
-          const ev = msg.event === 'deactivate' ? 'deactivate' : 'activate';
+          const ev = msg.event === 'deactivate' || msg.event === 'migrate' ? msg.event : 'activate';
           filters.on(
             lifecycleFilterName(pluginSlug, ev),
             async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name: `lifecycle:${ev}`, value: null, context, priority: 10 }),

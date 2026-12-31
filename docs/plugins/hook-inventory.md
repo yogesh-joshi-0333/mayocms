@@ -54,6 +54,7 @@ Which WordPress hooks Mayo has, under which name, and what is planned. Mayo keep
 | `comment_post` / `wp_insert_comment` | `comment_post` | ✅ |
 | `transition_comment_status` | `transition_comment_status` | ✅ |
 | `delete_comment` | `delete_comment` | ✅ |
+| `edit_comment` | `edit_comment` (moderator edit of words/name, no email) | ✅ |
 | `pre_comment_approved` (filter) | `pre_comment_approved` (status only: `pending` / `approved` / `spam`; no email or IP in the context) | ✅ |
 | `comment_text` (filter) | `comment_text` | ✅ |
 | `preprocess_comment` (filter) | — | 🔜 |
@@ -108,6 +109,7 @@ Which WordPress hooks Mayo has, under which name, and what is planned. Mayo keep
 | `wp_mail_failed` | `wp_mail_failed` | ✅ |
 | `wp_schedule_event` / `cron_schedules` | `ctx.schedules.every` (§1.15) | ↔ |
 | background job failures | `job_failed` | ✅ |
+| (none: cookie consent) | `consent_changed` (`{ choice }`: `accepted` / `declined` / `reset` / `custom` — a visitor answered the cookie-consent form; the choice only, never who they are) | ✅ |
 
 ## Admin
 

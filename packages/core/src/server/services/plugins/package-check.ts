@@ -136,6 +136,12 @@ export function checkPluginPackage(dirArg: string): PackageCheckReport {
   if (m.settings?.length && !has('admin:page')) {
     report.warnings.push('"settings" need the "admin:page" permission, or no settings page is shown.');
   }
+  if (m.api?.routes.length && !has('rest:register')) {
+    report.errors.push('Plugins with "api.routes" must request the "rest:register" permission, or the declared routes never mount.');
+  }
+  if (has('rest:register') && !m.api?.routes.length) {
+    report.warnings.push('"rest:register" routes are not declared in "api.routes", so they stay out of the published API description.');
+  }
   if (m.blocks?.length && !has('shortcodes')) {
     report.warnings.push('"blocks" insert this plugin\'s shortcodes; without the "shortcodes" permission they never render.');
   }

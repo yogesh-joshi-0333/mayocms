@@ -87,6 +87,11 @@
           "type": "boolean",
           "default": false
         },
+        "defaultCategoryId": {
+          "description": "Category a new post gets when none is chosen. Empty means the seeded Uncategorized category. The default category cannot be deleted.",
+          "type": "string",
+          "default": ""
+        },
         "blogPublic": {
           "description": "Off asks search engines not to index the site and hides it from sitemaps and feeds.",
           "type": "boolean",
@@ -112,8 +117,28 @@
           "type": "boolean",
           "default": true
         },
+        "aiCrawlersBlocked": {
+          "description": "Names of AI crawlers (for example GPTBot) that get stay-out rules in robots.txt even when AI crawlers are allowed in general.",
+          "type": "string",
+          "default": ""
+        },
+        "commentIpRetentionDays": {
+          "description": "Comment IP addresses older than this many days are cleared by a daily sweep; the comment itself stays. 0 keeps them forever (at most 3650).",
+          "type": "number",
+          "default": 0
+        },
+        "commentSpamRetentionDays": {
+          "description": "Spam and trashed comments older than this many days are deleted by a daily sweep; 0 keeps them forever (at most 3650).",
+          "type": "number",
+          "default": 0
+        },
         "formSubmissionRetentionDays": {
           "description": "Form submissions older than this many days are deleted by a daily sweep; 0 keeps them forever (at most 3650).",
+          "type": "number",
+          "default": 0
+        },
+        "mediaQuotaMb": {
+          "description": "Uploads that would take the media library over this size are refused. 0 (default) means no limit. Trashed files count until they are purged.",
           "type": "number",
           "default": 0
         },
@@ -132,20 +157,110 @@
           "type": "number",
           "default": 10
         },
+        "jobWorkerConcurrency": {
+          "description": "How many background jobs the worker runs at the same time: 1 (default), 2, 3, 4, 6 or 8. Higher helps a busy queue on a strong server; 1 is safest on a small one.",
+          "type": "number",
+          "default": 1
+        },
+        "jobStaleMinutes": {
+          "description": "A job still marked running after this many minutes counts as cut off (the server stopped mid-run) and is handed back to the queue: 5, 15 (default), 30 or 60.",
+          "type": "number",
+          "default": 15
+        },
+        "jobDefaultMaxAttempts": {
+          "description": "How many tries a new background job gets before it gives up, when the part of Mayo that queued it does not set its own number: 1, 3 (default), 5 or 10.",
+          "type": "number",
+          "default": 3
+        },
+        "jobRetryBackoffCapSeconds": {
+          "description": "The wait between background-job tries doubles each time up to this cap: 30, 60 (default), 300 or 900 seconds. A job type with its own retry policy in code keeps that policy.",
+          "type": "number",
+          "default": 60
+        },
+        "jobDeadNoticeHours": {
+          "description": "At most one mail per job type in this many hours when a background job runs out of tries: 1 (default), 6, 24, or 0 to never mail.",
+          "type": "number",
+          "default": 1
+        },
+        "settingsHistoryKeep": {
+          "description": "How many settings import, reset and revert entries are kept for undo: 5, 20 (default), 50 or 100. Lowering it drops the oldest entries at once.",
+          "type": "number",
+          "default": 20
+        },
         "aiMonthlyBudgetTokens": {
           "description": "Cap on the built-in AI assistant tokens per calendar month. 0 (default) means no cap. When set, the assistant warns at 80% and stops at 100% until next month.",
           "type": "number",
           "default": 0
+        },
+        "sitemapExcludedPostTypes": {
+          "description": "Comma-separated post type slugs (for example product, event) whose published posts are not listed in sitemap.xml. Empty (default) lists every public post type.",
+          "type": "string",
+          "default": ""
+        },
+        "jobsOldestPendingAlertMinutes": {
+          "description": "The background-jobs card warns when the oldest waiting job has waited longer than this many minutes (default 60). 0 turns the warning off.",
+          "type": "number",
+          "default": 60
+        },
+        "publicCacheSMaxAge": {
+          "description": "How long a CDN or other shared cache may keep a public page before asking Mayo again: 600 (default, ten minutes), 0 to never share-cache, at most 86400 (one day). Signed-in and preview pages are never share-cached.",
+          "type": "number",
+          "default": 600
+        },
+        "pageCacheMaxEntries": {
+          "description": "How many public pages Mayo keeps ready in memory so visitors get them at once: 10 to 5000, or 0 to turn the page cache off. Applies at once, no restart.",
+          "type": "number",
+          "default": 200
+        },
+        "pageCacheTtlMinutes": {
+          "description": "How long a cached page may be served before Mayo renders it again (1 to 1440 minutes). Changes to posts and settings clear the cache straight away either way.",
+          "type": "number",
+          "default": 10
+        },
+        "backupIntervalHours": {
+          "description": "How often Mayo makes a backup by itself: every 6, 12, 24 (default), 72 or 168 hours, or 0 to turn scheduled backups off. Applies without a restart.",
+          "type": "number",
+          "default": 24
+        },
+        "backupRetentionCount": {
+          "description": "When a new backup is made, older backups beyond this many are deleted (3 to 100, default 10). Backups an update rollback needs are always kept.",
+          "type": "number",
+          "default": 10
+        },
+        "jobHistoryRetentionDays": {
+          "description": "How many days finished background jobs stay in Admin → Tools as history before the hourly clean-up deletes them: 7 (default), 30, 90, 180, or 0 to keep them forever. Failed and given-up jobs are never deleted by this.",
+          "type": "number",
+          "default": 7
+        },
+        "backupAgeAlertDays": {
+          "description": "Site Health warns when no backup has been made for this many days: 1, 3, 7 (default), 14, 30, or 0 to never warn about backup age. Having no backup at all still warns.",
+          "type": "number",
+          "default": 7
         },
         "timezone": {
           "description": "IANA time zone name (for example Europe/Berlin or Asia/Kolkata) used for scheduling and dates.",
           "type": "string",
           "default": "UTC"
         },
+        "hiddenAdminMenus": {
+          "description": "Admin menu names to hide for clients, comma separated (for example media, plugins). Dashboard, Settings and My account always stay. Hiding a menu does not change permissions.",
+          "type": "string",
+          "default": ""
+        },
+        "layoutLockedRoles": {
+          "description": "Role names, comma separated, that may change words and pictures in a page but not its layout (blocks cannot be added, removed, reordered or restyled). The super-admin is never locked.",
+          "type": "string",
+          "default": ""
+        },
         "dateFormat": {
           "description": "How dates are written on the site: YYYY MM DD, MMMM, D, HH:mm, h:mm A; [text] is kept.",
           "type": "string",
           "default": "YYYY-MM-DD"
+        },
+        "auditRetentionDays": {
+          "description": "Audit entries older than this many days are deleted by a daily sweep: 30, 90, 180, 365 (default), 730, or 0 to keep them forever. AUDIT_RETENTION_DAYS in the environment wins over this setting.",
+          "type": "number",
+          "default": 365
         }
       }
     },
@@ -228,15 +343,45 @@
           "type": "string",
           "default": "10"
         },
+        "MAX_VIDEO_UPLOAD_SIZE_MB": {
+          "description": "From 1 to 200.",
+          "type": "string",
+          "default": "50"
+        },
+        "S3_KEY_PREFIX": {
+          "description": "Folder inside the media bucket every upload goes under, for sharing one bucket between sites. Only used with S3-compatible cloud storage. Files you already uploaded are NOT moved: changing this makes their pictures missing until you copy them into the new folder.",
+          "type": "string",
+          "default": ""
+        },
+        "BLOB_STORE_ID": {
+          "description": "Only for sites on Vercel that keep uploads in Vercel Blob. Copy it from the connected Blob store; existing files are not moved.",
+          "type": "string",
+          "default": ""
+        },
+        "MEDIA_REQUIRE_AV": {
+          "description": "On: every upload is refused when the server has no working antivirus scanner (clamscan or clamdscan). Turn it on only when a scanner is installed, or nobody can upload. Off: uploads are scanned when a scanner exists and skipped when none does.",
+          "type": "string",
+          "default": "false"
+        },
         "SESSION_TTL_DAYS": {
           "description": "From 1 to 365. Applies to new sign-ins.",
           "type": "string",
           "default": "7"
         },
+        "SESSION_IDLE_TIMEOUT_HOURS": {
+          "description": "From 0 to 8760. 0 (default) turns it off: only the stay-signed-in time above ends a session. When set, a session with no use for this long is signed out.",
+          "type": "string",
+          "default": "0"
+        },
         "NEW_DEVICE_ALERT": {
           "description": "Sends the person one email when they sign in with a browser they have not used before. Needs working email settings.",
           "type": "string",
           "default": "false"
+        },
+        "PASSKEY_USER_VERIFICATION": {
+          "description": "What a passkey sign-in asks the device to check. \"Always required\" is the safest; choose \"Preferred\" only if some devices cannot do the check and their owners are locked out.",
+          "type": "string",
+          "default": "required"
         },
         "LOGIN_RATE_LIMIT_MAX": {
           "description": "Per account and address, every 15 minutes. 0 turns the limit off, which lets anyone guess passwords without end.",
@@ -263,6 +408,16 @@
           "type": "string",
           "default": "1000"
         },
+        "HSTS_MAX_AGE": {
+          "description": "How long browsers remember to use HTTPS for this site (Strict-Transport-Security, sent only on HTTPS visits). The default is 15552000 (180 days). 0 turns the header off, which lets a first visit use plain HTTP.",
+          "type": "string",
+          "default": "15552000"
+        },
+        "HSTS_INCLUDE_SUBDOMAINS": {
+          "description": "On (default) adds includeSubDomains to the header above. Turn it off only when a sub-domain still uses plain HTTP.",
+          "type": "string",
+          "default": "true"
+        },
         "TRUST_PROXY": {
           "description": "Only when Mayo runs behind nginx, Caddy, a load balancer or a CDN: how many there are, or their IP addresses separated by commas. Leave empty if there is none. Without it, all visitors share one limit; a number that is too high lets visitors fake their address.",
           "type": "string",
@@ -272,6 +427,46 @@
           "description": "Full addresses separated by commas, only for sites you control: they can act for people who are signed in here. Leave empty if you have no separate front end.",
           "type": "string",
           "default": ""
+        },
+        "CORS_PUBLIC_ORIGIN": {
+          "description": "Full addresses separated by commas. These sites can only read public answers in a browser: never sign-in details, and they cannot save anything. Leave empty if no other site needs this.",
+          "type": "string",
+          "default": ""
+        },
+        "LOG_LEVEL": {
+          "description": "Applies at once, without a restart. Turn it up while you look for a problem, then put it back: debug and trace fill the log quickly, and silent hides the errors you would need.",
+          "type": "string",
+          "default": ""
+        },
+        "THEME_BUILD_MEMORY_MB": {
+          "description": "From 64 to 16384. Only used when a theme is installed from its source and built on this server, in its own process. Raise it when a theme build runs out of memory and the server has room; ready-built themes do not use it.",
+          "type": "string",
+          "default": "512"
+        },
+        "MEDIA_BASE_URL": {
+          "description": "Only when uploaded files are served from another address, such as a CDN in front of this site. It replaces the start of every media link, so the files must really be reachable there. Leave empty to serve media from this site (or from the cloud storage address above).",
+          "type": "string",
+          "default": ""
+        },
+        "MAYO_MAX_ACTIVE_PLUGINS": {
+          "description": "From 1 to 1000. The default 20 suits a server with about 1 GB of memory; raise it only when the host has room. Lowering it does not stop plugins that already run.",
+          "type": "string",
+          "default": "20"
+        },
+        "MAYO_PLUGIN_STORAGE_MAX_MB": {
+          "description": "The settings/data space (ctx.storage) one plugin may fill. Lowering it does not delete what a plugin already stored; it only refuses new writes past the limit.",
+          "type": "string",
+          "default": "10"
+        },
+        "MAYO_PLUGIN_FILES_MAX_MB": {
+          "description": "The private-file space (ctx.files) one plugin may fill. Existing files are not deleted when this is lowered.",
+          "type": "string",
+          "default": "100"
+        },
+        "DATABASE_LOG_SLOW_MS": {
+          "description": "PostgreSQL/MySQL only; 0 turns it off. A line holds the time and the query shape, never values. 200 is a useful start; a very low number logs nearly every query and fills the log.",
+          "type": "string",
+          "default": "0"
         }
       }
     }

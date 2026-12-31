@@ -15,7 +15,7 @@ const CAPABILITY = /^(?:user|[a-z0-9_-]+(?::[a-z0-9_./-]+)+)$/i;
 const Capability = z.string().regex(CAPABILITY, 'Use "user" or a permission such as "settings:manage".').max(100);
 
 /** A path on the plugin's own API. `:id` is allowed (filled from the row in table actions). */
-const REST_PATH = /^rest:\/(?:(?:[A-Za-z0-9_.-]+|:id)(?:\/(?:[A-Za-z0-9_.-]+|:id))*\/?)?$/;
+const REST_PATH = /^rest:\/(?:(?:[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*|:id)(?:\/(?:[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*|:id))*\/?)?$/;
 const RestPath = z
   .string()
   .max(200)
@@ -23,7 +23,7 @@ const RestPath = z
   .refine((p) => !p.split('/').some((seg) => seg === '.' || seg === '..'), 'Dot segments are not allowed.');
 
 const Id = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/);
-const Label = z.string().min(1).max(80);
+const Label = z.string().trim().min(1).max(80);
 const Text = z.string().max(5000);
 const Key = z.string().regex(/^[A-Za-z_][A-Za-z0-9_.]{0,63}$/);
 
@@ -48,7 +48,14 @@ const TableComponent = z.object({
   type: z.literal('table'),
   title: Label.optional(),
   source: RestPath,
-  columns: z.array(TableColumn).min(1).max(12),
+  columns: z
+    .array(TableColumn)
+    .min(1)
+    .max(12)
+    .refine(
+      (cols) => new Set(cols.map((c) => (typeof c === 'string' ? c : c.key))).size === cols.length,
+      'Table column keys must be unique.'
+    ),
   /** Row field used for `:id` in row action paths. */
   rowKey: Key.optional().default('id'),
   rowActions: z.array(RowAction).max(6).optional().default([]),
@@ -66,13 +73,19 @@ const FormField = z
     required: z.boolean().optional(),
     help: z.string().max(300).optional(),
   })
-  .refine((f) => f.type !== 'select' || (f.options?.length ?? 0) > 0, 'Select fields need options.');
+  .refine((f) => f.type !== 'select' || (f.options?.length ?? 0) > 0, 'Select fields need options.')
+  .refine((f) => f.type === 'select' || !f.options?.length, 'Only select fields have options.')
+  .refine((f) => new Set(f.options ?? []).size === (f.options ?? []).length, 'Field options must be unique.');
 const FormComponent = z.object({
   type: z.literal('form'),
   title: Label.optional(),
   /** Optional GET that returns the starting values (an object). */
   source: RestPath.optional(),
-  fields: z.array(FormField).min(1).max(50),
+  fields: z
+    .array(FormField)
+    .min(1)
+    .max(50)
+    .refine((f) => new Set(f.map((x) => x.key)).size === f.length, 'Form field keys must be unique.'),
   submit: z.object({
     label: Label.optional().default('Save'),
     method: z.enum(['post', 'put', 'patch']).optional().default('post'),
@@ -97,7 +110,12 @@ const DetailComponent = z.object({
   type: z.literal('detail'),
   title: Label.optional(),
   source: RestPath,
-  fields: z.array(DetailField).min(1).max(50).optional(),
+  fields: z
+    .array(DetailField)
+    .min(1)
+    .max(50)
+    .refine((f) => new Set(f.map((x) => x.key)).size === f.length, 'Detail field keys must be unique.')
+    .optional(),
   actions: z.array(RowAction).max(6).optional().default([]),
 });
 
@@ -179,6 +197,18 @@ export const PluginAdminSchema = z
   .superRefine((admin, ctx) => {
     const pageIds = new Set(Object.keys(admin.pages));
     if (pageIds.size > 30) ctx.addIssue({ code: 'custom', path: ['pages'], message: 'At most 30 pages.' });
+    // Menu and child ids key the admin navigation; duplicates render as one
+    // entry shadowing the other.
+    const menuIds = admin.menu.map((m) => m.id);
+    if (new Set(menuIds).size !== menuIds.length) {
+      ctx.addIssue({ code: 'custom', path: ['menu'], message: 'Menu ids must be unique.' });
+    }
+    for (const [i, item] of admin.menu.entries()) {
+      const childIds = item.children.map((c) => c.id);
+      if (new Set(childIds).size !== childIds.length) {
+        ctx.addIssue({ code: 'custom', path: ['menu', i, 'children'], message: 'Menu child ids must be unique.' });
+      }
+    }
     for (const [i, item] of admin.menu.entries()) {
       if (!item.page && item.children.length === 0) {
         ctx.addIssue({ code: 'custom', path: ['menu', i], message: 'A menu item needs a page or children.' });

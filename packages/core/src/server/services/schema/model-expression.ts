@@ -41,7 +41,9 @@ function tokenize(src: string): Token[] {
     }
     const num = /^\d+(?:\.\d+)?/.exec(src.slice(i));
     if (num) {
-      out.push({ t: 'num', v: Number(num[0]) });
+      const value = Number(num[0]);
+      if (!Number.isFinite(value)) throw new ExpressionError(`The number at position ${i + 1} is too large.`);
+      out.push({ t: 'num', v: value });
       i += num[0].length;
       continue;
     }
@@ -60,7 +62,10 @@ function tokenize(src: string): Token[] {
           const e = src[j];
           if (e === undefined) break;
           s += e === 'n' ? '\n' : e === 't' ? '\t' : e;
-        } else s += src[j];
+        } else {
+          if (src[j]! < ' ' && src[j] !== '\t') throw new ExpressionError(`Control characters are not allowed in text at position ${j + 1}.`);
+          s += src[j];
+        }
       }
       if (j >= src.length) throw new ExpressionError(`Unterminated text starting at position ${i + 1}.`);
       out.push({ t: 'str', v: s });
@@ -68,7 +73,7 @@ function tokenize(src: string): Token[] {
       continue;
     }
     const op = OPERATORS.find((o) => src.startsWith(o, i));
-    if (!op) throw new ExpressionError(`Unexpected character "${c}" at position ${i + 1}.`);
+    if (!op) throw new ExpressionError(`Unexpected character ${c < ' ' || c === '\u007f' ? '(control character)' : `"${c}"`} at position ${i + 1}.`);
     out.push({ t: 'op', v: op });
     i += op.length;
   }
@@ -162,26 +167,42 @@ export function parseExpression(src: string): ExprNode {
   return node;
 }
 
-/** Field names an expression reads. */
+/** Field names an expression reads. Damaged/cyclic hand-built nodes are refused, not recursed into for ever. */
 export function expressionRefs(node: ExprNode, out = new Set<string>()): Set<string> {
-  switch (node.k) {
-    case 'ref':
-      out.add(node.name);
-      break;
-    case 'un':
-      expressionRefs(node.a, out);
-      break;
-    case 'bin':
-      expressionRefs(node.a, out);
-      expressionRefs(node.b, out);
-      break;
-    case 'cond':
-      for (const n of [node.c, node.a, node.b]) expressionRefs(n, out);
-      break;
-    case 'call':
-      for (const n of node.args) expressionRefs(n, out);
-      break;
-  }
+  const seen = new Set<object>();
+  const walk = (n: ExprNode, depth: number): void => {
+    if (!n || typeof n !== 'object' || depth > 1000 || seen.has(n)) throw new ExpressionError('The expression is damaged or nested too deeply.');
+    seen.add(n);
+    try {
+      switch (n.k) {
+        case 'ref':
+          if (typeof n.name !== 'string') throw new ExpressionError('The expression is damaged.');
+          out.add(n.name);
+          break;
+        case 'un':
+          walk(n.a, depth + 1);
+          break;
+        case 'bin':
+          walk(n.a, depth + 1);
+          walk(n.b, depth + 1);
+          break;
+        case 'cond':
+          for (const child of [n.c, n.a, n.b]) walk(child, depth + 1);
+          break;
+        case 'call':
+          if (!Array.isArray(n.args)) throw new ExpressionError('The expression is damaged.');
+          for (const child of n.args) walk(child, depth + 1);
+          break;
+        case 'lit':
+          break;
+        default:
+          throw new ExpressionError('The expression is damaged.');
+      }
+    } finally {
+      seen.delete(n);
+    }
+  };
+  walk(node, 0);
   return out;
 }
 
@@ -211,15 +232,30 @@ const FUNCTIONS = new Map<string, FnSpec>([
 ]);
 export const EXPRESSION_FUNCTIONS = [...FUNCTIONS.keys()];
 
+const EXPR_TYPES: readonly string[] = ['number', 'string', 'boolean', 'any'];
+const BIN_OPS: readonly string[] = ['+', '-', '*', '/', '%', '<', '<=', '>', '>=', '==', '!=', '&&', '||'];
+
 /** Checks types and returns the result type. `typeOf` returns undefined for an unknown field. */
 export function checkExpression(node: ExprNode, typeOf: (name: string) => ExprType | undefined): ExprType {
+  let depth = 0;
   const check = (n: ExprNode): ExprType => {
+    if (!n || typeof n !== 'object' || ++depth > 1000) throw new ExpressionError('The expression is damaged or nested too deeply.');
+    try {
+      return checkNode(n);
+    } finally {
+      depth--;
+    }
+  };
+  const checkNode = (n: ExprNode): ExprType => {
     switch (n.k) {
-      case 'lit':
+      case 'lit': {
+        if (n.v !== null && !['number', 'string', 'boolean'].includes(typeof n.v)) throw new ExpressionError('The expression is damaged.');
+        if (typeof n.v === 'number' && !Number.isFinite(n.v)) throw new ExpressionError('A number in the expression is too large.');
         return n.v === null ? 'any' : (typeof n.v as ExprType);
+      }
       case 'ref': {
-        const t = typeOf(n.name);
-        if (!t) throw new ExpressionError(`Unknown field "${n.name}".`);
+        const t = typeof n.name === 'string' ? typeOf(n.name) : undefined;
+        if (!t || !EXPR_TYPES.includes(t)) throw new ExpressionError(`Unknown field "${String(n.name).slice(0, 60)}".`);
         return t;
       }
       case 'un': {
@@ -231,6 +267,7 @@ export function checkExpression(node: ExprNode, typeOf: (name: string) => ExprTy
         check(n.c);
         return common(check(n.a), check(n.b));
       case 'call': {
+        if (!Array.isArray(n.args)) throw new ExpressionError('The expression is damaged.');
         const spec = FUNCTIONS.get(n.fn);
         if (!spec) throw new ExpressionError(`Unknown function "${n.fn}". Allowed: ${EXPRESSION_FUNCTIONS.join(', ')}.`);
         if (n.args.length < spec.min || n.args.length > spec.max) {
@@ -244,6 +281,7 @@ export function checkExpression(node: ExprNode, typeOf: (name: string) => ExprTy
         return spec.result(types);
       }
       case 'bin': {
+        if (!BIN_OPS.includes(n.op)) throw new ExpressionError(`Unknown operator "${String(n.op).slice(0, 20)}".`);
         const a = check(n.a);
         const b = check(n.b);
         const fail = (): never => {
@@ -262,6 +300,8 @@ export function checkExpression(node: ExprNode, typeOf: (name: string) => ExprTy
         if (!fits(a, 'number') || !fits(b, 'number')) fail();
         return 'number';
       }
+      default:
+        throw new ExpressionError('The expression is damaged.');
     }
   };
   return check(node);
@@ -295,25 +335,32 @@ export function evaluateExpression(node: ExprNode, get: (name: string) => Value)
     if (!Number.isFinite(n)) throw new EvalError('not a finite number');
     return n;
   };
+  const clean = (v: Value): Value => {
+    if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+    throw new EvalError('damaged value');
+  };
   const ev = (n: ExprNode): Value => {
     if (++steps > MAX_STEPS) throw new EvalError('too many steps');
+    if (!n || typeof n !== 'object') throw new EvalError('damaged expression');
     switch (n.k) {
       case 'lit':
-        return n.v;
+        return clean(n.v);
       case 'ref':
-        return get(n.name);
+        return clean(get(n.name));
       case 'un': {
         const a = ev(n.a);
         if (n.op === '!') return !truthy(a);
-        return a === null ? null : -num(a);
+        return a === null ? null : finite(-num(a));
       }
       case 'cond':
         return truthy(ev(n.c)) ? ev(n.a) : ev(n.b);
       case 'call':
         return call(n.fn, n.args);
       case 'bin': {
-        if (n.op === '&&') return truthy(ev(n.a)) && truthy(ev(n.b));
-        if (n.op === '||') return truthy(ev(n.a)) || truthy(ev(n.b));
+        if (n.op === '&&') return truthy(ev(n.a)) ? truthy(ev(n.b)) : false;
+        if (n.op === '||') return truthy(ev(n.a)) ? true : truthy(ev(n.b));
+        if (!BIN_OPS.includes(n.op)) throw new EvalError('unknown operator');
         const a = ev(n.a);
         const b = ev(n.b);
         if (n.op === '==') return a === b;
@@ -332,9 +379,12 @@ export function evaluateExpression(node: ExprNode, get: (name: string) => Value)
         if ((n.op === '/' || n.op === '%') && y === 0) return null;
         return finite(n.op === '-' ? x - y : n.op === '*' ? x * y : n.op === '/' ? x / y : x % y);
       }
+      default:
+        throw new EvalError('damaged expression');
     }
   };
   const call = (fn: string, args: ExprNode[]): Value => {
+    if (!Array.isArray(args)) throw new EvalError('damaged expression');
     if (fn === 'if') return truthy(ev(args[0]!)) ? ev(args[1]!) : ev(args[2]!);
     if (fn === 'coalesce') {
       for (const a of args) {
@@ -348,21 +398,21 @@ export function evaluateExpression(node: ExprNode, get: (name: string) => Value)
     if (vals.some((v) => v === null)) return null;
     switch (fn) {
       case 'upper':
-        return text(vals[0]!).toUpperCase();
+        return str(text(vals[0]!).toUpperCase());
       case 'lower':
-        return text(vals[0]!).toLowerCase();
+        return str(text(vals[0]!).toLowerCase());
       case 'len':
         return text(vals[0]!).length;
       case 'round': {
         const digits = Math.min(10, Math.max(0, Math.trunc(vals[1] === undefined ? 0 : num(vals[1]))));
         const x = num(vals[0]!);
         const r = Math.round(x * 10 ** digits) / 10 ** digits;
-        return Number.isFinite(r) ? r : x; // numbers that large have no decimals left to round
+        return Number.isFinite(r) ? r : finite(x); // numbers that large have no decimals left to round
       }
       case 'min':
-        return Math.min(...vals.map(num));
+        return finite(Math.min(...vals.map(num)));
       case 'max':
-        return Math.max(...vals.map(num));
+        return finite(Math.max(...vals.map(num)));
     }
     throw new EvalError(`unknown function ${fn}`);
   };
@@ -403,7 +453,13 @@ export interface CompiledComputed {
  * `extra` are built-in columns readable by expressions (id, created_at, …).
  */
 export function compileComputedFields(fields: FieldLike[], extra: Record<string, ExprType>): CompiledComputed[] {
-  const byName = new Map(fields.map((f) => [f.name, f]));
+  if (!Array.isArray(fields)) throw new ExpressionError('Model fields are damaged.');
+  const byName = new Map<string, FieldLike>();
+  for (const f of fields) {
+    if (!f || typeof f.name !== 'string' || typeof f.type !== 'string') throw new ExpressionError('Model fields are damaged.');
+    if (byName.has(f.name)) throw new ExpressionError(`Field "${f.name}" is defined more than once.`);
+    byName.set(f.name, f);
+  }
   const parsed = new Map<string, ExprNode>();
   for (const f of fields) {
     if (f.type !== 'computed') continue;
@@ -427,7 +483,7 @@ export function compileComputedFields(fields: FieldLike[], extra: Record<string,
     let type: ExprType;
     try {
       type = checkExpression(node, (ref) => {
-        if (Object.hasOwn(extra, ref)) return extra[ref];
+        if (extra && Object.hasOwn(extra, ref)) return EXPR_TYPES.includes(extra[ref]!) ? extra[ref] : undefined;
         const f = byName.get(ref);
         if (!f) return undefined;
         if (f.type === 'computed') return resolve(ref);
@@ -439,7 +495,7 @@ export function compileComputedFields(fields: FieldLike[], extra: Record<string,
       if (err instanceof ExpressionError && err.message.startsWith('Computed field')) throw err;
       throw new ExpressionError(`Computed field "${name}": ${(err as Error).message}`);
     }
-    visiting.pop();
+    visiting.splice(visiting.indexOf(name), 1);
     types.set(name, type);
     order.push({ name, node, type });
     return type;

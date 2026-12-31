@@ -1,0 +1,40 @@
+---
+title: Security advisories
+description: Where Mayo security advisories are published, how to hear about new ones, and how to report a problem privately.
+---
+
+Published security advisories for Mayo core, `create-mayo`, and the free
+plugins and themes in the repository are listed on GitHub:
+
+**[github.com/yogesh-joshi-0333/mayocms/security/advisories](https://github.com/yogesh-joshi-0333/mayocms/security/advisories)**
+
+Mayo has no published release yet, so there may be no advisories to list.
+When a fix ships, its advisory names the affected versions, the fixed
+version, a workaround if there is one, and credit to the reporter (unless
+they asked not to be named). The changelog entry for that release carries a
+**Security** note as well.
+
+## Hear about new advisories
+
+- Watch the repository on GitHub with **Security alerts** (or **All
+  activity**) turned on.
+- Once Mayo is published on npm, reviewed advisories also reach `npm audit`
+  through the GitHub Advisory Database.
+
+## Is my version affected?
+
+Compare your version (`npx mayo --version`, or the version on the admin
+dashboard) with the affected and fixed versions on the advisory. Which
+versions still get security fixes is on
+[Versions and support](/docs/reference/versions-and-support/); an
+end-of-life version keeps running but is not fixed, and its advisory says
+which supported version has the fix.
+
+## Report a problem
+
+**Do not open a public issue for a security problem.** Report it privately
+through GitHub Security Advisories, as described in
+[SECURITY.md](https://github.com/yogesh-joshi-0333/mayocms/blob/main/SECURITY.md),
+which also lists the response targets and the disclosure process. Problems
+in a third-party plugin or theme go to their author; if the package is in
+the Mayo marketplace, tell the maintainer too so the listing can be pulled.

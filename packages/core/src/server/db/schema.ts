@@ -232,14 +232,19 @@ export const posts = sqliteTable(
       .default('public'),
     postPasswordHash: text('post_password_hash'),
     isSticky: integer('is_sticky', { mode: 'boolean' }).notNull().default(false),
+    /** Manual (drag) order within the post type and parent; lower shows first. */
+    menuOrder: integer('menu_order').notNull().default(0),
     /** Per-post/page embed override: null = follow the global embeds_click_to_load setting. */
     embedsClickToLoad: integer('embeds_click_to_load', { mode: 'boolean' }),
     publishedAt: text('published_at'),
     seoTitle: text('seo_title'),
     seoDescription: text('seo_description'),
     ogImage: text('og_image'),
-    /** Parent post (same type, checked in the app); FK SET NULL is the delete backstop (migrations/0032). */
-    parentId: text('parent_id').references((): AnySQLiteColumn => posts.id, { onDelete: 'set null' }),
+    /** Canonical override (task 116): absolute http(s) address or same-site path; null = own address. */
+    canonicalUrl: text('canonical_url'),
+    /** Per-post robots (task 116): closed set in shared/seo.ts; null = site default. */
+    seoRobots: text('seo_robots'),
+    parentId: text('parent_id'),
     locale: text('locale').notNull().default('en'),
     translationGroupId: text('translation_group_id'),
     createdAt: text('created_at')
@@ -263,6 +268,7 @@ export const posts = sqliteTable(
     index('idx_posts_locale').on(table.locale),
     index('idx_posts_translation_group').on(table.translationGroupId),
     index('idx_posts_parent').on(table.parentId),
+    index('idx_posts_type_parent_order').on(table.postTypeSlug, table.parentId, table.menuOrder),
   ]
 );
 
@@ -375,7 +381,13 @@ export const terms = sqliteTable(
     name: text('name').notNull(),
     slug: text('slug').notNull(),
     description: text('description'),
+    seoTitle: text('seo_title'),
+    seoDescription: text('seo_description'),
+    canonicalUrl: text('canonical_url'),
+    seoRobots: text('seo_robots'),
     parentId: text('parent_id'),
+    /** Manual (drag) order within the taxonomy and parent; lower shows first. */
+    menuOrder: integer('menu_order').notNull().default(0),
     createdAt: text('created_at')
       .notNull()
       .default(sql`CURRENT_TIMESTAMP`),
@@ -383,6 +395,7 @@ export const terms = sqliteTable(
   (table) => [
     uniqueIndex('uq_terms_tax_slug').on(table.taxonomySlug, table.slug),
     index('idx_terms_taxonomy').on(table.taxonomySlug),
+    index('idx_terms_tax_parent_order').on(table.taxonomySlug, table.parentId, table.menuOrder),
   ]
 );
 
@@ -450,13 +463,16 @@ export const applicationPasswords = sqliteTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     tokenHash: text('token_hash').notNull(), // SHA-256 hex
+    kind: text('kind').notNull().default('app-password'), // 'app-password' (Basic) | 'bearer' (mayo_pat_)
+    scopesJson: text('scopes_json'), // JSON string[]; null = legacy unscoped (full owner permissions)
     expiresAt: text('expires_at'), // ISO 8601 UTC; null = never expires
     lastUsedAt: text('last_used_at'),
+    lastUsedIp: text('last_used_ip'), // truncated, as sessions store it
     createdAt: text('created_at')
       .notNull()
       .default(sql`CURRENT_TIMESTAMP`),
   },
-  (table) => [index('idx_app_passwords_user').on(table.userId)]
+  (table) => [index('idx_app_passwords_user').on(table.userId), index('idx_app_passwords_token_hash').on(table.tokenHash)]
 );
 
 // -----------------------------------------------------------------------------
@@ -537,6 +553,10 @@ export const backgroundJobs = sqliteTable(
     maxAttempts: integer('max_attempts').notNull().default(3),
     runAt: text('run_at').notNull(),
     uniqueKey: text('unique_key'),
+    /** Higher runs first among due jobs (task 160); 0 = normal. */
+    priority: integer('priority').notNull().default(0),
+    /** Named queue (task 160); a drain may take one queue alone. */
+    queue: text('queue').notNull().default('default'),
     leaseToken: text('lease_token'),
     lockedAt: text('locked_at'),
     completedAt: text('completed_at'),
@@ -550,6 +570,7 @@ export const backgroundJobs = sqliteTable(
   },
   (table) => [
     index('idx_background_jobs_status_run_at').on(table.status, table.runAt),
+    index('idx_background_jobs_queue_priority').on(table.queue, table.status, table.priority, table.runAt),
     index('idx_background_jobs_type').on(table.type),
     uniqueIndex('uq_background_jobs_unique_key').on(table.uniqueKey),
   ]
@@ -561,6 +582,8 @@ export const webhooks = sqliteTable('webhooks', {
   url: text('url').notNull(),
   eventsJson: text('events_json').notNull(),
   secret: text('secret').notNull(),
+  previousSecret: text('previous_secret'),
+  previousSecretExpiresAt: text('previous_secret_expires_at'),
   isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
   createdAt: text('created_at')
     .notNull()
@@ -666,6 +689,7 @@ export const redirects = sqliteTable('redirects', {
   fromPath: text('from_path').notNull().unique(),
   toUrl: text('to_url').notNull(),
   statusCode: integer('status_code').notNull().default(301),
+  isRegex: integer('is_regex', { mode: 'boolean' }).notNull().default(false),
   hits: integer('hits').notNull().default(0),
   createdAt: text('created_at')
     .notNull()
@@ -703,6 +727,24 @@ export const idempotencyKeys = sqliteTable(
   (table) => [index('idx_idempotency_keys_expires_at').on(table.expiresAt), index('idx_idempotency_keys_scope').on(table.scope)]
 );
 
+/** Applied declarative plugin migration steps (task 135b); one row per plugin + step, never re-run. */
+export const pluginMigrations = sqliteTable(
+  'plugin_migrations',
+  {
+    id: text('id').primaryKey(),
+    pluginSlug: text('plugin_slug').notNull(),
+    stepId: text('step_id').notNull(),
+    pluginVersion: text('plugin_version').notNull(),
+    checksum: text('checksum').notNull(),
+    destructive: integer('destructive').notNull().default(0),
+    appliedAt: text('applied_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_plugin_migrations_plugin_step').on(table.pluginSlug, table.stepId),
+    index('idx_plugin_migrations_plugin').on(table.pluginSlug),
+  ]
+);
+
 // -----------------------------------------------------------------------------
 // Shared state for running several servers on one database (B10, MAYO_SHARED_STATE=db):
 // rate-limit windows, one-time challenges, the singleton-work lease and cache versions.
@@ -718,4 +760,102 @@ export const sharedState = sqliteTable(
     expiresAt: integer('expires_at').notNull(),
   },
   (table) => [index('idx_shared_state_expires_at').on(table.expiresAt)]
+);
+
+// ----------------------------------------------------------------------------
+// Notification centre (tasks 79/80): one row per person per event for the
+// admin bell, plus per-person, per-category preferences. email_state tracks
+// the mail side: 'none' (in-app only), 'instant' is sent at once and stored
+// as 'sent'/'failed', 'digest' waits for the digest job. No row is created
+// when the person turned the category off in-app and by email.
+// ----------------------------------------------------------------------------
+export const notifications = sqliteTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    category: text('category').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull().default(''),
+    link: text('link'),
+    emailState: text('email_state', { enum: ['none', 'digest', 'sent', 'failed'] }).notNull().default('none'),
+    readAt: text('read_at'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_notifications_user_created').on(table.userId, table.createdAt),
+    index('idx_notifications_user_read').on(table.userId, table.readAt),
+    index('idx_notifications_email_state').on(table.emailState),
+  ]
+);
+
+export const notificationPreferences = sqliteTable(
+  'notification_preferences',
+  {
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    category: text('category').notNull(),
+    inApp: integer('in_app', { mode: 'boolean' }).notNull().default(true),
+    emailMode: text('email_mode', { enum: ['instant', 'digest', 'off'] }).notNull().default('instant'),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.category] })]
+);
+
+// Plugin failure record (task 134): one row per plugin, replacing the single
+// JSON value older builds kept in site_settings (imported on first read by
+// services/plugins/plugin-health.ts). No FK: it outlives a keep-data uninstall.
+export const pluginHealth = sqliteTable(
+  'plugin_health',
+  {
+    slug: text('slug').primaryKey(),
+    failures: integer('failures').notNull().default(0),
+    lastFailureAt: text('last_failure_at'),
+    crashes: text('crashes').notNull().default('[]'),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [index('idx_plugin_health_last_failure_at').on(table.lastFailureAt)]
+);
+
+// Media usage index (task 63): where each asset is referenced (post body,
+// featured/SEO image, custom field, setting), rebuilt from content by
+// services/media/media-usage.ts so the unused filter and delete guard read
+// rows instead of rescanning every post. The scan stays authoritative: a
+// lookup refreshes the asset's rows first, so a stale row can never block
+// or allow a delete wrongly. Rows cascade away with the asset.
+export const mediaUsage = sqliteTable(
+  'media_usage',
+  {
+    mediaId: text('media_id')
+      .notNull()
+      .references(() => mediaAssets.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['post', 'featured_image', 'seo_image', 'custom_field', 'setting', 'menu', 'term', 'avatar'] }).notNull(),
+    referrerId: text('referrer_id').notNull(),
+    label: text('label').notNull().default(''),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.mediaId, table.kind, table.referrerId] }),
+    index('idx_media_usage_referrer').on(table.kind, table.referrerId),
+  ]
+);
+
+// Per-table snapshot taken before every Model Builder DDL change (migration
+// 0039; services/schema/model-service.ts writes it with raw SQL and also
+// creates it at runtime for databases that predate the migration). It is a
+// core table here so db:switch, logical backups and site transfers copy it
+// with everything else instead of silently dropping rollback history.
+export const modelSnapshots = sqliteTable(
+  'mayo_model_snapshots',
+  {
+    id: text('id').primaryKey(),
+    model: text('model').notNull(),
+    prevDefinition: text('prev_definition'),
+    nextDefinition: text('next_definition'),
+    rowsJson: text('rows_json'),
+    rowCount: integer('row_count').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    expiresAt: text('expires_at').notNull(),
+    rolledBackAt: text('rolled_back_at'),
+  },
+  (table) => [index('idx_model_snapshots_model').on(table.model)]
 );

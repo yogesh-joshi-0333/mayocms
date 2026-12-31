@@ -18,6 +18,7 @@ Nothing here publishes anything by itself. Publishing to npm and pushing the Doc
 - [ ] Docs match the code: the Versions and support page, `docs/extension-api.md` and the plugin API reference for any plugin/theme change, `docs/deprecation-policy.md` for deprecations.
 - [ ] `npm audit --omit=dev --audit-level=high` reports nothing (the same check CI runs).
 - [ ] Optional on your own machine: `npm run ci:local` runs the CI steps on one OS.
+- [ ] Evidence bundle started (see below): commit, artefact hashes, check runs, and what is not proven.
 
 ## 2. Cut the release
 
@@ -55,6 +56,42 @@ When the tag arrives, `release.yml`:
 - The workflow failed before the GitHub release was made: fix on `main` and cut the next patch version. Do not move or reuse a tag that has been pushed.
 - A broken version reached npm: publish a fixed patch version. `npm deprecate mayocms@<version> "<reason>"` warns people who install it. Unpublishing is a last resort (npm limits it) and breaks sites that pinned the version.
 - A site that updated with `mayo update` can go back with `mayo update:rollback <snapshot>`.
+
+## Evidence bundle (keep with the release)
+
+Every claim in the release notes needs a run behind it, not an opinion.
+Record one evidence bundle per release and keep it with the release notes:
+
+| Field | Example |
+|---|---|
+| Commit | the exact SHA the artefact was built from |
+| Artefact | tarball names + SHA-256 (`SHA256SUMS.txt` from the workflow) |
+| SBOM | `mayocms.sbom.cdx.json` attached to the GitHub release |
+| Checks | each command or CI run, its URL or exit code, OS + Node + database engine |
+| Backup/restore | the `npm run backup:rto-smoke` JSON line, plus a real backup restored into a copy |
+| Not proven | anything not run (an OS, an engine, a browser), named plainly |
+
+A skipped or cancelled CI job is not proof: record only runs that actually
+ran and passed. If a check could not run, the release notes carry it as a
+known limit instead of a claim.
+
+### SBOM dry run (before the first tag)
+
+The release workflow writes the SBOM from a production install of the packed
+tarball. To rehearse that step locally, without tagging or publishing:
+
+```sh
+npm run build
+mkdir -p /tmp/mayo-sbom-check && cd /tmp/mayo-sbom-check
+npm pack /path/to/mayocms/packages/core
+mkdir app && cd app && npm init -y >/dev/null
+npm install ../mayocms-*.tgz --omit=dev
+npm sbom --sbom-format cyclonedx --omit=dev > mayocms.sbom.cdx.json
+test -s mayocms.sbom.cdx.json
+```
+
+A non-empty CycloneDX file with the production dependencies listed means
+the workflow step has what it needs. This dry run publishes nothing.
 
 ## Switches (maintainer only)
 

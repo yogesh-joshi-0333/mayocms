@@ -67,10 +67,17 @@ describe('static files: long caching for hashed names, compression for text', ()
   it('does the same for the public site\'s hashed files', async () => {
     const dir = join(PACKAGE_DIR, 'dist', 'client', 'client', '_astro');
     expect(existsSync(dir), 'the site must be built (npm run build)').toBe(true);
-    const file = readdirSync(dir).find((f) => f.endsWith('.css') || f.endsWith('.js'))!;
+    const files = readdirSync(dir).filter((f) => f.endsWith('.css') || f.endsWith('.js'));
+    const file = files.find((f) => /[A-Z]/.test(f)) ?? files[0]!;
     const asset = await get(`/_astro/${file}`);
     expect(asset.status).toBe(200);
     expect(String(asset.headers['cache-control'])).toBe('public, max-age=31536000, immutable');
+  });
+
+  it('still canonicalises public page addresses', async () => {
+    const res = await get('/About-Us/');
+    expect(res.status).toBe(301);
+    expect(res.headers.location).toBe('/about-us');
   });
 
   it('compresses script files and API answers when the browser accepts it', async () => {

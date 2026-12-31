@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import type { DatabaseConnection } from '../../src/server/db/client.js';
-import { createServerDatabase } from '../../src/server/db/client.js';
+import { DatabaseConnection, createServerDatabase } from '../../src/server/db/client.js';
+
 import { latestMigrationTime, pendingMigrations, runDialectMigrations } from '../../src/server/db/migrate.js';
 import { testDialect } from '../helpers/dialect.js';
 

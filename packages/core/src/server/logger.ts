@@ -5,6 +5,7 @@
  */
 
 import pino, { type Logger } from 'pino';
+import { getSavedSetting } from './config/env.js';
 
 /** Paths whose values are never written to a log line. */
 export const REDACT_PATHS = [
@@ -36,11 +37,55 @@ export const requestLogSerializers = {
   },
 };
 
+const LOG_LEVELS = new Set(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
+
+/**
+ * The level in use: the environment wins, then the level saved under
+ * Settings → Server operation, then debug outside production and info in
+ * it. A saved value that is not a level is ignored, so a corrupt setting
+ * can never stop logging or silence it by accident.
+ */
+export function currentLogLevel(): string {
+  const fromEnv = process.env.LOG_LEVEL;
+  if (fromEnv && LOG_LEVELS.has(fromEnv)) return fromEnv;
+  const saved = getSavedSetting('LOG_LEVEL');
+  if (saved && LOG_LEVELS.has(saved)) return saved;
+  return process.env.NODE_ENV !== 'production' ? 'debug' : 'info';
+}
+
+// Loggers made at import time, before the saved settings are read, would
+// otherwise keep the boot level for the life of the process. A child logger
+// copies its parent's level when it is made and does not follow later
+// changes, so children are registered too.
+const liveLoggers = new Set<WeakRef<Logger>>();
+const registered = Symbol('mayo-logger-registered');
+
+function registerLogger(logger: Logger): Logger {
+  liveLoggers.add(new WeakRef(logger));
+  const marked = logger as Logger & { [registered]?: boolean };
+  if (!marked[registered]) {
+    marked[registered] = true;
+    const child = logger.child.bind(logger) as unknown as (...args: unknown[]) => Logger;
+    (logger as { child: unknown }).child = (...args: unknown[]) => registerLogger(child(...args));
+  }
+  return logger;
+}
+
+/** Puts every logger made so far, children included, on the level now in use. */
+export function applySavedLogLevel(): void {
+  const level = currentLogLevel();
+  for (const ref of liveLoggers) {
+    const logger = ref.deref();
+    if (!logger) liveLoggers.delete(ref);
+    else if (logger.level !== level) logger.level = level;
+  }
+}
+
 export function createLogger(): Logger {
   const isDev = process.env.NODE_ENV !== 'production';
 
-  return pino({
-    level: process.env.LOG_LEVEL ?? (isDev ? 'debug' : 'info'),
+  const logger = pino({
+    level: currentLogLevel(),
     transport: isDev
       ? {
           target: 'pino-pretty',
@@ -58,4 +103,5 @@ export function createLogger(): Logger {
     },
     timestamp: pino.stdTimeFunctions.isoTime,
   });
+  return registerLogger(logger);
 }

@@ -1,17 +1,18 @@
 /**
  * @module services/plugins/plugin-health.ts
- * @description Failure record of each plugin that survives a restart. Kept as one JSON value in
- * `site_settings` (`plugin_health`): failure count, time of the last failure and the newest crashes.
+ * @description Failure record of each plugin that survives a restart. One row per plugin in
+ * `plugin_health` (task 134): failure count, time of the last failure and the newest crashes.
+ * Older builds kept one JSON value in `site_settings` (`plugin_health`); the first read imports
+ * it into the table and removes the settings row, so no history is lost on upgrade.
  */
 
 import { eq } from 'drizzle-orm';
-import type { MayoDB } from '../../db/client.js';
-import { execGet, execRun } from '../../db/async-adapter.js';
-import { siteSettings } from '../../db/schema.js';
+import { schemaFor, type MayoDB } from '../../db/client.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 
 export const MAX_CRASH_HISTORY = 20;
 const MAX_MESSAGE = 200;
-const SETTING_KEY = 'plugin_health';
+const LEGACY_SETTING_KEY = 'plugin_health';
 
 export interface PluginHealth {
   failures: number;
@@ -20,7 +21,7 @@ export interface PluginHealth {
 }
 export type HealthMap = Record<string, PluginHealth>;
 
-/** Reads the stored text; anything that is not a valid record is dropped. */
+/** Reads stored legacy text; anything that is not a valid record is dropped. */
 export function parseHealth(raw: string | null | undefined): HealthMap {
   if (!raw) return {};
   let data: unknown;
@@ -56,18 +57,78 @@ export function addHealthFailure(map: HealthMap, slug: string, at: string, messa
   };
 }
 
+function parseCrashes(raw: string | null | undefined): PluginHealth['crashes'] {
+  if (!raw) return [];
+  try {
+    const data = JSON.parse(raw) as unknown;
+    if (!Array.isArray(data)) return [];
+    return data
+      .filter((c): c is { at: string; message: string } => !!c && typeof (c as { at?: unknown }).at === 'string' && typeof (c as { message?: unknown }).message === 'string')
+      .slice(-MAX_CRASH_HISTORY);
+  } catch {
+    return [];
+  }
+}
+
+async function upsertHealth(db: MayoDB, slug: string, health: PluginHealth, now: string): Promise<void> {
+  const { pluginHealth } = schemaFor(db);
+  const values = {
+    slug,
+    failures: health.failures,
+    lastFailureAt: health.lastFailureAt,
+    crashes: JSON.stringify(health.crashes.slice(-MAX_CRASH_HISTORY)),
+    updatedAt: now,
+  };
+  await execRun(
+    db
+      .insert(pluginHealth)
+      .values(values)
+      .onConflictDoUpdate({
+        target: pluginHealth.slug,
+        set: { failures: values.failures, lastFailureAt: values.lastFailureAt, crashes: values.crashes, updatedAt: now },
+      })
+  );
+}
+
+/**
+ * Imports the legacy settings record once: rows already in the table win (they are newer),
+ * then the settings row is removed so the import never runs again.
+ */
+async function importLegacyHealth(db: MayoDB): Promise<void> {
+  const { siteSettings } = schemaFor(db);
+  const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, LEGACY_SETTING_KEY)));
+  if (!row) return;
+  const legacy = parseHealth(row.value);
+  const now = new Date().toISOString();
+  for (const [slug, health] of Object.entries(legacy)) {
+    const { pluginHealth } = schemaFor(db);
+    const existing = await execGet(db.select({ slug: pluginHealth.slug }).from(pluginHealth).where(eq(pluginHealth.slug, slug)));
+    if (!existing) await upsertHealth(db, slug, health, now);
+  }
+  await execRun(db.delete(siteSettings).where(eq(siteSettings.key, LEGACY_SETTING_KEY)));
+}
+
 export async function readPluginHealth(db: MayoDB): Promise<HealthMap> {
-  const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, SETTING_KEY)));
-  return parseHealth(row?.value);
+  await importLegacyHealth(db);
+  const { pluginHealth } = schemaFor(db);
+  const rows = await execAll(db.select().from(pluginHealth));
+  const out: HealthMap = {};
+  for (const row of rows) {
+    out[row.slug] = { failures: row.failures, lastFailureAt: row.lastFailureAt ?? null, crashes: parseCrashes(row.crashes) };
+  }
+  return out;
 }
 
 export async function recordPluginHealthFailure(db: MayoDB, slug: string, message: string): Promise<void> {
   const now = new Date().toISOString();
-  const value = JSON.stringify(addHealthFailure(await readPluginHealth(db), slug, now, message));
-  await execRun(
-    db
-      .insert(siteSettings)
-      .values({ key: SETTING_KEY, value, isPublic: false, updatedAt: now })
-      .onConflictDoUpdate({ target: siteSettings.key, set: { value, updatedAt: now } })
-  );
+  const current = (await readPluginHealth(db))[slug] ?? { failures: 0, lastFailureAt: null, crashes: [] };
+  const next = addHealthFailure({ [slug]: current }, slug, now, message)[slug]!;
+  await upsertHealth(db, slug, next, now);
+}
+
+/** Forgets one plugin's failure record (diagnostics reset, delete-with-data). */
+export async function clearPluginHealth(db: MayoDB, slug: string): Promise<void> {
+  await importLegacyHealth(db);
+  const { pluginHealth } = schemaFor(db);
+  await execRun(db.delete(pluginHealth).where(eq(pluginHealth.slug, slug)));
 }

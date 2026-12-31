@@ -61,6 +61,17 @@ describe('S3 presigned URLs (tasks 74/75)', () => {
     );
   });
 
+  it('signs the safe response disposition into a private GET (task 29)', async () => {
+    const s3 = new S3StorageProvider(cfg);
+    const pdf = new URL(await s3.presignGet('2026/12/doc.pdf', { now: NOW }));
+    expect(pdf.searchParams.get('response-content-disposition')).toBe('inline');
+    const svg = new URL(await s3.presignGet('2026/12/logo.svg', { now: NOW, responseContentType: 'image/svg+xml' }));
+    expect(svg.searchParams.get('response-content-disposition')).toBe('attachment');
+    expect(svg.searchParams.get('response-content-type')).toBe('image/svg+xml');
+    const plain = new URL(await s3.presignGet('2026/12/doc.pdf', { now: NOW, responseContentDisposition: null }));
+    expect(plain.searchParams.get('response-content-disposition')).toBeNull();
+  });
+
   it('refuses expiries SigV4 cannot honour instead of minting a dead or endless link', async () => {
     const s3 = new S3StorageProvider(cfg);
     await expect(s3.presignGet('a.webp', { expiresInSeconds: 0, now: NOW })).rejects.toThrow(/expiry/i);

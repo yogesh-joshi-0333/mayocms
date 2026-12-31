@@ -31,7 +31,7 @@ const { settings, recentPosts, page = 1, hasNextPage = false } = Astro.props;
   {
     recentPosts.length === 0 ? (
       <div class="ap-card">
-        <h2 style="font-size: 1.15rem; font-weight: 700; color: #0f172a;">Welcome!</h2>
+        <h2 class="p-name" style="font-size: 1.15rem; font-weight: 700; color: #0f172a;">Welcome!</h2>
         <p style="color: #475569; margin-top: 0.35rem; font-size: 0.95rem;">
           No published posts yet. Visit <a href="/admin" style={`color: var(--mayo-accent-text, ${settings.primaryColor});`}>/admin</a> to publish your first post.
         </p>
@@ -41,23 +41,22 @@ const { settings, recentPosts, page = 1, hasNextPage = false } = Astro.props;
         {recentPosts.map((item) => (
           <a
             href={`/${item.postTypeSlug}/${item.slug}`}
-            class="ap-card"
+            class="ap-card h-entry u-url"
             style="text-decoration: none; display: block;"
           >
             <FeaturedImage post={item} card />
             <span
-              style={`font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--mayo-accent-text, ${settings.primaryColor});`}
-            >
+              style={`font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--mayo-accent-text, ${settings.primaryColor});`}>
               {item.postTypeSlug}
             </span>
-            <h2 style="font-size: 1.2rem; font-weight: 700; color: #0f172a; margin-top: 0.25rem;">
+            <h2 class="p-name" style="font-size: 1.2rem; font-weight: 700; color: #0f172a; margin-top: 0.25rem;">
               {item.title}
             </h2>
             {item.excerpt && (
-              <p style="font-size: 0.9rem; color: #475569; margin-top: 0.5rem;">{item.excerpt}</p>
+              <p class="p-summary" style="font-size: 0.9rem; color: #475569; margin-top: 0.5rem;">{item.excerpt}</p>
             )}
             <p style="font-size: 0.78rem; color: #64748b; margin-top: 0.85rem;">
-              By {item.authorName}
+              By <span class="p-author h-card"><span class="p-name">{item.authorName}</span></span>
             </p>
           </a>
         ))}

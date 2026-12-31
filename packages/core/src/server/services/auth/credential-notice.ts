@@ -6,7 +6,7 @@
 import { sendMail } from '../email/mailer.js';
 import { getPublicSiteSettings } from '../content/public-content-service.js';
 
-export type CredentialChange = 'password' | 'totp-enabled' | 'totp-disabled' | 'app-password' | 'passkey' | 'totp-wrong-code' | 'email' | 'new-device';
+export type CredentialChange = 'password' | 'totp-enabled' | 'totp-disabled' | 'app-password' | 'passkey' | 'totp-wrong-code' | 'email' | 'new-device' | 'app-passwords-ended' | 'recovery-codes';
 
 const WHAT: Record<CredentialChange, string> = {
   password: 'Your password was changed.',
@@ -16,7 +16,9 @@ const WHAT: Record<CredentialChange, string> = {
   passkey: 'A new passkey was added.',
   'totp-wrong-code': 'Someone entered your correct password but a wrong two-factor code.',
   'new-device': 'Someone signed in to your account from a browser we have not seen before.',
+  'recovery-codes': 'New two-factor recovery codes were made. The old codes no longer work.',
   email: 'The email address of your account was changed. Notices and password links now go to the new address.',
+  'app-passwords-ended': 'All application passwords of your account were ended. Anything using one must be set up again.',
 };
 
 /** Fire-and-forget: emails the user about a credential change on their account. */
@@ -27,7 +29,7 @@ export function notifyCredentialChange(
 ): void {
   void (async () => {
     const settings = await getPublicSiteSettings().catch(() => null);
-    const site = settings?.siteTitle || 'Mayo';
+    const site = settings?.brandName || settings?.siteTitle || 'Mayo';
     await sendMail({
       to: user.email,
       subject: `Security notice for your ${site} account`,

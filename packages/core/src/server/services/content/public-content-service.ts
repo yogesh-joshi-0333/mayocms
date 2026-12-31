@@ -7,7 +7,7 @@
  */
 
 import { join } from 'node:path';
-import { and, asc, count, desc, eq, inArray, like, ne, notInArray, or, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, like, ne, notInArray, or, sql, type SQL, isNull, lte } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
 import { searchPublished } from './search-service.js';
@@ -16,7 +16,7 @@ import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
 import { mediaPublicUrl } from '../media/storage-provider.js';
 import { isFontFamilyKey, type FontFamilyKey } from '../../../shared/fonts.js';
-import type { PluginPageSeoData } from '../../../shared/seo.js';
+import type { DateArchive, PluginPageSeoData } from '../../../shared/seo.js';
 import { readUiTokens, type UiTokens } from '../../../shared/ui-tokens.js';
 import { getActivePreviewDraft } from '../themes/customizer-preview.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
@@ -24,6 +24,15 @@ import { stripAllTags } from './html-sanitizer.js';
 import { parseEmbedsClickToLoad, resolveEmbedsClickToLoad } from './embeds.js';
 import { sanitizeHref } from './tiptap-html.js';
 import { DEFAULT_DATE_FORMAT, isValidTimeZone } from '../../../shared/site-date.js';
+
+/**
+ * A published post dated in the future is not public yet: listings, archives, search and
+ * menus leave it out until its date arrives (its own address still answers, like a shared
+ * preview link). Null dates (older rows) count as already published.
+ */
+function notFuture(posts: ReturnType<typeof schemaFor>['posts']): SQL {
+  return or(isNull(posts.publishedAt), lte(posts.publishedAt, new Date().toISOString()))!;
+}
 
 export interface PublicSiteSettings {
   siteTitle: string;
@@ -69,7 +78,7 @@ async function buildMenuLinks(db: ReturnType<typeof getDatabase>['db'], items: S
         db
           .select({ id: posts.id, slug: posts.slug, postTypeSlug: posts.postTypeSlug })
           .from(posts)
-          .where(and(inArray(posts.id, refIds), eq(posts.status, 'published')))
+          .where(and(inArray(posts.id, refIds), eq(posts.status, 'published'), notFuture(posts)))
       )
     : [];
   const hrefById = new Map(refs.map((r) => [r.id, r.postTypeSlug === 'page' ? `/${r.slug}` : `/${r.postTypeSlug}/${r.slug}`]));
@@ -106,6 +115,10 @@ export interface PublicPostDTO {
   seoTitle: string | null;
   seoDescription: string | null;
   ogImage?: string | null;
+  /** Canonical override (task 116); null = own address. */
+  canonicalUrl?: string | null;
+  /** Per-post robots (task 116); null = site default. */
+  seoRobots?: string | null;
   /** Plugin pages only: checked canonical/product/breadcrumb SEO (shared/seo.ts), printed by the head. */
   seo?: PluginPageSeoData;
   visibility?: 'public' | 'members' | 'password';
@@ -278,26 +291,38 @@ async function buildPublicNavigation(location: 'header' | 'footer'): Promise<Pub
 
 export interface PublicCommentDTO {
   id: string;
+  /** The approved comment this one replies to, or null at the top level. */
+  parentId: string | null;
   authorName: string;
   content: string;
   createdAt: string;
 }
 
-export async function getApprovedCommentsForPost(postId: string): Promise<PublicCommentDTO[]> {
+/**
+ * Approved comments of a post, oldest first. Without options every approved comment is
+ * returned (the theme contract); `limit`/`offset` page them for a busy post, and the
+ * paged form also reports the total so a theme can print "page 2 of 5".
+ */
+export async function getApprovedCommentsForPost(
+  postId: string,
+  options: { limit?: number; offset?: number } = {}
+): Promise<PublicCommentDTO[]> {
   const { db } = getDatabase(getDbPath());
   const { comments } = schemaFor(db);
-  const rows = await execAll(
-    db
-      .select({
-        id: comments.id,
-        authorName: comments.authorName,
-        content: comments.content,
-        createdAt: comments.createdAt,
-      })
-      .from(comments)
-      .where(and(eq(comments.postId, postId), eq(comments.status, 'approved')))
-      .orderBy(asc(comments.createdAt))
-  );
+  const limit = options.limit === undefined ? undefined : Math.min(200, Math.max(1, Math.trunc(options.limit) || 1));
+  const offset = Math.max(0, Math.trunc(options.offset ?? 0) || 0);
+  const query = db
+    .select({
+      id: comments.id,
+      parentId: comments.parentId,
+      authorName: comments.authorName,
+      content: comments.content,
+      createdAt: comments.createdAt,
+    })
+    .from(comments)
+    .where(and(eq(comments.postId, postId), eq(comments.status, 'approved')))
+    .orderBy(asc(comments.createdAt), asc(comments.id));
+  const rows = await execAll(limit === undefined ? query.offset(offset) : query.limit(limit).offset(offset));
   // comment_text filter (e.g. word filters, links to profiles): plain text in, plain text out.
   return Promise.all(
     rows.map(async (c) => {
@@ -305,6 +330,30 @@ export async function getApprovedCommentsForPost(postId: string): Promise<Public
       return { ...c, content: typeof out === 'string' ? stripAllTags(out).slice(0, 20_000) : c.content };
     })
   );
+}
+
+export async function countApprovedCommentsForPost(postId: string): Promise<number> {
+  const { db } = getDatabase(getDbPath());
+  const { comments } = schemaFor(db);
+  const row = await execGet(
+    db.select({ total: count() }).from(comments).where(and(eq(comments.postId, postId), eq(comments.status, 'approved')))
+  );
+  return Number(row?.total ?? 0);
+}
+
+/** One page of approved comments plus the total, for `GET /api/v1/comments/public` and themes. */
+export async function getApprovedCommentsPage(
+  postId: string,
+  page: number,
+  perPage: number
+): Promise<{ items: PublicCommentDTO[]; total: number; page: number; perPage: number }> {
+  const safePage = Math.min(10_000, Math.max(1, Math.trunc(page) || 1));
+  const safePerPage = Math.min(100, Math.max(1, Math.trunc(perPage) || 20));
+  const [items, total] = await Promise.all([
+    getApprovedCommentsForPost(postId, { limit: safePerPage, offset: (safePage - 1) * safePerPage }),
+    countApprovedCommentsForPost(postId),
+  ]);
+  return { items, total, page: safePage, perPage: safePerPage };
 }
 
 /** Stored blocks as an array; rows written as a whole document object give their content list. */
@@ -348,6 +397,8 @@ export async function getPublishedPostsByTerm(
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        canonicalUrl: posts.canonicalUrl,
+        seoRobots: posts.seoRobots,
         ogImage: posts.ogImage,
         visibility: posts.visibility,
         embedsClickToLoad: posts.embedsClickToLoad,
@@ -365,6 +416,7 @@ export async function getPublishedPostsByTerm(
         and(
           eq(postTerms.termId, termRow.id),
           eq(posts.status, 'published'),
+          notFuture(posts),
           options.type ? eq(posts.postTypeSlug, options.type) : undefined,
           await localeCondition(options.locale)
         )
@@ -390,6 +442,8 @@ export async function getPublishedPostsByTerm(
       updatedAt: r.updatedAt,
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
+      canonicalUrl: r.canonicalUrl ?? null,
+      seoRobots: r.seoRobots ?? null,
       ...featuredImageOf(r),
       visibility: toVisibility(r.visibility),
     embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, r.embedsClickToLoad ?? null),
@@ -407,13 +461,18 @@ export async function getPublishedPostsByTerm(
 export async function getPublishedPostsByAuthor(
   username: string,
   options: { limit?: number; offset?: number; locale?: string } = {}
-): Promise<{ author: { username: string; name: string } | null; items: PublicPostDTO[] }> {
+): Promise<{ author: { username: string; name: string; avatarUrl: string | null } | null; items: PublicPostDTO[] }> {
   const { db } = getDatabase(getDbPath());
   const { mediaAssets, posts, users } = schemaFor(db);
   const userRow = await execGet(
-    db.select({ id: users.id, username: users.username, displayName: users.displayName }).from(users).where(eq(users.username, username))
+    db
+      .select({ id: users.id, username: users.username, displayName: users.displayName, avatarUrl: users.avatarUrl, status: users.status })
+      .from(users)
+      .where(sql`lower(${users.username}) = ${username.toLowerCase()}`)
   );
-  if (!userRow) return { author: null, items: [] };
+  // A suspended or still-pending author's archive is not a public page (the
+  // sitemap already leaves them out; the page itself must agree).
+  if (!userRow || userRow.status !== 'active') return { author: null, items: [] };
   const rows = await execAll(
     db
       .select({
@@ -427,6 +486,8 @@ export async function getPublishedPostsByAuthor(
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        canonicalUrl: posts.canonicalUrl,
+        seoRobots: posts.seoRobots,
         ogImage: posts.ogImage,
         visibility: posts.visibility,
         embedsClickToLoad: posts.embedsClickToLoad,
@@ -444,6 +505,7 @@ export async function getPublishedPostsByAuthor(
           eq(posts.authorId, userRow.id),
           eq(posts.postTypeSlug, 'post'),
           eq(posts.status, 'published'),
+          notFuture(posts),
           await localeCondition(options.locale)
         )
       )
@@ -465,12 +527,14 @@ export async function getPublishedPostsByAuthor(
     updatedAt: r.updatedAt,
     seoTitle: r.seoTitle,
     seoDescription: r.seoDescription,
+    canonicalUrl: r.canonicalUrl ?? null,
+    seoRobots: r.seoRobots ?? null,
     ...featuredImageOf(r),
     visibility: toVisibility(r.visibility),
       embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, r.embedsClickToLoad ?? null),
     customFields: fields.get(r.id) ?? {},
   }));
-  return { author: { username: userRow.username, name: userRow.displayName || userRow.username }, items };
+  return { author: { username: userRow.username, name: userRow.displayName || userRow.username, avatarUrl: userRow.avatarUrl ?? null }, items };
 }
 
 export interface PublicTermDTO {
@@ -482,11 +546,11 @@ export interface PublicTermDTO {
   count: number;
 }
 
-/** Terms of a taxonomy with at least one published post (optionally only the terms of one post), by name. */
+/** Terms of a taxonomy with at least one published post (optionally only the terms of one post), in manual order, then by name. */
 export async function getPublicTerms(taxonomySlug: string, postId?: string): Promise<PublicTermDTO[]> {
   const { db } = getDatabase(getDbPath());
   const { posts, postTerms, terms } = schemaFor(db);
-  const conditions = [eq(terms.taxonomySlug, taxonomySlug), eq(posts.status, 'published')];
+  const conditions = [eq(terms.taxonomySlug, taxonomySlug), eq(posts.status, 'published'), notFuture(posts)];
   if (postId) conditions.push(eq(posts.id, postId));
   const rows = await execAll(
     db
@@ -495,13 +559,13 @@ export async function getPublicTerms(taxonomySlug: string, postId?: string): Pro
       .innerJoin(postTerms, eq(postTerms.termId, terms.id))
       .innerJoin(posts, eq(postTerms.postId, posts.id))
       .where(and(...conditions))
-      .groupBy(terms.id, terms.name, terms.slug, terms.description)
-      .orderBy(asc(terms.name))
+      .groupBy(terms.id, terms.name, terms.slug, terms.description, terms.menuOrder)
+      .orderBy(asc(terms.menuOrder), asc(terms.name))
   );
   return rows.map((r) => ({ ...r, count: Number(r.count) }));
 }
 
-export async function searchPublishedPosts(query: string, options: { locale?: string } = {}): Promise<PublicPostDTO[]> {
+export async function searchPublishedPosts(query: string, options: { locale?: string; limit?: number; offset?: number } = {}): Promise<PublicPostDTO[]> {
   const q = query.trim();
   if (!q) return [];
   const connection = getDatabase(getDbPath());
@@ -509,7 +573,9 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
   const { mediaAssets, posts, users } = schemaFor(db);
   const inLocale = await localeCondition(options.locale);
 
-  const ftsHits = await searchPublished(connection, q, 30);
+  const limit = Math.min(Math.max(Math.floor(options.limit ?? 30) || 30, 1), 100);
+  const offset = Math.max(Math.floor(options.offset ?? 0) || 0, 0);
+  const ftsHits = (await searchPublished(connection, q, offset + limit)).slice(offset);
   if (ftsHits.length > 0) {
     const hitIds = ftsHits.map((h) => h.id);
     const rows = await execAll(
@@ -525,6 +591,8 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
           updatedAt: posts.updatedAt,
           seoTitle: posts.seoTitle,
           seoDescription: posts.seoDescription,
+          canonicalUrl: posts.canonicalUrl,
+          seoRobots: posts.seoRobots,
           embedsClickToLoad: posts.embedsClickToLoad,
           authorName: users.displayName,
         featuredImageFileName: mediaAssets.fileName,
@@ -535,7 +603,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         .from(posts)
         .innerJoin(users, eq(posts.authorId, users.id))
         .leftJoin(mediaAssets, eq(posts.featuredImageId, mediaAssets.id))
-        .where(and(eq(posts.status, 'published'), eq(posts.visibility, 'public'), inArray(posts.id, hitIds), inLocale))
+        .where(and(eq(posts.status, 'published'), eq(posts.visibility, 'public'), notFuture(posts), inArray(posts.id, hitIds), inLocale))
     );
 
     const embedsGlobal = await globalEmbedsClickToLoad(db);
@@ -555,6 +623,8 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         updatedAt: r.updatedAt,
         seoTitle: r.seoTitle,
         seoDescription: r.seoDescription,
+        canonicalUrl: r.canonicalUrl ?? null,
+        seoRobots: r.seoRobots ?? null,
         ...featuredImageOf(r),
         embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, r.embedsClickToLoad ?? null),
         customFields: {},
@@ -576,6 +646,8 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        canonicalUrl: posts.canonicalUrl,
+        seoRobots: posts.seoRobots,
         ogImage: posts.ogImage,
         visibility: posts.visibility,
         embedsClickToLoad: posts.embedsClickToLoad,
@@ -592,12 +664,14 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         and(
           eq(posts.status, 'published'),
           eq(posts.visibility, 'public'),
+          notFuture(posts),
           or(like(posts.title, pattern), like(posts.excerpt, pattern), like(posts.contentBlocks, pattern)),
           inLocale
         )
       )
       .orderBy(desc(posts.publishedAt))
-      .limit(30)
+      .limit(limit)
+      .offset(offset)
   );
 
   const fields = await customFieldsFor(rows);
@@ -615,6 +689,8 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
       updatedAt: r.updatedAt,
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
+      canonicalUrl: r.canonicalUrl ?? null,
+      seoRobots: r.seoRobots ?? null,
       ...featuredImageOf(r),
       visibility: toVisibility(r.visibility),
       embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, r.embedsClickToLoad ?? null),
@@ -757,6 +833,7 @@ export async function getPublishedPosts(
   const { mediaAssets, posts, users } = schemaFor(db);
   const condition = and(
     eq(posts.status, 'published'),
+    notFuture(posts),
     postTypeSlug ? eq(posts.postTypeSlug, postTypeSlug) : undefined,
     await localeCondition(options.locale)
   );
@@ -774,6 +851,8 @@ export async function getPublishedPosts(
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        canonicalUrl: posts.canonicalUrl,
+        seoRobots: posts.seoRobots,
         ogImage: posts.ogImage,
         visibility: posts.visibility,
         embedsClickToLoad: posts.embedsClickToLoad,
@@ -807,6 +886,8 @@ export async function getPublishedPosts(
       updatedAt: r.updatedAt,
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
+      canonicalUrl: r.canonicalUrl ?? null,
+      seoRobots: r.seoRobots ?? null,
       ...featuredImageOf(r),
       visibility: toVisibility(r.visibility),
       embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, r.embedsClickToLoad ?? null),
@@ -831,6 +912,8 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        canonicalUrl: posts.canonicalUrl,
+        seoRobots: posts.seoRobots,
         ogImage: posts.ogImage,
         visibility: posts.visibility,
         embedsClickToLoad: posts.embedsClickToLoad,
@@ -861,6 +944,8 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
     updatedAt: row.updatedAt,
     seoTitle: row.seoTitle,
     seoDescription: row.seoDescription,
+    canonicalUrl: row.canonicalUrl ?? null,
+    seoRobots: row.seoRobots ?? null,
     ogImage: row.ogImage ?? null,
     visibility: toVisibility(row.visibility),
     embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, row.embedsClickToLoad ?? null),
@@ -900,4 +985,253 @@ export async function getArchivePostType(slug: string): Promise<{ slug: string; 
 
   if (!cpt || !cpt.hasArchive) return null;
   return { slug: cpt.slug, pluralName: cpt.pluralName, description: cpt.description };
+}
+
+/** A post row as the archive/adjacent/related queries select it. */
+interface PostRowLike {
+  id: string;
+  postTypeSlug: string;
+  title: string;
+  slug: string;
+  excerpt: string | null;
+  contentBlocks: string;
+  publishedAt: string | null;
+  updatedAt: string;
+  seoTitle: string | null;
+  seoDescription: string | null;
+  ogImage?: string | null;
+  visibility: string | null;
+  embedsClickToLoad: boolean | null;
+  authorName: string;
+  featuredImageFileName: string | null;
+  featuredImageAlt: string | null;
+  featuredImageWidth: number | null;
+  featuredImageHeight: number | null;
+}
+
+async function mapPostRows(db: ReturnType<typeof getDatabase>['db'], rows: PostRowLike[]): Promise<PublicPostDTO[]> {
+  const fields = await customFieldsFor(rows);
+  const embedsGlobal = await globalEmbedsClickToLoad(db);
+  return rows.map((r) => ({
+    id: r.id,
+    postTypeSlug: r.postTypeSlug,
+    title: r.title,
+    slug: r.slug,
+    excerpt: r.excerpt,
+    contentBlocks: parseBlocks(r.contentBlocks),
+    authorName: r.authorName,
+    publishedAt: r.publishedAt,
+    updatedAt: r.updatedAt,
+    seoTitle: r.seoTitle,
+    seoDescription: r.seoDescription,
+    ogImage: r.ogImage ?? null,
+    ...featuredImageOf(r),
+    visibility: toVisibility(r.visibility),
+    embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, r.embedsClickToLoad ?? null),
+    customFields: fields.get(r.id) ?? {},
+  }));
+}
+
+/** The columns every public post list selects (one shape for date/adjacent/related). */
+function postListSelect(db: ReturnType<typeof getDatabase>['db']) {
+  const { mediaAssets, posts, users } = schemaFor(db);
+  return db
+    .select({
+      id: posts.id,
+      postTypeSlug: posts.postTypeSlug,
+      title: posts.title,
+      slug: posts.slug,
+      excerpt: posts.excerpt,
+      contentBlocks: posts.contentBlocks,
+      publishedAt: posts.publishedAt,
+      updatedAt: posts.updatedAt,
+      seoTitle: posts.seoTitle,
+      seoDescription: posts.seoDescription,
+      ogImage: posts.ogImage,
+      visibility: posts.visibility,
+      embedsClickToLoad: posts.embedsClickToLoad,
+      authorName: users.displayName,
+      featuredImageFileName: mediaAssets.fileName,
+      featuredImageAlt: mediaAssets.altText,
+      featuredImageWidth: mediaAssets.width,
+      featuredImageHeight: mediaAssets.height,
+    })
+    .from(posts)
+    .innerJoin(users, eq(posts.authorId, users.id))
+    .leftJoin(mediaAssets, eq(posts.featuredImageId, mediaAssets.id));
+}
+
+/**
+ * Blog posts published in one date-archive period (`/2026/12`), newest first. The period is
+ * matched on the published date (the creation date when none is stored) as a half-open text
+ * range, which reads the same on SQLite, MySQL and PostgreSQL. Locked posts list as teasers,
+ * exactly like the term and author archives; the caller locks their bodies per viewer.
+ */
+export async function getPublishedPostsByDate(
+  archive: DateArchive,
+  options: { limit?: number; offset?: number; locale?: string } = {}
+): Promise<PublicPostDTO[]> {
+  const { db } = getDatabase(getDbPath());
+  const { posts } = schemaFor(db);
+  const when = sql`coalesce(${posts.publishedAt}, ${posts.createdAt})`;
+  const rows = await execAll(
+    postListSelect(db)
+      .where(
+        and(
+          eq(posts.status, 'published'),
+          eq(posts.postTypeSlug, 'post'),
+          sql`${when} >= ${archive.from}`,
+          sql`${when} < ${archive.to}`,
+          await localeCondition(options.locale)
+        )
+      )
+      .orderBy(desc(posts.publishedAt), desc(posts.createdAt))
+      .limit(options.limit ?? 50)
+      .offset(options.offset ?? 0)
+  );
+  return mapPostRows(db, rows);
+}
+
+export interface PublicDateArchive {
+  year: number;
+  month: number;
+  /** `/2026/12` */
+  path: string;
+  /** Published blog posts in that month. */
+  count: number;
+}
+
+/** Months that hold at least one published blog post, newest first — for an archive index/sidebar. */
+export async function getDateArchives(options: { locale?: string } = {}): Promise<PublicDateArchive[]> {
+  const { db } = getDatabase(getDbPath());
+  const { posts } = schemaFor(db);
+  const month = sql<string>`substr(coalesce(${posts.publishedAt}, ${posts.createdAt}), 1, 7)`;
+  const rows = await execAll(
+    db
+      .select({ month, count: count(posts.id) })
+      .from(posts)
+      .where(and(eq(posts.status, 'published'), eq(posts.postTypeSlug, 'post'), await localeCondition(options.locale)))
+      .groupBy(month)
+      .orderBy(desc(month))
+  );
+  return rows.flatMap((r) => {
+    const m = /^(\d{4})-(\d{2})$/.exec(r.month ?? '');
+    return m ? [{ year: Number(m[1]), month: Number(m[2]), path: `/${m[1]}/${m[2]}`, count: Number(r.count) }] : [];
+  });
+}
+
+export interface PublicAuthorDTO {
+  username: string;
+  name: string;
+  avatarUrl: string | null;
+  /** Published blog posts by this author. */
+  count: number;
+}
+
+/**
+ * Authors with at least one published blog post, by name — for an author index. Suspended and
+ * pending accounts are left out, and no email address is ever included.
+ */
+export async function getPublicAuthors(): Promise<PublicAuthorDTO[]> {
+  const { db } = getDatabase(getDbPath());
+  const { posts, users } = schemaFor(db);
+  const rows = await execAll(
+    db
+      .select({ username: users.username, name: users.displayName, avatarUrl: users.avatarUrl, count: count(posts.id) })
+      .from(users)
+      .innerJoin(posts, eq(posts.authorId, users.id))
+      .where(and(eq(users.status, 'active'), eq(posts.status, 'published'), eq(posts.postTypeSlug, 'post')))
+      .groupBy(users.id, users.username, users.displayName, users.avatarUrl)
+      .orderBy(asc(users.displayName))
+  );
+  return rows.map((r) => ({ username: r.username, name: r.name || r.username, avatarUrl: r.avatarUrl, count: Number(r.count) }));
+}
+
+/** Public, already-live posts only: what adjacent/related may point at (never a locked or future post). */
+function livePublic(posts: ReturnType<typeof schemaFor>['posts']): SQL {
+  const now = new Date().toISOString();
+  return and(
+    eq(posts.status, 'published'),
+    eq(posts.visibility, 'public'),
+    or(sql`${posts.publishedAt} is null`, sql`${posts.publishedAt} <= ${now}`)
+  )!;
+}
+
+/**
+ * The older (`prev`) and newer (`next`) public post of the same type, for previous/next
+ * navigation under a post. Null at either end, and for a post that is not itself public/live.
+ */
+export async function getAdjacentPosts(postId: string): Promise<{ prev: PublicPostDTO | null; next: PublicPostDTO | null }> {
+  const { db } = getDatabase(getDbPath());
+  const { posts } = schemaFor(db);
+  const self = await execGet(
+    db
+      .select({ id: posts.id, postTypeSlug: posts.postTypeSlug, publishedAt: posts.publishedAt, createdAt: posts.createdAt })
+      .from(posts)
+      .where(and(eq(posts.id, postId), livePublic(posts)))
+  );
+  if (!self) return { prev: null, next: null };
+  const when = self.publishedAt ?? self.createdAt;
+  const at = sql`coalesce(${posts.publishedAt}, ${posts.createdAt})`;
+  const sameType = and(livePublic(posts), eq(posts.postTypeSlug, self.postTypeSlug), ne(posts.id, self.id));
+  const [older] = await execAll(
+    postListSelect(db)
+      .where(and(sameType, sql`(${at} < ${when} or (${at} = ${when} and ${posts.id} < ${self.id}))`))
+      .orderBy(desc(posts.publishedAt), desc(posts.createdAt), desc(posts.id))
+      .limit(1)
+  );
+  const [newer] = await execAll(
+    postListSelect(db)
+      .where(and(sameType, sql`(${at} > ${when} or (${at} = ${when} and ${posts.id} > ${self.id}))`))
+      .orderBy(asc(posts.publishedAt), asc(posts.createdAt), asc(posts.id))
+      .limit(1)
+  );
+  const [prev, next] = await mapPostRows(db, [older, newer].filter((r): r is NonNullable<typeof r> => Boolean(r)));
+  return { prev: older ? (prev ?? null) : null, next: newer ? ((older ? next : prev) ?? null) : null };
+}
+
+/**
+ * Posts related to this one: same type, public and already live, sharing the most categories
+ * and tags first (newest breaks ties); the newest of the type fill any empty places. The post
+ * itself and locked/future posts never appear.
+ */
+export async function getRelatedPosts(postId: string, limit = 3): Promise<PublicPostDTO[]> {
+  const wanted = Math.min(Math.max(Math.floor(limit) || 3, 1), 12);
+  const { db } = getDatabase(getDbPath());
+  const { posts, postTerms } = schemaFor(db);
+  const self = await execGet(
+    db.select({ id: posts.id, postTypeSlug: posts.postTypeSlug }).from(posts).where(and(eq(posts.id, postId), livePublic(posts)))
+  );
+  if (!self) return [];
+  const termRows = await execAll(db.select({ termId: postTerms.termId }).from(postTerms).where(eq(postTerms.postId, self.id)));
+  const termIds = termRows.map((t) => t.termId);
+  const picked: string[] = [];
+  if (termIds.length > 0) {
+    const shared = await execAll(
+      db
+        .select({ id: posts.id, score: count(postTerms.termId), publishedAt: posts.publishedAt })
+        .from(postTerms)
+        .innerJoin(posts, eq(posts.id, postTerms.postId))
+        .where(and(inArray(postTerms.termId, termIds), livePublic(posts), eq(posts.postTypeSlug, self.postTypeSlug), ne(posts.id, self.id)))
+        .groupBy(posts.id, posts.publishedAt)
+        .orderBy(desc(count(postTerms.termId)), desc(posts.publishedAt))
+        .limit(wanted)
+    );
+    picked.push(...shared.map((r) => r.id));
+  }
+  if (picked.length < wanted) {
+    const fill = await execAll(
+      db
+        .select({ id: posts.id })
+        .from(posts)
+        .where(and(livePublic(posts), eq(posts.postTypeSlug, self.postTypeSlug), ne(posts.id, self.id), picked.length ? notInArray(posts.id, picked) : undefined))
+        .orderBy(desc(posts.publishedAt), desc(posts.createdAt))
+        .limit(wanted - picked.length)
+    );
+    picked.push(...fill.map((r) => r.id));
+  }
+  if (picked.length === 0) return [];
+  const rows = await execAll(postListSelect(db).where(inArray(posts.id, picked)));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return mapPostRows(db, picked.map((id) => byId.get(id)).filter((r): r is NonNullable<typeof r> => Boolean(r)));
 }

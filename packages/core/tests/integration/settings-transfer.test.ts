@@ -121,7 +121,10 @@ describe('settings transfer and validation (phase 9)', () => {
     expect(reverted.status, reverted.text).toBe(200);
     expect((await api('/settings', owner)).json.data).toMatchObject({ siteTitle: 'Exported', postsPerPage: 25 });
 
-    const reset = await api('/settings/reset', owner, 'POST');
+    const refused = await api('/settings/reset', owner, 'POST');
+    expect(refused.status, refused.text).toBe(400);
+    expect(refused.json.error.code).toBe('CONFIRM_REQUIRED');
+    const reset = await api('/settings/reset', owner, 'POST', { confirm: true });
     expect(reset.status, reset.text).toBe(200);
     const after = await api('/settings/export', owner);
     expect(after.json.data.site).toMatchObject({ postsPerPage: 10, timezone: 'UTC' });
@@ -189,7 +192,7 @@ describe('settings transfer and validation (phase 9)', () => {
   });
 
   it('reverting a reset does not send the new account password to the old server (159)', async () => {
-    const reset = await api('/settings/reset', owner, 'POST');
+    const reset = await api('/settings/reset', owner, 'POST', { confirm: true });
     expect(reset.status, reset.text).toBe(200);
     const resetEntry = (await api('/settings/history', owner)).json.data.find((h: any) => h.action === 'reset');
     expect((await api('/settings/server/email', owner, 'PUT', { values: { SMTP_HOST: 'smtp-b.example.com', SMTP_FROM: 'site@example.com', SMTP_PASS: 'new-account-secret-9' } })).status).toBe(200);

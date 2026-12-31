@@ -1,8 +1,9 @@
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, Fingerprint, Loader2, Lock } from 'lucide-react';
 import type { AdminUser, SiteBrandingSettings } from '../types';
 import { passkeyErrorText } from '../passkey-error';
+import { ADMIN_LANGUAGES, translate, useAdminLanguage, type AdminLanguage } from '../i18n';
 
 function toBase64Url(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -33,6 +34,8 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
   const [mfaTicket, setMfaTicket] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState('');
   const [useRecovery, setUseRecovery] = useState(false);
+  const [language, setLanguage] = useAdminLanguage();
+  const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string>) => translate(language, key, vars);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -68,7 +71,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
       }
       if (json.data.user) onLoginSuccess(json.data.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to sign in.');
+      setError(plainErrorMessage(err, 'Unable to sign in.'));
     } finally {
       setLoading(false);
     }
@@ -93,7 +96,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
             </div>
           )}
           <h1 className="text-xl font-bold text-slate-100">{settings.brandName}</h1>
-          <p className="text-xs text-slate-400 mt-1">Sign in to manage {settings.siteTitle}</p>
+          <p className="text-xs text-slate-400 mt-1">{t('login.subtitle', { site: settings.siteTitle })}</p>
         </div>
 
         {error && (
@@ -106,14 +109,14 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
           {mfaTicket ? (
             <div>
               <label htmlFor="login-totp" className="block text-sm font-medium text-slate-200 mb-1.5">
-                {useRecovery ? 'Recovery code' : 'Authentication code'}
+                {useRecovery ? t('login.recoveryCode') : t('login.authCode')}
               </label>
               <input
                 key={useRecovery ? 'recovery' : 'totp'}
                 id="login-totp"
                 {...(useRecovery
                   ? { autoComplete: 'off', autoCapitalize: 'none', spellCheck: false, maxLength: 20 }
-                  : { inputMode: 'numeric' as const, autoComplete: 'one-time-code', pattern: '\\d{6}', maxLength: 6 })}
+                  : { inputMode: 'numeric' as const, autoComplete: 'one-time-code', pattern: '[0-9 ]{6,7}', maxLength: 7 })}
                 required
                 autoFocus
                 value={totpCode}
@@ -122,9 +125,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
                 className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
               <p className="text-xs text-slate-400 mt-1.5">
-                {useRecovery
-                  ? 'Enter one of the recovery codes you saved when you turned on two-factor login. Each code works once.'
-                  : 'Enter the 6-digit code from your authenticator app.'}
+                {useRecovery ? t('login.recoveryHelp') : t('login.authHelp')}
               </p>
               <button
                 type="button"
@@ -135,14 +136,14 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
                   setError(null);
                 }}
               >
-                {useRecovery ? 'Use the authenticator app instead' : 'No phone? Use a recovery code'}
+                {useRecovery ? t('login.useAuthenticator') : t('login.useRecovery')}
               </button>
             </div>
           ) : (
           <>
           <div>
             <label htmlFor="login-email" className="block text-sm font-medium text-slate-200 mb-1.5">
-              Email or Username
+              {t('login.emailOrUsername')}
             </label>
             <input
               id="login-email"
@@ -161,7 +162,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
               htmlFor="login-password"
               className="block text-sm font-medium text-slate-200 mb-1.5"
             >
-              Password
+              {t('login.password')}
             </label>
             <input
               id="login-password"
@@ -185,17 +186,17 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
           >
             {loading ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin" /> Signing in...
+                <Loader2 className="w-4 h-4 animate-spin" /> {t('login.signingIn')}
               </>
             ) : (
               <>
-                Sign In <ArrowRight className="w-4 h-4" />
+                {t('login.signIn')} <ArrowRight className="w-4 h-4" />
               </>
             )}
           </button>
           <div className="text-right">
             <a href="/admin/reset-password" className="text-xs text-slate-400 hover:text-slate-200">
-              Forgot password?
+              {t('login.forgotPassword')}
             </a>
           </div>
         </form>
@@ -265,8 +266,21 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
             className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 transition"
           >
             <Fingerprint className="w-4 h-4 text-emerald-400" />
-            <span>Sign in with Passkey</span>
+            <span>{t('login.passkey')}</span>
           </button>
+          <div className="mt-4 flex items-center justify-center gap-2">
+            <label htmlFor="login-language" className="text-xs text-slate-400">{t('login.language')}</label>
+            <select
+              id="login-language"
+              value={language}
+              onChange={(e) => setLanguage(e.target.value as AdminLanguage)}
+              className="rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              {ADMIN_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>{l.label}</option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
     </div>

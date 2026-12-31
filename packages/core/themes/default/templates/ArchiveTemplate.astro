@@ -20,7 +20,8 @@ const { archive, items, settings, page = 1, hasNextPage = false } = Astro.props;
 const designed = await getArchiveLayout(items, archive.pluralName);
 const termName = archive.pluralName.replace(/^[^:]+: /, '');
 const empty =
-  archive.slug === 'tag' ? `No posts with the tag ${termName} yet.`
+  archive.slug === 'date' ? `No posts in ${archive.pluralName} yet.`
+  : archive.slug === 'tag' ? `No posts with the tag ${termName} yet.`
   : archive.slug === 'category' ? `No posts in ${termName} yet.`
   : `No published ${archive.pluralName.toLowerCase()} yet.`;
 ---
@@ -28,6 +29,7 @@ const empty =
 <ThemeLayout
   title={archive.pluralName}
   description={archive.description || settings.siteTagline}
+  type={archive.slug === 'author' ? 'profile' : 'website'}
 >
   {designed ? (
     <Fragment set:html={designed} />
@@ -50,16 +52,16 @@ const empty =
         {items.map((item) => (
           <a
             href={`/${item.postTypeSlug}/${item.slug}`}
-            class="ap-card"
+            class="ap-card h-entry u-url"
             style="text-decoration: none; display: block;"
           >
             <FeaturedImage post={item} card />
-            <h2 style="font-size: 1.15rem; font-weight: 700; color: #0f172a;">{item.title}</h2>
+            <h2 class="p-name" style="font-size: 1.15rem; font-weight: 700; color: #0f172a;">{item.title}</h2>
             {item.excerpt && (
-              <p style="font-size: 0.9rem; color: #475569; margin-top: 0.4rem;">{item.excerpt}</p>
+              <p class="p-summary" style="font-size: 0.9rem; color: #475569; margin-top: 0.4rem;">{item.excerpt}</p>
             )}
             <p style="font-size: 0.78rem; color: #64748b; margin-top: 0.75rem;">
-              By {item.authorName}
+              By <span class="p-author h-card"><span class="p-name">{item.authorName}</span></span>
             </p>
           </a>
         ))}

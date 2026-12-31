@@ -61,7 +61,7 @@ describe('WordPress API writes', () => {
       content: '<!-- wp:heading --><h2>Head one &amp; two</h2><!-- /wp:heading --><ul><li><a href="https://example.com/">link</a></li></ul><img src="/uploads/a.png" alt="A">',
     });
     expect(created.status).toBe(201);
-    expect(created.post.content.rendered).toContain('<h2>Head one &amp; two</h2>');
+    expect(created.post.content.rendered).toContain('<h2 id="head-one-two">Head one &amp; two</h2>'); // rendered headings carry anchor ids
     expect(created.post.content.rendered).not.toContain('&amp;amp;');
     expect(created.post.content.raw).toContain('<a href="https://example.com/">link</a>');
     expect(created.post.content.raw).toContain('<img src="/uploads/a.png" alt="A" />');

@@ -31,6 +31,11 @@ export function downloadsRouter(deps: DownloadsRouterDeps = {}): Router {
     '/:token',
     createRateLimiter({ name: 'plugin-downloads', max: 120, windowMs: 60_000 }),
     async (req: Request, res: Response) => {
+      // The address itself is the credential: no answer (file, refusal or range) may be
+      // shared-cached, sniffed into another type, or leaked through a Referer.
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'no-referrer');
       const notFound = () =>
         void res.status(404).json({
           success: false,

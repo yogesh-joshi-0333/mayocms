@@ -40,11 +40,15 @@ export interface MayoActionPayloads {
   comment_post: { commentId: string; postId: string; status: string; authorName: string; userId: string | null; parentId: string | null; content: string };
   transition_comment_status: { commentId: string; postId: string; oldStatus: string; newStatus: string };
   delete_comment: { commentId: string; postId: string };
+  /** A moderator edited the words/name; never the commenter's email. */
+  edit_comment: { commentId: string; postId: string; status: string; authorName: string; content: string };
   profile_update: { userId: string; username: string; displayName: string; roleId: string; status: string };
   set_user_role: { userId: string; oldRole: string; newRole: string };
   delete_user: { userId: string; roleId: string };
   /** Awaited: an admin erased this person; delete what your plugin holds about them. The approval screen says the email is shared. */
   privacy_erase: { email: string; userId: string | null };
+  /** A visitor answered the cookie-consent form; the choice only, never who they are. */
+  consent_changed: { choice: 'accepted' | 'declined' | 'reset' | 'custom' };
   password_reset: { userId: string };
   /** Never the password. */
   wp_login_failed: { reason: string; ip: string };
@@ -287,6 +291,40 @@ export interface PluginSettingField {
   type: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'password';
   options?: string[];
   default?: string | number | boolean;
+  /** Number fields only: smallest / largest value the settings page accepts. */
+  min?: number;
+  max?: number;
+  /** Text, textarea and password fields only: longest accepted value (1-20000). */
+  maxLength?: number;
+}
+
+/** Restricted JSON Schema subset for declared plugin routes (no $ref). */
+export interface MayoPluginJsonSchema {
+  type?: 'object' | 'array' | 'string' | 'number' | 'integer' | 'boolean' | 'null';
+  description?: string;
+  format?: string;
+  properties?: Record<string, MayoPluginJsonSchema>;
+  required?: string[];
+  items?: MayoPluginJsonSchema;
+  enum?: Array<string | number | boolean | null>;
+  additionalProperties?: boolean | MayoPluginJsonSchema;
+}
+
+/** One REST route a plugin declares in plugin.json `api.routes` (published in the OpenAPI description). */
+export interface MayoPluginApiRoute {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** Under /api/v1/<slug>, e.g. '/items/:id'. */
+  path: string;
+  summary: string;
+  description?: string;
+  /** 'public' (anyone) or 'signed-in' (default). */
+  access?: 'public' | 'signed-in';
+  /** Permission the caller needs, e.g. 'shop:write'; implies signed-in. */
+  permission?: string;
+  status?: 200 | 201 | 204;
+  query?: Array<{ name: string; required?: boolean; type?: 'string' | 'number' | 'integer' | 'boolean'; description?: string }>;
+  request?: MayoPluginJsonSchema;
+  response?: MayoPluginJsonSchema;
 }
 
 /** plugin.json */
@@ -302,8 +340,16 @@ export interface MayoPluginManifest {
   requires?: Array<{ slug: string; version?: string }>;
   /** What deleting the plugin does with the data it owns (default "ask"). */
   uninstall?: 'ask' | 'keep' | 'drop';
+  /** Declarative data-migration steps, run once in order via the `migrate` export; `destructive` steps need the admin's confirm. */
+  migrations?: Array<{ id: string; description?: string; destructive?: boolean }>;
   description?: string;
   author?: string;
+  /** SPDX-style licence name (e.g. "MIT"); checked by `mayo plugin:certify`. */
+  license?: string;
+  /** Plugin home page (http(s) URL); checked by `mayo plugin:certify`. */
+  homepage?: string;
+  /** Source repository (http(s) URL); checked by `mayo plugin:certify`. */
+  repository?: string;
   /** Third-party plugins: a .cjs or .js file. */
   entry?: string;
   /** Built-in plugins only: active without approval. */
@@ -341,7 +387,13 @@ export interface MayoPluginManifest {
     taxonomies?: Array<{ slug: string; name: string; hierarchical?: boolean }>;
   };
   /** Secrets the plugin keeps: listed on the consent screen; read with `secrets:read`. */
-  secrets?: Array<{ name: string; label: string; description?: string }>;
+  secrets?: Array<{ name: string; label: string; description?: string; hosts?: string[] }>;
+  /** One-off background jobs this plugin may queue with `ctx.schedules.at`; needs `schedules`. */
+  jobs?: Array<{ name: string; description?: string }>;
+  /** Dashboard cards Mayo renders from this description (no plugin code in the admin). */
+  dashboardWidgets?: Array<{ id: string; title: string; description?: string; permission?: string }>;
+  /** REST routes it mounts under /api/v1/<slug>; needs `rest:register`. Published while active. */
+  api?: { routes: MayoPluginApiRoute[] };
 }
 
 /** 'user' (any signed-in user) or a permission such as 'settings:manage'. */
@@ -724,6 +776,13 @@ export interface MayoPlugin {
   register(ctx: MayoPluginContext): void | Promise<void>;
   /** After the admin approves it or after an update (`previousVersion` is null the first time). */
   activate?(ctx: MayoPluginContext, info: { version: string; previousVersion: string | null }): void | Promise<void>;
+  /**
+   * One declarative migration step from plugin.json `migrations[]`, in order,
+   * before `activate()` on the activation that first needs it. Each step runs
+   * once (recorded by Mayo); a step that throws is not recorded and is tried
+   * again on the next activation, so write steps to be safe to re-run.
+   */
+  migrate?(ctx: MayoPluginContext, info: { stepId: string; version: string; previousVersion: string | null }): void | Promise<void>;
   /** Before it is deactivated or deleted. */
   deactivate?(ctx: MayoPluginContext, info: Record<string, never>): void | Promise<void>;
 }

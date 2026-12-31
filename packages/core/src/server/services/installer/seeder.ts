@@ -204,7 +204,6 @@ export async function seedInitialDatabase(
       { key: 'blog_public', value: 'true', isPublic: true },
       { key: 'comments_enabled', value: 'true', isPublic: true },
       { key: 'comment_moderation', value: 'true', isPublic: false },
-      { key: 'permalink_structure', value: '/:postType/:slug', isPublic: true },
       { key: 'timezone', value: options.timezone ?? 'UTC', isPublic: true },
       { key: 'date_format', value: 'YYYY-MM-DD', isPublic: true },
     ];

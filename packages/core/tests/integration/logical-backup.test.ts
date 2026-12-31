@@ -156,6 +156,8 @@ describe(`logical backup and restore (${testDialect})`, () => {
     expect(header).toMatchObject({ format: 'mayo-logical-backup', formatVersion: 2, dialect: testDialect });
     expect(header.schemaVersion).toBeGreaterThan(0);
     expect(end.tables).toMatchObject({ users: 1, m_book: 3, m_book__tags: 3, m_category: 1, mayo_models: 3, mayo_routes: 1 });
+    // Model DDL snapshots travel too, or a restore/switch would drop rollback history.
+    expect(end.tables.mayo_model_snapshots).toBeGreaterThan(0);
     expect(end.sha256).toBe(createHash('sha256').update(text.slice(0, lastLine)).digest('hex'));
 
     // Change everything: records, a field removed (with its own pre-change backup), a model added, a route and a post.
@@ -173,7 +175,7 @@ describe(`logical backup and restore (${testDialect})`, () => {
     expect(restored.status, JSON.stringify(restored.json)).toBe(200);
     expect(restored.json.data.restoredFrom).toBe(fileName);
     expect(restored.json.data.safetyBackup.fileName).toMatch(onSqlite ? /^pre-restore-.*\.db$/ : /^pre-restore-.*\.json\.gz$/);
-    expect(restored.json.data.tables).toMatchObject({ m_book: 3, posts: end.tables.posts });
+    expect(restored.json.data.tables).toMatchObject({ m_book: 3, posts: end.tables.posts, mayo_model_snapshots: end.tables.mayo_model_snapshots });
 
     expect(await state()).toEqual(before);
     expect((await send('GET', '/api/v1/models/extra')).status).toBe(404);

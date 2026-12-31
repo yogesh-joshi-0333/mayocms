@@ -33,7 +33,7 @@ describe('dashboard update notice (GET /api/v1/tools/update-check)', () => {
   beforeAll(async () => {
     site = mkdtempSync(join(tmpdir(), 'mayo-notice-route-'));
     release = createServer((_req, res) => {
-      const body = { version: '99.0.0', publishedAt: '2026-12-20', notes: 'Much better.\nSecond line.', minNode: '22.0.0', integrity: `sha512-${Buffer.alloc(64, 2).toString('base64')}`, migrations: false, keyId: pair.keyId };
+      const body = { version: '99.0.0', publishedAt: '2026-12-20T00:00:00.000Z', notes: 'Much better.\nSecond line.', minNode: '22.0.0', integrity: `sha512-${Buffer.alloc(64, 2).toString('base64')}`, migrations: false, keyId: pair.keyId };
       res.end(JSON.stringify({ ...body, signature: sign(null, canonicalManifest(body), createPrivateKey(pair.privateKeyPem)).toString('base64') }));
     });
     await new Promise<void>((r) => release.listen(0, '127.0.0.1', r));

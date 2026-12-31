@@ -28,6 +28,24 @@ const MISSING = Symbol('theme-data-missing');
 
 /** A plain-JSON copy of value (no prototypes, functions or cycles), or undefined if not JSON or too big. */
 export function plainJson(value: unknown, maxBytes: number): unknown {
+  // JSON.stringify silently turns NaN/Infinity into null and drops functions
+  // and undefined properties; a plugin answer must round-trip as plain JSON.
+  const seen = new Set<object>();
+  const walk = (v: unknown, depth: number): boolean => {
+    if (v === null || typeof v === 'string' || typeof v === 'boolean') return true;
+    if (typeof v === 'number') return Number.isFinite(v);
+    if (v instanceof Date) return Number.isFinite(v.getTime());
+    if (typeof v !== 'object' || depth > 32 || seen.has(v)) return false;
+    seen.add(v);
+    const ok = Array.isArray(v)
+      ? v.every((x) => walk(x, depth + 1))
+      : Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null
+        ? Object.values(v).every((x) => x === undefined || walk(x, depth + 1))
+        : false;
+    seen.delete(v);
+    return ok;
+  };
+  if (!walk(value, 0)) return undefined;
   let text: string | undefined;
   try {
     text = JSON.stringify(value);
@@ -44,7 +62,10 @@ function validRef(plugin: unknown, name: unknown): boolean {
 
 async function ask(filterName: string, query: unknown): Promise<unknown> {
   const safeQuery = plainJson(query ?? {}, MAX_THEME_QUERY_BYTES);
-  const context = { query: safeQuery && typeof safeQuery === 'object' && !Array.isArray(safeQuery) ? safeQuery : {} };
+  // An oversized or non-JSON query is refused (theme gets its fallback), not
+  // silently replaced with {} and answered as if no filter was asked for.
+  if (!safeQuery || typeof safeQuery !== 'object' || Array.isArray(safeQuery)) return MISSING;
+  const context = { query: safeQuery };
   try {
     return await pluginEngine.filters.apply<unknown>(filterName, MISSING, context);
   } catch {
@@ -69,5 +90,8 @@ export async function getPluginData(plugin: string, name: string, query?: Record
 export async function getPluginPart(plugin: string, name: string, args?: Record<string, unknown>): Promise<string> {
   if (!validRef(plugin, name)) return '';
   const out = await ask(themePartFilterName(plugin, name), args);
-  return typeof out === 'string' && out ? sanitizePluginHtml(out, { images: true }) : '';
+  // Cap before sanitising: a part is a page section, not a whole document.
+  return typeof out === 'string' && out && Buffer.byteLength(out, 'utf8') <= MAX_THEME_DATA_BYTES
+    ? sanitizePluginHtml(out, { images: true })
+    : '';
 }

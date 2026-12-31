@@ -16,6 +16,7 @@ import { releaseVisitor } from './plugin-visitor.js';
 import { forgetPluginRoutes, notePluginRoutes } from './plugin-routes-registry.js';
 import { PluginAssetsSchema, registerPluginAssets, releasePluginAssets } from './plugin-assets.js';
 import { PluginContentSchema } from './plugin-content.js';
+import { PluginApiSchema, clearPluginApi, registerPluginApi } from './plugin-openapi.js';
 import { cancelJob, deletePluginJobs, scheduleJob, stopPluginSchedules } from './plugin-schedules.js';
 import { grantLevel, hasLevel, listLevels, postRestriction, restrictPost, revokeLevel } from './plugin-members.js';
 import { clearPluginNotice, clearPluginNotices, setPluginNotice } from './plugin-notices.js';
@@ -26,7 +27,7 @@ import { getLocaleConfig } from '../content/i18n-service.js';
 import { cancelOrderSubscription, configuredBuiltinProviders, createCheckout, enabledCurrencies, getOrder, refundOrder, type AdminOrder } from '../payments/payment-service.js';
 
 import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
-import { getDatabase, schemaFor } from '../../db/client.js';
+import { getDatabase, schemaFor, MayoDB } from '../../db/client.js';
 import { adjustRecordNumber, createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -35,7 +36,7 @@ import { pathToFileURL } from 'node:url';
 import { Router } from 'express';
 import { and, desc, eq, or } from 'drizzle-orm';
 import { z } from 'zod';
-import type { MayoDB } from '../../db/client.js';
+
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { getSiteDir, PACKAGE_DIR } from '../../config/paths.js';
 import { plugins, posts, siteSettings } from '../../db/schema.js';
@@ -56,9 +57,10 @@ import {
 import { recordPluginHealthFailure } from './plugin-health.js';
 import { decryptSecret, encryptSecret, secretKeyConfigured } from '../ai/secret-box.js';
 import { recordPluginHostCall } from './plugin-diagnostics.js';
-import { activePluginLimitMessage, maxActivePlugins, secretHostsAllow } from './plugin-limits.js';
+import { activePluginLimitMessage, maxActivePlugins, secretHostsAllow, DRAFTS_PER_HOUR, FETCH_PER_HOUR, RPC_PER_MINUTE, takeHourlyToken, takeWindowToken } from './plugin-limits.js';
 import { reservedPluginSlugMessage } from './plugin-reserved.js';
 import { deletePluginStorageValue, setPluginOptionValue, setPluginStorageValue } from './plugin-data.js';
+import { mountPluginApiRouter, unmountPluginApiPrefix } from './plugin-api-routers.js';
 const activePluginWorkers = new Map<string, SandboxedPluginHandle>();
 const mountedPrefixesBySlug = new Map<string, Set<string>>();
 // Permissions each running plugin was started with (the approved set); used by the dev watcher.
@@ -72,6 +74,11 @@ export function getPluginFailureCount(slug: string): number {
 
 export function recordPluginFailure(slug: string): void {
   pluginFailureCounts.set(slug, (pluginFailureCounts.get(slug) ?? 0) + 1);
+}
+
+/** Forgets the in-memory failure count (diagnostics reset after a fix). */
+export function resetPluginFailureCount(slug: string): void {
+  pluginFailureCounts.delete(slug);
 }
 
 /** Approved permissions of a running third-party plugin, or undefined if it isn't running. */
@@ -88,7 +95,6 @@ import { incompatibility, isMayoRange } from '../shared/mayo-range.js';
 import { isSecretSettingKey } from '../shared/secret-settings.js';
 import { callPluginService, SERVICE_NAME } from './plugin-services.js';
 import { createPluginPost } from './plugin-posts.js';
-import { DRAFTS_PER_HOUR, FETCH_PER_HOUR, RPC_PER_MINUTE, takeHourlyToken, takeWindowToken } from './plugin-limits.js';
 
 /** Emails a plugin may send per hour (ctx.mail.send). */
 export const MAIL_PER_HOUR = 50;
@@ -183,6 +189,11 @@ export const PluginSettingFieldSchema = z
     type: z.enum(['text', 'textarea', 'number', 'boolean', 'select', 'password']),
     options: z.array(z.string()).optional(),
     default: z.union([z.string(), z.number(), z.boolean()]).optional(),
+    /** Number fields only: the smallest / largest value the settings page accepts. */
+    min: z.number().finite().optional(),
+    max: z.number().finite().optional(),
+    /** Text, textarea and password fields only: longest accepted value (1-20000). */
+    maxLength: z.number().int().min(1).max(20_000).optional(),
   })
   .superRefine((field, ctx) => {
     if (field.type === 'select' && !field.options?.length) {
@@ -191,6 +202,21 @@ export const PluginSettingFieldSchema = z
     // A password is stored as the plugin's own secret: the plugin uses it as {{secret:<key>}} in ctx.http.fetch.
     if (field.type === 'password' && (field.default !== undefined || !SECRET_NAME.test(field.key))) {
       ctx.addIssue({ code: 'custom', path: ['key'], message: 'Password settings have no default, and a key of lowercase letters, numbers, "-" and "_" (max 64).' });
+    }
+    if ((field.min !== undefined || field.max !== undefined) && field.type !== 'number') {
+      ctx.addIssue({ code: 'custom', path: ['min'], message: 'min/max are only for number fields.' });
+    }
+    if (field.min !== undefined && field.max !== undefined && field.min > field.max) {
+      ctx.addIssue({ code: 'custom', path: ['max'], message: 'max must not be smaller than min.' });
+    }
+    if (field.maxLength !== undefined && !['text', 'textarea', 'password'].includes(field.type)) {
+      ctx.addIssue({ code: 'custom', path: ['maxLength'], message: 'maxLength is only for text, textarea and password fields.' });
+    }
+    if (typeof field.default === 'string' && field.maxLength !== undefined && field.default.length > field.maxLength) {
+      ctx.addIssue({ code: 'custom', path: ['default'], message: 'Default is longer than maxLength.' });
+    }
+    if (typeof field.default === 'number' && ((field.min !== undefined && field.default < field.min) || (field.max !== undefined && field.default > field.max))) {
+      ctx.addIssue({ code: 'custom', path: ['default'], message: 'Default is outside min/max.' });
     }
     if (field.default === undefined) return;
     const expected = field.type === 'number' ? 'number' : field.type === 'boolean' ? 'boolean' : 'string';
@@ -206,6 +232,16 @@ export const PluginSettingFieldSchema = z
 export type PluginSettingField = z.infer<typeof PluginSettingFieldSchema>;
 
 /** A hook a plugin provides: a name, or { name, description }. */
+/** True for an http(s) URL with a host (manifest homepage/repository; never javascript:/data:). */
+const isHttpUrl = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname.length > 0;
+  } catch {
+    return false;
+  }
+};
+
 const PROVIDED_HOOK_NAME = /^[a-z0-9_]+(?:[._-][a-z0-9_]+)*$/;
 const ProvidedHookSchema = z.union([
   z.string().regex(PROVIDED_HOOK_NAME).max(64),
@@ -232,8 +268,33 @@ export const PluginManifestSchema = z.object({
     .optional(),
   /** What deleting the plugin does with the data it owns: ask the admin (default), always keep it, or always remove it. */
   uninstall: z.enum(['ask', 'keep', 'drop']).optional(),
+  /**
+   * Declarative data-migration steps (task 135b), run in order on activation
+   * through the plugin's sandboxed `migrate(ctx, { stepId, ... })` export and
+   * recorded in `plugin_migrations`, so each step runs once. A step marked
+   * `destructive` (it can delete or rewrite existing data) needs the admin's
+   * explicit confirm before activation; ids are forever — renaming a step
+   * makes it a new step, and changing a step's description/destructive flag
+   * after it ran is refused as drift.
+   */
+  migrations: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),
+        description: z.string().min(1).max(300).optional(),
+        destructive: z.boolean().optional().default(false),
+      })
+    )
+    .max(100)
+    .refine((l) => new Set(l.map((x) => x.id)).size === l.length, 'Migration step ids must be unique.')
+    .optional(),
   description: z.string().optional().default(''),
   author: z.string().optional().default('mayo'),
+  /** SPDX-style licence name (e.g. "MIT", "GPL-2.0-or-later"); shown to admins, checked by plugin:certify. */
+  license: z.string().trim().min(1).max(60).optional(),
+  /** Plugin home page / source repository (http(s) only); shown to admins, checked by plugin:certify. */
+  homepage: z.string().max(300).refine(isHttpUrl, 'homepage must be an http(s) URL.').optional(),
+  repository: z.string().max(300).refine(isHttpUrl, 'repository must be an http(s) URL.').optional(),
   entry: z.string().optional().default('index.ts'),
   defaultActive: z.boolean().optional().default(false),
   apiPrefix: z.string().optional(),
@@ -273,6 +334,8 @@ export const PluginManifestSchema = z.object({
   assets: PluginAssetsSchema.optional(),
   /** Post types (with fields) and taxonomies, like register_post_type; needs content:types. */
   content: PluginContentSchema.optional(),
+  /** REST routes it mounts under /api/v1/<slug>, published in the OpenAPI description; needs rest:register. */
+  api: PluginApiSchema.optional(),
   /**
    * Secrets the plugin keeps (API keys, tokens): listed on the consent screen; read with
    * `secrets:read`. `hosts` ties a `{{secret:name}}` placeholder to those exact hosts
@@ -293,6 +356,34 @@ export const PluginManifestSchema = z.object({
     )
     .max(20)
     .refine((l) => new Set(l.map((x) => x.name)).size === l.length, 'Secret names must be unique.')
+    .optional(),
+  /**
+   * One-off background jobs this plugin may queue with `ctx.schedules.at`
+   * (task 139): listed on the consent screen. When declared, queueing an
+   * undeclared job name is refused; plugins that declare none keep the old
+   * behaviour. Still needs the `schedules` permission.
+   */
+  jobs: z
+    .array(z.object({ name: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/), description: z.string().min(1).max(300).optional() }))
+    .max(50)
+    .refine((l) => new Set(l.map((x) => x.name)).size === l.length, 'Job names must be unique.')
+    .optional(),
+  /**
+   * Dashboard widgets (task 155): cards Mayo renders on the admin dashboard
+   * from this description (no plugin code in the admin). `permission` limits
+   * who sees the card; without it any signed-in admin user does.
+   */
+  dashboardWidgets: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/),
+        title: z.string().min(1).max(80),
+        description: z.string().min(1).max(300).optional(),
+        permission: z.string().regex(/^[a-z][a-z0-9_-]*(:[a-z][a-z0-9_-]*)*$/).max(80).optional(),
+      })
+    )
+    .max(10)
+    .refine((l) => new Set(l.map((x) => x.id)).size === l.length, 'Widget ids must be unique.')
     .optional(),
 });
 
@@ -705,17 +796,19 @@ export async function deactivatePluginRuntime(
     await handle.terminate();
     activePluginWorkers.delete(slug);
   }
+  // Always unmount, whoever switched the plugin off: a marketplace update or a
+  // revocation has no route handler to pass a callback, and a stale router
+  // would keep answering (503) for a plugin that is no longer running.
   const prefixes = mountedPrefixesBySlug.get(slug);
-  if (prefixes && unmountApiPrefix) {
-    for (const prefix of prefixes) {
-      unmountApiPrefix(prefix);
-    }
+  for (const prefix of prefixes ?? []) {
+    unmountPluginApiPrefix(prefix);
+    unmountApiPrefix?.(prefix);
   }
-  if (unmountApiPrefix) {
-    unmountApiPrefix(`/${slug}`);
-  }
+  unmountPluginApiPrefix(`/${slug}`);
+  unmountApiPrefix?.(`/${slug}`);
   mountedPrefixesBySlug.delete(slug);
   forgetPluginRoutes(slug);
+  clearPluginApi(slug);
 }
 
 export async function activatePluginRuntime(
@@ -745,6 +838,7 @@ export async function activatePluginRuntime(
     const set = mountedPrefixesBySlug.get(plugin.manifest.slug) ?? new Set<string>();
     set.add(forcedPrefix);
     mountedPrefixesBySlug.set(plugin.manifest.slug, set);
+    mountPluginApiRouter(forcedPrefix, subRouter);
     mountApiRouter(forcedPrefix, subRouter);
     notePluginRoutes(plugin.manifest.slug);
   };
@@ -970,7 +1064,13 @@ export async function activatePluginRuntime(
           }
           if (method === 'schedules.at' || method === 'schedules.cancel') {
             requirePerm('schedules');
-            if (method === 'schedules.at') return await scheduleJob(slug, args.name, args.when, args.data);
+            if (method === 'schedules.at') {
+              const declared = plugin.manifest.jobs ?? [];
+              if (declared.length > 0 && !declared.some((j) => j.name === args.name)) {
+                throw new Error(`Plugin "${slug}" may only queue jobs it declares in plugin.json "jobs" (got "${String(args.name)}").`);
+              }
+              return await scheduleJob(slug, args.name, args.when, args.data);
+            }
             return await cancelJob(slug, args.id);
           }
           if (method.startsWith('members.')) {
@@ -1102,6 +1202,8 @@ export async function activatePluginRuntime(
     });
     activePluginWorkers.set(plugin.manifest.slug, worker);
     registerPluginAssets(plugin.manifest.slug, plugin.directory, plugin.manifest.assets);
+    // Declared routes are published only when mounting them was approved.
+    if (grantedSet.has('rest:register')) registerPluginApi(plugin.manifest);
     return;
   }
 
@@ -1125,4 +1227,5 @@ export async function activatePluginRuntime(
       mountApiRouter: trackedMount,
     } as PluginContext);
   }
+  registerPluginApi(plugin.manifest);
 }

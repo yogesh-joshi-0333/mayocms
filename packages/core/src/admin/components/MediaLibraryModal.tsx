@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { Check, FolderPlus, Image as ImageIcon, Loader2, Search, Trash2, Upload, X } from 'lucide-react';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
 import { bulkMediaRequest, fetchMediaPage } from '../media-api';
+import { createUploadItem, markUpload, nextQueued, uploadSummary, type UploadItem } from '../upload-queue';
 
 interface MediaManagerProps {
   settings: SiteBrandingSettings;
@@ -75,10 +76,18 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
   const [bulkIds, setBulkIds] = useState<string[]>([]);
   const [bulkAlt, setBulkAlt] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [usage, setUsage] = useState<Array<{ kind: string; label: string }> | null>(null);
   const [folders, setFolders] = useState<Array<{ id: string; name: string; parentId: string | null; fileCount: number }>>([]);
   /** '' = every file, 'root' = files in no folder, otherwise a folder id. */
   const [folder, setFolder] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  /** Upload queue (task 64): one file at a time, progress, cancel, retry. */
+  const [queue, setQueue] = useState<UploadItem[]>([]);
+  const queueRef = useRef<UploadItem[]>([]);
+  const queueFiles = useRef(new Map<string, File>());
+  const queueRunning = useRef(false);
+  const activeXhr = useRef<XMLHttpRequest | null>(null);
+  const setQueueBoth = (items: UploadItem[]) => { queueRef.current = items; setQueue(items); };
 
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -118,6 +127,19 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
   useEffect(() => {
     void loadMedia();
   }, [loadMedia]);
+
+  useEffect(() => {
+    if (!selected) { setUsage(null); return; }
+    let stopped = false;
+    setUsage(null);
+    void fetch(`/api/v1/media/${selected.id}/usage`)
+      .then(async (res) => {
+        const json = (await res.json().catch(() => null)) as { data?: { referrers: Array<{ kind: string; label: string }> } } | null;
+        if (!stopped && res.ok && json?.data) setUsage(json.data.referrers);
+      })
+      .catch(() => undefined);
+    return () => { stopped = true; };
+  }, [selected?.id]);
 
   const loadFolders = useCallback(async () => {
     try {
@@ -182,47 +204,102 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
     }
   };
 
-  const uploadFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setUploading(true);
-    setError(null);
-    try {
-      for (const file of Array.from(files)) {
-        const form = new FormData();
-        form.append('file', file);
-        if (folder && folder !== 'root') form.append('folderId', folder);
-        const res = await fetch('/api/v1/media/upload', {
-          method: 'POST',
-          body: form,
-        });
-        const json = (await res.json()) as {
-          success: boolean;
-          data?: MediaAsset;
-          error?: { message: string };
-        };
-        if (!res.ok || !json.success || !json.data) {
-          throw new Error(json.error?.message ?? `Failed to upload ${file.name}`);
-        }
+  const uploadOne = (item: UploadItem, file: File): Promise<void> => new Promise((resolve) => {
+    const form = new FormData();
+    form.append('file', file);
+    if (folder && folder !== 'root') form.append('folderId', folder);
+    const xhr = new XMLHttpRequest();
+    activeXhr.current = xhr;
+    xhr.open('POST', '/api/v1/media/upload');
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) {
+        setQueueBoth(markUpload(queueRef.current, item.id, { status: 'uploading', progress: Math.round((e.loaded / e.total) * 100) }));
+      }
+    };
+    xhr.onload = () => {
+      activeXhr.current = null;
+      let json: { success?: boolean; data?: MediaAsset; error?: { message?: string } } = {};
+      try { json = JSON.parse(xhr.responseText) as typeof json; } catch { /* handled below */ }
+      if (xhr.status >= 200 && xhr.status < 300 && json.success && json.data) {
+        setQueueBoth(markUpload(queueRef.current, item.id, { status: 'done', progress: 100, error: undefined }));
         setSelected(json.data);
         setAltDraft(json.data.altText ?? '');
         setCaptionDraft(json.data.caption ?? '');
+      } else {
+        setQueueBoth(markUpload(queueRef.current, item.id, {
+          status: 'failed', error: json.error?.message ?? `Failed to upload ${file.name}`,
+        }));
+      }
+      resolve();
+    };
+    xhr.onerror = () => {
+      activeXhr.current = null;
+      setQueueBoth(markUpload(queueRef.current, item.id, { status: 'failed', error: 'Could not reach the site. Check your connection and retry.' }));
+      resolve();
+    };
+    xhr.onabort = () => {
+      activeXhr.current = null;
+      setQueueBoth(markUpload(queueRef.current, item.id, { status: 'cancelled', error: 'Cancelled.' }));
+      resolve();
+    };
+    xhr.send(form);
+  });
+
+  const processQueue = async () => {
+    if (queueRunning.current) return;
+    queueRunning.current = true;
+    setUploading(true);
+    try {
+      for (;;) {
+        const next = nextQueued(queueRef.current);
+        if (!next) break;
+        const file = queueFiles.current.get(next.id);
+        if (!file) {
+          setQueueBoth(markUpload(queueRef.current, next.id, { status: 'failed', error: 'The file is no longer available. Choose it again.' }));
+          continue;
+        }
+        setQueueBoth(markUpload(queueRef.current, next.id, { status: 'uploading', progress: 0 }));
+        await uploadOne(next, file);
       }
       await Promise.all([loadMedia(), loadFolders()]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
+      queueRunning.current = false;
       setUploading(false);
     }
   };
 
+  const uploadFiles = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setError(null);
+    const added = Array.from(files).map((file, i) => {
+      const id = `${Date.now()}-${i}-${file.name}`;
+      queueFiles.current.set(id, file);
+      return createUploadItem(id, file.name, file.size);
+    });
+    setQueueBoth([...queueRef.current.filter((q) => q.status === 'queued' || q.status === 'uploading'), ...added]);
+    void processQueue();
+  };
+
+  const cancelUpload = (id: string) => {
+    const item = queueRef.current.find((q) => q.id === id);
+    if (!item) return;
+    if (item.status === 'uploading') activeXhr.current?.abort();
+    else if (item.status === 'queued') setQueueBoth(markUpload(queueRef.current, id, { status: 'cancelled', error: 'Cancelled.' }));
+  };
+
+  const retryUpload = (id: string) => {
+    setQueueBoth(markUpload(queueRef.current, id, { status: 'queued', progress: 0, error: undefined }));
+    void processQueue();
+  };
+
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    void uploadFiles(e.target.files);
+    uploadFiles(e.target.files);
     e.target.value = '';
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
-    void uploadFiles(e.dataTransfer.files);
+    uploadFiles(e.dataTransfer.files);
   };
 
   const handleSaveAlt = async () => {
@@ -270,16 +347,19 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
 
   const handleDelete = async (id: string) => {
     const asset = selected?.id === id ? selected : items.find((m) => m.id === id);
+    const usedIn = selected?.id === id && usage && usage.length > 0
+      ? ` It is used in: ${usage.slice(0, 5).map((u) => u.label).join(', ')}${usage.length > 5 ? ` and ${usage.length - 5} more` : ''}.`
+      : '';
     const sure = await confirmDialog(trashOnly
       ? {
           title: `Delete "${asset?.originalName ?? 'this file'}" forever?`,
-          message: 'The file and its copies are removed for good. This cannot be undone.',
+          message: `The file and its copies are removed for good. This cannot be undone.${usedIn}`,
           confirmText: 'Delete forever',
           danger: true,
         }
       : {
           title: `Move "${asset?.originalName ?? 'this file'}" to the trash?`,
-          message: 'It leaves the media library, but you can restore it from the trash. Files in the trash are deleted for good after the trash retention period.',
+          message: `It leaves the media library, but you can restore it from the trash. Files in the trash are deleted for good after the trash retention period.${usedIn}`,
           confirmText: 'Move to trash',
           danger: true,
         });
@@ -367,6 +447,29 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
     }
   };
 
+  const handleTransformCopy = async (body: { rotate?: number; flipHorizontal?: boolean; flipVertical?: boolean }) => {
+    if (!selected) return;
+    setCropping(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/v1/media/${selected.id}/transform`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const json = (await res.json()) as { success: boolean; data?: { asset: MediaAsset }; error?: { message: string } };
+      if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Could not edit this picture.');
+      setSelected(json.data.asset);
+      setAltDraft(json.data.asset.altText ?? '');
+      setCaptionDraft(json.data.asset.caption ?? '');
+      await loadMedia();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not edit this picture.');
+    } finally {
+      setCropping(false);
+    }
+  };
+
   const handleBulkAlt = async () => {
     if (bulkIds.length === 0) return;
     setBulkBusy(true);
@@ -444,7 +547,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
           ref={fileInputRef}
           type="file"
           multiple
-          accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/svg+xml,.svg,application/pdf,audio/mpeg,audio/mp4,.mp3,.m4a"
+          accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/svg+xml,.svg,application/pdf,audio/mpeg,audio/mp4,.mp3,.m4a,video/mp4,video/webm,.mp4,.webm"
           onChange={handleFileChange}
           className="hidden"
         />
@@ -467,6 +570,36 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
       >
         Drag and drop images (JPEG, PNG, WebP, GIF, AVIF) or PDFs here — images are automatically converted to responsive WebP variants.
       </div>
+
+      {queue.length > 0 && (
+        <div className="rounded-md border border-slate-800 bg-slate-900/40 p-3 space-y-2" aria-label="Upload queue">
+          <p role="status" className="text-xs text-slate-300">{uploadSummary(queue)}</p>
+          <ul className="space-y-1.5">
+            {queue.map((item) => (
+              <li key={item.id} className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                {(item.status === 'uploading' || item.status === 'queued') && (
+                  <>
+                    <progress value={item.progress} max={100} aria-label={`Upload progress for ${item.name}`} className="w-28" />
+                    <span>{item.status === 'queued' ? 'Waiting' : `${item.progress}%`}</span>
+                    <button type="button" onClick={() => cancelUpload(item.id)} className="underline">Cancel upload</button>
+                  </>
+                )}
+                {item.status === 'done' && <span className="text-emerald-400">Uploaded</span>}
+                {(item.status === 'failed' || item.status === 'cancelled') && (
+                  <>
+                    <span className="text-red-300">{item.error ?? 'Failed.'}</span>
+                    <button type="button" onClick={() => retryUpload(item.id)} className="underline">Retry</button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+          {!uploading && (
+            <button type="button" onClick={() => setQueueBoth([])} className="text-xs underline text-slate-400">Clear finished uploads</button>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5 text-xs text-slate-300">
@@ -717,10 +850,26 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
                       {cropping ? 'Cropping...' : 'Save Cropped Copy'}
                     </button>
                   </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" disabled={cropping} onClick={() => void handleTransformCopy({ rotate: 270 })} className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-100 disabled:opacity-50">
+                      Turn left
+                    </button>
+                    <button type="button" disabled={cropping} onClick={() => void handleTransformCopy({ rotate: 90 })} className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-100 disabled:opacity-50">
+                      Turn right
+                    </button>
+                    <button type="button" disabled={cropping} onClick={() => void handleTransformCopy({ flipHorizontal: true })} className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-100 disabled:opacity-50">
+                      Flip sideways
+                    </button>
+                    <button type="button" disabled={cropping} onClick={() => void handleTransformCopy({ flipVertical: true })} className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-100 disabled:opacity-50">
+                      Flip upside down
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-400">Turning or flipping saves a new copy; the original picture stays.</p>
                 </div>
               )}
 
               {isAudioMime(selected.mimeType) && <AudioPreview url={selected.url} name={selected.originalName} />}
+              {isVideoMime(selected.mimeType) && <VideoPreview url={selected.url} name={selected.originalName} />}
 
               <div className="text-xs text-slate-400 space-y-1">
                 <p>Type: {selected.mimeType}</p>
@@ -754,6 +903,18 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
                   </button>
                 </div>
               </div>
+              {usage !== null && (
+                <div className="text-xs text-slate-400 space-y-1">
+                  <p className="font-medium text-slate-300">Used in</p>
+                  {usage.length === 0 ? <p>Nothing yet. It is safe to delete.</p> : (
+                    <ul className="list-disc pl-4 space-y-0.5">
+                      {usage.map((u, i) => (
+                        <li key={i}>{u.label} <span className="text-slate-500">({u.kind.replace(/_/g, ' ')})</span></li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
               {selected.duplicateOf && (
                 <p className="text-xs text-amber-300">This file is an exact copy of another file in the library.</p>
               )}
@@ -891,9 +1052,13 @@ export function isAudioMime(mimeType: string): boolean {
   return mimeType === 'audio/mpeg' || mimeType === 'audio/mp4';
 }
 
+export function isVideoMime(mimeType: string): boolean {
+  return mimeType === 'video/mp4' || mimeType === 'video/webm';
+}
+
 /** Short label for the tile of a file that has no image preview. */
 export function assetKindLabel(mimeType: string): string {
-  return isAudioMime(mimeType) ? 'Audio' : 'PDF';
+  return isAudioMime(mimeType) ? 'Audio' : isVideoMime(mimeType) ? 'Video' : 'PDF';
 }
 
 /** Plays an uploaded MP3 or M4A file in the details panel (served from this site, CSP media-src 'self'). */
@@ -902,5 +1067,14 @@ export function AudioPreview({ url, name }: { url: string; name: string }) {
     <audio controls preload="none" src={url} aria-label={`Play ${name}`} className="w-full">
       <a href={url}>Download {name}</a>
     </audio>
+  );
+}
+
+/** Plays an uploaded MP4 or WebM file in the details panel (served from this site, CSP media-src 'self'). */
+export function VideoPreview({ url, name }: { url: string; name: string }) {
+  return (
+    <video controls preload="none" src={url} aria-label={`Play ${name}`} className="w-full max-h-64 rounded">
+      <a href={url}>Download {name}</a>
+    </video>
   );
 }

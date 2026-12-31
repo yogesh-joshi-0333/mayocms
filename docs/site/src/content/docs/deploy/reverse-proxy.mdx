@@ -41,3 +41,9 @@ Mayo sends `Strict-Transport-Security` only on requests that arrived over HTTPS 
 - A strict Content-Security-Policy with `report-uri /csp-report`. Violation reports are logged as warnings (trimmed, not stored). Do not loosen the policy in the proxy.
 - `X-Request-Id` on every response; the proxy may pass its own (8 to 64 safe characters).
 - Sign-in lockout: after `LOGIN_RATE_LIMIT_MAX` bad attempts (default 5) an account is locked for 15 minutes. Clear it with `mayo user:unlock <username>`.
+
+## 4. One canonical address
+
+`SITE_URL` is the site's one public address. A visit to its `www`/bare twin (for example `www.example.com` when `SITE_URL=https://example.com`, or the other way round), or plain `http://` on that host, answers one `301` to the canonical address, path and query kept. Feeds, the sitemap and `robots.txt` move too; the admin, the API, setup and uploads never do, so a wrong `SITE_URL` cannot lock you out. Other hostnames pointed at the same install (staging, a preview address) are left alone. Point both the bare domain and `www` at the same proxy for this to work; no extra redirect rule is needed there.
+
+Public page addresses are lowercase without a trailing slash: `/About-Us/` answers `301` to `/about-us`. Your own redirect rules and developer routes run first, so a case-sensitive route you wrote keeps its address.

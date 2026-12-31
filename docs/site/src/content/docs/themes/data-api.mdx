@@ -37,6 +37,14 @@ const posts = await getPosts({ limit: 6 });
 | `getRouteSeo(route, url)` | breadcrumbs and previous / next page links for `<MayoHead />` |
 | `getModelRecords(model, { page?, limit?, search?, sort?, filters?, viewer? })` | [Model Builder](/docs/develop/models/) records |
 | `getModelRecord(model, idOrSlug, viewer?)` | One record, or `null` |
+| `getWidgets(area?)` | The widgets placed in one area (`'sidebar'` or `'footer'`), in order |
+| `renderWidgets(area?)` | One widget area as finished HTML (text escaped, no raw-HTML widget), or `''` when empty |
+| `getAuthors()` | Authors with published blog posts (name, username, avatar, post count; never an email) |
+| `getDateArchives()` | Months holding published blog posts, newest first, each with its `/YYYY/MM` address and count |
+| `getAdjacentPosts(postId, viewer?)` | The older (`prev`) and newer (`next`) public post of the same type |
+| `getRelatedPosts(postId, limit?, viewer?)` | Posts related to this one (shared categories/tags first, newest fills the gaps) |
+| `getMissingPageSuggestions(path, locale?)` | Similar public pages for a 404/410 template ("did you mean…?") |
+| `getCommentCount(postId, viewer?)` | How many approved comments a post has; 0 when the viewer may not read it |
 
 ## Rendering helpers
 
@@ -58,6 +66,9 @@ For themes that build their own pages from stored blocks and Theme Builder layou
 | `getFocalPoints(urls)` | A `Map` of image URL to its focal point `{ x, y }` |
 | `mediaSrcset(src)` | `{ srcset, sizes }` for an uploaded image, or `null` |
 | `sanitizeHtml(html)` | HTML with scripts and unsafe attributes removed |
+| `threadComments(items)` | Comments flattened depth-first as `{ comment, depth }` for a threaded list |
+| `shareLinks(url, title)` | Share links for an absolute http(s) page address; anything else gives no links |
+| `readingTimeMinutes(text)` | Reading time in minutes (empty text is 0; any real text is at least 1) |
 | `escapeHtml(text)` | Text safe to put inside HTML |
 | `sanitizeHref(url)` | The URL, or `'#'` when it is not a safe link |
 | `extractPlainText(node)` | The plain text of a block |

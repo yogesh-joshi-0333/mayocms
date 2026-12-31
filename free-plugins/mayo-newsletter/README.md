@@ -33,5 +33,5 @@ No scripts, no cookies, no third-party service. Only a SHA-256 hash of each link
 
 ## Limits
 
-- Sending newsletters is not included (plugin email is limited to 50 per hour). Export the confirmed list as JSON from `GET /api/v1/mayo-newsletter/subscribers?status=confirmed&limit=100&page=N` (signed in with `settings:manage`) and send with your mail service.
+- Sending newsletters is not included (plugin email is limited to 50 per hour). Export the confirmed list as CSV from `GET /api/v1/mayo-newsletter/subscribers.csv` (or as JSON from `GET /api/v1/mayo-newsletter/subscribers?status=confirmed&limit=100&page=N`, signed in with `settings:manage`) and send with your mail service.
 - Deactivating keeps the list; deleting the plugin asks whether to keep the data.

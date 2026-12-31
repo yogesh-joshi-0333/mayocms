@@ -34,12 +34,15 @@ import {
   deleteModel,
   getModel,
   listModelChanges,
+  listModelSnapshots,
   listModels,
+  planModelUpdate,
+  rollbackModelChange,
   updateModel,
 } from '../services/schema/model-service.js';
 import { sendSchemaError } from './models.js';
 import { API_VERSION } from '../http/api-version.js';
-import { setPaginationLinks } from '../http/respond.js';
+import { sendPagedItems, setPaginationLinks } from '../http/respond.js';
 
 const CreatePostTypeSchema = z.object({
   slug: z
@@ -161,16 +164,12 @@ export function schemaRouter(): Router {
   /**
    * GET /api/v1/schema/post-types
    */
-  router.get('/post-types', requirePermission('posts:read'), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/post-types', requirePermission('posts:read'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { db } = getDatabase(getDbPath());
       const items = await listPostTypes(db);
 
-      res.status(200).json({
-        success: true,
-        data: { items },
-        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
-      });
+      sendPagedItems(req, res, items, { defaultLimit: 500 });
     } catch (err) {
       next(err);
     }
@@ -432,6 +431,20 @@ export function schemaRouter(): Router {
     })
   );
 
+  /**
+   * POST /api/v1/schema/models/:slug/plan: dry run of the PUT above. Answers the DDL
+   * statements, destructive steps with row counts, whether confirm is needed and every
+   * blocker that would refuse the update. Applies nothing.
+   */
+  router.post(
+    '/models/:slug/plan',
+    requirePermission('schema:manage'),
+    modelRoute(async (req, res) => {
+      const { confirm: _confirm, ...definition } = (req.body ?? {}) as Record<string, unknown>;
+      ok(res, await planModelUpdate(getDatabase(), String(req.params.slug), definition));
+    })
+  );
+
   /** DELETE /api/v1/schema/models/:slug?confirm=true: drops the table after a backup. */
   router.delete(
     '/models/:slug',
@@ -461,6 +474,33 @@ export function schemaRouter(): Router {
           pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
         },
       });
+    })
+  );
+
+  /** GET /api/v1/schema/models/:slug/snapshots: rollback points kept 30 days (task 149). */
+  router.get(
+    '/models/:slug/snapshots',
+    requirePermission('schema:manage'),
+    modelRoute(async (req, res) => {
+      ok(res, { items: await listModelSnapshots(getDatabase(), String(req.params.slug)) });
+    })
+  );
+
+  /** POST /api/v1/schema/models/:slug/rollback { changeId, confirm: true } (task 149). */
+  router.post(
+    '/models/:slug/rollback',
+    requirePermission('schema:manage'),
+    modelRoute(async (req, res) => {
+      const parsed = z.object({ changeId: z.string().min(1).max(80), confirm: z.literal(true) }).strict().safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(422).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Give changeId and confirm: true. Rolling back replaces the model and its records with the snapshot.', httpStatus: 422 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+      ok(res, await rollbackModelChange(getDatabase(), parsed.data.changeId, { confirm: true, actor: actorOf(req) }));
     })
   );
 

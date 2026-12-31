@@ -36,23 +36,32 @@ import {
   ListTree,
   Plug,
   Plus,
+  Search,
 } from 'lucide-react';
 import { blockOutline, findHeadingSkips, insertedImageAlt, type InserterItem } from './editor-a11y';
 import { InserterPanel, ListViewPanel } from './EditorPanels';
+import { countEditorText, countInBlocks, replaceInBlocks } from './editor-text-tools';
 import { buildShortcode, type PluginBlockItem } from './plugin-blocks';
 import {
+  AudioBlock,
+  BeforeAfterBlock,
   ButtonBlock,
   CalloutBlock,
+  DetailsBlock,
   ColumnsBlock,
   DesignBlock,
   EmbedBlock,
+  FootnoteBlock,
   FormEmbedBlock,
   GalleryBlock,
   HeroBlock,
+  TocBlock,
   UnknownBlock,
+  VideoBlock,
 } from './custom-blocks';
 import { canLoadBlock, protectBlocks, restoreBlocks } from './unknown-blocks';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
+import { INSERTABLE_BLOCKS } from '../../shared/block-registry';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
 
 interface TipTapEditorProps {
@@ -85,6 +94,10 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
   const [slashIndex, setSlashIndex] = useState(0);
   const [inserterOpen, setInserterOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findText, setFindText] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const [caseSensitive, setCaseSensitive] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const [docBlocks, setDocBlocks] = useState<Array<Record<string, unknown>>>(initialBlocks);
   const editorRef = useRef<Editor | null>(null);
@@ -119,9 +132,12 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     { id: 'table', label: 'Table', category: 'Layout', keywords: 'rows columns grid data' },
     { id: 'embed', label: 'Embed (video / map)', category: 'Interactive', keywords: 'video map youtube vimeo' },
     { id: 'form', label: 'Form', category: 'Interactive', keywords: 'contact signup fields' },
+    { id: 'footnote', label: 'Footnote', category: 'Text', keywords: 'note reference citation endnote' },
+    { id: 'code', label: 'Code block', category: 'Text', keywords: 'code snippet programming syntax' },
   ] as const;
   const inserterItems: InserterItem[] = [
     ...slashItems,
+    { id: 'save-pattern', label: 'Save this post as a pattern', category: 'Layout', keywords: 'reusable template save blocks' },
     ...(pluginBlocks.length > 0
       ? [{ id: 'plugin', label: 'Plugin block', category: 'Interactive', keywords: 'extension add-on' }]
       : []),
@@ -143,6 +159,13 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       GalleryBlock,
       FormEmbedBlock,
       EmbedBlock,
+      TocBlock,
+      DetailsBlock,
+      BeforeAfterBlock,
+      VideoBlock,
+      AudioBlock,
+      FootnoteBlock,
+  FootnoteBlock,
       ColumnsBlock,
       ButtonBlock,
       DesignBlock,
@@ -291,6 +314,20 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     return null;
   }
 
+  const textCounts = countEditorText(docBlocks);
+  const findMatches = findText ? countInBlocks(docBlocks, findText, { caseSensitive }) : 0;
+  const applyReplaceAll = () => {
+    const result = replaceInBlocks(docBlocks, findText, replaceText, { caseSensitive });
+    if (result.count === 0) {
+      announce(`No matches for "${findText}".`);
+      return;
+    }
+    const schema = getSchema(extensions);
+    const content = protectBlocks(result.blocks, (b) => canLoadBlock(schema, b));
+    editor.chain().setContent({ type: 'doc', content: content.length > 0 ? content : [{ type: 'paragraph', content: [] }] }, { emitUpdate: true }).run();
+    announce(`Replaced ${result.count} ${result.count === 1 ? 'match' : 'matches'}.`);
+  };
+
   const handleInsertTable = () => {
     editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
   };
@@ -400,7 +437,16 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     else if (id === 'table') handleInsertTable();
     else if (id === 'form') void handleInsertForm();
     else if (id === 'embed') void handleInsertEmbed();
+    else if (id === 'toc') editor.chain().focus().insertContent({ type: 'toc', attrs: { title: 'Contents', maxLevel: 3 } }).run();
+    else if (id === 'details') void handleInsertDetails();
+    else if (id === 'beforeAfter') void handleInsertBeforeAfter();
+    else if (id === 'video') void handleInsertMediaFile('video');
+    else if (id === 'audio') void handleInsertMediaFile('audio');
+    else if (id === 'pattern') void handleInsertPattern();
+    else if (id === 'save-pattern') void handleSavePattern();
     else if (id === 'plugin') void handleInsertPluginBlock();
+    else if (id === 'footnote') void handleInsertFootnote();
+    else if (id === 'code') void handleInsertCode();
   }
 
   /** Pick one of the site's forms (Forms screen) to insert as a form block. */
@@ -426,7 +472,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
   const handleInsertEmbed = async () => {
     const answer = await formDialog({
       title: 'Insert embed',
-      message: 'Paste a YouTube, Vimeo, Google Maps or OpenStreetMap link. Visitors see a placeholder and the embed loads only after a click (Settings → Privacy can change this).',
+      message: 'Paste a YouTube, Vimeo, Spotify, Google Maps or OpenStreetMap link. Visitors see a placeholder and the embed loads only after a click (Settings → Privacy can change this).',
       fields: [
         { name: 'url', label: 'Embed link', placeholder: 'https://www.youtube.com/watch?v=…', required: true },
         { name: 'title', label: 'Title (what it shows)', placeholder: 'Video: …' },
@@ -434,7 +480,139 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       confirmText: 'Insert',
     });
     const url = answer?.url?.trim();
-    if (url) editor.chain().focus().insertContent({ type: 'embed', attrs: { url, title: answer?.title?.trim() ?? '' } }).run();
+    if (!url) return;
+    let title = answer?.title?.trim() ?? '';
+    if (!title) {
+      // Ask the provider for its title (allow-listed lookup); a failure just leaves it blank.
+      try {
+        const res = await fetch(`/api/v1/embed?url=${encodeURIComponent(url)}`);
+        const json = (await res.json()) as { data?: { title?: string | null } };
+        if (res.ok && json.data?.title) title = json.data.title;
+      } catch {
+        // keep the blank title
+      }
+    }
+    editor.chain().focus().insertContent({ type: 'embed', attrs: { url, title } }).run();
+  };
+
+  const handleInsertDetails = async () => {
+    const answer = await formDialog({
+      title: 'Insert details',
+      message: 'Visitors see the summary line and open it to read what is inside. No script is needed.',
+      fields: [{ name: 'summary', label: 'Summary line', defaultValue: 'Show more', required: true }],
+      confirmText: 'Insert',
+    });
+    const summary = answer?.summary?.trim();
+    if (!summary) return;
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: 'details',
+        attrs: { summary, open: false },
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Write the hidden part here.' }] }],
+      })
+      .run();
+  };
+
+  const handleInsertBeforeAfter = async () => {
+    const answer = await formDialog({
+      title: 'Insert before / after pictures',
+      message: 'Paste each picture address (from Media, copy the file address), or an https address.',
+      fields: [
+        { name: 'beforeUrl', label: 'Before picture address', placeholder: '/uploads/…', required: true },
+        { name: 'afterUrl', label: 'After picture address', placeholder: '/uploads/…', required: true },
+        { name: 'beforeLabel', label: 'Before label', defaultValue: 'Before' },
+        { name: 'afterLabel', label: 'After label', defaultValue: 'After' },
+        { name: 'alt', label: 'Description (alt text)', placeholder: 'e.g. The kitchen' },
+      ],
+      confirmText: 'Insert',
+    });
+    if (!answer?.beforeUrl?.trim() || !answer?.afterUrl?.trim()) return;
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: 'beforeAfter',
+        attrs: {
+          beforeUrl: answer.beforeUrl.trim(),
+          afterUrl: answer.afterUrl.trim(),
+          beforeLabel: answer.beforeLabel?.trim() || 'Before',
+          afterLabel: answer.afterLabel?.trim() || 'After',
+          alt: answer.alt?.trim() ?? '',
+        },
+      })
+      .run();
+  };
+
+  const handleInsertMediaFile = async (kind: 'video' | 'audio') => {
+    const answer = await formDialog({
+      title: kind === 'video' ? 'Insert video file' : 'Insert audio file',
+      message: 'Paste the file address (from Media, copy the file address), or an https address. It loads only when a visitor presses play.',
+      fields: [
+        { name: 'src', label: 'File address', placeholder: kind === 'video' ? '/uploads/clip.mp4' : '/uploads/song.mp3', required: true },
+        { name: 'title', label: 'Title', placeholder: kind === 'video' ? 'Video: …' : 'Audio: …' },
+        ...(kind === 'video' ? [{ name: 'poster', label: 'Poster picture address (optional)', placeholder: '/uploads/poster.jpg' }] : []),
+      ],
+      confirmText: 'Insert',
+    });
+    const src = answer?.src?.trim();
+    if (!src) return;
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: kind,
+        attrs: { src, title: answer?.title?.trim() ?? '', ...(kind === 'video' ? { poster: answer?.poster?.trim() ?? '' } : {}) },
+      })
+      .run();
+  };
+
+  /** Insert a saved reusable pattern (task 69): its blocks are copied in, then edited freely. */
+  const handleInsertPattern = async () => {
+    let items: Array<{ id: string; name: string; blocks: Array<Record<string, unknown>> }> = [];
+    try {
+      const res = await fetch('/api/v1/editor-patterns');
+      const json = (await res.json()) as { data?: { items?: typeof items } };
+      if (res.ok && Array.isArray(json.data?.items)) items = json.data.items;
+    } catch {
+      // fall through to the empty message
+    }
+    if (items.length === 0) {
+      announce('No patterns saved yet. Use "Save this post as a pattern" in the inserter first.');
+      return;
+    }
+    const answer = await formDialog({
+      title: 'Insert reusable pattern',
+      fields: [{ name: 'pattern', label: 'Pattern', options: items.map((p, i) => ({ value: String(i), label: p.name })) }],
+      confirmText: 'Insert',
+    });
+    const chosen = answer ? items[Number(answer.pattern)] : undefined;
+    if (!chosen) return;
+    editor.chain().focus().insertContent(chosen.blocks as never).run();
+    announce(`Pattern "${chosen.name}" inserted.`);
+  };
+
+  const handleSavePattern = async () => {
+    const answer = await formDialog({
+      title: 'Save this post as a pattern',
+      message: 'The whole post is saved as reusable blocks you can insert into other posts. The post itself is not changed.',
+      fields: [{ name: 'name', label: 'Pattern name', placeholder: 'e.g. Standard intro', required: true }],
+      confirmText: 'Save pattern',
+    });
+    const name = answer?.name?.trim();
+    if (!name) return;
+    try {
+      const res = await fetch('/api/v1/editor-patterns', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name, blocks: docBlocks }),
+      });
+      const json = (await res.json().catch(() => null)) as { success?: boolean; error?: { message?: string } } | null;
+      announce(res.ok && json?.success ? `Pattern "${name}" saved.` : (json?.error?.message ?? 'The pattern could not be saved.'));
+    } catch {
+      announce('The pattern could not be saved. Check the connection and retry.');
+    }
   };
 
   const handleInsertHero = async () => {
@@ -457,6 +635,29 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
         attrs: { title, subtitle, ctaLabel: 'Learn More', ctaUrl: '#' },
       })
       .run();
+  };
+
+  const handleInsertFootnote = async () => {
+    const answer = await formDialog({
+      title: 'Insert footnote',
+      message: 'The note appears in a numbered list at the end of the post, linked both ways.',
+      fields: [{ name: 'note', label: 'Footnote text', placeholder: 'Source, explanation…', required: true }],
+      confirmText: 'Insert',
+    });
+    const note = answer?.note?.trim().slice(0, 2000);
+    if (note) editor.chain().focus().insertContent({ type: 'footnote', attrs: { note } }).run();
+  };
+
+  const handleInsertCode = async () => {
+    const languages = ['javascript', 'typescript', 'python', 'php', 'html', 'css', 'json', 'bash', 'sql', 'go', 'rust', 'java', 'c', 'cpp', 'csharp', 'ruby', 'yaml', 'markdown'];
+    const answer = await formDialog({
+      title: 'Insert code block',
+      fields: [{ name: 'language', label: 'Language (colours on the site)', options: [{ value: '', label: 'Plain text' }, ...languages.map((l) => ({ value: l, label: l }))] }],
+      confirmText: 'Insert',
+    });
+    if (!answer) return;
+    const language = answer.language?.trim() || null;
+    editor.chain().focus().insertContent({ type: 'codeBlock', attrs: { language }, content: [{ type: 'text', text: 'code' }] }).run();
   };
 
   const handleInsertCallout = () => {
@@ -761,6 +962,15 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
         >
           <ListTree className="w-3.5 h-3.5" aria-hidden="true" /> List view
         </button>
+        <button
+          type="button"
+          onClick={() => setFindOpen((open) => !open)}
+          aria-expanded={findOpen}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
+          title="Find and replace words in this post"
+        >
+          <Search className="w-3.5 h-3.5" aria-hidden="true" /> Find &amp; replace
+        </button>
       </div>
 
       {inserterOpen && (
@@ -775,6 +985,43 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       )}
       {listOpen && (
         <ListViewPanel outline={blockOutline(docBlocks)} onJump={jumpToBlock} onMove={moveTopLevelBlock} />
+      )}
+      {findOpen && (
+        <div className="flex flex-wrap items-end gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2" role="search" aria-label="Find and replace">
+          <label className="flex flex-col gap-1 text-xs text-slate-300">
+            Find
+            <input
+              value={findText}
+              onChange={(e) => setFindText(e.target.value)}
+              className="rounded bg-slate-800 px-2 py-1 text-slate-100"
+              placeholder="Word or phrase"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-slate-300">
+            Replace with
+            <input
+              value={replaceText}
+              onChange={(e) => setReplaceText(e.target.value)}
+              className="rounded bg-slate-800 px-2 py-1 text-slate-100"
+              placeholder="New word or phrase"
+            />
+          </label>
+          <label className="flex items-center gap-1 text-xs text-slate-300">
+            <input type="checkbox" checked={caseSensitive} onChange={(e) => setCaseSensitive(e.target.checked)} />
+            Match case
+          </label>
+          <button
+            type="button"
+            onClick={applyReplaceAll}
+            disabled={!findText || findMatches === 0}
+            className="rounded bg-slate-800 px-3 py-1 text-xs font-medium text-slate-100 hover:bg-slate-700 disabled:opacity-40"
+          >
+            Replace all
+          </button>
+          <span className="text-xs text-slate-400" aria-live="polite">
+            {findText ? `${findMatches} ${findMatches === 1 ? 'match' : 'matches'}` : 'Type a word to find it.'}
+          </span>
+        </div>
       )}
       {findHeadingSkips(docBlocks).map((skip) => (
         <div
@@ -885,6 +1132,10 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
 
       {/* Editor Surface */}
       <EditorContent editor={editor} />
+      <p className="border-t border-slate-800 px-4 py-1.5 text-xs text-slate-400">
+        {textCounts.words} {textCounts.words === 1 ? 'word' : 'words'} · {textCounts.characters} characters
+        {textCounts.readingMinutes > 0 ? ` · ${textCounts.readingMinutes} min read` : ''}
+      </p>
 
       <MediaLibraryModal
         open={mediaModalMode !== null}

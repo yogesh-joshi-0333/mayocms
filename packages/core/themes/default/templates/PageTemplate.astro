@@ -24,7 +24,7 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
 
 <ThemeLayout
   title={page.seoTitle || page.title}
-  description={page.seoDescription || page.excerpt || settings.siteTagline}
+  description={page.seoDescription || page.excerpt || undefined}
   type="website"
   image={page.ogImage || page.featuredImageUrl}
 >

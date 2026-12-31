@@ -13,20 +13,29 @@ import { renderPluginView } from './plugin-views.js';
 const name = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/);
 const text = z.string().max(200);
 
-const FieldSchema = z.object({
-  name,
-  label: text.optional(),
-  type: z.enum(['text', 'email', 'number', 'textarea', 'select', 'checkbox', 'hidden']).default('text'),
-  required: z.boolean().optional(),
-  value: z.union([z.string().max(2000), z.number()]).optional(),
-  options: z.array(text).max(100).optional(),
-});
+const FieldSchema = z
+  .object({
+    name,
+    label: text.optional(),
+    type: z.enum(['text', 'email', 'number', 'textarea', 'select', 'checkbox', 'hidden']).default('text'),
+    required: z.boolean().optional(),
+    value: z.union([z.string().max(2000), z.number().finite()]).optional(),
+    options: z.array(text).max(100).optional(),
+  })
+  .refine((f) => f.type !== 'select' || (f.options?.length ?? 0) > 0, 'Select fields need options.')
+  .refine((f) => f.type === 'select' || !f.options?.length, 'Only select fields have options.')
+  .refine((f) => new Set(f.options ?? []).size === (f.options ?? []).length, 'Field options must be unique.');
 
 const FormSchema = z.object({
   /** A route of this plugin, e.g. "/buy" -> POST /api/v1/<slug>/buy. Only letters, numbers, - and _. */
   action: z.string().regex(/^(\/[a-zA-Z0-9_-]+)+$/).max(200),
   submit: text.default('Send'),
-  fields: z.array(FieldSchema).max(30).default([]),
+  // Duplicate names would overwrite each other in the submitted body.
+  fields: z
+    .array(FieldSchema)
+    .max(30)
+    .default([])
+    .refine((f) => new Set(f.map((x) => x.name)).size === f.length, 'Field names must be unique.'),
 });
 
 export type PluginForm = z.infer<typeof FormSchema>;
@@ -77,10 +86,13 @@ export function renderPluginForm(attrs: unknown): string {
  * `started`: the exact addresses `ctx.payments.checkout` gave this plugin, for gateways that are plugins themselves.
  */
 export function redirectTarget(url: unknown, checkoutHost: string, started?: ReadonlySet<string>): { kind: 'local' | 'checkout'; url: string } | null {
-  if (typeof url !== 'string' || url.length > 2000 || /[\s\\]/.test(url)) return null;
+  if (typeof url !== 'string' || url.length > 2000 || /[\s\\\u0000-\u001f\u007f]/.test(url)) return null;
   if (/^\/(?!\/)/.test(url)) return { kind: 'local', url };
   try {
     const parsed = new URL(url);
+    // Credentials in the address are never a checkout link; refuse rather than
+    // send the browser to a gateway with someone's user:pass attached.
+    if (parsed.username || parsed.password) return null;
     const host = parsed.hostname;
     const allowed = host === 'checkout.stripe.com' || isRazorpayCheckoutHost(host) || (Boolean(checkoutHost) && host === checkoutHost.toLowerCase()) || started?.has(url);
     return parsed.protocol === 'https:' && allowed ? { kind: 'checkout', url: parsed.href } : null;

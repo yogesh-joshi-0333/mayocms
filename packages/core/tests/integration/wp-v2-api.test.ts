@@ -98,7 +98,8 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
       content: { rendered: string };
     }>;
     const html = list[0]!.content.rendered;
-    expect(html).toContain('<h2>Brew Guide</h2>');
+    // Headings carry slug ids now (table-of-contents anchors).
+    expect(html).toContain('<h2 id="brew-guide">Brew Guide</h2>');
     expect(html).toContain('<strong>fresh</strong>');
     expect(html).not.toContain('<script>');
     expect(html).toContain('&lt;script&gt;');

@@ -22,26 +22,50 @@ export interface AiPolicy {
 export const DEFAULT_POLICY: AiPolicy = { site: 'proposals', roles: {} };
 
 const isMode = (v: unknown): v is PolicyMode => POLICY_MODES.includes(v as PolicyMode);
+const ROLE_ID = /^[a-z0-9_-]{1,64}$/;
+const MAX_POLICY_ROLES = 100;
+/** A stored policy that cannot be read exactly as written: AI tools stay off until it is saved again. */
+const DAMAGED_POLICY: AiPolicy = { site: 'off', roles: {} };
 
 export async function getAiPolicy(conn: DatabaseConnection): Promise<AiPolicy> {
   const sql = await aiTables(conn);
   const [row] = await sql.all("SELECT value FROM mayo_ai_settings WHERE name = 'policy'");
+  if (!row) return { site: DEFAULT_POLICY.site, roles: {} };
   try {
-    const raw = row ? (JSON.parse(String(row.value)) as Partial<AiPolicy>) : {};
-    const roles = Object.fromEntries(Object.entries(raw.roles ?? {}).filter(([, m]) => isMode(m))) as Record<string, PolicyMode>;
-    return { site: isMode(raw.site) ? raw.site : DEFAULT_POLICY.site, roles };
+    const raw = JSON.parse(String(row.value)) as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DAMAGED_POLICY };
+    const { site, roles: rawRoles } = raw as { site?: unknown; roles?: unknown };
+    // Fail closed: guessing a damaged mode (or dropping a damaged role override, which may have been
+    // the stricter one) could turn AI writes on where the owner had turned them off.
+    if (!isMode(site)) return { ...DAMAGED_POLICY };
+    if (rawRoles !== undefined && (!rawRoles || typeof rawRoles !== 'object' || Array.isArray(rawRoles))) return { ...DAMAGED_POLICY };
+    const entries = Object.entries((rawRoles ?? {}) as Record<string, unknown>);
+    if (entries.length > MAX_POLICY_ROLES || entries.some(([role, mode]) => !ROLE_ID.test(role) || !isMode(mode))) return { ...DAMAGED_POLICY };
+    return { site, roles: Object.fromEntries(entries) as Record<string, PolicyMode> };
   } catch {
-    return DEFAULT_POLICY;
+    return { ...DAMAGED_POLICY };
   }
 }
 
 export async function setAiPolicy(conn: DatabaseConnection, input: unknown): Promise<AiPolicy> {
-  const raw = (input ?? {}) as Partial<AiPolicy>;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new ToolError('VALIDATION_ERROR', `site must be one of: ${POLICY_MODES.join(', ')}.`, 400);
+  }
+  const raw = input as Record<string, unknown>;
+  if (Object.keys(raw).some((k) => k !== 'site' && k !== 'roles')) throw new ToolError('VALIDATION_ERROR', 'Unknown policy field.', 400);
   if (!isMode(raw.site)) throw new ToolError('VALIDATION_ERROR', `site must be one of: ${POLICY_MODES.join(', ')}.`, 400);
+  if (raw.roles !== undefined && (!raw.roles || typeof raw.roles !== 'object' || Array.isArray(raw.roles))) {
+    throw new ToolError('VALIDATION_ERROR', 'roles must be an object of role policies.', 400);
+  }
+  const entries = Object.entries((raw.roles ?? {}) as Record<string, unknown>);
+  if (entries.length > MAX_POLICY_ROLES) throw new ToolError('VALIDATION_ERROR', `At most ${MAX_POLICY_ROLES} role policies.`, 400);
   const roles: Record<string, PolicyMode> = {};
-  for (const [role, mode] of Object.entries((raw.roles ?? {}) as Record<string, unknown>)) {
+  for (const [role, mode] of entries) {
     if (mode === null || mode === '' || mode === undefined) continue; // "same as site"
-    if (!isMode(mode) || !/^[a-z0-9_-]{1,64}$/.test(role)) throw new ToolError('VALIDATION_ERROR', `Invalid policy for role '${role}'.`, 400);
+    if (!isMode(mode) || !ROLE_ID.test(role)) {
+      const shown = role.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 64);
+      throw new ToolError('VALIDATION_ERROR', `Invalid policy for role '${shown}'.`, 400);
+    }
     roles[role] = mode;
   }
   const policy = { site: raw.site, roles };
@@ -52,10 +76,13 @@ export async function setAiPolicy(conn: DatabaseConnection, input: unknown): Pro
   return policy;
 }
 
-/** The stricter of the site policy and the role's policy. */
+/** The stricter of the site policy and the role's policy. A damaged policy reads as off. */
 export function effectiveMode(policy: AiPolicy, roleId: string): PolicyMode {
-  const role = policy.roles[roleId];
-  if (!role) return policy.site;
+  if (!policy || !isMode(policy.site)) return 'off';
+  const roles = policy.roles && typeof policy.roles === 'object' && !Array.isArray(policy.roles) ? policy.roles : {};
+  const role = typeof roleId === 'string' ? roles[roleId] : undefined;
+  if (role === undefined) return policy.site;
+  if (!isMode(role)) return 'off';
   return POLICY_MODES[Math.min(POLICY_MODES.indexOf(policy.site), POLICY_MODES.indexOf(role))]!;
 }
 
@@ -79,14 +106,54 @@ export interface AuditEntry {
   proposalId: string | null;
 }
 
-/** Names whose value is a secret: the audit log keeps the name and hides the value. */
-const SECRET_NAME = /pass(word|wd|phrase)?|secret|token|api[-_]?key|authorization|credential|private[-_]?key|cookie/i;
+/** Names whose value is a secret: the audit log keeps the name and hides the value, whatever its shape. */
+const SECRET_NAME =
+  /pass(word|wd|phrase)?|secret|token|api[-_]?key|authorization|credential|private[-_]?key|cookie|bearer|session|(^|[-_])auth($|[-_A-Z])|(^|[-_])otp($|[-_A-Z])|(^|[-_])pin($|[-_A-Z])/i;
 
 /** What the audit log keeps of a tool's input: the first 500 characters of its JSON, with secret values hidden. */
 export function summariseInput(input: unknown): string {
-  const json = JSON.stringify(input, (key, value: unknown) => (key && SECRET_NAME.test(key) && typeof value !== 'object' ? '[hidden]' : value)) ?? '';
-  return json.slice(0, 500);
+  // Walked by hand, bounded, and never via toJSON: a circular, BigInt or throwing value must not
+  // crash the audit write (or the tool call it records), and a secret object/array is hidden whole.
+  const seen = new WeakSet<object>();
+  const walk = (value: unknown, depth: number): unknown => {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+    if (typeof value === 'number') return Number.isFinite(value) ? value : String(value);
+    if (typeof value !== 'object') return `[${typeof value}]`;
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? '[date]' : value.toISOString();
+    if (depth >= 8) return '[deep]';
+    if (seen.has(value)) return '[circular]';
+    seen.add(value);
+    try {
+      if (Array.isArray(value)) return value.slice(0, 50).map((v) => walk(v, depth + 1));
+      const proto = Object.getPrototypeOf(value) as unknown;
+      if (proto !== Object.prototype && proto !== null) return '[unsupported]';
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(value).slice(0, 50)) {
+        if (SECRET_NAME.test(key)) {
+          out[key] = '[hidden]';
+          continue;
+        }
+        try {
+          out[key] = walk((value as Record<string, unknown>)[key], depth + 1);
+        } catch {
+          out[key] = '[unreadable]';
+        }
+      }
+      return out;
+    } finally {
+      seen.delete(value);
+    }
+  };
+  try {
+    return (JSON.stringify(walk(input, 0)) ?? '').slice(0, 500);
+  } catch {
+    return '[unreadable]';
+  }
 }
+
+const AUDIT_OUTCOMES: AuditOutcome[] = ['ok', 'proposal', 'denied', 'error', 'approved', 'rejected', 'undone'];
+const auditText = (v: unknown, max: number): string =>
+  (typeof v === 'string' ? v : String(v ?? '')).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, max);
 
 export async function recordAudit(
   conn: DatabaseConnection,
@@ -96,7 +163,18 @@ export async function recordAudit(
   const input = e.input === undefined ? null : summariseInput(e.input);
   await sql.run(
     'INSERT INTO mayo_ai_audit (id, created_at, user_id, username, via, tool, input_summary, outcome, detail, proposal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [randomUUID(), new Date().toISOString(), e.user.id, e.user.username, e.via, e.tool.slice(0, 100), input, e.outcome, e.detail?.slice(0, 1000) ?? null, e.proposalId ?? null]
+    [
+      randomUUID(),
+      new Date().toISOString(),
+      auditText(e.user?.id, 64),
+      auditText(e.user?.username, 255) || null,
+      auditText(e.via, 20),
+      auditText(e.tool, 100),
+      input,
+      AUDIT_OUTCOMES.includes(e.outcome) ? e.outcome : 'error',
+      e.detail === undefined ? null : auditText(e.detail, 1000),
+      e.proposalId === undefined ? null : auditText(e.proposalId, 64),
+    ]
   );
 }
 
@@ -108,13 +186,13 @@ export async function listAudit(
   const where: string[] = [];
   const params: unknown[] = [];
   for (const [column, value] of [['tool', q.tool], ['username', q.user], ['outcome', q.outcome], ['via', q.via]] as const) {
-    if (!value) continue;
+    if (typeof value !== 'string' || !value) continue;
     where.push(`${column} = ?`);
-    params.push(value);
+    params.push(value.slice(0, 255));
   }
   const clause = where.length ? ` WHERE ${where.join(' AND ')}` : '';
   const limit = Math.min(Math.max(Math.trunc(q.limit ?? 50) || 50, 1), 200);
-  const page = Math.max(Math.trunc(q.page ?? 1) || 1, 1);
+  const page = Math.min(Math.max(Math.trunc(q.page ?? 1) || 1, 1), 100_000);
   const [count] = await sql.all(`SELECT COUNT(*) AS n FROM mayo_ai_audit${clause}`, params);
   const rows = await sql.all(`SELECT * FROM mayo_ai_audit${clause} ORDER BY created_at DESC, id LIMIT ${limit} OFFSET ${(page - 1) * limit}`, params);
   const str = (v: unknown) => (v == null ? null : String(v));
@@ -127,11 +205,11 @@ export async function listAudit(
       via: String(r.via),
       tool: String(r.tool),
       inputSummary: str(r.input_summary),
-      outcome: String(r.outcome) as AuditOutcome,
+      outcome: AUDIT_OUTCOMES.includes(r.outcome as AuditOutcome) ? (r.outcome as AuditOutcome) : 'error',
       detail: str(r.detail),
       proposalId: str(r.proposal_id),
     })),
-    total: Number(count?.n ?? 0),
+    total: Number.isFinite(Number(count?.n)) ? Number(count?.n) : 0,
     page,
     limit,
   };

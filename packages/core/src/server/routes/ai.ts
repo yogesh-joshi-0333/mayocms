@@ -23,6 +23,7 @@ import '../services/ai/builtin-tools.js';
 import { canViewWholeSite, hasPerm, toolContext } from './mcp.js';
 import { createAiRateLimiters } from '../middleware/rate-limit.js';
 import { API_VERSION } from '../http/api-version.js';
+import { sendPagedItems } from '../http/respond.js';
 
 const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
 
@@ -62,8 +63,8 @@ export function aiRouter(): Router {
   });
 
   /** GET /api/v1/ai/tools: every tool with its schemas, kind and required permission. */
-  router.get('/tools', requireAuth(), (_req: Request, res: Response) => {
-    res.json({ success: true, data: { items: listTools().map(describeTool) }, meta: meta() });
+  router.get('/tools', requireAuth(), (req: Request, res: Response) => {
+    sendPagedItems(req, res, listTools().map(describeTool), { defaultLimit: 500 });
   });
 
   /** POST /api/v1/ai/tools/:name with the tool input as the JSON body. */

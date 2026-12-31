@@ -9,9 +9,12 @@ interface Props {
   query: string;
   items: PublicPostDTO[];
   settings: PublicSiteSettings;
+  page?: number;
+  hasNextPage?: boolean;
 }
 
-const { query, items, settings } = Astro.props;
+const { query, items, settings, page = 1, hasNextPage = false } = Astro.props;
+const pageHref = (n: number) => `/search?q=${encodeURIComponent(query)}${n > 1 ? `&page=${n}` : ''}`;
 ---
 
 <ThemeLayout title={query ? `Search: ${query}` : 'Search'} description={settings.siteTagline}>
@@ -65,4 +68,10 @@ const { query, items, settings } = Astro.props;
       </div>
     )
   }
+  {(page > 1 || hasNextPage) && (
+    <nav aria-label="Search result pages" style="display: flex; justify-content: space-between; margin-top: 2rem;">
+      <span>{page > 1 && <a href={pageHref(page - 1)} rel="prev">Newer results</a>}</span>
+      <span>{hasNextPage && <a href={pageHref(page + 1)} rel="next">Older results</a>}</span>
+    </nav>
+  )}
 </ThemeLayout>

@@ -6,7 +6,7 @@ import { checkForRelease, DEFAULT_UPDATE_URL, updateSource } from '../../../src/
 
 const pair = generateMarketplaceKeypair('mirror-key');
 const body = (version: string) => ({
-  version, publishedAt: '2026-12-20', notes: 'n', minNode: '22.0.0', integrity: `sha512-${Buffer.alloc(64, 5).toString('base64')}`, migrations: false, keyId: pair.keyId,
+  version, publishedAt: '2026-12-20T00:00:00.000Z', notes: 'n', minNode: '22.0.0', integrity: `sha512-${Buffer.alloc(64, 5).toString('base64')}`, migrations: false, keyId: pair.keyId,
 });
 const manifestFor = (version: string) => ({ ...body(version), signature: sign(null, canonicalManifest(body(version)), createPrivateKey(pair.privateKeyPem)).toString('base64') });
 const serve = (m: unknown) => (async () => new Response(JSON.stringify(m), { status: 200 })) as unknown as typeof fetch;

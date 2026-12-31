@@ -95,7 +95,7 @@ describe('owner-only model records', () => {
     expect((await send('bob', 'PUT', `/api/v1/models/ticket/${bobs.id}`, { title: 'bob screen' })).status).toBe(200);
     // Nobody picks an owner by sending one.
     const forged = await send('ann', 'POST', '/api/v1/models/ticket', { title: 'ann forged', owner_id: bobs.owner_id });
-    expect(forged.status).toBe(400);
+    expect(forged.status).toBe(422);
   });
 
   it('cannot be combined with public reading', async () => {

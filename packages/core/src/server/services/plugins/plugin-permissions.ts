@@ -99,6 +99,7 @@ export function describePermissionPlainEnglish(perm: string): string {
     if (hook === 'wp_login_failed') return 'Be told about failed sign-ins (with the IP address)';
     if (hook === 'user_register') return 'Be told about every new user, including their email address (personal data)';
     if (hook === 'wp_login') return 'Be told about every successful sign-in, including who signed in and from which IP address (personal data)';
+    if (hook === 'consent_changed') return 'Be told when a visitor accepts, declines or resets cookie consent (the choice only, no identity)';
     if (hook === 'page_view') return 'Be told which public page a visitor opened and which site linked to it (no IP address or cookie)';
     if (hook === 'sitemap_urls') return 'Add its own pages (for example products) to the sitemap search engines read';
     if (hook.includes('/')) return `Listen to the "${hook.split('/')[1]}" hook of the plugin "${hook.split('/')[0]}"`;

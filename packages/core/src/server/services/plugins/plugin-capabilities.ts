@@ -19,7 +19,12 @@ export const CapabilitySchema = z.object({
   name: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/, 'Capability names use lowercase letters, numbers, - and _.'),
   description: z.string().trim().min(1).max(200),
   /** Roles that get it when it is first created (existing roles only), e.g. ["admin", "editor"]. */
-  roles: z.array(z.string().regex(/^[a-z0-9_-]{1,64}$/)).max(20).optional().default([]),
+  roles: z
+    .array(z.string().regex(/^[a-z0-9_-]{1,64}$/))
+    .max(20)
+    .optional()
+    .default([])
+    .refine((r) => new Set(r).size === r.length, 'Default roles must be unique.'),
 });
 export type PluginCapability = z.infer<typeof CapabilitySchema>;
 
@@ -36,19 +41,32 @@ export class PluginCapabilityError extends Error {
   readonly httpStatus = 409;
 }
 
+const CAPABILITY_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
+
 export async function ownedPluginCapabilities(db: MayoDB, pluginSlug: string): Promise<string[]> {
-  const { permissions, rolePermissions, roles, siteSettings } = schemaFor(db);
+  const { siteSettings } = schemaFor(db);
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, ownershipKey(pluginSlug))));
   try {
     const list = JSON.parse(row?.value ?? '[]') as unknown;
-    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
+    if (!Array.isArray(list)) return [];
+    // The record is only ever trusted for this plugin's own names: a damaged or
+    // imported record naming a core permission (posts:create) must not make
+    // uninstall delete it, nor make sync treat it as already owned.
+    const prefix = `${pluginSlug}:`;
+    return [
+      ...new Set(
+        list.filter(
+          (x): x is string => typeof x === 'string' && x.startsWith(prefix) && CAPABILITY_NAME.test(x.slice(prefix.length))
+        )
+      ),
+    ];
   } catch {
     return [];
   }
 }
 
 async function saveOwned(db: MayoDB, pluginSlug: string, ids: string[]): Promise<void> {
-  const { permissions, rolePermissions, roles, siteSettings } = schemaFor(db);
+  const { siteSettings } = schemaFor(db);
   const key = ownershipKey(pluginSlug);
   if (ids.length === 0) {
     await execRun(db.delete(siteSettings).where(eq(siteSettings.key, key)));
@@ -62,7 +80,7 @@ async function saveOwned(db: MayoDB, pluginSlug: string, ids: string[]): Promise
 }
 
 async function removePermissions(db: MayoDB, ids: string[]): Promise<void> {
-  const { permissions, rolePermissions, roles, siteSettings } = schemaFor(db);
+  const { permissions, rolePermissions } = schemaFor(db);
   if (ids.length === 0) return;
   await execRun(db.delete(rolePermissions).where(inArray(rolePermissions.permissionId, ids)));
   await execRun(db.delete(permissions).where(inArray(permissions.id, ids)));
@@ -87,12 +105,17 @@ export async function syncPluginCapabilities(db: MayoDB, pluginSlug: string, cap
   const existingIds = new Set(existing.map((p) => p.id));
   const roleIds = new Set((await execAll(db.select({ id: roles.id }).from(roles))).map((r) => r.id));
   const created: string[] = [];
+  // Record each new capability as soon as it exists: if a later one fails, the
+  // retry recognises the ones already created instead of calling them taken.
+  const recorded = new Set(mine);
   for (const cap of wanted) {
     if (existingIds.has(cap.id)) {
       await execRun(db.update(permissions).set({ description: cap.description }).where(eq(permissions.id, cap.id)));
       continue;
     }
     await execRun(db.insert(permissions).values({ id: cap.id, description: cap.description }));
+    recorded.add(cap.id);
+    await saveOwned(db, pluginSlug, [...recorded]);
     for (const role of new Set(cap.roles)) {
       if (roleIds.has(role)) await execRun(db.insert(rolePermissions).values({ roleId: role, permissionId: cap.id }));
     }
@@ -107,7 +130,6 @@ export async function syncPluginCapabilities(db: MayoDB, pluginSlug: string, cap
 
 /** Removes every capability the plugin created (on uninstall). */
 export async function removePluginCapabilities(db: MayoDB, pluginSlug: string): Promise<string[]> {
-  const { permissions, rolePermissions, roles, siteSettings } = schemaFor(db);
   const ids = await ownedPluginCapabilities(db, pluginSlug);
   await removePermissions(db, ids);
   await saveOwned(db, pluginSlug, []);

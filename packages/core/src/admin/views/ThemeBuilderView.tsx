@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LayoutTemplate, Loader2, Palette } from 'lucide-react';
 import { confirmDialog } from '../components/Dialog';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
+import { LoadErrorState } from '../components/EmptyState';
 import type { CustomPostType, SiteBrandingSettings } from '../types';
 
 interface TemplateStatus {
@@ -26,13 +27,14 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch('/api/v1/design/templates');
       const json = (await res.json()) as { data?: { items: Record<string, TemplateStatus> }; error?: { message: string } };
       if (!res.ok || !json.data) throw new Error(json.error?.message ?? 'Could not load the templates.');
       setStatus(json.data.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(plainErrorMessage(err, 'Could not load the templates.'));
     } finally {
       setLoading(false);
     }
@@ -84,7 +86,7 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
       if (!res.ok) throw new Error('Could not change the template.');
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(plainErrorMessage(err, 'Could not change the template.'));
     }
   };
 
@@ -107,8 +109,10 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
           To give one post or page its own design, open it and click <strong>Visual editor</strong>, then choose "Only this post".
         </p>
       </div>
-      {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
-      {loading && Object.keys(status).length === 0 ? (
+      {error && Object.keys(status).length > 0 && <p className="text-sm text-red-400" role="alert">{error}</p>}
+      {error && !loading && Object.keys(status).length === 0 ? (
+        <LoadErrorState what="templates" detail={error} onRetry={() => void load()} />
+      ) : loading && Object.keys(status).length === 0 ? (
         <div className="flex items-center gap-2 text-sm text-slate-400">
           <Loader2 className="w-4 h-4 animate-spin" /> Loading…
         </div>
@@ -175,7 +179,7 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
             ))}
           </ul>
         ) : (
-          <p className="text-xs text-slate-500">No saved sections yet.</p>
+          <p className="text-xs text-slate-500">{error && Object.keys(status).length === 0 ? 'Saved sections could not be loaded.' : 'No saved sections yet.'}</p>
         )}
         <form
           className="flex items-center gap-2 pt-2 border-t border-slate-800"

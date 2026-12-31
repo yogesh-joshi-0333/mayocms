@@ -8,6 +8,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { getEnvConfig } from '../../config/env.js';
+import { storageContentDisposition } from './upload-headers.js';
 
 export interface StorageProvider {
   putObject(key: string, body: Buffer, contentType: string): Promise<string>;
@@ -36,6 +37,12 @@ export interface PresignGetOptions {
   expiresInSeconds?: number;
   /** Sent back as the response Cache-Control, signed into the link (e.g. `private, no-store`). */
   responseCacheControl?: string;
+  /** Sent back as the response Content-Disposition, signed into the link. Default: the safe
+   * disposition for the file type (PDF inline, SVG attachment); pass null for none. */
+  responseContentDisposition?: string | null;
+  /** Sent back as the response Content-Type, signed into the link, so a mislabelled object
+   * cannot be sniffed into a page. */
+  responseContentType?: string;
   /** Clock override for tests. */
   now?: Date;
 }
@@ -116,8 +123,17 @@ export interface S3StorageConfig {
 }
 
 function normalizePrefix(prefix?: string): string {
-  const p = (prefix ?? '').replace(/^\/+|\/+$/g, '');
-  return p ? `${p}/` : '';
+  // Resolve `.`/`..` here: left in a public address they climb out of the
+  // bucket when a browser or CDN normalises the URL, while the signed
+  // upload address keeps them — the file would be written to one place
+  // and read from another.
+  const parts: string[] = [];
+  for (const part of (prefix ?? '').split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') parts.pop();
+    else parts.push(part);
+  }
+  return parts.length ? `${parts.join('/')}/` : '';
 }
 
 const RETRY_DELAYS_MS = [200, 600];
@@ -212,8 +228,12 @@ export class S3StorageProvider implements StorageProvider {
   async putObject(key: string, body: Buffer, contentType: string): Promise<string> {
     const url = this.buildObjectUrl(key);
     const payloadHash = sha256Hex(body);
+    const disposition = storageContentDisposition(key);
     const res = await fetchWithRetry(this.fetchFn, url.toString(), { method: 'PUT', body: new Uint8Array(body) }, () => ({
-      headers: this.signHeaders('PUT', url, payloadHash, { 'content-type': contentType }),
+      headers: this.signHeaders('PUT', url, payloadHash, {
+        'content-type': contentType,
+        ...(disposition ? { 'content-disposition': disposition } : {}),
+      }),
     }));
     if (!res.ok) {
       throw new Error(`S3 PUT failed (${res.status}): ${await res.text()}`);
@@ -307,10 +327,16 @@ export class S3StorageProvider implements StorageProvider {
   }
 
   async presignGet(key: string, options: PresignGetOptions = {}): Promise<string> {
+    const disposition =
+      options.responseContentDisposition === undefined ? storageContentDisposition(key) : options.responseContentDisposition;
+    const query: Record<string, string> = {};
+    if (options.responseCacheControl) query['response-cache-control'] = options.responseCacheControl;
+    if (disposition) query['response-content-disposition'] = disposition;
+    if (options.responseContentType) query['response-content-type'] = options.responseContentType;
     return this.presign('GET', key, {
       expiresInSeconds: options.expiresInSeconds ?? 3600,
       signedHeaders: {},
-      query: options.responseCacheControl ? { 'response-cache-control': options.responseCacheControl } : undefined,
+      query: Object.keys(query).length > 0 ? query : undefined,
       now: options.now,
     });
   }
@@ -394,7 +420,9 @@ export class VercelBlobStorageProvider implements StorageProvider {
 }
 
 function blobPublicUrl(storeId: string, key: string): string {
-  const host = storeId.replace(/^store_/, '').toLowerCase();
+  // Only store-name characters may reach the host: a mistyped ID with
+  // dots or slashes must not move media addresses to another host.
+  const host = storeId.replace(/^store_/, '').toLowerCase().replace(/[^a-z0-9-]/g, '');
   return `https://${host}.public.blob.vercel-storage.com/${key.replace(/^\/+/, '')}`;
 }
 
@@ -412,7 +440,8 @@ function s3PublicUrl(config: Pick<S3StorageConfig, 'endpoint' | 'bucket' | 'publ
  * address with `STORAGE_PROVIDER=vercel-blob`.
  * Needs no credentials, so listing media never fails on an S3 setting that only uploads use.
  */
-export function mediaPublicUrl(key: string): string {
+export function mediaPublicUrl(rawKey: string): string {
+  const key = rawKey.replace(/^\/+/, '').split('/').map((seg) => { try { return encodeURIComponent(decodeURIComponent(seg)); } catch { return encodeURIComponent(seg); } }).join('/');
   const env = getEnvConfig();
   if (env.MEDIA_BASE_URL) return `${env.MEDIA_BASE_URL.replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`;
   if (env.STORAGE_PROVIDER === 'vercel-blob' && env.BLOB_STORE_ID) return blobPublicUrl(env.BLOB_STORE_ID, key);

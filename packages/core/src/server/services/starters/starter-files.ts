@@ -50,14 +50,33 @@ export function starterPluginFiles(slug: string): Record<string, string> {
     version: '1.0.0',
     description: `Custom Mayo plugin: ${slug}`,
     author: 'Developer',
+    license: 'MIT',
+    mayo: '>=0.1.0',
+    manifestVersion: 2,
     entry: 'index.cjs',
     // Every capability must be declared; the admin approves this list on activation.
     permissions: ['hooks:save_post', 'hooks:the_content', 'rest:register'],
+    // Declared routes are published in /api/v1/openapi.json while the plugin is active.
+    api: {
+      routes: [
+        {
+          method: 'GET',
+          path: '/hello',
+          summary: 'Say hello',
+          access: 'public',
+          response: {
+            type: 'object',
+            properties: { plugin: { type: 'string' }, ok: { type: 'boolean' } },
+            required: ['plugin', 'ok'],
+          },
+        },
+      ],
+    },
   };
   return {
     'plugin.json': `${JSON.stringify(manifest, null, 2)}\n`,
     'index.cjs': `// @ts-check\n/**\n * Mayo plugin: ${slug}\n * Runs in a sandboxed process; see docs/extension-api.md for ctx, hooks and permissions.\n * Editor autocomplete and type checks come from 'mayocms/plugin'.\n */\n/** @type {import('mayocms/plugin').MayoPlugin} */\nmodule.exports = {\n  register(ctx) {\n    // Action: react to events (permission: hooks:save_post)\n    ctx.hooks.on('save_post', async (payload) => {\n      console.log('[${slug}] post saved:', payload.postId);\n    });\n\n    // Filter: change content before it is shown (permission: hooks:the_content)\n    ctx.filters.on('the_content', async (html) => html);\n\n    // REST route: GET /api/v1/${slug}/hello (permission: rest:register)\n    const router = ctx.createRouter();\n    router.get('/hello', (_req, res) => res.json({ plugin: '${slug}', ok: true }));\n    ctx.mountApiRouter('/', router);\n  },\n};\n`,
-    'README.md': `# ${slug}\n\nA Mayo plugin.\n\n1. Edit \`index.cjs\`; declare every capability you use in \`plugin.json\` → \`permissions\`.\n2. Activate it in Admin → Plugins (you approve its permissions).\n3. Test: \`GET /api/v1/${slug}/hello\`.\n4. To share or sell it, zip this folder and upload it in Admin → Plugins.\n\nReference: docs/extension-api.md (Plugins).\n`,
+    'README.md': `# ${slug}\n\nA Mayo plugin.\n\n1. Edit \`index.cjs\`; declare every capability you use in \`plugin.json\` → \`permissions\`.\n2. Activate it in Admin → Plugins (you approve its permissions).\n3. Test: \`GET /api/v1/${slug}/hello\`.\n4. Before sharing: \`mayo plugin:check .\`, \`mayo plugin:certify .\` (marketplace readiness), \`mayo plugin:types .\` (types from plugin.json); then zip this folder and upload it in Admin → Plugins.\n\nReference: docs/extension-api.md (Plugins).\n`,
   };
 }
 

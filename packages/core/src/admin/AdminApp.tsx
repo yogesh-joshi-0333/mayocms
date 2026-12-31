@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { AdminLayout } from './components/AdminLayout';
+import { AdminLayout, PluginAdminData } from './components/AdminLayout';
 import { LoginView } from './views/LoginView';
 import { ResetPasswordView } from './views/ResetPasswordView';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from './types';
 import type { AccessibleModel } from './views/model-types';
-import type { PluginAdminData } from './components/AdminLayout';
+
 import { setDialogAccent } from './components/Dialog';
 import { VisualDesignPage } from './views/VisualDesignPage';
 import { ThemeBuilderView } from './views/ThemeBuilderView';
@@ -32,6 +32,7 @@ const TaxonomiesView = lazy(() => import('./views/TaxonomiesView').then((m) => (
 const CommentsView = lazy(() => import('./views/CommentsView').then((m) => ({ default: m.CommentsView })));
 const CustomiseView = lazy(() => import('./views/CustomiseView').then((m) => ({ default: m.CustomiseView })));
 const MenusView = lazy(() => import('./views/MenusView').then((m) => ({ default: m.MenusView })));
+const WidgetsView = lazy(() => import('./views/WidgetsView').then((m) => ({ default: m.WidgetsView })));
 const UpdatesView = lazy(() => import('./views/UpdatesView').then((m) => ({ default: m.UpdatesView })));
 const ToolsView = lazy(() => import('./views/ToolsView').then((m) => ({ default: m.ToolsView })));
 const WebhooksView = lazy(() => import('./views/WebhooksView').then((m) => ({ default: m.WebhooksView })));
@@ -61,6 +62,11 @@ const DEFAULT_SETTINGS: SiteBrandingSettings = {
   fontFamily: 'system',
 };
 
+/** Drain an unread response body: Chromium keeps the fetch (and its connection) pending until the body is read. */
+async function drain(res: Response): Promise<void> {
+  await res.text().catch(() => undefined);
+}
+
 export function AdminApp() {
   const [currentPath, setCurrentPath] = useState<string>(() => window.location.pathname);
   // The query string of the current address (palette links carry ?search= to list screens).
@@ -83,19 +89,19 @@ export function AdminApp() {
       if (json.success && json.data) {
         setPostTypes(json.data.items);
       }
-    }
+    } else await drain(res);
     // Model Builder models this user can read (sidebar "Data" section).
     const modelsRes = await fetch('/api/v1/models');
     if (modelsRes.ok) {
       const json = (await modelsRes.json()) as { success: boolean; data?: { items: AccessibleModel[] } };
       if (json.success && json.data) setModels(json.data.items);
-    }
+    } else await drain(modelsRes);
     // Admin menus and pages declared by active plugins (only those this user may open).
     const pluginRes = await fetch('/api/v1/plugins/admin-pages');
     if (pluginRes.ok) {
       const json = (await pluginRes.json()) as { success: boolean; data?: PluginAdminData };
       if (json.success && json.data) setPluginAdmin(json.data);
-    }
+    } else await drain(pluginRes);
   }, []);
 
   // PluginsView announces activations and deletions: plugin menus and models may have changed.
@@ -146,7 +152,7 @@ export function AdminApp() {
   // Signed out, the API returns only the public settings; reload after sign-in to get the rest.
   const loadSettings = useCallback(async (settingsRes?: Response) => {
     const res = settingsRes ?? (await fetch('/api/v1/settings'));
-    if (!res.ok) return;
+    if (!res.ok) { await drain(res); return; }
     const settingsJson = (await res.json()) as {
       success: boolean;
       data?: SiteBrandingSettings;
@@ -180,6 +186,7 @@ export function AdminApp() {
           }
         }
       } else {
+        await drain(meRes);
         setUser(null);
         if (!PUBLIC_ADMIN_PATHS.has(window.location.pathname)) {
           rememberReturnPath(window.location.pathname + window.location.search);
@@ -202,7 +209,7 @@ export function AdminApp() {
   };
 
   const handleLogout = async () => {
-    await fetch('/api/v1/auth/logout', { method: 'POST' });
+    await drain(await fetch('/api/v1/auth/logout', { method: 'POST' }));
     dropAllDrafts();
     setUser(null);
     navigate('/admin/login');
@@ -332,6 +339,8 @@ export function AdminApp() {
         <CustomiseView settings={settings} onSettingsUpdated={handleSettingsUpdated} />
       ) : currentPath === '/admin/menus' ? (
         <MenusView settings={settings} />
+      ) : currentPath === '/admin/widgets' ? (
+        <WidgetsView settings={settings} />
       ) : currentPath === '/admin/webhooks' ? (
         <WebhooksView settings={settings} />
       ) : currentPath === '/admin/redirects' ? (

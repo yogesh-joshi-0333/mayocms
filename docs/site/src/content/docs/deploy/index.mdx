@@ -104,6 +104,30 @@ server {
 - Backups are on (Mayo makes a daily one), and you copy `data/backups`, `uploads/` and `.env` off the server.
 - Run **one** Mayo process per site, unless you set up [shared state](#run-more-than-one-process).
 
+## Health checks, metrics and cron
+
+Four addresses exist for running Mayo in production. None of them needs a
+signed-in user; the two that can do or reveal anything are off until you set
+a secret.
+
+| Address | Secret | Answers |
+|---|---|---|
+| `GET /healthz` | none | `200 {"status":"ok"}` while the process answers. It does not check the database, so a load balancer never restarts a healthy process because the database is slow. |
+| `GET /readyz` | none | `200` when the database answers within 1 second, `503` when it does not. Point load-balancer and uptime checks here. |
+| `GET /metrics` | `METRICS_TOKEN` (16+ characters) | Prometheus text: version, uptime, memory, database up/down, background jobs by status, age of the oldest pending job. Without the token the address answers `404`; with a wrong token, `401`. |
+| `POST /api/v1/jobs/run` | `CRON_SECRET` (16+ characters) | Runs one cycle of scheduled work (scheduled posts, clean-up, daily backup, queued jobs). For hosts where no process stays alive: point the host's scheduler or any cron service at it every few minutes. Without the secret it answers `404`; too many wrong tries answer `429`. |
+
+```sh
+curl -fsS https://example.com/readyz
+curl -fsS -H "Authorization: Bearer $METRICS_TOKEN" https://example.com/metrics
+curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://example.com/api/v1/jobs/run
+```
+
+Keep both secrets long, random and different from each other. On a normal
+server where Mayo runs all the time you need neither: the worker inside the
+process runs scheduled work itself, and `/readyz` alone is enough for an
+uptime check.
+
 ## Run more than one process
 
 One process is enough for most sites. By default, rate limits, the page cache and sign-in challenges are held in memory, so a second process would not share them.

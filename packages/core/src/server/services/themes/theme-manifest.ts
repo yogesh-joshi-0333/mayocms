@@ -11,26 +11,45 @@
 import { z } from 'zod';
 import { isMayoRange } from '../shared/mayo-range.js';
 
-const slug = z.string().regex(/^[a-z0-9-]+$/, 'must be lowercase letters, numbers and hyphens').max(60);
+const slug = z
+  .string()
+  .regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/, 'must be lowercase letters, numbers and hyphens, starting and ending with a letter or number')
+  .max(60);
+const label = z.string().max(80).refine((v) => v.trim().length > 0, 'must not be blank');
+/** A theme-relative path (entry/assetsDir): no scheme, drive, backslash, leading slash or `..`/`.`/empty segment. */
+const relativePath = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^[A-Za-z0-9._/-]+$/, 'must be a theme-relative path')
+  .refine((v) => v.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..'), 'must stay inside the theme folder');
 const range = z.string().max(60).refine(isMayoRange, 'must be a version range such as ">=1.0.0"');
-const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 /** A theme-relative image path: no scheme, no leading slash or drive, no `..` segment. */
 const screenshot = z
   .string()
   .max(200)
   .regex(/^[A-Za-z0-9._/-]+\.(png|jpe?g|webp|gif|avif)$/i, 'must be a theme-relative image path such as "screenshot.png"')
-  .refine((p) => !p.startsWith('/') && !p.split('/').includes('..'), 'must stay inside the theme folder');
+  .refine((p) => p.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..'), 'must stay inside the theme folder');
 
 export const THEME_SETTING_TYPES = ['text', 'textarea', 'number', 'boolean', 'color', 'select', 'image', 'url'] as const;
+
+const uniqueBy = <T>(items: T[], key: (item: T) => string) => new Set(items.map(key)).size === items.length;
 
 const ThemeSettingSchema = z
   .object({
     key: z.string().regex(/^[a-z][a-z0-9_]*$/, 'setting key must be snake_case').max(60),
-    label: z.string().min(1).max(80),
+    label,
     type: z.enum(THEME_SETTING_TYPES),
-    group: z.string().min(1).max(60).optional(),
-    options: z.array(z.string().min(1).max(60)).min(1).max(50).optional(),
-    default: z.union([z.string().max(500), z.number(), z.boolean()]).optional(),
+    group: z.string().max(60).refine((v) => v.trim().length > 0, 'must not be blank').optional(),
+    options: z
+      .array(z.string().min(1).max(60))
+      .min(1)
+      .max(50)
+      .refine((o) => uniqueBy(o, (x) => x), 'options must be unique')
+      .optional(),
+    default: z.union([z.string().max(500), z.number().finite(), z.boolean()]).optional(),
   })
   .superRefine((s, ctx) => {
     if (s.type === 'select' && !s.options?.length) {
@@ -46,39 +65,37 @@ const ThemeSettingSchema = z
     else if (!['boolean', 'number', 'color', 'select'].includes(s.type) && typeof s.default !== 'string') bad('text');
   });
 
-const uniqueBy = <T>(items: T[], key: (item: T) => string) => new Set(items.map(key)).size === items.length;
-
 export const ThemeManifestSchema = z
   .object({
     slug,
-    name: z.string().min(1).max(80),
+    name: label,
     version: z.string().max(30).regex(SEMVER, 'version must be semver such as "1.0.0"'),
     /** Which Mayo versions this works on, e.g. ">=0.1.0 <2". Checked on install and activation. */
     mayo: range.optional(),
     /** Plugins this theme looks best with. Only shown as a hint; never installed by itself. */
-    recommends: z.array(z.object({ slug, version: range.optional() })).max(10).optional(),
-    description: z.string().optional().default(''),
-    author: z.string().optional().default('Community'),
+    recommends: z.array(z.object({ slug, version: range.optional() })).max(10).refine((r) => uniqueBy(r, (x) => x.slug), 'recommended plugins must be unique').optional(),
+    description: z.string().max(1000).optional().default(''),
+    author: z.string().max(80).optional().default('Community'),
     type: z.enum(['builtin', 'astro', 'astro-ssr', 'template']).default('template'),
-    entry: z.string().optional().default('server/entry.mjs'),
-    assetsDir: z.string().optional().default('assets'),
+    entry: relativePath.optional().default('server/entry.mjs'),
+    assetsDir: relativePath.optional().default('assets'),
     // --- manifest v2 (all optional) ---
     license: z.string().min(1).max(60).optional(),
-    tags: z.array(z.string().min(1).max(30)).max(10).optional(),
+    tags: z.array(z.string().min(1).max(30)).max(10).refine((t) => uniqueBy(t, (x) => x), 'tags must be unique').optional(),
     /** Slug of the parent theme this one inherits templates from (declared; inheritance itself is task 109/110). */
     parent: slug.optional(),
     requires: z
       .object({
         mayo: range.optional(),
-        plugins: z.array(z.object({ slug, version: range.optional() })).max(20).optional(),
+        plugins: z.array(z.object({ slug, version: range.optional() })).max(20).refine((r) => uniqueBy(r, (x) => x.slug), 'required plugins must be unique').optional(),
       })
       .optional(),
-    supports: z.array(z.string().regex(/^[a-z0-9-]+$/, 'support tokens are lowercase words with hyphens').max(40)).max(30).optional(),
+    supports: z.array(z.string().regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/, 'support tokens are lowercase words with hyphens').max(40)).max(30).refine((t) => uniqueBy(t, (x) => x), 'supports must be unique').optional(),
     screenshots: z.array(screenshot).max(10).optional(),
     settings: z.array(ThemeSettingSchema).max(100).optional(),
-    regions: z.array(z.object({ id: slug, label: z.string().min(1).max(80) })).max(30).optional(),
+    regions: z.array(z.object({ id: slug, label })).max(30).optional(),
     templates: z
-      .array(z.object({ slug, name: z.string().min(1).max(80), for: z.enum(['post', 'page', 'any']).optional() }))
+      .array(z.object({ slug, name: label, for: z.enum(['post', 'page', 'any']).optional() }))
       .max(50)
       .optional(),
   })
@@ -111,11 +128,11 @@ export const InstalledThemeManifestSchema = z.object({
   version: z.string().min(1).max(30),
   mayo: ThemeManifestSchema.shape.mayo.catch(undefined),
   recommends: ThemeManifestSchema.shape.recommends.catch(undefined),
-  description: z.string().catch('').default(''),
-  author: z.string().catch('Community').default('Community'),
+  description: z.string().max(1000).catch('').default(''),
+  author: z.string().max(80).catch('Community').default('Community'),
   type: z.enum(['builtin', 'astro', 'astro-ssr', 'template']).catch('template').default('template'),
-  entry: z.string().catch('server/entry.mjs').default('server/entry.mjs'),
-  assetsDir: z.string().catch('assets').default('assets'),
+  entry: relativePath.catch('server/entry.mjs').default('server/entry.mjs'),
+  assetsDir: relativePath.catch('assets').default('assets'),
   license: z.string().max(60).optional().catch(undefined),
   tags: z.array(z.string().min(1).max(40)).max(20).optional().catch(undefined),
   parent: ThemeManifestSchema.shape.parent.catch(undefined),
@@ -163,8 +180,11 @@ export function validateThemeManifest(raw: unknown): ThemeManifestReport {
   const warnings: string[] = [];
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     const known = new Set(Object.keys(ThemeManifestSchema.shape));
-    for (const key of Object.keys(raw)) {
-      if (!known.has(key)) warnings.push(`unknown field "${key}" in theme.json (ignored)`);
+    for (const key of Object.keys(raw).slice(0, 100)) {
+      if (!known.has(key)) {
+        const shown = [...key.replace(/[\u0000-\u001F\u007F]/g, '?')].slice(0, 60).join('');
+        warnings.push(`unknown field "${shown}" in theme.json (ignored)`);
+      }
     }
   }
   const parsed = ThemeManifestSchema.safeParse(raw);
@@ -187,33 +207,33 @@ export const THEME_MANIFEST_JSON_SCHEMA = {
   type: 'object',
   required: ['slug', 'name', 'version'],
   properties: {
-    slug: { type: 'string', pattern: '^[a-z0-9-]+$', maxLength: 60 },
+    slug: { type: 'string', pattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$', maxLength: 60 },
     name: { type: 'string', minLength: 1, maxLength: 80 },
-    version: { type: 'string', pattern: '^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$', maxLength: 30 },
-    description: { type: 'string' },
-    author: { type: 'string' },
+    version: { type: 'string', pattern: '^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$', maxLength: 30 },
+    description: { type: 'string', maxLength: 1000 },
+    author: { type: 'string', maxLength: 80 },
     type: { type: 'string', enum: ['builtin', 'astro', 'astro-ssr', 'template'], default: 'template' },
-    entry: { type: 'string', default: 'server/entry.mjs' },
-    assetsDir: { type: 'string', default: 'assets' },
+    entry: { type: 'string', maxLength: 200, default: 'server/entry.mjs', description: 'Theme-relative path' },
+    assetsDir: { type: 'string', maxLength: 200, default: 'assets', description: 'Theme-relative path' },
     mayo: { type: 'string', maxLength: 60, description: 'Mayo version range, e.g. ">=0.1.0 <2"' },
     recommends: {
       type: 'array', maxItems: 10,
-      items: { type: 'object', required: ['slug'], properties: { slug: { type: 'string', pattern: '^[a-z0-9-]+$' }, version: { type: 'string', maxLength: 60 } } },
+      items: { type: 'object', required: ['slug'], properties: { slug: { type: 'string', pattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$', maxLength: 60 }, version: { type: 'string', maxLength: 60 } } },
     },
     license: { type: 'string', minLength: 1, maxLength: 60, description: 'SPDX id such as MIT' },
     tags: { type: 'array', maxItems: 10, items: { type: 'string', minLength: 1, maxLength: 30 } },
-    parent: { type: 'string', pattern: '^[a-z0-9-]+$', maxLength: 60 },
+    parent: { type: 'string', pattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$', maxLength: 60 },
     requires: {
       type: 'object',
       properties: {
         mayo: { type: 'string', maxLength: 60 },
         plugins: {
           type: 'array', maxItems: 20,
-          items: { type: 'object', required: ['slug'], properties: { slug: { type: 'string', pattern: '^[a-z0-9-]+$' }, version: { type: 'string', maxLength: 60 } } },
+          items: { type: 'object', required: ['slug'], properties: { slug: { type: 'string', pattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$', maxLength: 60 }, version: { type: 'string', maxLength: 60 } } },
         },
       },
     },
-    supports: { type: 'array', maxItems: 30, items: { type: 'string', pattern: '^[a-z0-9-]+$', maxLength: 40 } },
+    supports: { type: 'array', maxItems: 30, items: { type: 'string', pattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$', maxLength: 40 } },
     screenshots: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 200, description: 'Theme-relative image path' } },
     settings: {
       type: 'array', maxItems: 100,
@@ -231,13 +251,13 @@ export const THEME_MANIFEST_JSON_SCHEMA = {
     },
     regions: {
       type: 'array', maxItems: 30,
-      items: { type: 'object', required: ['id', 'label'], properties: { id: { type: 'string', pattern: '^[a-z0-9-]+$' }, label: { type: 'string', minLength: 1, maxLength: 80 } } },
+      items: { type: 'object', required: ['id', 'label'], properties: { id: { type: 'string', pattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$', maxLength: 60 }, label: { type: 'string', minLength: 1, maxLength: 80 } } },
     },
     templates: {
       type: 'array', maxItems: 50,
       items: {
         type: 'object', required: ['slug', 'name'],
-        properties: { slug: { type: 'string', pattern: '^[a-z0-9-]+$' }, name: { type: 'string', minLength: 1, maxLength: 80 }, for: { type: 'string', enum: ['post', 'page', 'any'] } },
+        properties: { slug: { type: 'string', pattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$', maxLength: 60 }, name: { type: 'string', minLength: 1, maxLength: 80 }, for: { type: 'string', enum: ['post', 'page', 'any'] } },
       },
     },
   },

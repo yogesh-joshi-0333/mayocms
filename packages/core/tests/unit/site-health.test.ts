@@ -3,7 +3,7 @@ import { evaluateSiteHealth, summarizeSiteHealth, type SiteHealthInput } from '.
 
 const good: SiteHealthInput = {
   env: { SITE_URL: 'https://example.com', MAYO_SECRET_KEY: 'x'.repeat(40) },
-  nodeVersion: 'v22.1.0', diskless: false, emailConfigured: true,
+  nodeVersion: 'v24.11.0', diskless: false, emailConfigured: true,
   jobs: { pending: 0, failed: 0, dead: 0 }, lastBackupAt: '2026-12-24T00:00:00Z', backupsAvailable: true, updateAvailable: false,
   now: new Date('2026-12-25T00:00:00Z'),
 };
@@ -24,7 +24,8 @@ describe('site health', () => {
   });
   it('storage that does not last', () => {
     expect(get({ ...good, diskless: true }, 'storage').status).toBe('fail');
-    expect(get({ ...good, diskless: true, env: { ...good.env, S3_ENDPOINT: 'https://s3' } }, 'storage').status).toBe('ok');
+    expect(get({ ...good, diskless: true, env: { ...good.env, STORAGE_PROVIDER: 's3', S3_ENDPOINT: 'https://s3', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'i', S3_SECRET_ACCESS_KEY: 's' } }, 'storage').status).toBe('ok');
+    expect(get({ ...good, diskless: true, env: { ...good.env, STORAGE_PROVIDER: 's3', S3_ENDPOINT: 'https://s3' } }, 'storage').status).toBe('fail');
   });
   it('jobs', () => {
     expect(get({ ...good, jobs: { pending: 0, failed: 2, dead: 1 } }, 'jobs').message).toContain('3');

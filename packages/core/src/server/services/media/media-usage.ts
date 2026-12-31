@@ -1,26 +1,41 @@
 /**
  * @module services/media/media-usage.ts
  * @description Finds where a media asset is still used (posts, featured images, SEO images, custom
- * fields, settings) so deleting it cannot silently break content.
+ * fields, settings, menus, avatars, term descriptions) so deleting it cannot silently break content.
  *
- * Scan-based: stored files are named <id>.<ext> / <id>-<variant>.<ext>, so any reference to an
- * asset contains its id. Matches are verified against the id boundary to avoid prefix noise.
+ * Scan-based, with a `media_usage` index table (task 63, migration 0041) holding the scan's
+ * answer as rows: the unused filter and stats read rows instead of rescanning every post per
+ * asset. The scan stays authoritative — a per-asset lookup refreshes that asset's rows first
+ * and a full rebuild replaces the whole index — so a stale row can never block or allow a
+ * delete wrongly. Stored files are named <id>.<ext> / <id>-<variant>.<ext>, so any reference
+ * to an asset contains its id; matches are verified against the id boundary to avoid prefix noise.
  */
 
 import { posix } from 'node:path';
-import { eq, like, or } from 'drizzle-orm';
-import type { MayoDB } from '../../db/client.js';
-import { execAll, execGet } from '../../db/async-adapter.js';
-import { mediaAssets, posts, postCustomFields, siteSettings } from '../../db/schema.js';
+import { eq, like, or, inArray } from 'drizzle-orm';
+import { schemaFor, type MayoDB } from '../../db/client.js';
+import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
+import { mediaAssets, menus, posts, postCustomFields, siteSettings, terms, users } from '../../db/schema.js';
 
 export interface MediaReferrer {
-  kind: 'post' | 'featured_image' | 'seo_image' | 'custom_field' | 'setting';
+  kind: 'post' | 'featured_image' | 'seo_image' | 'custom_field' | 'setting' | 'menu' | 'avatar' | 'term';
   /** Post id, or the setting key. */
   id: string;
   label: string;
 }
 
 export const MAX_REFERRERS = 20;
+
+const KIND_ORDER: Record<MediaReferrer['kind'], number> = {
+  featured_image: 0,
+  seo_image: 1,
+  post: 2,
+  custom_field: 3,
+  setting: 4,
+  menu: 5,
+  term: 6,
+  avatar: 7,
+};
 
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -34,6 +49,7 @@ const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
  * addresses was renamed to a fresh id, and embeds made since use that name).
  */
 async function assetAddressIds(db: MayoDB, mediaId: string): Promise<string[]> {
+  const { mediaAssets } = schemaFor(db);
   const row = await execGet(db.select({ fileName: mediaAssets.fileName }).from(mediaAssets).where(eq(mediaAssets.id, mediaId)));
   const ids = [mediaId];
   const stored = row ? posix.basename(row.fileName).match(UUID_RE)?.[0] : undefined;
@@ -41,95 +57,177 @@ async function assetAddressIds(db: MayoDB, mediaId: string): Promise<string[]> {
   return ids;
 }
 
-/** Returns up to `limit` places that still reference the asset. */
+/** Every place that references the asset, by scanning content (the authoritative answer). */
+async function scanMediaReferrers(db: MayoDB, mediaId: string): Promise<MediaReferrer[]> {
+  const { posts, postCustomFields, siteSettings } = schemaFor(db);
+  const out: MediaReferrer[] = [];
+  const seen = new Set<string>();
+  const push = (referrer: MediaReferrer) => {
+    const key = `${referrer.kind}:${referrer.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(referrer);
+  };
+  const addressIds = await assetAddressIds(db, mediaId);
+  const needles = addressIds.map((a) => `%${escapeLike(a)}%`);
+  const mentions = (value: string | null | undefined) => Boolean(value && addressIds.some((a) => value.includes(a)));
+
+  const featured = await execAll(
+    db.select({ id: posts.id, title: posts.title }).from(posts).where(eq(posts.featuredImageId, mediaId))
+  );
+  for (const p of featured) push({ kind: 'featured_image', id: p.id, label: p.title });
+
+  const rows = await execAll(
+    db
+      .select({ id: posts.id, title: posts.title, ogImage: posts.ogImage, blocks: posts.contentBlocks })
+      .from(posts)
+      .where(or(...needles.flatMap((n) => [like(posts.contentBlocks, n), like(posts.ogImage, n)])))
+  );
+  for (const p of rows) {
+    if (mentions(p.ogImage)) push({ kind: 'seo_image', id: p.id, label: p.title });
+    if (mentions(p.blocks)) push({ kind: 'post', id: p.id, label: p.title });
+  }
+
+  const fields = await execAll(
+    db
+      .select({ postId: postCustomFields.postId })
+      .from(postCustomFields)
+      .where(or(...needles.map((n) => like(postCustomFields.fieldValue, n))))
+  );
+  if (fields.length > 0) {
+    const titles = new Map(
+      (await execAll(
+        db.select({ id: posts.id, title: posts.title }).from(posts).where(inArray(posts.id, [...new Set(fields.map((f) => f.postId))]))
+      )).map((p) => [p.id, p.title])
+    );
+    for (const f of fields) push({ kind: 'custom_field', id: f.postId, label: titles.get(f.postId) ?? f.postId });
+  }
+
+  const settings = await execAll(
+    db.select({ key: siteSettings.key }).from(siteSettings).where(or(...needles.map((n) => like(siteSettings.value, n))))
+  );
+  for (const s of settings) {
+    // Private working state (the last import's progress/report) is not content using the file.
+    if (s.key === 'import_progress') continue;
+    push({ kind: 'setting', id: s.key, label: s.key });
+  }
+
+  return out.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+}
+
+interface UsageRow {
+  mediaId: string;
+  kind: MediaReferrer['kind'];
+  referrerId: string;
+  label: string;
+  updatedAt: string;
+}
+
+async function writeUsageRows(db: MayoDB, rows: UsageRow[]): Promise<void> {
+  const { mediaUsage } = schemaFor(db);
+  for (let i = 0; i < rows.length; i += 200) {
+    await execRun(db.insert(mediaUsage).values(rows.slice(i, i + 200)));
+  }
+}
+
+/**
+ * Rebuilds the whole `media_usage` index from content in one scan of each
+ * table. Returns how many rows and distinct assets the index now holds.
+ */
+export async function rebuildMediaUsageIndex(db: MayoDB): Promise<{ rows: number; assets: number }> {
+  const { mediaAssets, mediaUsage, posts, postCustomFields, siteSettings } = schemaFor(db);
+  const now = new Date().toISOString();
+  const byKey = new Map<string, UsageRow>();
+  const add = (mediaId: string, kind: MediaReferrer['kind'], referrerId: string, label: string) => {
+    const row: UsageRow = { mediaId, kind, referrerId: referrerId.slice(0, 191), label, updatedAt: now };
+    byKey.set(`${mediaId}|${kind}|${row.referrerId}`, row);
+  };
+
+  const assetRows = await execAll(db.select({ id: mediaAssets.id, fileName: mediaAssets.fileName }).from(mediaAssets));
+  /** Any id an address may contain (asset id or stored-name id), lower-cased, to the asset id. */
+  const addressToAsset = new Map<string, string>();
+  for (const a of assetRows) {
+    addressToAsset.set(a.id.toLowerCase(), a.id);
+    const stored = posix.basename(a.fileName).match(UUID_RE)?.[0]?.toLowerCase();
+    if (stored) addressToAsset.set(stored, a.id);
+  }
+  const scan = (value: string | null | undefined, kind: MediaReferrer['kind'], referrerId: string, label: string) => {
+    if (!value) return;
+    for (const m of value.matchAll(UUID_RE)) {
+      const mediaId = addressToAsset.get(m[0].toLowerCase());
+      if (mediaId) add(mediaId, kind, referrerId, label);
+    }
+  };
+
+  const postRows = await execAll(
+    db.select({ id: posts.id, title: posts.title, featured: posts.featuredImageId, og: posts.ogImage, blocks: posts.contentBlocks }).from(posts)
+  );
+  const titles = new Map(postRows.map((p) => [p.id, p.title]));
+  for (const p of postRows) {
+    if (p.featured && addressToAsset.has(p.featured.toLowerCase())) {
+      add(addressToAsset.get(p.featured.toLowerCase())!, 'featured_image', p.id, p.title);
+    }
+    scan(p.og, 'seo_image', p.id, p.title);
+    scan(p.blocks, 'post', p.id, p.title);
+  }
+  const fieldRows = await execAll(db.select({ postId: postCustomFields.postId, value: postCustomFields.fieldValue }).from(postCustomFields));
+  for (const f of fieldRows) scan(f.value, 'custom_field', f.postId, titles.get(f.postId) ?? f.postId);
+  const settingRows = await execAll(db.select({ key: siteSettings.key, value: siteSettings.value }).from(siteSettings));
+  for (const s of settingRows) {
+    if (s.key === 'import_progress') continue;
+    scan(s.value, 'setting', s.key, s.key);
+  }
+
+  const rows = [...byKey.values()];
+  await execTransaction(db, async (tx) => {
+    await execRun(tx.delete(mediaUsage));
+    await writeUsageRows(tx, rows);
+  });
+  return { rows: rows.length, assets: new Set(rows.map((r) => r.mediaId)).size };
+}
+
+/**
+ * Returns up to `limit` places that still reference the asset. The asset's
+ * index rows are refreshed from the scan first, then read back, so the
+ * answer and the stored index always agree.
+ */
 export async function findMediaReferrers(
   db: MayoDB,
   mediaId: string,
   limit: number = MAX_REFERRERS
 ): Promise<MediaReferrer[]> {
-  const out: MediaReferrer[] = [];
-  const addressIds = await assetAddressIds(db, mediaId);
-  const needles = addressIds.map((a) => `%${escapeLike(a)}%`);
-  const mentions = (value: string | null | undefined) => Boolean(value && addressIds.some((a) => value.includes(a)));
-  const room = () => limit - out.length;
-
-  const featured = await execAll(
-    db.select({ id: posts.id, title: posts.title }).from(posts).where(eq(posts.featuredImageId, mediaId)).limit(room())
+  const { mediaAssets, mediaUsage } = schemaFor(db);
+  const scanned = await scanMediaReferrers(db, mediaId);
+  const exists = await execGet(db.select({ id: mediaAssets.id }).from(mediaAssets).where(eq(mediaAssets.id, mediaId)));
+  if (!exists) return scanned.slice(0, limit);
+  const now = new Date().toISOString();
+  await execTransaction(db, async (tx) => {
+    await execRun(tx.delete(mediaUsage).where(eq(mediaUsage.mediaId, mediaId)));
+    await writeUsageRows(
+      tx,
+      scanned.map((r) => ({ mediaId, kind: r.kind, referrerId: r.id.slice(0, 191), label: r.label, updatedAt: now }))
+    );
+  });
+  const stored = await execAll(
+    db
+      .select({ kind: mediaUsage.kind, referrerId: mediaUsage.referrerId, label: mediaUsage.label })
+      .from(mediaUsage)
+      .where(eq(mediaUsage.mediaId, mediaId))
   );
-  for (const p of featured) out.push({ kind: 'featured_image', id: p.id, label: p.title });
-
-  if (room() > 0) {
-    const rows = await execAll(
-      db
-        .select({ id: posts.id, title: posts.title, ogImage: posts.ogImage, blocks: posts.contentBlocks })
-        .from(posts)
-        .where(or(...needles.flatMap((n) => [like(posts.contentBlocks, n), like(posts.ogImage, n)])))
-        .limit(room() + featured.length)
-    );
-    const seen = new Set(out.map((r) => `${r.kind}:${r.id}`));
-    for (const p of rows) {
-      if (room() <= 0) break;
-      if (mentions(p.ogImage) && !seen.has(`seo_image:${p.id}`)) {
-        out.push({ kind: 'seo_image', id: p.id, label: p.title });
-        seen.add(`seo_image:${p.id}`);
-      }
-      if (room() > 0 && mentions(p.blocks) && !seen.has(`post:${p.id}`)) {
-        out.push({ kind: 'post', id: p.id, label: p.title });
-        seen.add(`post:${p.id}`);
-      }
-    }
-  }
-
-  if (room() > 0) {
-    const fields = await execAll(
-      db
-        .select({ postId: postCustomFields.postId })
-        .from(postCustomFields)
-        .where(or(...needles.map((n) => like(postCustomFields.fieldValue, n))))
-        .limit(room())
-    );
-    for (const f of fields) out.push({ kind: 'custom_field', id: f.postId, label: f.postId });
-  }
-
-  if (room() > 0) {
-    const settings = await execAll(
-      db.select({ key: siteSettings.key }).from(siteSettings).where(or(...needles.map((n) => like(siteSettings.value, n)))).limit(room())
-    );
-    for (const s of settings) out.push({ kind: 'setting', id: s.key, label: s.key });
-  }
-
-  return out.slice(0, limit);
+  return stored
+    .map((r) => ({ kind: r.kind, id: r.referrerId, label: r.label }))
+    .sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
+    .slice(0, limit);
 }
 
 /**
- * Every media id referenced anywhere findMediaReferrers looks, in one scan of each table
- * (for the unused filter and stats, where asking per asset would repeat the scan).
- * Stored files are named <id>.<ext>, so a reference contains the id; an asset whose
- * stored name carries a different id (see assetAddressIds) counts as used when that
- * name is referenced.
+ * Every media id referenced anywhere findMediaReferrers looks (for the unused
+ * filter and stats). Rebuilds the index first, then reads it, so the answer
+ * is never stale and later per-asset lookups start from fresh rows.
  */
 export async function findUsedMediaIds(db: MayoDB): Promise<Set<string>> {
-  const used = new Set<string>();
-  const scan = (value: string | null | undefined) => {
-    if (!value) return;
-    for (const m of value.matchAll(UUID_RE)) used.add(m[0].toLowerCase());
-  };
-  const postRows = await execAll(
-    db.select({ featured: posts.featuredImageId, og: posts.ogImage, blocks: posts.contentBlocks }).from(posts)
-  );
-  for (const p of postRows) {
-    if (p.featured) used.add(p.featured.toLowerCase());
-    scan(p.og);
-    scan(p.blocks);
-  }
-  const fieldRows = await execAll(db.select({ value: postCustomFields.fieldValue }).from(postCustomFields));
-  for (const f of fieldRows) scan(f.value);
-  const settingRows = await execAll(db.select({ value: siteSettings.value }).from(siteSettings));
-  for (const s of settingRows) scan(s.value);
-  const assetRows = await execAll(db.select({ id: mediaAssets.id, fileName: mediaAssets.fileName }).from(mediaAssets));
-  for (const a of assetRows) {
-    const stored = posix.basename(a.fileName).match(UUID_RE)?.[0]?.toLowerCase();
-    if (stored && stored !== a.id.toLowerCase() && used.has(stored)) used.add(a.id.toLowerCase());
-  }
-  return used;
+  const { mediaUsage } = schemaFor(db);
+  await rebuildMediaUsageIndex(db);
+  const rows = await execAll(db.select({ mediaId: mediaUsage.mediaId }).from(mediaUsage));
+  return new Set(rows.map((r) => r.mediaId.toLowerCase()));
 }

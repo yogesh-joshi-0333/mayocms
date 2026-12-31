@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getCapabilities, getHostingChecks } from '../../src/server/services/system/hosting.js';
 
 const KEY = 'k'.repeat(32);
-const full = { DATABASE_URL: 'postgres://u:SECRETPW@h/db', MAYO_SECRET_KEY: KEY, MAYO_PACKAGES_STORE: 'db', STORAGE_PROVIDER: 'vercel-blob', CRON_SECRET: 'c'.repeat(16), SITE_URL: 'https://example.com', NODE_ENV: 'production' };
+const full = { DATABASE_URL: 'postgres://u:p@h/db', MAYO_PACKAGES_STORE: 'db', STORAGE_PROVIDER: 's3', S3_ENDPOINT: 'https://s3.example.com', S3_BUCKET: 'media', S3_ACCESS_KEY_ID: 'id', S3_SECRET_ACCESS_KEY: 'secret', SMTP_HOST: 'smtp.example.com', SMTP_PORT: '587', SMTP_USER: 'u@example.com', SMTP_PASS: 'pw', SMTP_FROM: 'hello@example.com', NODE_ENV: 'production', MAYO_SECRET_KEY: KEY, CRON_SECRET: 'c'.repeat(20), SITE_URL: 'https://example.com' };
 const status = (env: Record<string, string>, name: string, o = {}) => getHostingChecks(env, o).find((c) => c.name === name)?.status;
 
 describe('getCapabilities (HO5)', () => {

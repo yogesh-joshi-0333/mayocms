@@ -7,10 +7,13 @@ import { ArrowLeft, Eye, History, Loader2, Palette, RotateCcw, Save } from 'luci
 import { TipTapEditor, type TipTapEditorHandle } from '../editor/TipTapEditor';
 import { publishAltCheck } from '../editor/editor-a11y';
 import { MissingAltPanel } from '../editor/EditorPanels';
+import { SeoGuidancePanel } from '../components/SeoGuidancePanel';
 import { EditorialPanel, RevisionCompare } from '../editor/EditorialPanel';
-import { AUTOSAVE_UNSENT_FIELDS, mergeSavedSnapshot, useUnsavedGuard } from '../editor/unsaved-guard';
+import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { classifySaveProblem, draftDiffers, draftKey, dropDraft, keepDraft, readDraft, saveProblemMessage, type LocalDraft } from '../editor/local-draft';
+import { autosaveBanner, autosaveDiffers, autosavePayload, type ServerAutosave } from '../editor/server-autosave';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
+import { filterTerms, flattenTerms } from '../taxonomy-tree';
 import { CustomFieldInput } from '../components/CustomFieldInput';
 import { LanguageCard } from '../components/LanguageCard';
 import type {
@@ -25,6 +28,7 @@ interface TermOption {
   name: string;
   slug: string;
   taxonomySlug: string;
+  parentId?: string | null;
 }
 
 interface PostEditorViewProps {
@@ -63,6 +67,8 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
   const [seoTitle, setSeoTitle] = useState('');
   const [seoDescription, setSeoDescription] = useState('');
   const [ogImage, setOgImage] = useState('');
+  const [canonicalUrl, setCanonicalUrl] = useState('');
+  const [seoRobots, setSeoRobots] = useState('');
   const [featuredImage, setFeaturedImage] = useState<{ id: string; url: string } | null>(null);
   const [status, setStatus] = useState<
     'draft' | 'pending' | 'published' | 'private' | 'scheduled' | 'archived'
@@ -71,6 +77,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
   /** Only sent when the author types one; the stored hash never comes back. */
   const [postPassword, setPostPassword] = useState('');
   const [isSticky, setIsSticky] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(true);
   /** Embed override: '' follows the global setting, 'on' click-to-load, 'off' load straight away. */
   const [embedsClickToLoad, setEmbedsClickToLoad] = useState<'' | 'on' | 'off'>('');
   const [publishedAt, setPublishedAt] = useState('');
@@ -82,6 +89,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
   const [categories, setCategories] = useState<TermOption[]>([]);
   const [tags, setTags] = useState<TermOption[]>([]);
   const [newCategory, setNewCategory] = useState('');
+  const [termSearch, setTermSearch] = useState('');
   const [newTag, setNewTag] = useState('');
   const [termNote, setTermNote] = useState<string | null>(null);
   // Custom taxonomies (e.g. a plugin's course_topic) with their terms, offered on custom post types.
@@ -101,7 +109,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
 
   // Closing or reloading the tab with unsaved changes asks first.
   const guard = useUnsavedGuard(
-    JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, embedsClickToLoad, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]),
+    JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, commentsOpen, embedsClickToLoad, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]),
     !loading,
   );
 
@@ -109,6 +117,8 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
   // does not lose it. It is offered again when the post is opened.
   const localKey = draftKey(postType.slug, postId);
   const [keptDraft, setKeptDraft] = useState<LocalDraft | null>(null);
+  /** Per-user server autosave offered on open (task 57); typing does not overwrite it until it is answered. */
+  const [serverAutosave, setServerAutosave] = useState<ServerAutosave | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const draftChecked = useRef<string | null>(null);
 
@@ -187,8 +197,8 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
   const loadPost = useCallback(async () => {
     try {
       const [catRes, tagRes] = await Promise.all([
-        fetch('/api/v1/taxonomies/category/terms'),
-        fetch('/api/v1/taxonomies/post_tag/terms'),
+        fetch('/api/v1/taxonomies/category/terms?limit=500'),
+        fetch('/api/v1/taxonomies/post_tag/terms?limit=500'),
       ]);
       if (catRes.ok) {
         const catJson = (await catRes.json()) as { data?: { items: TermOption[] } };
@@ -205,7 +215,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
           const custom = (taxJson.data?.items ?? []).filter((t) => t.slug !== 'category' && t.slug !== 'post_tag');
           const withTerms = await Promise.all(
             custom.map(async (t) => {
-              const r = await fetch(`/api/v1/taxonomies/${encodeURIComponent(t.slug)}/terms`);
+              const r = await fetch(`/api/v1/taxonomies/${encodeURIComponent(t.slug)}/terms?limit=500`);
               const j = r.ok ? ((await r.json()) as { data?: { items: TermOption[] } }) : null;
               return { slug: t.slug, name: t.name, terms: j?.data?.items ?? [] };
             })
@@ -232,9 +242,10 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
     setError(null);
     setLoadError(null);
     try {
-      const [postRes, revRes] = await Promise.all([
+      const [postRes, revRes, autosaveRes] = await Promise.all([
         fetch(`/api/v1/content/${postType.slug}/${postId}?context=edit`),
         fetch(`/api/v1/content/${postType.slug}/${postId}/revisions?limit=500`),
+        fetch(`/api/v1/content/${postType.slug}/${postId}/autosave`),
       ]);
       const postJson = (await postRes.json()) as {
         success: boolean;
@@ -256,12 +267,15 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
         seoDescription?: string | null;
         parentId?: string | null;
         isSticky?: boolean;
+        commentsOpen?: boolean;
         embedsClickToLoad?: boolean | null;
         publishedAt?: string | null;
         terms?: TermOption[];
         locale?: string;
         visibility?: 'public' | 'members' | 'password';
         ogImage?: string | null;
+        canonicalUrl?: string | null;
+        seoRobots?: string | null;
         featuredImageId?: string | null;
         featuredImageUrl?: string | null;
       };
@@ -273,10 +287,13 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       setSeoTitle(p.seoTitle ?? '');
       setSeoDescription(p.seoDescription ?? '');
       setOgImage(p.ogImage ?? '');
+      setCanonicalUrl(p.canonicalUrl ?? '');
+      setSeoRobots(p.seoRobots ?? '');
       setFeaturedImage(p.featuredImageId ? { id: p.featuredImageId, url: p.featuredImageUrl ?? '' } : null);
       setVisibility(p.visibility === 'members' || p.visibility === 'password' ? p.visibility : 'public');
       setParentId(p.parentId ?? '');
       setIsSticky(Boolean(p.isSticky));
+      setCommentsOpen(p.commentsOpen !== false);
       setEmbedsClickToLoad(p.embedsClickToLoad === null || p.embedsClickToLoad === undefined ? '' : p.embedsClickToLoad ? 'on' : 'off');
       setPublishedAt(isoToSiteInput(p.publishedAt, settings.timezone));
       loadedStatus.current = p.status === 'trash' ? 'draft' : p.status;
@@ -291,6 +308,16 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       setLocale(p.locale ?? 'en');
       setEditorKey((k) => k + 1);
 
+      if (autosaveRes.ok) {
+        const autosaveJson = (await autosaveRes.json().catch(() => null)) as { data?: { autosave?: ServerAutosave | null } } | null;
+        const found = autosaveJson?.data?.autosave ?? null;
+        // Offer it only when it holds different text than the post just loaded.
+        setServerAutosave(found && autosaveDiffers(found, {
+          title: p.title, excerpt: p.excerpt ?? '', seoTitle: p.seoTitle ?? '', seoDescription: p.seoDescription ?? '',
+          contentBlocks: p.contentBlocks ?? [], customFields: p.customFields ?? {},
+          termIds: (p.terms ?? []).map((t) => t.id),
+        }) ? found : null);
+      }
       if (revRes.ok) {
         const revJson = (await revRes.json()) as {
           success: boolean;
@@ -311,59 +338,56 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
     void loadPost();
   }, [loadPost]);
 
-  // 30-second draft autosave for existing posts. The timer is set up once per post and reads the newest values
-  // from a ref, so steady typing does not start the 30 seconds again with every key press.
-  const autosaveState = useRef({ title, slug, excerpt, seoTitle, seoDescription, featuredImage, parentId, contentBlocks, customFields, selectedTermIds, locale, snapshot: '' });
+  // 30-second server autosave for existing posts, every status (task 57).
+  // It writes only this person's recovery copy (PUT /autosave): the post,
+  // its slug and its revisions are untouched until Save. While a recovery
+  // offer is waiting for an answer, typing must not overwrite that copy.
+  const autosaveState = useRef<{ title: string; slug: string; excerpt: string; seoTitle: string; seoDescription: string; featuredImage: unknown; parentId: string | null; contentBlocks: Record<string, unknown>[]; customFields: Record<string, unknown>; selectedTermIds: string[]; locale: string; snapshot: string; offerPending: boolean }>({ title, slug, excerpt, seoTitle, seoDescription, featuredImage: null, parentId: null, contentBlocks, customFields, selectedTermIds, locale: '', snapshot: '', offerPending: false });
   autosaveState.current = {
+    ...autosaveState.current,
     title, slug, excerpt, seoTitle, seoDescription, featuredImage, parentId, contentBlocks, customFields, selectedTermIds, locale,
-    snapshot: JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, embedsClickToLoad, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]),
+    snapshot: JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, commentsOpen, embedsClickToLoad, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]),
   };
-  const canAutosave = isEditing && status === 'draft' && Boolean(title.trim());
   useEffect(() => {
-    if (!canAutosave) return;
+    if (!isEditing) return;
     const timer = setInterval(async () => {
-      // Nothing changed, or someone else saved meanwhile: leave the stored post alone.
-      if (!guard.isDirty() || conflict.current) return;
+      if (!guard.isDirty() || conflict.current || autosaveState.current.offerPending) return;
       const now = autosaveState.current;
       try {
-        const res = await fetch(`/api/v1/content/${postType.slug}/${postId}`, {
-          method: 'PATCH',
+        const res = await fetch(`/api/v1/content/${postType.slug}/${postId}/autosave`, {
+          method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          // No status: autosave keeps the text safe, it never publishes or unpublishes.
-          body: JSON.stringify({
-            baseUpdatedAt: baseUpdatedAt.current,
-            title: now.title,
-            slug: now.slug.trim() || undefined,
-            excerpt: now.excerpt.trim() || null,
-            seoTitle: now.seoTitle.trim() || null,
-            seoDescription: now.seoDescription.trim() || null,
-            featuredImageId: now.featuredImage?.id ?? null,
-            parentId: now.parentId || null,
-            contentBlocks: now.contentBlocks,
-            customFields: now.customFields,
-            termIds: now.selectedTermIds,
-            locale: now.locale,
-          }),
+          body: JSON.stringify(autosavePayload({
+            title: now.title, excerpt: now.excerpt, seoTitle: now.seoTitle, seoDescription: now.seoDescription,
+            contentBlocks: now.contentBlocks, customFields: now.customFields, termIds: now.selectedTermIds,
+          }, baseUpdatedAt.current)),
         });
-        if (res.ok) {
-          const json = (await res.json()) as { data?: { post?: { updatedAt?: string } } };
-          baseUpdatedAt.current = json.data?.post?.updatedAt ?? baseUpdatedAt.current;
-          // Only the fields that were sent count as saved; the share image, status, visibility, sticky and date stay unsaved.
-          guard.markSaved(mergeSavedSnapshot(guard.baseline(), now.snapshot, AUTOSAVE_UNSENT_FIELDS));
-          setSavedMessage(`Autosaved at ${new Date().toLocaleTimeString()}`);
-        } else if (res.status === 409) {
-          const json = (await res.json()) as { error?: { code?: string; message?: string } };
-          if (json.error?.code === 'POST_CONFLICT') {
-            conflict.current = true;
-            setError(json.error.message ?? 'This post was changed somewhere else.');
-          }
-        }
+        if (res.ok) setSavedMessage(`Autosaved at ${new Date().toLocaleTimeString()} (recovery copy; press Save to keep it)`);
       } catch {
-        // Silent background autosave
+        // Silent background autosave; the browser copy still guards the text.
       }
     }, 30_000);
     return () => clearInterval(timer);
-  }, [canAutosave, postId, postType.slug, guard]);
+  }, [isEditing, postId, postType.slug, guard]);
+
+  const restoreServerAutosave = () => {
+    if (!serverAutosave) return;
+    if (serverAutosave.title !== undefined) setTitle(serverAutosave.title);
+    setExcerpt(serverAutosave.excerpt ?? '');
+    setSeoTitle(serverAutosave.seoTitle ?? '');
+    setSeoDescription(serverAutosave.seoDescription ?? '');
+    if (serverAutosave.contentBlocks) setContentBlocks(serverAutosave.contentBlocks);
+    if (serverAutosave.customFields) setCustomFields(serverAutosave.customFields);
+    if (serverAutosave.termIds) setSelectedTermIds(serverAutosave.termIds);
+    setEditorKey((k) => k + 1);
+    setServerAutosave(null);
+    setSavedMessage('Autosaved text is back in the editor. Press Save to keep it.');
+  };
+
+  const discardServerAutosave = () => {
+    setServerAutosave(null);
+    if (postId) void fetch(`/api/v1/content/${postType.slug}/${postId}/autosave`, { method: 'DELETE' }).catch(() => undefined);
+  };
 
   const handleSave = async (e: FormEvent, publishNow = false): Promise<boolean> => {
     e.preventDefault();
@@ -414,9 +438,12 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
           seoTitle: seoTitle.trim() || (isEditing ? null : undefined),
           seoDescription: seoDescription.trim() || (isEditing ? null : undefined),
           ogImage: ogImage.trim() || null,
+          canonicalUrl: canonicalUrl.trim() || null,
+          seoRobots: seoRobots || null,
           featuredImageId: featuredImage?.id ?? null,
           parentId: parentId || null,
           isSticky,
+          commentsOpen,
           embedsClickToLoad: embedsClickToLoad === '' ? null : embedsClickToLoad === 'on',
           // Typed in the site's time zone (Settings), stored in UTC.
           publishedAt:
@@ -688,6 +715,14 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
         </div>
       )}
 
+      {serverAutosave && (
+        <div role="status" className="p-3.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm flex flex-wrap items-center gap-3">
+          <span>{autosaveBanner(serverAutosave)}</span>
+          <button type="button" onClick={restoreServerAutosave} className="underline font-medium">Get my autosaved text back</button>
+          <button type="button" onClick={discardServerAutosave} className="underline">No, throw it away</button>
+        </div>
+      )}
+
       {savedMessage && (
         <div className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
           {savedMessage}
@@ -754,6 +789,15 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                 <span>Stick to the top of the blog</span>
               </label>
             )}
+            <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={commentsOpen}
+                onChange={(e) => setCommentsOpen(e.target.checked)}
+                className="rounded border-slate-700 bg-slate-950"
+              />
+              <span>Allow comments on this post</span>
+            </label>
             <div>
               <label htmlFor="post-editor-embeds" className="block text-xs font-medium text-slate-300 mb-1">
                 Embeds (videos, maps)
@@ -893,6 +937,38 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                 className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
               />
             </div>
+            <div>
+              <label htmlFor="post-editor-canonical-url" className="block text-xs font-medium text-slate-300 mb-1">Canonical address (optional)</label>
+              <input id="post-editor-canonical-url"
+                type="text"
+                value={canonicalUrl}
+                onChange={(e) => setCanonicalUrl(e.target.value)}
+                placeholder="Leave empty to use this page's own address"
+                className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+              />
+            </div>
+            <div>
+              <label htmlFor="post-editor-seo-robots" className="block text-xs font-medium text-slate-300 mb-1">Search engines</label>
+              <select id="post-editor-seo-robots"
+                value={seoRobots}
+                onChange={(e) => setSeoRobots(e.target.value)}
+                className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+              >
+                <option value="">Normal (follow site setting)</option>
+                <option value="noindex">Hide from search results (noindex)</option>
+                <option value="noindex, follow">Hide, but follow links</option>
+                <option value="noindex, nofollow">Hide and do not follow links</option>
+                <option value="nofollow">Do not follow links</option>
+              </select>
+            </div>
+            <SeoGuidancePanel
+              title={title}
+              seoTitle={seoTitle}
+              seoDescription={seoDescription}
+              excerpt={excerpt}
+              slug={slug}
+              contentBlocks={contentBlocks}
+            />
           </div>
 
           <div className="rounded-3xl glass p-5 space-y-3">
@@ -923,8 +999,15 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
               {categories.length > 0 && (
                 <div className="space-y-1.5">
                   <p className="text-xs font-medium text-slate-400">Categories</p>
-                  <div className="space-y-1 max-h-32 overflow-y-auto">
-                    {categories.map((cat) => (
+                  {categories.length + tags.length > 12 && (
+                    <input type="search" value={termSearch} onChange={(e) => setTermSearch(e.target.value)}
+                      placeholder="Search categories and tags" aria-label="Search categories and tags"
+                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-xs text-slate-100" />
+                  )}
+                  <div className="space-y-1 max-h-48 overflow-y-auto">
+                    {flattenTerms(filterTerms(categories, termSearch).concat(
+                      categories.filter((c) => selectedTermIds.includes(c.id) && !filterTerms(categories, termSearch).includes(c))
+                    )).map(({ term: cat, depth }) => (
                       <label key={cat.id} className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
                         <input
                           type="checkbox"
@@ -937,7 +1020,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                             )
                           }
                         />
-                        <span>{cat.name}</span>
+                        <span style={{ paddingLeft: `${depth * 14}px` }}>{depth > 0 ? '↳ ' : ''}{cat.name}</span>
                       </label>
                     ))}
                   </div>
@@ -970,7 +1053,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                   <p className="text-xs font-medium text-slate-400">Tags</p>
                   {tags.length === 0 && <p className="text-xs text-slate-500">No tags yet. Type one below to add it.</p>}
                   <div className="flex flex-wrap gap-2">
-                    {tags.map((tag) => {
+                    {filterTerms(tags, termSearch).concat(tags.filter((t) => selectedTermIds.includes(t.id) && !filterTerms(tags, termSearch).includes(t))).map((tag) => {
                       const active = selectedTermIds.includes(tag.id);
                       return (
                         <button
@@ -1024,7 +1107,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
             <div key={tax.slug} className="rounded-3xl glass p-5 space-y-2">
               <h2 className="text-sm font-semibold text-slate-100">{tax.name}</h2>
               <div className="space-y-1 max-h-40 overflow-y-auto">
-                {tax.terms.map((term) => (
+                {flattenTerms(tax.terms).map(({ term, depth }) => (
                   <label key={term.id} className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
                     <input
                       type="checkbox"
@@ -1033,7 +1116,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                         setSelectedTermIds((prev) => (e.target.checked ? [...prev, term.id] : prev.filter((id) => id !== term.id)))
                       }
                     />
-                    <span>{term.name}</span>
+                    <span style={{ paddingLeft: `${depth * 14}px` }}>{depth > 0 ? '↳ ' : ''}{term.name}</span>
                   </label>
                 ))}
               </div>

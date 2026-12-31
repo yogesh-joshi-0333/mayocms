@@ -113,6 +113,25 @@ export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
       `Request error: ${err.message}`
     );
 
+    // A person opening a public page gets a readable page, not JSON (task 119): same status,
+    // noindex, never cached, and no error detail. API/admin callers keep the JSON shape below.
+    const wantsHtml = (req.headers.accept ?? '').includes('text/html');
+    const isApi = /^\/(?:api|wp-json|admin)(?:\/|$)/.test(req.path);
+    if (wantsHtml && !isApi && (req.method === 'GET' || req.method === 'HEAD')) {
+      const title = httpStatus >= 500 ? 'Something went wrong' : 'That page could not be shown';
+      res
+        .status(httpStatus)
+        .set('X-Robots-Tag', 'noindex, follow')
+        .set('Cache-Control', 'no-store')
+        .type('text/html')
+        .send(
+          `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+            `<title>${httpStatus} — ${title}</title></head><body><main><h1>${title}</h1>` +
+            `<p>Please try again in a moment, or go to the <a href="/">home page</a>.</p></main></body></html>`
+        );
+      return;
+    }
+
     // Canonical error response — never expose stack traces
     res.status(httpStatus).json({
       success: false,

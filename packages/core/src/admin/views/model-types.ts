@@ -1,7 +1,7 @@
 /** Admin-side copies of the Model Builder types (server: services/schema/model-ddl.ts). */
 export type ModelFieldType =
   | 'text' | 'richtext' | 'number' | 'decimal' | 'boolean' | 'datetime' | 'date' | 'select' | 'multiselect' | 'media'
-  | 'json' | 'slug' | 'email' | 'url' | 'belongsTo' | 'manyToMany' | 'computed';
+  | 'json' | 'slug' | 'email' | 'url' | 'belongsTo' | 'manyToMany' | 'computed' | 'repeater';
 
 /** Plain names of the field types, the common ones first. */
 export const FIELD_TYPE_GROUPS: Array<{ label: string; types: Array<[ModelFieldType, string]> }> = [
@@ -29,6 +29,7 @@ export const FIELD_TYPE_GROUPS: Array<{ label: string; types: Array<[ModelFieldT
       ['belongsTo', 'Link to one record'],
       ['manyToMany', 'Links to several records'],
       ['computed', 'Calculated from other fields'],
+      ['repeater', 'Repeating rows'],
       ['json', 'Raw data (JSON)'],
     ],
   },
@@ -45,7 +46,11 @@ export interface ModelField {
   max?: number;
   pattern?: string;
   options?: string[];
+  optionLabels?: Record<string, string>;
   target?: string;
+  onDelete?: 'set-null' | 'cascade' | 'restrict';
+  access?: 'public' | 'private';
+  subFields?: Array<{ name: string; label: string; type: 'text' | 'number' | 'boolean' | 'date' | 'select' | 'url' | 'email'; required?: boolean; options?: string[]; optionLabels?: Record<string, string> }>;
   /** Computed fields: expression over the record's own fields (read only, not stored). */
   expression?: string;
   /** Value a new record gets when the field is left out. */

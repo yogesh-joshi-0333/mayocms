@@ -74,6 +74,14 @@ describe('WordPress import preview and redirects', () => {
     expect((await fetch(`${baseUrl}/about`, { redirect: 'manual' })).status).toBe(200);
     expect((await fetch(`${baseUrl}/company`, { redirect: 'manual' })).status).toBe(200);
   });
+  it('re-importing the same file skips unchanged items instead of duplicating them', async () => {
+    const before = await posts();
+    const again = await importFile();
+    expect(again).toMatchObject({ importedPosts: 0, importedPages: 0, renamed: 0 });
+    expect((again.skippedTypes as Record<string, number>)['already-imported']).toBe(3);
+    expect(await posts()).toBe(before);
+  });
+
   it('says in plain words when the file is wrong or cut off (400, not 500)', async () => {
     const send = async (text: string, name: string) => {
       const form = new FormData();

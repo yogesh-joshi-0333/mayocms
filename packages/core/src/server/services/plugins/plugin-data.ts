@@ -5,10 +5,11 @@
  * answer says so. Matching is by the exact slug, so `shop` never touches `shop-pro`.
  */
 
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { eq, inArray, like, or, sql } from 'drizzle-orm';
-import type { MayoDB } from '../../db/client.js';
-import { schemaFor } from '../../db/client.js';
+import { MayoDB, schemaFor } from '../../db/client.js';
+
 import { execAll, execRun } from '../../db/async-adapter.js';
 import { pluginFilesDir } from './plugin-files.js';
 import {
@@ -17,6 +18,7 @@ import {
   PLUGIN_STORAGE_MAX_KEYS,
   pluginStorageMaxBytes,
 } from './plugin-limits.js';
+import { plainJson } from './theme-data.js';
 
 export interface PluginDataSummary {
   secrets: number;
@@ -45,7 +47,18 @@ async function keysOf(db: MayoDB, slug: string): Promise<{ secrets: string[]; op
 
 function countFiles(slug: string, siteDir?: string): number {
   const dir = pluginFilesDir(slug, siteDir);
-  return existsSync(dir) ? readdirSync(dir).length : 0;
+  if (!existsSync(dir)) return 0;
+  try {
+    return readdirSync(dir).filter((n) => {
+      try {
+        return lstatSync(join(dir, n)).isFile();
+      } catch {
+        return false;
+      }
+    }).length;
+  } catch {
+    return 0;
+  }
 }
 
 /** What the plugin has stored, for the answer that names what stays. */
@@ -94,7 +107,11 @@ export async function setPluginStorageValue(
   limits: { maxBytes?: number; maxKeys?: number } = {}
 ): Promise<true> {
   if (!isValidPluginDataKey(key)) throw new Error('storage.set: key must be 1-128 printable characters without spaces.');
-  const valStr = JSON.stringify(value ?? null);
+  // Only plain JSON is stored: a function, NaN or circular value used to be
+  // silently stored as null / dropped keys instead of refused.
+  const plain = plainJson(value ?? null, 1024 * 1024);
+  if (plain === undefined) throw new Error('storage.set: value must be plain JSON of at most 1 MB.');
+  const valStr = JSON.stringify(plain);
   const newBytes = Buffer.byteLength(valStr);
   if (newBytes > 1024 * 1024) throw new Error('Plugin storage 1 MB limit exceeded.');
   const maxBytes = limits.maxBytes ?? pluginStorageMaxBytes();
@@ -116,7 +133,7 @@ export async function setPluginStorageValue(
   }
   if (totalAfter > maxBytes && newBytes > Number(old?.size ?? 0)) {
     throw new Error(
-      `storage.set: storage limit reached (${Math.round(maxBytes / (1024 * 1024))} MB per plugin; raise MAYO_PLUGIN_STORAGE_MAX_MB if the host has room).`
+      `storage.set: storage limit reached (${Math.round(maxBytes / (1024 * 1024))} MB per plugin; raise it under Settings → Plugins (MAYO_PLUGIN_STORAGE_MAX_MB) if the host has room).`
     );
   }
   await upsertSetting(db, fullKey, valStr);
@@ -154,6 +171,12 @@ export async function deletePluginStorageValue(db: MayoDB, slug: string, key: un
 export async function setPluginOptionValue(db: MayoDB, slug: string, key: unknown, value: unknown): Promise<true> {
   if (!isValidPluginDataKey(key)) throw new Error('options.set: key must be 1-128 printable characters without spaces.');
   if (/^secret_/i.test(key)) throw new Error('Option names cannot start with "secret_".');
+  // Options store text (numbers/booleans are written as their text form);
+  // an object used to be stored as the literal text "[object Object]".
+  if (value !== null && value !== undefined && !['string', 'number', 'boolean'].includes(typeof value)) {
+    throw new Error('options.set: value must be text (a string, number or boolean); use ctx.storage for JSON data.');
+  }
+  if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('options.set: value must be a finite number.');
   const valStr = String(value ?? '');
   if (Buffer.byteLength(valStr) > PLUGIN_OPTION_MAX_BYTES) {
     throw new Error(`options.set: option value is larger than ${PLUGIN_OPTION_MAX_BYTES / 1024} KB. Use ctx.storage or ctx.files for data.`);

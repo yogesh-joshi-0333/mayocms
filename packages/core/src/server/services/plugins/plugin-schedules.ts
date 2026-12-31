@@ -184,6 +184,9 @@ const JOB_POLL_MS = 60_000;
 /** A claimed job is due again after this long if its server stopped while running it. */
 export const JOB_LEASE_MS = 15 * 60_000;
 const JOB_PREFIX = 'plugin_job:';
+export const MAX_DEAD_JOBS_PER_PLUGIN = 100;
+/** Dead-letter history rows (`plugin_job_dead:<slug>/<id>`): jobs that exhausted MAX_JOB_ATTEMPTS. */
+const DEAD_PREFIX = 'plugin_job_dead:';
 
 interface StoredJob {
   name: string;
@@ -269,16 +272,113 @@ export async function listJobs(plugin?: string): Promise<Array<{ plugin: string;
   return out.sort((a, b) => a.runAt.localeCompare(b.runAt));
 }
 
+export interface DeadJob {
+  plugin: string;
+  id: string;
+  name: string;
+  data: unknown;
+  attempts: number;
+  createdAt: string;
+  failedAt: string;
+  error: string;
+}
+
+/** Jobs of a plugin that failed every attempt, newest first (admin diagnostics). */
+export async function listDeadJobs(plugin: string): Promise<DeadJob[]> {
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  const rows = await execAll<{ key: string; value: string }>(
+    db.select({ key: siteSettings.key, value: siteSettings.value }).from(siteSettings).where(like(siteSettings.key, `${DEAD_PREFIX}${plugin}/%`))
+  );
+  const out: DeadJob[] = [];
+  for (const row of rows) {
+    try {
+      const dead = JSON.parse(row.value) as Omit<DeadJob, 'plugin' | 'id'>;
+      out.push({ plugin, id: row.key.slice(DEAD_PREFIX.length + plugin.length + 1), ...dead });
+    } catch {
+      /* unreadable row: skipped */
+    }
+  }
+  return out.sort((a, b) => b.failedAt.localeCompare(a.failedAt));
+}
+
+/** Keeps a dead-letter record (newest MAX_DEAD_JOBS_PER_PLUGIN per plugin; oldest pruned). */
+async function recordDeadJob(plugin: string, id: string, job: StoredJob, attempts: number, error: string, now: number): Promise<void> {
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  const failedAt = new Date(now).toISOString();
+  const record = { name: job.name, data: job.data, attempts, createdAt: job.createdAt, failedAt, error: error.slice(0, 500) };
+  await execRun(
+    db.insert(siteSettings).values({ key: `${DEAD_PREFIX}${plugin}/${id}`, value: JSON.stringify(record), isPublic: false, updatedAt: failedAt })
+  );
+  const dead = await listDeadJobs(plugin);
+  for (const extra of dead.slice(MAX_DEAD_JOBS_PER_PLUGIN)) {
+    await execRun(db.delete(siteSettings).where(eq(siteSettings.key, `${DEAD_PREFIX}${plugin}/${extra.id}`)));
+  }
+}
+
+export interface DeadJobRecord {
+  name: string;
+  data: unknown;
+  attempts: number;
+  createdAt: string;
+  failedAt: string;
+  error: string;
+}
+
+async function readDeadJob(plugin: string, id: string): Promise<DeadJobRecord | null> {
+  if (!/^[0-9a-f-]{36}$/.test(id)) return null;
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  const row = await execGet(
+    db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, `${DEAD_PREFIX}${plugin}/${id}`))
+  );
+  if (!row) return null;
+  try {
+    const dead = JSON.parse(row.value) as DeadJobRecord;
+    return typeof dead.name === 'string' && SCHEDULE_NAME.test(dead.name) ? dead : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Queues a dead-letter job again, due now with a fresh attempt count, and
+ * clears its dead-letter record. The record is removed only after the new
+ * job is stored, so a failure here (e.g. the pending-job quota) keeps it.
+ * Returns the new job, or null when there is no such dead-letter record.
+ */
+export async function retryDeadJob(plugin: string, id: string): Promise<{ id: string; name: string; runAt: string } | null> {
+  const dead = await readDeadJob(plugin, id);
+  if (!dead) return null;
+  const queued = await scheduleJob(plugin, dead.name, Date.now(), dead.data);
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  await execRun(db.delete(siteSettings).where(eq(siteSettings.key, `${DEAD_PREFIX}${plugin}/${id}`)));
+  return { id: queued.id, name: dead.name, runAt: queued.runAt };
+}
+
+/** Removes a dead-letter record without re-queueing it; false when there was none. */
+export async function discardDeadJob(plugin: string, id: string): Promise<boolean> {
+  if (!(await readDeadJob(plugin, id))) return false;
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  await execRun(db.delete(siteSettings).where(eq(siteSettings.key, `${DEAD_PREFIX}${plugin}/${id}`)));
+  return true;
+}
+
 /** Drops every job of a plugin (plugin deleted). */
 export async function deletePluginJobs(plugin: string): Promise<void> {
   const { db } = getDatabase();
   const { siteSettings } = schemaFor(db);
   await execRun(db.delete(siteSettings).where(like(siteSettings.key, jobPattern(plugin))));
+  await execRun(db.delete(siteSettings).where(like(siteSettings.key, `${DEAD_PREFIX}${plugin}/%`)));
 }
 
 /**
  * Runs every due job whose plugin is running and handles its name. A job that throws is kept and
- * tried again after 5, 10, 20, 40 minutes; after MAX_JOB_ATTEMPTS failures it is dropped.
+ * tried again after 5, 10, 20, 40 minutes; after MAX_JOB_ATTEMPTS failures it moves to the
+ * dead-letter history (listDeadJobs, shown in plugin diagnostics) instead of vanishing.
  * Before running, a job is claimed in the database (its time moved JOB_LEASE_MS ahead and the
  * attempt counted), so another server skips it and a server that dies mid-run counts as a failure.
  * Returns how many jobs finished.
@@ -304,6 +404,7 @@ export async function runDueJobs(now: number = Date.now()): Promise<number> {
       const id = row.key.slice(JOB_PREFIX.length + slug.length + 1);
       const error = await pluginEngine.runLifecycle(jobFilterName(slug, job.name), { id, name: job.name, data: job.data, attempt: job.attempts + 1, runAt: job.runAt });
       if (error === null || job.attempts + 1 >= MAX_JOB_ATTEMPTS) {
+        if (error !== null) await recordDeadJob(slug, id, job, job.attempts + 1, error, now);
         await execRun(db.delete(siteSettings).where(eq(siteSettings.key, row.key)));
         if (error === null) done += 1;
       } else {

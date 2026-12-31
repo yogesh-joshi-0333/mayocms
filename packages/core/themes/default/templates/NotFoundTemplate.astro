@@ -4,19 +4,56 @@ import type { PublicSiteSettings } from '../../../src/server/services/content/pu
 
 interface Props {
   settings: PublicSiteSettings;
+  /** Similar public pages ("did you mean…?"), from getMissingPageSuggestions(). */
+  suggestions?: Array<{ title: string; path: string; postTypeSlug: string }>;
+  status?: number;
 }
 
-const { settings } = Astro.props;
+const { settings, suggestions = [], status = 404 } = Astro.props;
+const gone = status === 410;
 ---
 
-<ThemeLayout title="Page Not Found">
+<ThemeLayout title={gone ? 'Page Gone' : 'Page Not Found'}>
   <div class="ap-card" style="text-align: center; padding: 3rem;">
-    <h1 style="font-size: 2rem; font-weight: 800; color: #0f172a;">404 — Not Found</h1>
-    <p style="color: #475569; margin-top: 0.5rem;">The requested page could not be found.</p>
+    <h1 style="font-size: 2rem; font-weight: 800; color: #0f172a;">{gone ? '410 — Gone' : '404 — Not Found'}</h1>
+    <p style="color: #475569; margin-top: 0.5rem;">
+      {gone ? 'This page has been removed.' : 'The requested page could not be found.'}
+    </p>
+    {
+      suggestions.length > 0 && (
+        <nav aria-label="Similar pages" style="margin-top: 1.5rem;">
+          <p style="color: #475569; font-weight: 600;">Did you mean one of these?</p>
+          <ul style="list-style: none; padding: 0; margin: 0.75rem 0 0; display: grid; gap: 0.5rem;">
+            {suggestions.map((s) => (
+              <li>
+                <a href={s.path} style={`color: var(--mayo-accent-text, ${settings.primaryColor}); font-weight: 600;`}>
+                  {s.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )
+    }
+    <form action="/search" method="get" role="search" style="margin: 1.5rem auto 0; display: flex; gap: 0.5rem; max-width: 420px;">
+      <label for="not-found-search" style="position: absolute; left: -9999px;">Search this site</label>
+      <input
+        id="not-found-search"
+        type="search"
+        name="q"
+        placeholder="Search posts and pages..."
+        style="flex: 1; padding: 0.6rem 0.85rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem;"
+      />
+      <button
+        type="submit"
+        style={`padding: 0.6rem 1.2rem; border: none; border-radius: 8px; color: var(--mayo-on-accent, #fff); font-weight: 600; cursor: pointer; background-color: ${settings.primaryColor};`}
+      >
+        Search
+      </button>
+    </form>
     <a
       href="/"
-      style={`display: inline-block; margin-top: 1.25rem; color: var(--mayo-accent-text, ${settings.primaryColor}); font-weight: 600;`}
-    >
+      style={`display: inline-block; margin-top: 1.25rem; color: var(--mayo-accent-text, ${settings.primaryColor}); font-weight: 600;`}>
       &larr; Back to Home
     </a>
   </div>

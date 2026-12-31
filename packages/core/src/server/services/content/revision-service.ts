@@ -317,3 +317,12 @@ export async function getPostRevision(
     )) ?? null
   );
 }
+
+/** Deletes one revision of a post. False when it does not exist there. */
+export async function deletePostRevision(db: MayoDB, postId: string, revisionId: string): Promise<boolean> {
+  const { postRevisions } = schemaFor(db);
+  const existing = await getPostRevision(db, postId, revisionId);
+  if (!existing) return false;
+  await execRun(db.delete(postRevisions).where(and(eq(postRevisions.id, revisionId), eq(postRevisions.postId, postId))));
+  return true;
+}

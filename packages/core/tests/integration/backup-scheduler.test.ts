@@ -70,6 +70,21 @@ describe('scheduled backups survive restarts (scan C1)', () => {
     expect(listDatabaseBackups(getBackupsDir(tempBaseDir))).toHaveLength(1);
   });
 
+  it('two schedulers checking at once make one backup, not two', async () => {
+    // The in-process guard must be taken before the settings read: on
+    // PostgreSQL/MariaDB that read is a network round trip, and a second
+    // check starting inside it used to see no recent backup and back up too.
+    const stopSecond = startBackupScheduler(24 * HOUR, 10, 50);
+    stop = startBackupScheduler(24 * HOUR, 10, 50);
+    try {
+      await vi.waitFor(() => expect(listDatabaseBackups(getBackupsDir(tempBaseDir)).length).toBe(1), { timeout: 5000, interval: 50 });
+      await new Promise((r) => setTimeout(r, 500));
+      expect(listDatabaseBackups(getBackupsDir(tempBaseDir))).toHaveLength(1);
+    } finally {
+      stopSecond();
+    }
+  });
+
   it('backs up when the newest backup is older than the interval (server restarted yesterday)', async () => {
     const dir = getBackupsDir(tempBaseDir);
     mkdirSync(dir, { recursive: true });
@@ -82,6 +97,32 @@ describe('scheduled backups survive restarts (scan C1)', () => {
     await vi.waitFor(() => expect(listDatabaseBackups(dir).map((b) => b.fileName)).toHaveLength(2), { timeout: 5000, interval: 50 });
     await new Promise((r) => setTimeout(r, 300));
     expect(listDatabaseBackups(dir)).toHaveLength(2);
+  });
+
+  it('scheduled retention is GFS within the owner cap: a 40-day spread is not cut to the newest 10 days', async () => {
+    const dir = getBackupsDir(tempBaseDir);
+    mkdirSync(dir, { recursive: true });
+    const stamp = (d: Date) => d.toISOString().replace(/[:.]/g, '-');
+    const seeded: string[] = [];
+    for (let i = 1; i <= 40; i++) {
+      const when = new Date(Date.now() - i * 24 * HOUR - HOUR);
+      const name = `mayo-backup-${stamp(when)}-abc.db`;
+      seeded.push(name);
+      writeFileSync(join(dir, name), 'x');
+      utimesSync(join(dir, name), when, when);
+    }
+
+    stop = startBackupScheduler(24 * HOUR, 10, 50);
+    // Default owner cap is 10: GFS depth is trimmed to fit it, but the keep
+    // set still spans weeks (newest-N pruning would keep only ages 0-9 days).
+    await vi.waitFor(() => expect(listDatabaseBackups(dir).length).toBeLessThanOrEqual(10), { timeout: 5000, interval: 50 });
+    const left = listDatabaseBackups(dir).map((b) => b.fileName);
+    expect(left).toHaveLength(10);
+    expect(left.some((name) => !seeded.includes(name))).toBe(true); // the new scheduled backup
+    const keptSeededAgesDays = left
+      .filter((name) => seeded.includes(name))
+      .map((name) => (Date.now() - Date.parse(name.slice('mayo-backup-'.length, 'mayo-backup-'.length + 19).replace(/T(\d\d)-(\d\d)-(\d\d)/, 'T$1:$2:$3') + 'Z')) / (24 * HOUR));
+    expect(Math.max(...keptSeededAgesDays)).toBeGreaterThan(13);
   });
 
   it('does not back up while the newest backup is younger than the interval', async () => {

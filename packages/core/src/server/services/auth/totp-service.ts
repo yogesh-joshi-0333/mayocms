@@ -78,6 +78,8 @@ export function currentStep(nowMs: number = Date.now()): number {
 
 /** Returns the matching step (±1 step clock drift) or null. */
 export function matchTotp(secretB32: string, code: string, nowMs: number = Date.now()): number | null {
+  // Authenticator apps show "123 456"; people copy it with the space.
+  code = code.replace(/[\s-]/g, '');
   if (!/^\d{6}$/.test(code)) return null;
   const key = base32Decode(secretB32);
   const step = currentStep(nowMs);
@@ -93,25 +95,74 @@ export async function isTotpEnabled(db: MayoDB, userId: string): Promise<boolean
   return Boolean(row?.enabled);
 }
 
+/**
+ * An unfinished setup is only good for this long: a pending secret shown on
+ * screen (or left in an abandoned tab) must not stay usable for ever. The
+ * row's createdAt stamps when the current setup began, so no extra column.
+ */
+export const TOTP_SETUP_TTL_MS = 30 * 60_000;
+
+/** Stored times are ISO, or the database default `YYYY-MM-DD HH:MM:SS` (UTC). */
+function parseStoredTime(value: string): number {
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)
+    ? `${value.replace(' ', 'T')}Z`
+    : value;
+  return Date.parse(normalized);
+}
+
+function pendingSetupExpiresAt(row: { enabled: boolean; createdAt: string }): number | null {
+  if (row.enabled) return null;
+  const started = parseStoredTime(row.createdAt);
+  return Number.isFinite(started) ? started + TOTP_SETUP_TTL_MS : null;
+}
+
+export async function getTotpStatus(
+  db: MayoDB,
+  userId: string,
+  nowMs: number = Date.now()
+): Promise<{ enabled: boolean; setupPending: boolean; setupExpiresAt: string | null }> {
+  const row = await execGet(
+    db.select({ enabled: userTotp.enabled, createdAt: userTotp.createdAt }).from(userTotp).where(eq(userTotp.userId, userId))
+  );
+  const expiresAt = row ? pendingSetupExpiresAt(row) : null;
+  const setupPending = expiresAt !== null && expiresAt > nowMs;
+  return {
+    enabled: Boolean(row?.enabled),
+    setupPending,
+    setupExpiresAt: setupPending ? new Date(expiresAt).toISOString() : null,
+  };
+}
+
+/** True while a setup secret exists but two-factor is not on yet (started, never finished). */
+export async function hasPendingTotpSetup(db: MayoDB, userId: string): Promise<boolean> {
+  const row = await execGet(db.select({ enabled: userTotp.enabled }).from(userTotp).where(eq(userTotp.userId, userId)));
+  return Boolean(row) && !row?.enabled;
+}
+
 /** Creates (or replaces) a pending secret. Refuses while 2FA is already enabled. */
 export async function beginTotpSetup(
   db: MayoDB,
   user: { id: string; username: string },
-  issuer: string
-): Promise<{ secret: string; otpauthUrl: string }> {
+  issuer: string,
+  nowMs: number = Date.now()
+): Promise<{ secret: string; otpauthUrl: string; expiresAt: string }> {
   if (await isTotpEnabled(db, user.id)) {
     throw new AuthError('TOTP_ALREADY_ENABLED', 'Two-factor authentication is already on. Turn it off first.', 409);
   }
   const secret = base32Encode(randomBytes(20));
+  const startedAt = new Date(nowMs).toISOString();
   await execRun(
     db
       .insert(userTotp)
-      .values({ userId: user.id, secret: seal(secret), enabled: false, lastUsedStep: 0 })
-      .onConflictDoUpdate({ target: userTotp.userId, set: { secret: seal(secret), enabled: false, lastUsedStep: 0 } })
+      .values({ userId: user.id, secret: seal(secret), enabled: false, lastUsedStep: 0, recoveryCodes: null, createdAt: startedAt })
+      .onConflictDoUpdate({
+        target: userTotp.userId,
+        set: { secret: seal(secret), enabled: false, lastUsedStep: 0, recoveryCodes: null, createdAt: startedAt },
+      })
   );
   const label = encodeURIComponent(`${issuer}:${user.username}`);
   const otpauthUrl = `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
-  return { secret, otpauthUrl };
+  return { secret, otpauthUrl, expiresAt: new Date(nowMs + TOTP_SETUP_TTL_MS).toISOString() };
 }
 
 /**
@@ -135,6 +186,21 @@ async function consumeCode(db: MayoDB, userId: string, code: string, requireEnab
 export async function enableTotp(db: MayoDB, userId: string, code: string, nowMs: number = Date.now()): Promise<void> {
   if (await isTotpEnabled(db, userId)) {
     throw new AuthError('TOTP_ALREADY_ENABLED', 'Two-factor authentication is already on.', 409);
+  }
+  const pending = await execGet(
+    db.select({ enabled: userTotp.enabled, createdAt: userTotp.createdAt }).from(userTotp).where(eq(userTotp.userId, userId))
+  );
+  if (pending) {
+    const expiresAt = pendingSetupExpiresAt(pending);
+    if (expiresAt === null || expiresAt <= nowMs) {
+      // Fail closed and drop the stale secret: setup must be started again.
+      await execRun(db.delete(userTotp).where(eq(userTotp.userId, userId)));
+      throw new AuthError(
+        'TOTP_SETUP_EXPIRED',
+        'This two-factor setup has expired. Start setup again to get a fresh code.',
+        400
+      );
+    }
   }
   if (!(await consumeCode(db, userId, code, false, nowMs))) {
     throw new AuthError('INVALID_TOTP_CODE', 'That code is not valid. Check the time on your phone and try again.', 400);
@@ -176,9 +242,19 @@ export async function regenerateRecoveryCodes(db: MayoDB, userId: string): Promi
   return codes;
 }
 
+function parseRecoveryHashes(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((h): h is string => typeof h === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function countRecoveryCodes(db: MayoDB, userId: string): Promise<number> {
   const row = await execGet(db.select({ r: userTotp.recoveryCodes }).from(userTotp).where(eq(userTotp.userId, userId)));
-  return row?.r ? (JSON.parse(row.r) as string[]).length : 0;
+  return parseRecoveryHashes(row?.r).length;
 }
 
 /** Burns a matching unused recovery code. Returns false when none matches. */
@@ -186,7 +262,7 @@ async function consumeRecoveryCode(db: MayoDB, userId: string, code: string): Pr
   return execTransaction(db, async (tx) => {
     const row = await execGet(tx.select().from(userTotp).where(eq(userTotp.userId, userId)));
     if (!row || !row.enabled || !row.recoveryCodes) return false;
-    const hashes = JSON.parse(row.recoveryCodes) as string[];
+    const hashes = parseRecoveryHashes(row.recoveryCodes);
     const want = Buffer.from(hashRecovery(code));
     const idx = hashes.findIndex((h) => h.length === want.length && timingSafeEqual(Buffer.from(h), want));
     if (idx < 0) return false;
@@ -205,8 +281,16 @@ export async function verifyTotpForLogin(db: MayoDB, userId: string, code: strin
   return consumeCode(db, userId, code, true, nowMs);
 }
 
-export async function disableTotp(db: MayoDB, userId: string): Promise<void> {
+/**
+ * Turns two-factor off. Answers what was there: 'enabled' (it was on),
+ * 'pending' (an unfinished setup was cancelled) or 'none' (nothing to turn
+ * off, so the caller must not send a "turned off" security notice).
+ */
+export async function disableTotp(db: MayoDB, userId: string): Promise<'enabled' | 'pending' | 'none'> {
+  const row = await execGet(db.select({ enabled: userTotp.enabled }).from(userTotp).where(eq(userTotp.userId, userId)));
+  if (!row) return 'none';
   await execRun(db.delete(userTotp).where(eq(userTotp.userId, userId)));
+  return row.enabled ? 'enabled' : 'pending';
 }
 
 // -----------------------------------------------------------------------------

@@ -91,6 +91,48 @@ export const MarketplaceCatalogSchema = z.object({
   items: z.array(MarketplaceItemSchema),
 });
 
+/** Most catalogue entries one response may carry; entries past the cap are dropped and counted. */
+export const MAX_CATALOG_ITEMS = 2000;
+
+export interface ParsedCatalog {
+  items: MarketplaceItem[];
+  /** Entries dropped because they did not validate (or past MAX_CATALOG_ITEMS). */
+  dropped: number;
+}
+
+/**
+ * Parses a catalogue document entry by entry (task 19): one bad entry — a newer field this Mayo
+ * does not understand, a broken compiled-ZIP block, a malformed slug — is dropped and counted,
+ * instead of failing the whole catalogue and hiding every good entry with it. A document that is
+ * not an object with an items array at all is still refused whole. Dropped entries are never
+ * installed from: install looks the slug up in the parsed items, so a dropped entry is invisible.
+ */
+export function parseCatalogDocument(raw: unknown): ParsedCatalog {
+  if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { items?: unknown }).items)) {
+    throw new MarketplaceError('INVALID_CATALOG', 'Invalid marketplace catalog response.', 502);
+  }
+  const rawItems = (raw as { items: unknown[] }).items;
+  const items: MarketplaceItem[] = [];
+  let dropped = Math.max(0, rawItems.length - MAX_CATALOG_ITEMS);
+  const seen = new Set<string>();
+  for (const entry of rawItems.slice(0, MAX_CATALOG_ITEMS)) {
+    const parsed = MarketplaceItemSchema.safeParse(entry);
+    if (!parsed.success) {
+      dropped += 1;
+      continue;
+    }
+    // A duplicated slug+kind would make install/update ambiguous: keep the first, drop the rest.
+    const key = `${parsed.data.kind}:${parsed.data.slug}`;
+    if (seen.has(key)) {
+      dropped += 1;
+      continue;
+    }
+    seen.add(key);
+    items.push(parsed.data);
+  }
+  return { items, dropped };
+}
+
 export type MarketplaceItem = z.infer<typeof MarketplaceItemSchema>;
 
 export interface UpdateCheckResult {
@@ -269,7 +311,7 @@ export async function fetchMarketplaceCatalog(
 /** The catalogue plus its raw JSON (so signed extras such as the revocation list can be read). */
 export async function fetchCatalogDocument(
   options: { registryUrl?: string; fetchFn?: typeof fetch } = {}
-): Promise<{ items: MarketplaceItem[]; raw: Record<string, unknown>; registryUrl: string }> {
+): Promise<{ items: MarketplaceItem[]; dropped: number; raw: Record<string, unknown>; registryUrl: string }> {
   const url = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
   const fetchImpl = options.fetchFn ?? fetch;
   assertSecureRegistryUrl(url);
@@ -304,11 +346,15 @@ export async function fetchCatalogDocument(
   } catch {
     throw new MarketplaceError('INVALID_CATALOG', 'Invalid marketplace catalog response.', 502);
   }
-  const parsed = MarketplaceCatalogSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new MarketplaceError('INVALID_CATALOG', 'Invalid marketplace catalog response.', 502);
-  }
-  return { items: withoutForgedEntries(parsed.data.items, url), raw: raw as Record<string, unknown>, registryUrl: url };
+  const parsed = parseCatalogDocument(raw);
+  const items = withoutForgedEntries(parsed.items, url);
+  return {
+    items,
+    // Forged entries count as dropped too: the admin is told some entries were left out.
+    dropped: parsed.dropped + (parsed.items.length - items.length),
+    raw: raw as Record<string, unknown>,
+    registryUrl: url,
+  };
 }
 
 /**
@@ -467,8 +513,14 @@ export async function installOrUpdateFromMarketplace(
   } catch (err) {
     throw err instanceof ZipSecurityError ? new MarketplaceError(err.code, err.message, err.httpStatus) : err;
   }
-  const catalog = await fetchMarketplaceCatalog(options);
-  let item = catalog.find((entry) => entry.slug === slug && entry.kind === kind);
+  const doc = await fetchCatalogDocument(options);
+  // A withdrawn package must not install or update, even while the catalogue still lists it.
+  // The fresh signed list from this same catalogue is applied first (it also switches off an
+  // installed copy), then the saved list decides. Dynamic import: revocations reads the catalogue.
+  const { applyRevocations, findRevocation, verifiedRevocationList } = await import('./revocations.js');
+  const fresh = verifiedRevocationList(doc.raw, doc.registryUrl);
+  if (fresh) await applyRevocations(db, fresh.revocations, fresh.issuedAt);
+  let item = doc.items.find((entry) => entry.slug === slug && entry.kind === kind);
   if (!item) {
     throw new MarketplaceError('PACKAGE_NOT_FOUND', `${kind} '${slug}' not found in marketplace.`, 404);
   }
@@ -476,6 +528,15 @@ export async function installOrUpdateFromMarketplace(
   if (kind === 'theme' && item.compiled && !(await canBuildThemes())) {
     const { compiled } = item;
     item = { ...item, downloadUrl: compiled.downloadUrl, sha256: compiled.sha256, signature: compiled.signature };
+  }
+  // A real database always answers here; a failure to read the saved list stops the install.
+  const revoked = typeof db?.select === 'function' ? await findRevocation(db, slug, item.version, kind) : null;
+  if (revoked) {
+    throw new MarketplaceError(
+      'PACKAGE_REVOKED',
+      `${item.name} ${item.version} was withdrawn by the marketplace and cannot be installed. ${stripAllTags(revoked.reason)}`,
+      409,
+    );
   }
   const unfit = catalogIncompatibility(item);
   if (unfit) throw new MarketplaceError('INCOMPATIBLE_MAYO', unfit, 409);

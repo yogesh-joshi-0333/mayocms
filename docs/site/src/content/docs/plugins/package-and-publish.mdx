@@ -23,6 +23,12 @@ npm run cli -- plugin:pack ./plugins/hello-kit --out hello-kit-1.0.0.zip
 (`--json` for CI, exit 1 on errors); `plugin:pack` runs the same check first and refuses a failing
 folder. `theme:check` does the same for a theme folder.
 
+`plugin:certify ./plugins/hello-kit` adds the marketplace-readiness report (description, author,
+`license`, `homepage`/`repository`, Mayo range, README, CHANGELOG, LICENSE file, high-risk
+permissions, host-bound secrets) with a score and grade — `certified`, `ready` or `not-ready`;
+add `--strict` in CI to require `certified`. While developing, `plugin:types ./plugins/hello-kit`
+writes `mayo-plugin.d.ts` with your settings, model and permission types from `plugin.json`.
+
 Use `theme:pack` for an HTML theme. The ZIP puts every file under `hello-kit/`, the layout Mayo installs.
 Dot files (`.env`, `.git`), `node_modules` and symlinks are left out, so secrets never end up in a package.
 

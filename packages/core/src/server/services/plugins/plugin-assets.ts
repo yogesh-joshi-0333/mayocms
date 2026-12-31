@@ -30,10 +30,18 @@ export const ASSET_TYPES: Record<string, string> = {
 };
 const MAX_ASSET_BYTES = 5 * 1024 * 1024;
 
-const StylePath = z.string().regex(/^assets\/[A-Za-z0-9_./-]{1,120}\.css$/, 'Styles must be .css files inside assets/.').refine((p) => !p.split('/').includes('..'), 'No ".." in asset paths.');
+const StylePath = z
+  .string()
+  .regex(/^assets\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)*\.css$/, 'Styles must be .css files inside assets/.')
+  .refine((p) => p.length <= 127, 'Style paths are at most 127 characters.');
 export const PluginAssetsSchema = z.object({
   /** Stylesheets linked on every public page, e.g. ["assets/shop.css"]. */
-  styles: z.array(StylePath).max(5).optional().default([]),
+  styles: z
+    .array(StylePath)
+    .max(5)
+    .optional()
+    .default([])
+    .refine((styles) => new Set(styles).size === styles.length, 'Styles must be unique.'),
 });
 export type PluginAssets = z.infer<typeof PluginAssetsSchema>;
 
@@ -53,7 +61,31 @@ export function registerPluginAssets(slug: string, pluginDir: string, assets: Pl
     registry.delete(slug);
     return;
   }
-  const styles = (assets?.styles ?? []).filter((p) => existsSync(resolve(pluginDir, p)));
+  let realRoot: string;
+  try {
+    // An assets/ symlink pointing outside the plugin folder must not make
+    // arbitrary .css/.svg files on the host servable under this plugin.
+    realRoot = realpathSync(root);
+    if (!realRoot.startsWith(realpathSync(pluginDir) + sep)) {
+      registry.delete(slug);
+      return;
+    }
+  } catch {
+    registry.delete(slug);
+    return;
+  }
+  // Link only styles that will actually be served: real files inside assets/,
+  // within the size cap, each once. A symlinked or oversized style used to be
+  // linked on every page and then answer 404.
+  const styles = [...new Set(assets?.styles ?? [])].filter((p) => {
+    try {
+      const real = realpathSync(resolve(pluginDir, p));
+      const stat = statSync(real);
+      return real.startsWith(realRoot + sep) && stat.isFile() && stat.size <= MAX_ASSET_BYTES;
+    } catch {
+      return false;
+    }
+  });
   registry.set(slug, { root, styles });
 }
 
@@ -86,16 +118,29 @@ export function servePluginAsset(req: Request, res: Response): void {
     res.status(404).end();
     return;
   }
-  const file = resolve(entry.root, ...rel.split('/'));
-  if (!file.startsWith(entry.root + sep) || !existsSync(file)) {
+  // NUL/control characters and Windows separators never name a servable asset;
+  // resolve()/statSync() throw on some of them, which used to answer 500.
+  if (/[\u0000-\u001f\u007f\\]/.test(rel)) {
     res.status(404).end();
     return;
   }
-  // Symlinks must not lead outside the plugin's assets folder.
-  const real = realpathSync(file);
-  const realRoot = realpathSync(entry.root);
-  const stat = statSync(real);
-  if (!real.startsWith(realRoot + sep) || !stat.isFile() || stat.size > MAX_ASSET_BYTES) {
+  let real: string;
+  let stat: ReturnType<typeof statSync>;
+  try {
+    const file = resolve(entry.root, ...rel.split('/'));
+    if (!file.startsWith(entry.root + sep) || !existsSync(file)) {
+      res.status(404).end();
+      return;
+    }
+    // Symlinks must not lead outside the plugin's assets folder.
+    real = realpathSync(file);
+    const realRoot = realpathSync(entry.root);
+    stat = statSync(real);
+    if (!real.startsWith(realRoot + sep) || !stat.isFile() || stat.size > MAX_ASSET_BYTES) {
+      res.status(404).end();
+      return;
+    }
+  } catch {
     res.status(404).end();
     return;
   }

@@ -99,11 +99,36 @@ async function postJson(fetchImpl: FetchLike, url: string, headers: Record<strin
     const detail = providerErrorDetail(text, apiKey);
     throw new ToolError('AI_PROVIDER_ERROR', `The AI provider answered ${res.status}${detail ? `: ${detail}` : ''}`, 502);
   }
+  if (text.length > 10 * 1024 * 1024) throw new ToolError('AI_PROVIDER_ERROR', 'The AI provider sent a response that is too large.', 502);
+  let parsed: unknown;
   try {
-    return JSON.parse(text) as Record<string, unknown>;
+    parsed = JSON.parse(text) as unknown;
   } catch {
     throw new ToolError('AI_PROVIDER_ERROR', 'The AI provider sent a response that is not JSON.', 502);
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new ToolError('AI_PROVIDER_ERROR', 'The AI provider sent a response Mayo cannot read.', 502);
+  }
+  const data = parsed as Record<string, unknown>;
+  // Some providers answer 200 with an error object instead of a reply.
+  if (data.error) {
+    const detail = providerErrorDetail(text, apiKey);
+    throw new ToolError('AI_PROVIDER_ERROR', `The AI provider answered with an error${detail ? `: ${detail}` : ''}`, 502);
+  }
+  return data;
+}
+
+/** A damaged provider answer is a provider error, never a crash and never a half-read tool call. */
+const providerShapeError = () => new ToolError('AI_PROVIDER_ERROR', 'The AI provider sent a response Mayo cannot read.', 502);
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+/** Tool call ids must be present and unique, or results cannot be matched back to their calls. */
+function checkCallIds(calls: ToolCall[]): ToolCall[] {
+  const ids = new Set<string>();
+  for (const call of calls) {
+    if (!call.id || call.id.length > 200 || ids.has(call.id) || !call.name || call.name.length > 100) throw providerShapeError();
+    ids.add(call.id);
+  }
+  return calls;
 }
 
 function parseArgs(raw: unknown): { input: unknown; bad?: string } {
@@ -128,16 +153,24 @@ function openAiConversation(fetchImpl: FetchLike, s: AssistantSettings, apiKey: 
         s,
         apiKey
       );
-      const message = ((data.choices as Array<{ message?: Record<string, unknown> }> | undefined)?.[0]?.message ?? {}) as {
-        content?: string | null;
-        tool_calls?: Array<{ id: string; function: { name: string; arguments: unknown } }>;
-      };
-      messages.push({ role: 'assistant', content: message.content ?? null, ...(message.tool_calls?.length ? { tool_calls: message.tool_calls } : {}) });
-      const calls = (message.tool_calls ?? []).map((c) => {
-        const { input, bad } = parseArgs(c.function?.arguments);
-        return { id: c.id, name: String(c.function?.name ?? ''), input, ...(bad !== undefined ? { badInput: bad } : {}) };
-      });
-      return { text: message.content ?? '', calls, tokens: usageTokens(data, JSON.stringify(messages)) };
+      if (!Array.isArray(data.choices) || data.choices.length === 0 || !isRecord(data.choices[0]) || !isRecord(data.choices[0].message)) {
+        throw providerShapeError();
+      }
+      const message = data.choices[0].message;
+      if (message.content !== undefined && message.content !== null && typeof message.content !== 'string') throw providerShapeError();
+      if (message.tool_calls !== undefined && (!Array.isArray(message.tool_calls) || message.tool_calls.length > 100)) throw providerShapeError();
+      const rawCalls = (message.tool_calls ?? []) as unknown[];
+      const calls = checkCallIds(
+        rawCalls.map((c) => {
+          if (!isRecord(c) || typeof c.id !== 'string' || !isRecord(c.function) || typeof c.function.name !== 'string') throw providerShapeError();
+          const args = c.function.arguments;
+          if (args !== undefined && typeof args !== 'string' && !isRecord(args)) throw providerShapeError();
+          const { input, bad } = parseArgs(args);
+          return { id: c.id, name: c.function.name, input, ...(bad !== undefined ? { badInput: bad } : {}) };
+        })
+      );
+      messages.push({ role: 'assistant', content: message.content ?? null, ...(rawCalls.length ? { tool_calls: rawCalls } : {}) });
+      return { text: (message.content ?? '').slice(0, 100_000), calls, tokens: usageTokens(data, JSON.stringify(messages)) };
     },
     addResults(results) {
       for (const r of results) messages.push({ role: 'tool', tool_call_id: r.call.id, content: r.text });
@@ -158,11 +191,28 @@ function anthropicConversation(fetchImpl: FetchLike, s: AssistantSettings, apiKe
         s,
         apiKey
       );
-      const content = (data.content as Array<{ type: string; text?: string; id?: string; name?: string; input?: unknown }> | undefined) ?? [];
+      if (!Array.isArray(data.content) || data.content.length > 200 || data.content.some((b) => !isRecord(b) || typeof b.type !== 'string')) {
+        throw providerShapeError();
+      }
+      const content = data.content as Array<Record<string, unknown>>;
+      const textParts: string[] = [];
+      const calls: ToolCall[] = [];
+      for (const block of content) {
+        if (block.type === 'text') {
+          if (typeof block.text !== 'string') throw providerShapeError();
+          textParts.push(block.text);
+        } else if (block.type === 'tool_use') {
+          if (typeof block.id !== 'string' || typeof block.name !== 'string' || (block.input !== undefined && !isRecord(block.input))) {
+            throw providerShapeError();
+          }
+          calls.push({ id: block.id, name: block.name, input: block.input ?? {} });
+        }
+        // Other block kinds (thinking, citations, …) are carried back untouched and otherwise ignored.
+      }
       messages.push({ role: 'assistant', content });
       return {
-        text: content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('\n'),
-        calls: content.filter((b) => b.type === 'tool_use').map((b) => ({ id: String(b.id), name: String(b.name ?? ''), input: b.input ?? {} })),
+        text: textParts.join('\n').slice(0, 100_000),
+        calls: checkCallIds(calls),
         tokens: usageTokens(data, JSON.stringify(messages)),
       };
     },

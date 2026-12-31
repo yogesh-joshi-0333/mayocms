@@ -11,7 +11,7 @@ test('log in through the admin login form', async ({ browser }) => {
   await page.goto('/admin/login');
   await page.getByLabel('Email or Username').fill(ADMIN.email);
   await page.getByLabel('Password', { exact: true }).fill(ADMIN.password);
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/?$/);
   await waitForAdmin(page);
   await context.close();

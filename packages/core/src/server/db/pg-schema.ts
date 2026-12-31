@@ -186,14 +186,17 @@ export const pgPosts = pgTable(
     visibility: text('visibility').notNull().default('public'),
     postPasswordHash: text('post_password_hash'),
     isSticky: boolean('is_sticky').notNull().default(false),
+    /** Manual (drag) order within the post type and parent; lower shows first. */
+    menuOrder: integer('menu_order').notNull().default(0),
     /** Per-post/page embed override: null = follow the global embeds_click_to_load setting. */
     embedsClickToLoad: boolean('embeds_click_to_load'),
     publishedAt: text('published_at'),
     seoTitle: text('seo_title'),
     seoDescription: text('seo_description'),
     ogImage: text('og_image'),
-    /** Parent post (same type, checked in the app); FK SET NULL is the delete backstop (pg-migrations/0022). */
-    parentId: text('parent_id').references((): AnyPgColumn => pgPosts.id, { onDelete: 'set null' }),
+    canonicalUrl: text('canonical_url'),
+    seoRobots: text('seo_robots'),
+    parentId: text('parent_id'),
     locale: text('locale').notNull().default('en'),
     translationGroupId: text('translation_group_id'),
     createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -209,6 +212,7 @@ export const pgPosts = pgTable(
     index('idx_posts_type_status_order').on(table.postTypeSlug, table.status, table.isSticky, table.publishedAt, table.createdAt),
     index('idx_pg_posts_locale').on(table.locale),
     index('idx_posts_parent').on(table.parentId),
+    index('idx_posts_type_parent_order').on(table.postTypeSlug, table.parentId, table.menuOrder),
   ]
 );
 
@@ -260,10 +264,19 @@ export const pgTerms = pgTable(
     name: text('name').notNull(),
     slug: text('slug').notNull(),
     description: text('description'),
+    seoTitle: text('seo_title'),
+    seoDescription: text('seo_description'),
+    canonicalUrl: text('canonical_url'),
+    seoRobots: text('seo_robots'),
     parentId: text('parent_id'),
+    /** Manual (drag) order within the taxonomy and parent; lower shows first. */
+    menuOrder: integer('menu_order').notNull().default(0),
     createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
   },
-  (table) => [uniqueIndex('uq_pg_terms_tax_slug').on(table.taxonomySlug, table.slug)]
+  (table) => [
+    uniqueIndex('uq_pg_terms_tax_slug').on(table.taxonomySlug, table.slug),
+    index('idx_terms_tax_parent_order').on(table.taxonomySlug, table.parentId, table.menuOrder),
+  ]
 );
 
 export const pgPostTerms = pgTable(
@@ -345,10 +358,13 @@ export const pgApplicationPasswords = pgTable('application_passwords', {
     .references(() => pgUsers.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   tokenHash: text('token_hash').notNull(),
+  kind: text('kind').notNull().default('app-password'),
+  scopesJson: text('scopes_json'),
   expiresAt: text('expires_at'),
   lastUsedAt: text('last_used_at'),
+  lastUsedIp: text('last_used_ip'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
-});
+}, (table) => [index('idx_app_passwords_token_hash').on(table.tokenHash)]);
 
 export const pgPasskeys = pgTable('passkeys', {
   id: text('id').primaryKey(),
@@ -377,13 +393,15 @@ export const pgBackgroundJobs = pgTable('background_jobs', {
   maxAttempts: integer('max_attempts').notNull().default(3),
   runAt: text('run_at').notNull(),
   uniqueKey: text('unique_key'),
+  priority: integer('priority').notNull().default(0),
+  queue: text('queue').notNull().default('default'),
   leaseToken: text('lease_token'),
   lockedAt: text('locked_at'),
   completedAt: text('completed_at'),
   lastError: text('last_error'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
-}, (table) => [index('idx_background_jobs_status_run_at').on(table.status, table.runAt), index('idx_background_jobs_type').on(table.type), uniqueIndex('uq_background_jobs_unique_key').on(table.uniqueKey)]);
+}, (table) => [index('idx_background_jobs_status_run_at').on(table.status, table.runAt), index('idx_background_jobs_queue_priority').on(table.queue, table.status, table.priority, table.runAt), index('idx_background_jobs_type').on(table.type), uniqueIndex('uq_background_jobs_unique_key').on(table.uniqueKey)]);
 
 export const pgWebhooks = pgTable('webhooks', {
   id: text('id').primaryKey(),
@@ -391,6 +409,8 @@ export const pgWebhooks = pgTable('webhooks', {
   url: text('url').notNull(),
   eventsJson: text('events_json').notNull(),
   secret: text('secret').notNull(),
+  previousSecret: text('previous_secret'),
+  previousSecretExpiresAt: text('previous_secret_expires_at'),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -476,6 +496,7 @@ export const pgRedirects = pgTable('redirects', {
   fromPath: text('from_path').notNull().unique(),
   toUrl: text('to_url').notNull(),
   statusCode: integer('status_code').notNull().default(301),
+  isRegex: boolean('is_regex').notNull().default(false),
   hits: integer('hits').notNull().default(0),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
@@ -509,6 +530,24 @@ export const pgIdempotencyKeys = pgTable(
   (table) => [index('idx_idempotency_keys_expires_at').on(table.expiresAt), index('idx_idempotency_keys_scope').on(table.scope)]
 );
 
+/** Applied declarative plugin migration steps (task 135b); one row per plugin + step, never re-run. */
+export const pgPluginMigrations = pgTable(
+  'plugin_migrations',
+  {
+    id: text('id').primaryKey(),
+    pluginSlug: text('plugin_slug').notNull(),
+    stepId: text('step_id').notNull(),
+    pluginVersion: text('plugin_version').notNull(),
+    checksum: text('checksum').notNull(),
+    destructive: integer('destructive').notNull().default(0),
+    appliedAt: text('applied_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_plugin_migrations_plugin_step').on(table.pluginSlug, table.stepId),
+    index('idx_plugin_migrations_plugin').on(table.pluginSlug),
+  ]
+);
+
 export const pgSharedState = pgTable(
   'shared_state',
   {
@@ -518,4 +557,82 @@ export const pgSharedState = pgTable(
     expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
   },
   (table) => [index('idx_shared_state_expires_at').on(table.expiresAt)]
+);
+
+export const pgNotifications = pgTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    category: text('category').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull().default(''),
+    link: text('link'),
+    emailState: text('email_state').notNull().default('none'),
+    readAt: text('read_at'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_notifications_user_created').on(table.userId, table.createdAt),
+    index('idx_notifications_user_read').on(table.userId, table.readAt),
+    index('idx_notifications_email_state').on(table.emailState),
+  ]
+);
+
+export const pgNotificationPreferences = pgTable(
+  'notification_preferences',
+  {
+    userId: text('user_id').notNull(),
+    category: text('category').notNull(),
+    inApp: boolean('in_app').notNull().default(true),
+    emailMode: text('email_mode').notNull().default('instant'),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.category] })]
+);
+
+export const pgPluginHealth = pgTable(
+  'plugin_health',
+  {
+    slug: text('slug').primaryKey(),
+    failures: integer('failures').notNull().default(0),
+    lastFailureAt: text('last_failure_at'),
+    crashes: text('crashes').notNull().default('[]'),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [index('idx_plugin_health_last_failure_at').on(table.lastFailureAt)]
+);
+
+export const pgMediaUsage = pgTable(
+  'media_usage',
+  {
+    mediaId: text('media_id')
+      .notNull()
+      .references(() => pgMediaAssets.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    referrerId: text('referrer_id').notNull(),
+    label: text('label').notNull().default(''),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.mediaId, table.kind, table.referrerId] }),
+    index('idx_media_usage_referrer').on(table.kind, table.referrerId),
+  ]
+);
+
+// Model Builder DDL snapshots (pg-migrations 0029); see schema.ts modelSnapshots.
+export const pgModelSnapshots = pgTable(
+  'mayo_model_snapshots',
+  {
+    id: text('id').primaryKey(),
+    model: text('model').notNull(),
+    prevDefinition: text('prev_definition'),
+    nextDefinition: text('next_definition'),
+    rowsJson: text('rows_json'),
+    rowCount: integer('row_count').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    expiresAt: text('expires_at').notNull(),
+    rolledBackAt: text('rolled_back_at'),
+  },
+  (table) => [index('idx_model_snapshots_model').on(table.model)]
 );

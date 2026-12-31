@@ -55,9 +55,10 @@ export function pluginModelInputs(pluginSlug: string, models: unknown): ModelInp
   if (!Array.isArray(models) || models.length > MAX_PLUGIN_MODELS) {
     throw new PluginModelError('INVALID_PLUGIN_MODELS', `"models" must be a list of at most ${MAX_PLUGIN_MODELS} models.`, 400);
   }
-  const names = models.map((m) => (m && typeof m === 'object' ? (m as { slug?: unknown }).slug : undefined));
+  const names = models.map((m) => (m && typeof m === 'object' && !Array.isArray(m) ? (m as { slug?: unknown }).slug : undefined));
   const own = new Set(names.filter((n): n is string => typeof n === 'string'));
   const problems: string[] = [];
+  if (own.size !== names.filter((n) => typeof n === 'string').length) problems.push('Model slugs must be unique.');
   const out: ModelInput[] = [];
   models.forEach((raw, i) => {
     const name = names[i];
@@ -73,10 +74,25 @@ export function pluginModelInputs(pluginSlug: string, models: unknown): ModelInp
     const input = raw as ModelInput;
     const fields = Array.isArray(input.fields)
       ? input.fields.map((f) => {
-          if (!f || typeof f !== 'object' || f.target === undefined) return f;
+          if (!f || typeof f !== 'object' || Array.isArray(f)) return f;
+          const field = f as ModelInput['fields'][number];
+          // Declaration parts that belong to another field type are refused, not silently kept:
+          // they would be stored in the definition and read back as if they meant something.
+          if (field.options !== undefined) {
+            if (field.type !== 'select' && field.type !== 'multiselect') {
+              problems.push(`Model "${name}", field "${String(field.name)}": only select and multiselect fields have options.`);
+            } else if (Array.isArray(field.options) && new Set(field.options.map((o) => (typeof o === 'string' ? o.trim() : o))).size !== field.options.length) {
+              problems.push(`Model "${name}", field "${String(field.name)}": options must be unique.`);
+            }
+          }
+          if (field.target === undefined) return f;
+          if (field.type !== 'belongsTo' && field.type !== 'manyToMany') {
+            problems.push(`Model "${name}", field "${String(field.name)}": only relation fields have a target.`);
+            return f;
+          }
           // Relations may only point to this plugin's own models.
-          if (typeof f.target === 'string' && own.has(f.target)) return { ...f, target: pluginModelSlug(pluginSlug, f.target) };
-          problems.push(`Model "${name}", field "${String(f.name)}": relations can only target this plugin's own models.`);
+          if (typeof field.target === 'string' && own.has(field.target)) return { ...f, target: pluginModelSlug(pluginSlug, field.target) };
+          problems.push(`Model "${name}", field "${String(field.name)}": relations can only target this plugin's own models.`);
           return f;
         })
       : input.fields;
@@ -86,7 +102,9 @@ export function pluginModelInputs(pluginSlug: string, models: unknown): ModelInp
       problems.push(`Model "${name}": ${parsed.error.issues.map((x) => x.message).join('; ')}`);
       return;
     }
-    out.push(next);
+    // The parsed definition (trimmed labels, defaults filled), never the raw manifest object.
+    // Field ids are core-assigned and kept by name on sync, so a manifest cannot claim one.
+    out.push({ ...parsed.data, fields: parsed.data.fields.map(({ id: _id, ...field }) => field) } as ModelInput);
   });
   if (new Set(out.map((m) => m.slug)).size !== out.length) problems.push('Model slugs must be unique.');
   if (problems.length > 0) {
@@ -111,6 +129,9 @@ export async function syncPluginModels(
   opts: { confirm?: boolean } = {}
 ): Promise<PluginModelSyncResult> {
   const owner = pluginOwner(pluginSlug);
+  if (!Array.isArray(inputs) || new Set(inputs.map((m) => m?.slug)).size !== inputs.length) {
+    throw new PluginModelError('INVALID_PLUGIN_MODELS', 'Plugin models must be a list with unique slugs.', 400);
+  }
   const applied: string[] = [];
   const pending: string[] = [];
   const asPending = (slug: string, err: unknown): boolean => {
@@ -205,7 +226,8 @@ export async function ownedPluginModels(conn: DatabaseConnection, pluginSlug: st
 export async function deletePluginModels(conn: DatabaseConnection, pluginSlug: string): Promise<string[]> {
   const owner = pluginOwner(pluginSlug);
   const deleted: string[] = [];
-  for (;;) {
+  for (let guard = 0; ; guard++) {
+    if (guard > 1000) throw new PluginModelError('PLUGIN_MODELS_FAILED', 'Could not delete the plugin models: too many, or a deletion did not take.', 409);
     const owned = (await listModels(conn)).filter((m) => m.file === owner);
     if (owned.length === 0) return deleted;
     const targets = new Set(owned.flatMap((m) => m.fields.filter((f) => f.target && f.target !== m.slug).map((f) => f.target!)));
