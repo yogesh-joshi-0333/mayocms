@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Loader2, Save, ScrollText } from 'lucide-react';
 import { brandStyle, plainErrorMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
+import { adminDateTime } from '../admin-dates';
 
 type Mode = 'off' | 'read' | 'proposals' | 'direct';
 interface Policy {
@@ -120,7 +121,7 @@ export function AiSettingsView({ settings }: { settings: SiteBrandingSettings })
   };
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
           <ScrollText className="w-6 h-6 text-blue-400" aria-hidden="true" /> AI Policy &amp; Log
@@ -277,7 +278,7 @@ export function AiSettingsView({ settings }: { settings: SiteBrandingSettings })
               <tbody className="divide-y divide-slate-800 align-top">
                 {audit.items.map((a) => (
                   <tr key={a.id}>
-                    <td className="py-2 pr-3 text-slate-400 whitespace-nowrap">{new Date(a.createdAt).toLocaleString()}</td>
+                    <td className="py-2 pr-3 text-slate-400 whitespace-nowrap">{adminDateTime(a.createdAt)}</td>
                     <td className="py-2 pr-3 text-slate-300">{a.username ?? '—'} <span className="text-slate-500">via {a.via}</span></td>
                     <td className="py-2 pr-3 font-mono text-slate-100">{a.tool}</td>
                     <td className="py-2 pr-3 text-slate-300">

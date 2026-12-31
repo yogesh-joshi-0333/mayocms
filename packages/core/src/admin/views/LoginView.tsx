@@ -1,3 +1,4 @@
+import { PasswordInput } from '../components/PasswordInput';
 import { brandStyle, plainErrorMessage } from '../ui';
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, Fingerprint, Loader2, Lock } from 'lucide-react';
@@ -164,9 +165,8 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
             >
               {t('login.password')}
             </label>
-            <input
+            <PasswordInput
               id="login-password"
-              type="password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}

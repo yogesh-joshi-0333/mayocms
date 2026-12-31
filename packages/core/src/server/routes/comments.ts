@@ -161,6 +161,8 @@ export function commentsRouter(): Router {
     const { db } = getDatabase(getDbPath());
     const postIdFilter = typeof req.query.postId === 'string' && req.query.postId ? eq(comments.postId, req.query.postId) : undefined;
     const statusFilter = status !== 'all' ? eq(comments.status, status as 'approved' | 'pending' | 'spam' | 'trash') : undefined;
+    // ?sort=oldest works with pages; a cursor walk is always newest first.
+    const oldestFirst = req.query.sort === 'oldest' && req.query.cursor === undefined;
     let cursorFilter;
     if (req.query.cursor !== undefined) {
       const cursor = decodeCursor(req.query.cursor, 2);
@@ -200,14 +202,14 @@ export function commentsRouter(): Router {
       .from(comments)
       .innerJoin(posts, eq(comments.postId, posts.id))
       .where(filter)
-      .orderBy(desc(comments.createdAt), desc(comments.id))
+      .orderBy(...(oldestFirst ? [asc(comments.createdAt), asc(comments.id)] : [desc(comments.createdAt), desc(comments.id)]))
       .limit(perPage + 1)
       .offset(req.query.cursor !== undefined ? 0 : (page - 1) * perPage));
     const totalParts = [postIdFilter, statusFilter, searchFilter, parentFilter].filter(Boolean);
     const totalRow = await execGet(db.select({ total: count() }).from(comments).innerJoin(posts, eq(comments.postId, posts.id)).where(totalParts.length ? and(...totalParts) : undefined));
     const items = rows.slice(0, perPage);
     const last = items[items.length - 1];
-    const nextCursor = rows.length > perPage && last ? encodeCursor([last.createdAt, last.id]) : null;
+    const nextCursor = !oldestFirst && rows.length > perPage && last ? encodeCursor([last.createdAt, last.id]) : null;
     if (nextCursor) res.set('Link', cursorLinkHeader('/api/v1/comments', req.query as Record<string, unknown>, nextCursor));
 
     const total = Number(totalRow?.total ?? 0);

@@ -126,7 +126,13 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
     setLogFor(hook);
     setLogError(null);
     try {
-      setDeliveries((await api<{ items: Delivery[] }>(`/api/v1/webhooks/${hook.id}/deliveries`)).items);
+      const res = await fetch(`/api/v1/webhooks/${hook.id}/deliveries?page=${page}&limit=${LOG_PAGE_SIZE}`);
+      const body = (await res.json()) as { data?: { items: Delivery[] }; meta?: { pagination?: { total: number; totalPages: number } } };
+      if (!res.ok || !body.data) throw new Error('load failed');
+      setDeliveries(body.data.items);
+      setLogPage(page);
+      setLogTotalPages(body.meta?.pagination?.totalPages ?? 1);
+      setLogTotal(body.meta?.pagination?.total ?? body.data.items.length);
       setLogStats((await api<{ stats: typeof logStats }>(`/api/v1/webhooks/${hook.id}/stats`)).stats);
     } catch {
       setDeliveries([]);
@@ -357,9 +363,9 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
       )}
 
       {showCreate && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 !m-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
           <div role="dialog" aria-modal="true" aria-labelledby="new-webhook-title" className="max-w-lg w-full rounded-3xl glass-strong p-6 shadow-2xl my-8">
-            <ModalKeys onClose={() => setShowCreate(false)} />
+            <ModalKeys onClose={() => setShowCreate(false)} error={error} />
             <div className="flex items-center justify-between mb-4">
               <h2 id="new-webhook-title" className="text-lg font-bold text-slate-100">New webhook</h2>
               <button type="button" onClick={() => setShowCreate(false)} className="text-slate-400 hover:text-slate-50" aria-label="Close">

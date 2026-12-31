@@ -15,6 +15,7 @@ import { SupportBundleCard } from '../components/SupportBundleCard';
 import { MaintenanceCard } from '../components/MaintenanceCard';
 import { GenericImportCard } from '../components/GenericImportCard';
 import { CapabilityNote, useHosting } from '../hooks-hosting';
+import { adminDateTime } from '../admin-dates';
 
 interface ToolsViewProps {
   settings: SiteBrandingSettings;
@@ -372,7 +373,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
         {backupSummary && backupSummary.count > 0 && (
           <p className="text-xs text-slate-400">
             {backupSummary.count} backup(s), {(backupSummary.totalBytes / 1024 / 1024).toFixed(1)} MB in total
-            {backupSummary.newestAt ? ` · newest ${new Date(backupSummary.newestAt).toLocaleString()}` : ''}.
+            {backupSummary.newestAt ? ` · newest ${adminDateTime(backupSummary.newestAt)}` : ''}.
           </p>
         )}
         {isSuperAdmin && backups.length > 10 && (
@@ -416,7 +417,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
                 <div>
                   <p className="font-mono text-slate-200">{b.fileName}</p>
                   <p className="text-slate-400">
-                    {(b.sizeBytes / 1024).toFixed(1)} KB · {new Date(b.createdAt).toLocaleString()}
+                    {(b.sizeBytes / 1024).toFixed(1)} KB · {adminDateTime(b.createdAt)}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -585,7 +586,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
           </button>
         </div>
 
-        <pre className="p-3 rounded-md bg-slate-950 border border-slate-800 text-xs text-slate-300 overflow-x-auto font-mono">
+        <pre tabIndex={0} role="region" aria-label="Command examples" className="p-3 rounded-md bg-slate-950 border border-slate-800 text-xs text-slate-300 overflow-x-auto font-mono">
 {`Endpoint: ${typeof window !== 'undefined' ? window.location.origin : ''}/api/v1/mcp
 Auth:     Authorization: Basic base64("username:app_password_token")`}
         </pre>

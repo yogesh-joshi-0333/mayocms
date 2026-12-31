@@ -314,9 +314,9 @@ export function FormsView({ settings }: FormsViewProps) {
       )}
 
       {draft && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 !m-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
           <div role="dialog" aria-modal="true" aria-labelledby="form-editor-title" className="max-w-2xl w-full rounded-3xl glass-strong p-6 shadow-2xl my-8">
-            <ModalKeys onClose={() => setDraft(null)} />
+            <ModalKeys onClose={() => setDraft(null)} error={error} />
             <div className="flex items-center justify-between mb-4">
               <h2 id="form-editor-title" className="text-lg font-bold text-slate-100">{draft.id ? `Edit form: ${draft.name}` : 'Create form'}</h2>
               <button type="button" onClick={() => setDraft(null)} className="text-slate-400 hover:text-slate-50" aria-label="Close">

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { failureMessage } from '../ui';
 import { Check, Loader2, MessageSquare, Pencil, Reply, ShieldAlert, Trash2 } from 'lucide-react';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
-import { BulkBar, BulkResultNotice, PageSizeSelect, bulkResultSummary, type AdminPageSize } from '../components/AdminList';
+import { BulkBar, BulkResultNotice, PageSizeSelect, SortButton, bulkResultSummary, type AdminPageSize } from '../components/AdminList';
 import { confirmDialog } from '../components/Dialog';
 import { statusLabel } from '../plain-labels';
 import { BusyButton } from '../components/BusyButton';
+import { adminDateTime } from '../admin-dates';
 
 interface CommentRow {
   id: string;
@@ -20,6 +21,13 @@ interface CommentRow {
   createdAt: string;
 }
 
+export function commentsListQuery(q: { status: string; page: number; perPage: number; search: string; sort: string }): URLSearchParams {
+  const params = new URLSearchParams({ status: q.status, page: String(q.page), perPage: String(q.perPage) });
+  if (q.search.trim()) params.set('search', q.search.trim());
+  if (q.sort === 'oldest') params.set('sort', 'oldest');
+  return params;
+}
+
 export function CommentsView() {
   const [items, setItems] = useState<CommentRow[]>([]);
   const [filter, setFilter] = useState<string>('all');
@@ -31,6 +39,7 @@ export function CommentsView() {
   // Last moderation, so it can be undone instead of hunting for the comment again (U42).
   const [notice, setNotice] = useState<{ text: string; undoId: string; undoStatus: CommentRow['status'] } | null>(null);
   const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<CommentRow | null>(null);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
@@ -51,7 +60,7 @@ export function CommentsView() {
         const countsJson = (await countsRes.json().catch(() => null)) as { data?: Record<string, number> } | null;
         if (countsJson?.data) setCounts(countsJson.data);
       }
-      const res = await fetch(`/api/v1/comments?status=${filter}&page=${page}&perPage=${perPage}`);
+      const res = await fetch(`/api/v1/comments?${commentsListQuery({ status: filter, page, perPage, search, sort })}`);
       const json = (await res.json()) as { success: boolean; data?: { items: CommentRow[]; total: number }; error?: { message?: string } };
       if (res.ok && json.success && json.data) {
         setItems(json.data.items);
@@ -70,7 +79,7 @@ export function CommentsView() {
     } finally {
       setLoading(false);
     }
-  }, [filter, page, search, perPage]);
+  }, [filter, page, search, perPage, sort]);
 
   useEffect(() => {
     void loadComments();
@@ -192,28 +201,6 @@ export function CommentsView() {
       return next;
     });
 
-  const handleBulk = async (action: CommentRow['status'] | 'delete') => {
-    if (action === 'delete' || action === 'trash' || action === 'spam') {
-      const sure = await confirmDialog({
-        title: `${action === 'delete' ? 'Delete' : action === 'trash' ? 'Move to trash' : 'Mark as spam'}: ${selected.size} comment${selected.size === 1 ? '' : 's'}?`,
-        message: action === 'delete' ? 'They cannot be restored after this.' : undefined,
-        confirmText: action === 'delete' ? 'Delete' : action === 'trash' ? 'Move to trash' : 'Mark as spam',
-        danger: true,
-      });
-      if (!sure) return;
-    }
-    const res = await fetch('/api/v1/comments/bulk', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: [...selected], action }),
-    });
-    if (!res.ok) {
-      setError(await failureMessage(res, 'Could not update the selected comments.'));
-      return;
-    }
-    await loadComments();
-  };
-
   const handleUndo = async () => {
     if (!notice) return;
     if (await patchStatus(notice.undoId, notice.undoStatus)) {
@@ -288,6 +275,10 @@ export function CommentsView() {
           Select page
         </label>
         <PageSizeSelect value={perPage} onChange={(size) => { setPerPage(size); setPage(1); setSelected(new Set()); }} />
+        <span className="text-xs text-slate-400">
+          <SortButton field="date" label="Date" sort={{ field: 'date', direction: sort === 'oldest' ? 'asc' : 'desc' }}
+            onSort={() => { setSort(sort === 'oldest' ? 'newest' : 'oldest'); setPage(1); }} />
+        </span>
       </div>
       <BulkBar
         selectedCount={selected.size}
@@ -295,7 +286,7 @@ export function CommentsView() {
         actions={bulkActions}
         action={bulkAction}
         onAction={setBulkAction}
-        onApply={() => void runBulk()}
+        onApply={runBulk}
         onClear={() => setSelected(new Set())}
       />
       <BulkResultNotice result={bulkResult} />
@@ -309,15 +300,6 @@ export function CommentsView() {
           aria-label="Search comments"
           className="px-3 py-1.5 rounded text-sm bg-slate-900 text-slate-200 border border-slate-800 min-w-64"
         />
-        {selected.size > 0 && (
-          <>
-            <span className="text-sm text-slate-400">{selected.size} selected</span>
-            <BusyButton type="button" onClick={() => handleBulk('approved')} className="px-3 py-1.5 rounded text-xs font-semibold bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25">Approve</BusyButton>
-            <BusyButton type="button" onClick={() => handleBulk('spam')} className="px-3 py-1.5 rounded text-xs font-semibold bg-amber-500/15 text-amber-300 hover:bg-amber-500/25">Spam</BusyButton>
-            <BusyButton type="button" onClick={() => handleBulk('trash')} className="px-3 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Trash</BusyButton>
-            <BusyButton type="button" onClick={() => handleBulk('delete')} className="px-3 py-1.5 rounded text-xs font-semibold bg-red-500/15 text-red-400 hover:bg-red-500/25">Delete</BusyButton>
-          </>
-        )}
       </div>
 
       {(filter === 'spam' || filter === 'trash') && total > 0 && (
@@ -350,7 +332,7 @@ export function CommentsView() {
         <LoadErrorState what="comments" detail={error} onRetry={() => void loadComments()} />
       ) : items.length === 0 ? (
         <EmptyState
-          title={filter === 'pending' ? 'Nothing is waiting for approval.' : 'No comments in this view.'}
+          title={search.trim() ? 'No comment matches your search.' : filter === 'pending' ? 'Nothing is waiting for approval.' : 'No comments in this view.'}
           purpose="Comments left by visitors appear here so you can approve, reply to or remove them."
           {...(filter !== 'all' ? { actionLabel: 'Show all comments', onAction: () => { setFilter('all'); setPage(1); } } : {})}
         />
@@ -381,7 +363,7 @@ export function CommentsView() {
                 <p className="text-sm text-slate-200">{c.content}</p>
                 <p className="text-xs text-slate-400">
                   On: <span className="text-slate-300">{c.postTitle}</span> •{' '}
-                  {new Date(c.createdAt).toLocaleString()}
+                  {adminDateTime(c.createdAt)}
                 </p>
                 {editing?.id === c.id && (
                   <div className="space-y-2 pt-2">

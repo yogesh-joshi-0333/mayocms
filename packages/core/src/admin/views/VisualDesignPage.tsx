@@ -110,7 +110,6 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
           baseUpdatedAt.current = json.data.post.updatedAt;
         }
         setBlocks(list);
-        const hasOwn = list.some(isOwnLayout);
         // Opened from one page or post: only that one is changed. The template (all of them) is a
         // deliberate switch, because one Save would change every page (U32).
         setMode(isTemplateRoute ? 'template' : 'post');

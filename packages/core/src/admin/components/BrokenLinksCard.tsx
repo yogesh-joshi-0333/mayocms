@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link2Off, Play } from 'lucide-react';
 import { confirmDialog, promptDialog } from './Dialog';
+import { adminDateTime } from '../admin-dates';
 
 export interface BrokenLinkItem {
   url: string;
@@ -75,7 +76,7 @@ export function BrokenLinksView({
       ) : (
         <>
           <p className="text-sm text-slate-300">
-            Last checked {new Date(report.checkedAt).toLocaleString()}: {report.checked} of {report.total} outside
+            Last checked {adminDateTime(report.checkedAt)}: {report.checked} of {report.total} outside
             addresses
             {report.truncated ? ' (the rest are checked on the next runs; earlier findings stay listed until rechecked)' : ''}; {report.broken.length} need
             attention, {report.internal.count} broken inside links.

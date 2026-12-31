@@ -1,12 +1,12 @@
 import { confirmDialog } from '../components/Dialog';
 import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
-import { filterTerms, flattenTerms, termDescendants } from '../taxonomy-tree';
+import { OWN_ORDER, filterTerms, flattenTerms, termCompare, termDescendants, type TermSort } from '../taxonomy-tree';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { FolderTree, Loader2, Pencil, Plus, Tag, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 import { BusyButton } from '../components/BusyButton';
 import { LoadErrorState } from '../components/EmptyState';
-import { NoMatches } from '../components/AdminList';
+import { NoMatches, SortableHeader, nextSort, type SortDirection } from '../components/AdminList';
 
 interface TermItem {
   id: string;
@@ -59,7 +59,7 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
     setError(null);
     try {
       const [res, taxRes] = await Promise.all([
-        fetch(`/api/v1/taxonomies/${taxonomySlug}/terms?limit=500`),
+        fetch(`/api/v1/taxonomies/${taxonomySlug}/terms?limit=500&includeCount=true`),
         fetch('/api/v1/taxonomies').catch(() => null),
       ]);
       const json = (await res.json()) as {
@@ -87,7 +87,19 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
 
   useEffect(() => { void loadTerms(); }, [loadTerms]);
 
-  const visible = useMemo(() => flattenTerms(filterTerms(terms, search)), [terms, search]);
+  const [sort, setSort] = useState<{ field: TermSort; direction: SortDirection }>(OWN_ORDER);
+  const visible = useMemo(() => flattenTerms(filterTerms(terms, search), termCompare(sort)), [terms, search, sort]);
+  /** Moving a row only makes sense while the list shows the chosen order in full. */
+  const canMove = sort.field === 'own' && !search.trim();
+  const startEdit = (t: TermItem) => {
+    setNotice(null);
+    setEditing(t);
+    setEditName(t.name);
+    setEditSlug(t.slug);
+    setEditDescription(t.description ?? '');
+    setEditParentId(t.parentId ?? '');
+    setMergeTargetId('');
+  };
   const parentOptions = useMemo(
     () => flattenTerms(terms).filter(({ term }) => !editing || !termDescendants(terms, editing.id).has(term.id)),
     [terms, editing]
@@ -254,8 +266,9 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
         <Trash2 className="w-4 h-4" /> Delete unused {title.toLowerCase()}
       </BusyButton>
 
+      {notice && <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">{notice}</div>}
       {error && !(loadFailed && terms.length === 0) && (
-        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -362,31 +375,37 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-800 text-xs text-slate-400 bg-slate-900">
                   <tr>
-                    <th className="px-5 py-3">Name</th>
-                    <th className="px-5 py-3">Slug</th>
+                    <SortableHeader field="name" label="Name" sort={sort} onSort={(field) => setSort(nextSort(sort, field, OWN_ORDER))} className="!px-5" />
+                    <SortableHeader field="slug" label="Slug" sort={sort} onSort={(field) => setSort(nextSort(sort, field, OWN_ORDER))} className="!px-5" />
                     <th className="px-5 py-3 hidden sm:table-cell">Description</th>
-                    <th className="px-5 py-3 text-right">Posts</th>
+                    <SortableHeader field="posts" label="Posts" sort={sort} onSort={(field) => setSort(nextSort(sort, field, OWN_ORDER))} className="!px-5 text-right" />
                     <th className="px-5 py-3 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                {terms.map((t) => (
-                  <tr key={t.id} className="hover:bg-slate-800/30" draggable
+                {visible.map(({ term: t, depth }) => (
+                  <tr key={t.id} className="hover:bg-slate-800/30" draggable={canMove}
                     onDragStart={() => setDragId(t.id)}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={() => void dropTerm(t)}>
-                    <td className="px-5 py-3 font-medium text-slate-100">{t.name}</td>
+                    <td className="px-5 py-3 font-medium text-slate-100" style={depth ? { paddingLeft: `${1.25 + depth}rem` } : undefined}>{depth > 0 && <span aria-hidden="true" className="text-slate-500">— </span>}{t.name}</td>
                     <td className="px-5 py-3 font-mono text-xs text-slate-400">{t.slug}</td>
                     <td className="px-5 py-3 text-xs text-slate-400 hidden sm:table-cell">{t.description || '—'}</td>
-                    <td className="px-5 py-3 text-right">
+                    <td className="px-5 py-3 text-right text-slate-300">{t.postCount ?? 0}</td>
+                    <td className="px-5 py-3 text-right whitespace-nowrap">
+                      <button type="button" onClick={() => startEdit(t)}
+                        className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                        aria-label={`Edit ${t.name}`}>
+                        <Pencil className="w-4 h-4" />
+                      </button>
                       <button type="button" onClick={() => void moveTerm(t, -1)}
-                        disabled={siblingsOf(t)[0]?.id === t.id}
+                        disabled={!canMove || siblingsOf(t)[0]?.id === t.id}
                         className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-30"
                         aria-label={`Move ${t.name} up`}>
                         <ChevronUp className="w-4 h-4" />
                       </button>
                       <button type="button" onClick={() => void moveTerm(t, 1)}
-                        disabled={siblingsOf(t)[siblingsOf(t).length - 1]?.id === t.id}
+                        disabled={!canMove || siblingsOf(t)[siblingsOf(t).length - 1]?.id === t.id}
                         className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-30"
                         aria-label={`Move ${t.name} down`}>
                         <ChevronDown className="w-4 h-4" />

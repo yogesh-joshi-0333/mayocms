@@ -8,6 +8,8 @@ import { bulkMediaRequest, fetchMediaPage } from '../media-api';
 import { createUploadItem, markUpload, nextQueued, uploadSummary, type UploadItem } from '../upload-queue';
 import { BusyButton } from './BusyButton';
 import { LoadErrorState } from './EmptyState';
+import { adminDateTime } from '../admin-dates';
+import { PageSizeSelect, type AdminPageSize } from './AdminList';
 
 interface MediaManagerProps {
   settings: SiteBrandingSettings;
@@ -84,6 +86,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
   const [folder, setFolder] = useState('');
   const [type, setType] = useState('');
   const [sort, setSort] = useState('');
+  const [perPage, setPerPage] = useState<AdminPageSize>(50);
   /** The list itself could not be loaded: then "no files" would be a lie. */
   const [loadFailed, setLoadFailed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -104,7 +107,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
     setError(null);
     pageRef.current = 1;
     try {
-      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: 1, unused: unusedOnly, trashed: trashOnly, type, sort });
+      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: 1, unused: unusedOnly, trashed: trashOnly, type, sort, limit: perPage });
       setItems(result.items);
       setLoadFailed(false);
       setHasMore(result.hasMore);
@@ -114,14 +117,14 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
     } finally {
       setLoading(false);
     }
-  }, [search, folder, unusedOnly, trashOnly, type, sort]);
+  }, [search, folder, unusedOnly, trashOnly, type, sort, perPage]);
 
   /** The next page is added below the files already shown. */
   const loadMore = async () => {
     setLoadingMore(true);
     setError(null);
     try {
-      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: pageRef.current + 1, unused: unusedOnly, trashed: trashOnly, type, sort });
+      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: pageRef.current + 1, unused: unusedOnly, trashed: trashOnly, type, sort, limit: perPage });
       pageRef.current += 1;
       setItems((prev) => [...prev, ...result.items.filter((n) => !prev.some((p) => p.id === n.id))]);
       setHasMore(result.hasMore);
@@ -643,6 +646,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
           <option value="name">Name, A to Z</option>
           <option value="size">Largest first</option>
         </select>
+        <PageSizeSelect value={perPage} onChange={(size) => { setPerPage(size); setBulkIds([]); }} label="Files per page" />
         <BusyButton type="button" onClick={() => createFolder()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-100">
           <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" /> New folder
         </BusyButton>
@@ -953,7 +957,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
               )}
 
               {trashOnly && selected.deletedAt && (
-                <p className="text-xs text-slate-400">In the trash since {new Date(selected.deletedAt).toLocaleString()}.</p>
+                <p className="text-xs text-slate-400">In the trash since {adminDateTime(selected.deletedAt)}.</p>
               )}
               {selectable && onSelect && !trashOnly && (
                 <button
@@ -1043,7 +1047,7 @@ export function MediaLibraryModal({ open, settings, onClose, onSelect }: MediaLi
   // Rendered into <body>: a `.glass` card (backdrop-filter) would otherwise trap the fixed window
   // under the page's right column (U31).
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Media Library" className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
+    <div role="dialog" aria-modal="true" aria-label="Media Library" className="fixed inset-0 !m-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
       <div className="max-w-5xl w-full rounded-3xl glass-strong p-4 sm:p-6 shadow-2xl my-8">
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
           <h2 className="text-lg font-bold text-slate-100">Media Library</h2>

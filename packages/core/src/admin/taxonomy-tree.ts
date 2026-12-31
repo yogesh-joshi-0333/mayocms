@@ -18,15 +18,29 @@ export interface FlatTerm<T extends TreeTerm> {
   depth: number;
 }
 
-/** Parents before children, siblings by name; every term appears exactly once. */
-export function flattenTerms<T extends TreeTerm>(terms: T[]): FlatTerm<T>[] {
+export type TermSort = 'own' | 'name' | 'slug' | 'posts';
+/** The order the site owner chose by moving rows. */
+export const OWN_ORDER: { field: TermSort; direction: 'asc' | 'desc' } = { field: 'own', direction: 'asc' };
+
+/** Compares siblings for a pressed column title; 0 keeps the owner's order, because sorting is stable. */
+export function termCompare(sort: { field: TermSort; direction: 'asc' | 'desc' }): (a: TreeTerm & { postCount?: number }, b: TreeTerm & { postCount?: number }) => number {
+  const sign = sort.direction === 'asc' ? 1 : -1;
+  return (a, b) => {
+    if (sort.field === 'own') return 0;
+    if (sort.field === 'posts') return sign * ((a.postCount ?? 0) - (b.postCount ?? 0));
+    return sign * a[sort.field].localeCompare(b[sort.field]);
+  };
+}
+
+/** Parents before children, siblings by name (or in the given order); every term appears exactly once. */
+export function flattenTerms<T extends TreeTerm>(terms: T[], compare: (a: T, b: T) => number = (a, b) => a.name.localeCompare(b.name)): FlatTerm<T>[] {
   const byParent = new Map<string | null, T[]>();
   const ids = new Set(terms.map((t) => t.id));
   for (const term of terms) {
     const parent = term.parentId && ids.has(term.parentId) && term.parentId !== term.id ? term.parentId : null;
     byParent.set(parent, [...(byParent.get(parent) ?? []), term]);
   }
-  for (const siblings of byParent.values()) siblings.sort((a, b) => a.name.localeCompare(b.name));
+  for (const siblings of byParent.values()) siblings.sort(compare);
   const out: FlatTerm<T>[] = [];
   const seen = new Set<string>();
   const walk = (parent: string | null, depth: number) => {

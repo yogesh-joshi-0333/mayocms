@@ -337,7 +337,7 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-950" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="fixed inset-0 !m-0 z-50 flex flex-col bg-slate-950" role="dialog" aria-modal="true" aria-label={title}>
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-slate-800">
         <div className="min-w-0">
           <h2 className="text-sm font-bold text-slate-100 truncate">{title}</h2>

@@ -83,6 +83,8 @@ describe('admin content list sort, URL state and bulk bar', () => {
     expect(parseContentListSearch('?status=bogus&page=-2&sort=nope')).toEqual({ status: 'all', search: '', page: 1, sort: 'createdAt-desc', perPage: 50 });
     expect(contentListSearch({ status: 'all', search: '', page: 1, sort: 'createdAt-desc', perPage: 50 })).toBe('');
     expect(contentListSearch({ status: 'trash', search: 'x y', page: 2, sort: 'title-desc', perPage: 50 })).toBe('?status=trash&search=x+y&page=2&sort=title-desc');
+    // Pressing the "Updated" title starts with the oldest change, so that order must be allowed.
+    expect(parseContentListSearch('?sort=updatedAt-asc').sort).toBe('updatedAt-asc');
     const state = { status: 'pending', search: 'a', page: 4, sort: 'updatedAt-desc' as const, perPage: 20 as const };
     expect(parseContentListSearch(contentListSearch(state))).toEqual(state);
   });

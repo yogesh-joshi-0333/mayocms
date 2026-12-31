@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { BusyButton } from './BusyButton';
 
 /**
  * The shared admin list contract (task 54): every admin list offers the same
@@ -22,11 +23,13 @@ export function parsePageSize(value: string | number | null | undefined): AdminP
 
 export type SortDirection = 'asc' | 'desc';
 
-/** Clicking the active column flips it; clicking a new column starts ascending. */
+/** Clicking a new column starts ascending, a second click flips it, a third goes back to `reset` (the list's own order). */
 export function nextSort<T extends string>(
   current: { field: T; direction: SortDirection },
   field: T,
+  reset?: { field: T; direction: SortDirection },
 ): { field: T; direction: SortDirection } {
+  if (reset && current.field === field && current.direction === 'desc') return reset;
   return current.field === field
     ? { field, direction: current.direction === 'asc' ? 'desc' : 'asc' }
     : { field, direction: 'asc' };
@@ -82,6 +85,27 @@ export function PageSizeSelect({ value, onChange, label = 'Items per page' }: {
   );
 }
 
+/** The title of a column (or of a list without a table) that sorts by itself when pressed. */
+export function SortButton<T extends string>({ field, label, sort, onSort }: {
+  field: T;
+  label: string;
+  sort: { field: T; direction: SortDirection };
+  onSort: (field: T) => void;
+}) {
+  const active = sort.field === field;
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(field)}
+      aria-label={`Sort by ${label}${active ? `, currently ${sort.direction === 'asc' ? 'ascending' : 'descending'}` : ''}`}
+      className="inline-flex min-h-6 items-center gap-1 hover:text-slate-100"
+    >
+      {label}
+      <span aria-hidden="true">{active ? (sort.direction === 'asc' ? '↑' : '↓') : '↕'}</span>
+    </button>
+  );
+}
+
 /** A sortable table header: aria-sort on the cell, a real button inside it. */
 export function SortableHeader<T extends string>({ field, label, sort, onSort, className = '' }: {
   field: T;
@@ -96,15 +120,7 @@ export function SortableHeader<T extends string>({ field, label, sort, onSort, c
       className={`px-2.5 sm:px-5 py-3.5 ${className}`}
       aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}
     >
-      <button
-        type="button"
-        onClick={() => onSort(field)}
-        aria-label={`Sort by ${label}${active ? `, currently ${sort.direction === 'asc' ? 'ascending' : 'descending'}` : ''}`}
-        className="inline-flex items-center gap-1 hover:text-slate-100"
-      >
-        {label}
-        <span aria-hidden="true">{active ? (sort.direction === 'asc' ? '↑' : '↓') : '↕'}</span>
-      </button>
+      <SortButton field={field} label={label} sort={sort} onSort={onSort} />
     </th>
   );
 }
@@ -124,7 +140,7 @@ export function BulkBar({ selectedCount, total, actions, action, onAction, onApp
   actions: BulkActionOption[];
   action: string;
   onAction: (value: string) => void;
-  onApply: () => void;
+  onApply: () => unknown;
   onClear: () => void;
   /** Offered only when the whole page is selected and more rows match. */
   onSelectAllMatching?: () => void;
@@ -151,9 +167,9 @@ export function BulkBar({ selectedCount, total, actions, action, onAction, onApp
         ))}
       </select>
       {children}
-      <button type="button" onClick={onApply} className="px-3 py-1.5 rounded bg-slate-100 text-slate-900 font-semibold">
+      <BusyButton onClick={onApply} className="px-3 py-1.5 rounded bg-slate-100 text-slate-900 font-semibold">
         Apply
-      </button>
+      </BusyButton>
       <button type="button" onClick={onClear} className="underline text-slate-400">
         Clear selection
       </button>

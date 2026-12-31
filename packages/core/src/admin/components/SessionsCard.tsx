@@ -3,6 +3,7 @@ import { Laptop } from 'lucide-react';
 import { deviceName } from '../readable';
 import { promptDialog } from './Dialog';
 import { plainErrorMessage } from '../ui';
+import { adminDateTime } from '../admin-dates';
 
 interface SessionItem {
   id: string;
@@ -89,8 +90,8 @@ export function SessionsCard() {
                   {deviceName(s.device)} {s.current && <span className="text-emerald-300 text-xs">(this device)</span>}
                 </p>
                 <p className="text-xs text-slate-400">
-                  {s.ip ?? 'Unknown IP'} · signed in {new Date(s.createdAt).toLocaleString()}
-                  {s.lastSeenAt ? ` · last active ${new Date(s.lastSeenAt).toLocaleString()}` : ''}
+                  {s.ip ?? 'Unknown IP'} · signed in {adminDateTime(s.createdAt)}
+                  {s.lastSeenAt ? ` · last active ${adminDateTime(s.lastSeenAt)}` : ''}
                 </p>
               </div>
               {!s.current && (

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { History } from 'lucide-react';
 import { auditAction, deviceName } from '../readable';
 import { plainErrorMessage } from '../ui';
+import { adminDateTime } from '../admin-dates';
 
 interface SecurityEvent {
   at: string;
@@ -83,7 +84,7 @@ export function LoginHistoryCard() {
                 {i.device ? ` · ${deviceName(i.device)}` : ''}
               </p>
               <p className="text-xs text-slate-400">
-                {i.ip ?? 'Unknown IP'} · {new Date(i.at).toLocaleString()}
+                {i.ip ?? 'Unknown IP'} · {adminDateTime(i.at)}
               </p>
             </li>
           ))}
@@ -96,7 +97,7 @@ export function LoginHistoryCard() {
             {events.map((e, n) => (
               <li key={`${e.at}-${e.action}-${n}`} className="py-2">
                 <p className="text-sm text-slate-100">{auditAction(e.action)}{e.byAdmin ? ' · by an administrator' : ''}</p>
-                <p className="text-xs text-slate-400">{new Date(e.at).toLocaleString()}</p>
+                <p className="text-xs text-slate-400">{adminDateTime(e.at)}</p>
               </li>
             ))}
           </ul>

@@ -4,6 +4,8 @@ import { brandStyle, plainErrorMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
 import { auditAction, auditDetails } from '../readable';
+import { adminDateTime } from '../admin-dates';
+import { PageSizeSelect, type AdminPageSize } from '../components/AdminList';
 
 interface AuditItem {
   seq: number;
@@ -17,7 +19,6 @@ interface AuditItem {
 
 type Verification = { ok: true; count: number } | { ok: false; count: number; brokenAtSeq: number; reason: string };
 
-const PAGE = 50;
 
 /** Read-only view of the tamper-evident audit log, with chain verification and export. */
 export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
@@ -34,13 +35,14 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   // Filters apply on submit, so typing does not reload the list on every key.
+  const [perPage, setPerPage] = useState<AdminPageSize>(50);
   const [applied, setApplied] = useState({ action: '', from: '', to: '' });
 
   const load = useCallback(async (beforeSeq?: number) => {
     setLoading(true);
     setError(null);
     try {
-      const qs = new URLSearchParams({ order: 'newest', limit: String(PAGE) });
+      const qs = new URLSearchParams({ order: 'newest', limit: String(perPage) });
       if (beforeSeq !== undefined) qs.set('beforeSeq', String(beforeSeq));
       if (applied.action.trim()) qs.set('action', applied.action.trim());
       if (applied.from) qs.set('from', new Date(`${applied.from}T00:00:00`).toISOString());
@@ -62,7 +64,7 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
     } finally {
       setLoading(false);
     }
-  }, [applied]);
+  }, [applied, perPage]);
 
   useEffect(() => {
     void load();
@@ -156,6 +158,7 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
           To
           <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="px-3 py-2 rounded bg-slate-900 border border-slate-600 text-slate-100" />
         </label>
+        <PageSizeSelect value={perPage} onChange={setPerPage} label="Entries per page" />
         <button type="submit" disabled={loading} className="px-4 py-2 rounded text-sm font-semibold text-slate-100 border border-slate-600 disabled:opacity-50">
           Filter
         </button>
@@ -185,7 +188,7 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
             purpose="Sign-ins, changes to users and settings are recorded here."
           />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Audit log entries">
             <table className="w-full text-sm text-left">
               <caption className="sr-only">Audit log entries, newest first</caption>
               <thead className="text-slate-300">
@@ -202,7 +205,7 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
                 {items.map((e) => (
                   <tr key={e.seq} className="border-t border-slate-700/50 align-top">
                     <td className="py-2 pr-4 font-mono">{e.seq}</td>
-                    <td className="py-2 pr-4 whitespace-nowrap" title={e.at}>{new Date(e.at).toLocaleString()}</td>
+                    <td className="py-2 pr-4 whitespace-nowrap" title={e.at}>{adminDateTime(e.at)}</td>
                     <td className="py-2 pr-4" title={e.actorId ?? undefined}>{who(e)}</td>
                     <td className="py-2 pr-4" title={e.action}>{auditAction(e.action)}</td>
                     <td className="py-2 pr-4 break-all">

@@ -5,6 +5,7 @@
  * when the post is reopened. It never changes the post itself — no slug
  * change, no revision, no publish — until the author presses Save.
  */
+import { adminDateTime } from '../admin-dates';
 
 export interface AutosaveFields {
   title: string;
@@ -52,7 +53,7 @@ export function autosavePayload(current: AutosaveFields, baseUpdatedAt?: string)
 
 /** Plain-words banner for the recovery offer. */
 export function autosaveBanner(autosave: ServerAutosave): string {
-  const when = new Date(autosave.savedAt).toLocaleString();
+  const when = adminDateTime(autosave.savedAt);
   return autosave.stale
     ? `You have autosaved text from ${when} that was not saved, but this post has changed since then. Getting it back replaces what is in the editor now (nothing is saved until you press Save).`
     : `You have autosaved text from ${when} that was not saved. Do you want it back in the editor?`;

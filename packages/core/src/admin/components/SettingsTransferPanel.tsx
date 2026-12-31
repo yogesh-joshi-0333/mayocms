@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { brandStyle } from '../ui';
 import { confirmDialog } from './Dialog';
+import { adminDateTime } from '../admin-dates';
 
 interface DiffItem {
   scope: string;
@@ -117,7 +118,7 @@ export function SettingsTransferPanel({ adminColor }: { adminColor?: string }) {
   };
 
   const revert = async (item: HistoryItem) => {
-    if (!(await confirmDialog({ title: 'Put back earlier settings?', message: `The settings from before this ${item.action} (${new Date(item.at).toLocaleString()}) are restored.`, confirmText: 'Put back' }))) return;
+    if (!(await confirmDialog({ title: 'Put back earlier settings?', message: `The settings from before this ${item.action} (${adminDateTime(item.at)}) are restored.`, confirmText: 'Put back' }))) return;
     const result = await post(`/history/${item.id}/revert`);
     if (!result) return;
     setStatus({ ok: true, text: `Reverted (${result.diff.length} setting(s) changed). Reload the page to see them.` });
@@ -193,7 +194,7 @@ export function SettingsTransferPanel({ adminColor }: { adminColor?: string }) {
             {history.map((item) => (
               <li key={item.id} className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
                 <span className="capitalize">{item.action}</span>
-                <span className="text-slate-400">{new Date(item.at).toLocaleString()}</span>
+                <span className="text-slate-400">{adminDateTime(item.at)}</span>
                 <span className="text-slate-400">({item.diff.length} changed)</span>
                 <button type="button" disabled={busy} onClick={() => void showPreview(item)} className={GHOST}>
                   What would putting back change?

@@ -162,7 +162,6 @@ export function buildJsonLd(page: PageSeo): Record<string, unknown> {
   if (page.type === 'article') {
     const published = seoDateTime(page.publishedAt);
     const image = seoHttpUrl(page.image);
-    const logo = seoHttpUrl(page.logoUrl);
     return {
       '@context': 'https://schema.org',
       '@type': 'Article',

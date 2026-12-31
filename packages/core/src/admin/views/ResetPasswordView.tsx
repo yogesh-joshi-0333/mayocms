@@ -1,3 +1,4 @@
+import { PasswordInput } from '../components/PasswordInput';
 import { brandStyle, plainErrorMessage } from '../ui';
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, KeyRound, Loader2 } from 'lucide-react';
@@ -92,9 +93,8 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
                   <label htmlFor="reset-password" className="block text-sm font-medium text-slate-200 mb-1.5">
                     {isInvite ? 'Password' : 'New password'}
                   </label>
-                  <input
+                  <PasswordInput
                     id="reset-password"
-                    type="password"
                     autoComplete="new-password"
                     required
                     value={password}
@@ -106,9 +106,8 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
                   <label htmlFor="reset-confirm" className="block text-sm font-medium text-slate-200 mb-1.5">
                     {isInvite ? 'Repeat password' : 'Repeat new password'}
                   </label>
-                  <input
+                  <PasswordInput
                     id="reset-confirm"
-                    type="password"
                     autoComplete="new-password"
                     required
                     value={confirm}

@@ -61,7 +61,6 @@ import {
 } from './custom-blocks';
 import { canLoadBlock, protectBlocks, restoreBlocks } from './unknown-blocks';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
-import { INSERTABLE_BLOCKS } from '../../shared/block-registry';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
 
 interface TipTapEditorProps {

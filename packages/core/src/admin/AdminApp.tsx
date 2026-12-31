@@ -15,6 +15,7 @@ import { dropAllDrafts } from './editor/local-draft';
 import { resolveAdminRoute, rememberReturnPath, takeReturnPath } from './route-access';
 import { NotFoundView, AccessDeniedView } from './views/RouteErrorViews';
 import { LoadErrorState } from './components/EmptyState';
+import { setAdminDates } from './admin-dates';
 
 // Signed-in screens load on demand, so the editor and other heavy views don't slow the first load.
 const DashboardView = lazy(() => import('./views/DashboardView').then((m) => ({ default: m.DashboardView })));
@@ -75,6 +76,7 @@ export function AdminApp() {
   const [user, setUser] = useState<AdminUser | null>(null);
   const [settings, setSettings] = useState<SiteBrandingSettings>(DEFAULT_SETTINGS);
   setDialogAccent(settings.adminColor);
+  setAdminDates(settings);
   const [postTypes, setPostTypes] = useState<CustomPostType[]>([]);
   const [models, setModels] = useState<AccessibleModel[]>([]);
   const [pluginAdmin, setPluginAdmin] = useState<PluginAdminData>({ menus: [], pages: {} });
