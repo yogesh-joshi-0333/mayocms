@@ -36,6 +36,7 @@ Core actions fire after the change succeeded, except `before_delete_post`.
 | `created_term`, `delete_term` | `{ termId, taxonomy, slug }`; `created_term` adds `name, parentId` |
 | `comment_post` | `{ commentId, postId, status, authorName, userId, parentId, content }` |
 | `transition_comment_status` | `{ commentId, postId, oldStatus, newStatus }` |
+| `edit_comment` | `{ commentId, postId, status, authorName, content }` (a moderator edited the words/name; never the commenter's email) |
 | `delete_comment` | `{ commentId, postId }` |
 | `add_attachment` | `{ mediaId, fileName, mimeType, uploadedBy }` |
 | `delete_attachment` | `{ mediaId }` |

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { runCli } from '../../src/server/cli.js';
+import { CLI_COMMANDS, runCli } from '../../src/server/cli.js';
 
 // The CLI reference page must list every command `mayo --help` prints.
 const repo = resolve(import.meta.dirname, '../../../..');
@@ -16,6 +16,8 @@ describe('CLI reference docs', () => {
     expect(commands.length).toBeGreaterThan(20);
     const missing = commands.filter((c) => !doc.includes('`' + c));
     expect(missing).toEqual([]);
+    // Every command --help prints must also be runnable (in the registry).
+    expect(commands.filter((c) => !(c in CLI_COMMANDS))).toEqual([]);
   });
 
   it('shows user:reset-password with an optional password or --stdin, as the CLI does', () => {

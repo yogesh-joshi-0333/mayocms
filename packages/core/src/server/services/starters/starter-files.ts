@@ -138,7 +138,7 @@ export function starterAstroThemeFiles(slug: string): Record<string, string> {
   return {
     'theme.json': `${JSON.stringify(manifest, null, 2)}\n`,
     'layouts/Base.astro': `---
-import { getMenu, getSite, formatSiteDate, type ThemePost, getPosts, getPost, renderContent } from 'mayocms/theme';
+import { getMenu, getSite } from 'mayocms/theme';
 import MayoHead from 'mayocms/theme/components/MayoHead.astro';
 import MayoFooter from 'mayocms/theme/components/MayoFooter.astro';
 
@@ -150,6 +150,7 @@ interface Props {
   authorName?: string;
 }
 
+const site = await getSite();
 const menu = await getMenu('header');
 const { title = site.title, description = site.tagline, type = 'website', publishedAt, authorName } = Astro.props;
 ---
@@ -194,12 +195,14 @@ const { title = site.title, description = site.tagline, type = 'website', publis
 </html>
 `,
     'components/PostCard.astro': `---
+import { formatSiteDate, getSite, type ThemePost } from 'mayocms/theme';
 
 interface Props {
   post: Pick<ThemePost, 'title' | 'url' | 'excerpt' | 'publishedAt'>;
 }
 
 const { post } = Astro.props;
+const site = await getSite();
 ---
 <article class="post-card">
   <h2><a href={post.url}>{post.title}</a></h2>
@@ -208,10 +211,12 @@ const { post } = Astro.props;
 </article>
 `,
     'templates/index.astro': `---
-
+import { getPosts, getSite } from 'mayocms/theme';
 import Base from '../layouts/Base.astro';
 import PostCard from '../components/PostCard.astro';
 
+const site = await getSite();
+const posts = await getPosts({ limit: 6 });
 ---
 <Base title={site.title} description={site.tagline}>
   <section class="hero">
@@ -224,7 +229,7 @@ import PostCard from '../components/PostCard.astro';
 </Base>
 `,
     'templates/single.astro': `---
-
+import { formatSiteDate, getPost, getSite, renderContent } from 'mayocms/theme';
 import Base from '../layouts/Base.astro';
 
 const { post: routePost, route } = Astro.props as {
@@ -235,6 +240,7 @@ const { post: routePost, route } = Astro.props as {
 const viewer = { cookie: Astro.request.headers.get('cookie') };
 const post = routePost ? await getPost(routePost.postTypeSlug ?? route?.slugOrType ?? 'post', routePost.slug, viewer) : null;
 const site = await getSite();
+const signIn = \`/login?next=\${encodeURIComponent(Astro.url.pathname)}\`;
 ---
 <Base
   title={post?.seoTitle || post?.title || 'Post'}
@@ -264,7 +270,7 @@ const site = await getSite();
 </Base>
 `,
     'templates/page.astro': `---
-
+import { getPost, renderContent } from 'mayocms/theme';
 import Base from '../layouts/Base.astro';
 
 const { post: routePage } = Astro.props as { post?: { slug: string } };
@@ -295,7 +301,7 @@ const signIn = \`/login?next=\${encodeURIComponent(Astro.url.pathname)}\`;
 </Base>
 `,
     'templates/archive.astro': `---
-
+import { getPosts, type ThemePost } from 'mayocms/theme';
 import Base from '../layouts/Base.astro';
 import PostCard from '../components/PostCard.astro';
 

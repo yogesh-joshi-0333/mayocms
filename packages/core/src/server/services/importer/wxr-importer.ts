@@ -389,6 +389,17 @@ export async function importWxrXml(
     // SQLite answers without waiting, so without this no visitor is served until the import ends.
     await new Promise(setImmediate);
   }
+  // Attachments no post references still belong in the media library.
+  if (options.pictures) {
+    for (const attachment of attachments.values()) {
+      if (!/\.(jpe?g|png|gif|webp|avif|svg|pdf)(\?|$)/i.test(attachment.url)) continue;
+      if (options.preview) previewPictures.add(attachment.url);
+      else {
+        await copier.copy(attachment.url);
+        await new Promise(setImmediate);
+      }
+    }
+  }
   report.pictures = options.preview ? previewPictures.size : copier.copied;
   report.picturesFailed = copier.failed;
 

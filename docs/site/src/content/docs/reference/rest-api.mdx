@@ -130,6 +130,9 @@ Every group under `/api/v1`, with the permission it asks for. Plugin routes are 
 | `/api/v1/marketplace` | Catalogue, updates, install, licences | `plugins:manage` |
 | `/api/v1/forms` | Form builder definitions and public submit | Public submit, `settings:manage` to edit |
 | `/api/v1/notifications` | Own notification bell, read state, preferences and signed one-click unsubscribe | Signed in (unsubscribe by signed token) |
+| `/api/v1/widgets` | Sidebar/footer widget areas: read, replace whole (no raw-HTML widget) | `posts:read` to read, `settings:manage` to replace |
+| `/api/v1/embed` | oEmbed lookup for a pasted YouTube, Vimeo, Spotify, Google Maps or OpenStreetMap link (`?url=`); other links refused | `posts:create` or `posts:update` |
+| `/api/v1/editor-patterns` | Reusable block patterns: list, save, delete | `posts:create` or `posts:update` to list, `posts:update` to save/delete |
 
 ### Outgoing webhooks
 

@@ -282,10 +282,11 @@ export function validateRegexPattern(raw: string): RegexRedirectPattern {
     const ch = pattern[i]!;
     if (ch === '\\') { i++; lastWasQuantifier = false; lastGroupRisky = null; continue; }
     if (ch === '[') {
-      // Character class: skip to its close (a `]` right after `[` or `[^` is a literal).
+      // Character class: skip to its close. In JavaScript `[]` is an empty class and
+      // `[^]` matches any character, so the first unescaped `]` always closes it;
+      // treating that `]` as a literal would swallow the rest of the pattern unscanned.
       i++;
       if (pattern[i] === '^') i++;
-      if (pattern[i] === ']') i++;
       while (i < pattern.length && pattern[i] !== ']') { if (pattern[i] === '\\') i++; i++; }
       lastWasQuantifier = false; lastGroupRisky = null; continue;
     }

@@ -18,12 +18,14 @@ describe.skipIf(!onSqlite)('posts.parent_id foreign key (0032)', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   it('cleans orphan and self parents, keeps the posts and their terms, then enforces the key', () => {
-    // A database as the previous version left it: every migration but the last.
+    // A database as the previous version left it: every migration before 0032.
     const before = join(dir, 'before');
     cpSync(MIGRATIONS, before, { recursive: true });
     const journalPath = join(before, 'meta', '_journal.json');
-    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: unknown[] };
-    journal.entries = journal.entries.slice(0, -1);
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: Array<{ tag: string }> };
+    const cut = journal.entries.findIndex((entry) => entry.tag.startsWith('0032_'));
+    expect(cut, 'the 0032 migration must be in the journal').toBeGreaterThan(0);
+    journal.entries = journal.entries.slice(0, cut);
     writeFileSync(journalPath, JSON.stringify(journal));
 
     const conn = createDatabase(join(dir, 'mayo.db'));

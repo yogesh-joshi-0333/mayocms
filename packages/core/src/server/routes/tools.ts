@@ -44,7 +44,6 @@ import {
   BackupError,
   backupDestinationHealth,
   deleteDatabaseBackup,
-  getBackupDestinationHealth,
   getBackupsDir,
   listDatabaseBackups,
   pruneBackups,
@@ -881,7 +880,6 @@ export function toolsRouter(): Router {
           backupsDir: getBackupsDir(getBaseDir()),
           maxRetained,
         });
-        await audit(req, 'backup.created', 'backup', backup.fileName, { sizeBytes: backup.sizeBytes });
         res.status(201).json({
           success: true,
           data: { backup },
@@ -995,7 +993,6 @@ export function toolsRouter(): Router {
           });
           return;
         }
-        await audit(req, 'backup.downloaded', 'backup', fileName, {});
         res.download(fullPath, fileName);
       } catch (err) {
         if (err instanceof BackupError) {
@@ -1062,7 +1059,6 @@ export function toolsRouter(): Router {
         const dryRun = req.query.dryRun === 'true' || req.body?.dryRun === true;
         const run = () => restoreSiteBackup(getDatabase(getDbPath()), { fileName, dbPath: getDbPath(), backupsDir: getBackupsDir(getBaseDir()), dryRun });
         const result = dryRun ? await run() : await restoreKeepingAudit(() => getDatabase(getDbPath()).db, run);
-        await audit(req, 'backup.restored', 'backup', fileName, { dryRun });
         res.status(200).json({
           success: true,
           data: result,
@@ -1093,7 +1089,6 @@ export function toolsRouter(): Router {
       try {
         const fileName = String(req.params.fileName ?? '');
         deleteDatabaseBackup(fileName, getBackupsDir(getBaseDir()));
-        await audit(req, 'backup.deleted', 'backup', fileName, {});
         res.status(200).json({
           success: true,
           data: { deleted: fileName },

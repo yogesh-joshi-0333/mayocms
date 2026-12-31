@@ -98,9 +98,9 @@ describe('off-site pending retry and health (165)', () => {
 
     // Not due yet: no attempt. Due (clock moved past nextTryAt): lands and clears.
     const ok = (async () => new Response('', { status: 200 })) as unknown as typeof fetch;
-    expect(await retryPendingOffsiteBackups({ backupsDir: dir, env: env(), fetchFn: ok })).toBe(0);
+    expect(await retryPendingOffsiteBackups({ backupsDir: dir, env: env(), fetchFn: ok })).toEqual({ tried: 0, cleared: 0, pending: 1 });
     const later = new Date(Date.now() + 2 * 60 * 60 * 1000);
-    expect(await retryPendingOffsiteBackups({ backupsDir: dir, env: env(), fetchFn: ok, now: later })).toBe(1);
+    expect(await retryPendingOffsiteBackups({ backupsDir: dir, env: env(), fetchFn: ok, now: later })).toEqual({ tried: 1, cleared: 1, pending: 0 });
     health = getBackupDestinationHealth(dir, env());
     expect(health.pending).toEqual([]);
     expect(health.lastSuccessAt).not.toBeNull();

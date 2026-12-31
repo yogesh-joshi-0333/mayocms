@@ -49,7 +49,6 @@ const {
   imageWidth = Astro.locals.mayoImageWidth,
   imageHeight = Astro.locals.mayoImageHeight,
   imageAlt = Astro.locals.mayoImageAlt,
-  keywords,
   articleSection = Astro.locals.mayoArticleSection,
   articleTags = Astro.locals.mayoArticleTags ?? [],
   alternates = Astro.locals.mayoAlternates ?? [],
@@ -92,7 +91,6 @@ const jsonLd = buildJsonLd({
   modifiedAt,
   authorName,
   authorUrl,
-  authorUrl,
   keywords,
   section,
   wordCount,
@@ -101,8 +99,6 @@ const jsonLd = buildJsonLd({
   imageWidth,
   imageHeight,
   imageAlt,
-  language: Astro.locals.mayoLang,
-  keywords,
   logoUrl: resolveLogoUrl(settings.logoUrl, canonical),
 });
 // Set by the theme's router from getRouteSeo() (theme API).
@@ -110,10 +106,9 @@ const breadcrumbLd = buildBreadcrumbJsonLd(Astro.locals.mayoBreadcrumbs ?? []);
 const authorMeta = cleanAuthorMeta(authorName);
 const prevUrl = Astro.locals.mayoPrev;
 // On a category/tag/author/date/search archive, also advertise that archive's own feed.
-const archiveFeed = archiveFeedLinks(currentPath, Astro.url.search);
+const archiveFeed = Astro.locals.mayoFeed ?? archiveFeedLinks(currentPath, Astro.url.search);
 const nextUrl = Astro.locals.mayoNext;
 const robots = Astro.locals.mayoRobots;
-const archiveFeed = Astro.locals.mayoFeed;
 const dcMeta = dublinCoreMeta({
   title,
   description,
@@ -134,12 +129,10 @@ const imageOrigin = externalImageOrigin(absoluteImage, canonical);
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 )}
 {robots && <meta name="robots" content={robots} />}
-{Astro.locals.mayoRobots && <meta name="robots" content={Astro.locals.mayoRobots} />}
 {iconUrl && <link rel="apple-touch-icon" href={iconUrl} />}
 {iconUrl && iconUrl.endsWith('.svg') && <link rel="mask-icon" href={iconUrl} color={settings.primaryColor} />}
 <title>{fullTitle}</title>
 <link rel="canonical" href={canonical} />
-{Astro.locals.mayoRobots && <meta name="robots" content={Astro.locals.mayoRobots} />}
 {Astro.locals.mayoShortlink && <link rel="shortlink" href={Astro.locals.mayoShortlink} />}
 {Astro.locals.mayoCommentsFeed && <link rel="alternate" type="application/rss+xml" title="Comments feed" href={Astro.locals.mayoCommentsFeed} />}
 {type === 'article' && absoluteImage && image && <link rel="preload" as="image" href={absoluteImage} fetchpriority="high" />}
@@ -160,9 +153,6 @@ const imageOrigin = externalImageOrigin(absoluteImage, canonical);
 {archiveFeed && <link rel="alternate" type="application/feed+json" title="Archive JSON feed" href={archiveFeed.json} />}
 <link rel="alternate" type="text/x-opml" title="Feed directory (OPML)" href="/opml.xml" />
 {type === 'article' && <link rel="alternate" type="text/markdown" title="Markdown version" href={`${new URL(canonical).pathname}.md`} />}
-{archiveFeed && <link rel="alternate" type="application/rss+xml" title={`${title} feed`} href={archiveFeed.rss} />}
-{archiveFeed && <link rel="alternate" type="application/atom+xml" title={`${title} feed`} href={archiveFeed.atom} />}
-{archiveFeed && <link rel="alternate" type="application/feed+json" title={`${title} feed`} href={archiveFeed.json} />}
 <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
 {authorMeta && <meta name="author" content={authorMeta} />}
 <link rel="search" href="/search" title={`Search ${settings.siteTitle}`} />
@@ -185,7 +175,6 @@ const imageOrigin = externalImageOrigin(absoluteImage, canonical);
 {absoluteImage && <meta property="og:image" content={absoluteImage} />}
 {absoluteImage && imageWidth && <meta property="og:image:width" content={String(imageWidth)} />}
 {absoluteImage && imageHeight && <meta property="og:image:height" content={String(imageHeight)} />}
-{absoluteImage && imageAlt && <meta property="og:image:alt" content={imageAlt} />}
 {cleanImageAlt && <meta property="og:image:alt" content={cleanImageAlt} />}
 {imageSecureUrl && <meta property="og:image:secure_url" content={imageSecureUrl} />}
 {imageType && <meta property="og:image:type" content={imageType} />}

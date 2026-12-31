@@ -406,7 +406,9 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
         )}
 
         {backups.length === 0 ? (
-          <p className="text-xs text-slate-400">No backups recorded yet.</p>
+          backupsLoaded && !backupError ? (
+            <p className="text-xs text-slate-400">No backups yet. Create one with the button above so you can put the site back if something goes wrong.</p>
+          ) : null
         ) : (
           <div className="divide-y divide-slate-800 rounded-md border border-slate-800 overflow-hidden">
             {backups.map((b) => (

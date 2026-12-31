@@ -205,6 +205,9 @@ export interface BackupDestinationHealth {
   lastSuccessAt: string | null;
   lastError: string | null;
   pending: OffsitePendingEntry[];
+  local?: { writable: boolean; backupCount: number; totalBytes: number; newestAt: string | null; oldestAt: string | null };
+  offsite?: { configured: boolean; sameAsMediaBucket: boolean };
+  schedule?: { intervalHours: number; retentionCount: number; nextDueAt: string | null; overdue: boolean };
 }
 
 interface OffsiteState {
@@ -278,69 +281,113 @@ export function pruneOldBackups(backupsDir: string, maxRetained: number, keepFil
 }
 
 
-export interface GfsPolicy { daily: number; weekly: number; monthly: number }
-export const DEFAULT_GFS_POLICY: GfsPolicy = { daily: 7, weekly: 4, monthly: 6 };
+export const DEFAULT_GFS_POLICY: GfsRetentionPolicy = { daily: 7, weekly: 4, monthly: 6 };
 
 /** A backup's own clock: the stamp in its file name, else the file time (copying changes that). */
 export function backupDateOf(item: BackupInfo): Date {
-  const m = /(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})/.exec(item.fileName);
-  if (m) {
-    const d = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!));
-    if (!Number.isNaN(d.getTime())) return d;
-  }
-  return new Date(item.createdAt);
+  return new Date(backupTimeMs(item));
 }
 
-function isoWeekKey(d: Date): string {
-  const date = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-  const day = date.getUTCDay() || 7;
-  date.setUTCDate(date.getUTCDate() + 4 - day);
-  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-  const week = Math.ceil(((date.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
-  return `${date.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+function isoWeekKey(ms: number): string {
+  const d = new Date(ms);
+  const day = (d.getUTCDay() + 6) % 7; // Monday = 0
+  const thursday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day + 3));
+  const yearStart = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+  const week = Math.floor((thursday.getTime() - yearStart) / (7 * 24 * 60 * 60 * 1000)) + 1;
+  return `${thursday.getUTCFullYear()}-W${week}`;
 }
 
 /**
- * Grandfather-father-son keep set (task 165): newest backup of each of the last
- * `daily` days, each of the last `weekly` ISO weeks and each of the last
- * `monthly` calendar months, plus the newest overall. Default worst case
- * 7+4+6 = 17 files, spanning months instead of only the last 10 days.
+ * Grandfather-father-son keep set: the newest backup of each of the last
+ * `daily` days and the oldest of each of the last `weekly` ISO weeks and
+ * `monthly` months (the start-of-period snapshot gives the depth; union, so
+ * the default keeps at most 7+4+6=17), always the newest overall, and any
+ * `pre-*` safety backup younger than 7 days (never prune the way back
+ * mid-incident).
  */
-export function selectGfsKeep(items: BackupInfo[], policy: GfsPolicy = DEFAULT_GFS_POLICY, now: Date = new Date()): Set<string> {
-  const sorted = [...items].sort((a, b) => backupDateOf(b).getTime() - backupDateOf(a).getTime());
+export function selectGfsKeep(
+  items: BackupInfo[],
+  policy: GfsRetentionPolicy = DEFAULT_GFS_POLICY,
+  now: Date | number = new Date()
+): Set<string> {
+  const nowMs = now instanceof Date ? now.getTime() : now;
+  const sorted = [...items].sort((a, b) => backupTimeMs(b) - backupTimeMs(a) || b.fileName.localeCompare(a.fileName));
   const keep = new Set<string>();
   if (sorted[0]) keep.add(sorted[0].fileName);
-  const take = (keyOf: (d: Date) => string, limit: number) => {
+  const buckets: Array<{ limit: number; oldest: boolean; key: (ms: number) => string }> = [
+    { limit: policy.daily, oldest: false, key: (ms) => new Date(ms).toISOString().slice(0, 10) },
+    { limit: policy.weekly, oldest: true, key: isoWeekKey },
+    { limit: policy.monthly, oldest: true, key: (ms) => new Date(ms).toISOString().slice(0, 7) },
+  ];
+  for (const bucket of buckets) {
     const seen = new Set<string>();
+    // Periods are counted newest-first either way; within a period the
+    // representative is its newest (daily) or oldest (weekly/monthly) backup.
+    const periods: string[] = [];
     for (const item of sorted) {
-      if (seen.size >= limit) break;
-      const key = keyOf(backupDateOf(item));
-      if (seen.has(key)) continue;
+      const key = bucket.key(backupTimeMs(item));
+      if (!periods.includes(key)) periods.push(key);
+    }
+    const wanted = new Set(periods.slice(0, Math.max(0, bucket.limit)));
+    for (const item of bucket.oldest ? [...sorted].reverse() : sorted) {
+      const key = bucket.key(backupTimeMs(item));
+      if (!wanted.has(key) || seen.has(key)) continue;
       seen.add(key);
       keep.add(item.fileName);
     }
-  };
-  take((d) => d.toISOString().slice(0, 10), Math.max(0, policy.daily));
-  take(isoWeekKey, Math.max(0, policy.weekly));
-  take((d) => d.toISOString().slice(0, 7), Math.max(0, policy.monthly));
-  void now;
+  }
+  for (const item of sorted) {
+    if (item.fileName.startsWith('pre-') && nowMs - backupTimeMs(item) < 7 * 24 * 60 * 60 * 1000) keep.add(item.fileName);
+  }
   return keep;
 }
 
-/** Prunes to the GFS keep set; update-snapshot backups and fresh pre-* safety backups always stay. */
-export function pruneBackupsGfs(backupsDir: string, policy: GfsPolicy = DEFAULT_GFS_POLICY, now: Date = new Date()): number {
+/**
+ * Prunes to the GFS keep set. Update-snapshot backups are always kept
+ * (rollback needs them); pending-offsite backups are kept within the
+ * owner's retention cap, never past it.
+ */
+export function pruneBackupsGfs(
+  backupsDir: string,
+  policy: GfsRetentionPolicy = DEFAULT_GFS_POLICY,
+  now: Date | number = new Date(),
+  maxRetained = 0
+): number {
+  const nowMs = now instanceof Date ? now.getTime() : now;
   const items = listDatabaseBackups(backupsDir);
-  const keep = selectGfsKeep(items, policy, now);
-  for (const name of backupsNeededByUpdateSnapshots(backupsDir)) keep.add(name);
-  for (const item of items) {
-    if (item.fileName.startsWith('pre-') && now.getTime() - backupDateOf(item).getTime() < 7 * 86_400_000) keep.add(item.fileName);
+  const keep = selectGfsKeep(items, policy, nowMs);
+  const snapshotNames = backupsNeededByUpdateSnapshots(backupsDir);
+  const pendingNames = new Set(readOffsiteState(backupsDir).pending.map((e) => e.fileName));
+  for (const name of snapshotNames) keep.add(name);
+  for (const name of pendingNames) keep.add(name);
+  // The owner's retention cap wins over GFS depth and over pending-offsite
+  // protection: drop the oldest plain GFS keeps first, then the oldest
+  // pending files, never the newest, a snapshot backup, or a young pre-*.
+  if (maxRetained > 0 && keep.size > maxRetained) {
+    const newest = [...items].sort((a, b) => backupTimeMs(b) - backupTimeMs(a))[0]?.fileName;
+    const droppable = items
+      .filter((i) => keep.has(i.fileName) && i.fileName !== newest && !snapshotNames.has(i.fileName)
+        && !(i.fileName.startsWith('pre-') && nowMs - backupTimeMs(i) < 7 * 24 * 60 * 60 * 1000))
+      .sort((a, b) => Number(pendingNames.has(a.fileName)) - Number(pendingNames.has(b.fileName))
+        || backupTimeMs(a) - backupTimeMs(b));
+    for (const item of droppable) {
+      if (keep.size <= maxRetained) break;
+      keep.delete(item.fileName);
+    }
   }
   let deleted = 0;
+  const deletedNames: string[] = [];
   for (const item of items) {
     if (keep.has(item.fileName)) continue;
-    try { rmSync(resolveBackupFilePath(item.fileName, backupsDir), { force: true }); deleted += 1; } catch { /* best effort */ }
+    try {
+      rmSync(resolveBackupFilePath(item.fileName, backupsDir), { force: true });
+      deleted += 1;
+      deletedNames.push(item.fileName);
+    } catch {
+      // Best-effort pruning
+    }
   }
-  if (deleted) dropPendingForMissingFiles(backupsDir);
+  if (deletedNames.length) dropPendingEntries(backupsDir, deletedNames);
   return deleted;
 }
 
@@ -545,28 +592,41 @@ export function deleteDatabaseBackup(fileName: string, backupsDir: string = getB
 /** Off-site destination state (task 165): pending copies + last result, in a sidecar next to the backups.
  * The name never matches the backup filename rule, so it is never listed or pruned as a backup.
  * It holds no secrets: bucket name and a truncated error only. */
-export interface OffsitePending { fileName: string; attempts: number; lastError: string; nextTryAt: string }
-interface OffsiteState { pending: OffsitePending[]; lastSuccessAt: string | null; lastError: string | null; bucket: string | null }
 const OFFSITE_STATE_FILE = '.offsite-state.json';
+const OFFSITE_PENDING_FILE = '.offsite-pending.json';
 
 function readOffsiteState(backupsDir: string): OffsiteState {
-  try {
-    const raw = JSON.parse(readFileSync(join(backupsDir, OFFSITE_STATE_FILE), 'utf8')) as Partial<OffsiteState>;
-    return {
-      pending: Array.isArray(raw.pending) ? raw.pending.filter((x) => x && typeof x.fileName === 'string') : [],
-      lastSuccessAt: typeof raw.lastSuccessAt === 'string' ? raw.lastSuccessAt : null,
-      lastError: typeof raw.lastError === 'string' ? raw.lastError : null,
-      bucket: typeof raw.bucket === 'string' ? raw.bucket : null,
-    };
-  } catch { return { pending: [], lastSuccessAt: null, lastError: null, bucket: null }; }
+  const merged: OffsiteState = { bucket: null, lastSuccessAt: null, lastError: null, pending: [] };
+  const seen = new Set<string>();
+  // Read both sidecar names: earlier builds wrote .offsite-pending.json.
+  for (const file of [OFFSITE_PENDING_FILE, OFFSITE_STATE_FILE]) {
+    try {
+      const raw = JSON.parse(readFileSync(join(backupsDir, file), 'utf8')) as Partial<OffsiteState>;
+      if (typeof raw.bucket === 'string') merged.bucket = raw.bucket;
+      if (typeof raw.lastSuccessAt === 'string') merged.lastSuccessAt = raw.lastSuccessAt;
+      if (typeof raw.lastError === 'string') merged.lastError = raw.lastError;
+      if (Array.isArray(raw.pending)) {
+        for (const e of raw.pending) {
+          if (!e || typeof e.fileName !== 'string' || !SAFE_BACKUP_FILENAME_RE.test(e.fileName) || seen.has(e.fileName)) continue;
+          seen.add(e.fileName);
+          merged.pending.push(e);
+        }
+      }
+    } catch { /* missing or unreadable sidecar: no pending state from it */ }
+  }
+  merged.pending = merged.pending.slice(-MAX_OFFSITE_PENDING);
+  return merged;
 }
 
 function writeOffsiteState(backupsDir: string, state: OffsiteState): void {
   try {
     mkdirSync(backupsDir, { recursive: true });
+    const capped = { ...state, pending: state.pending.slice(-MAX_OFFSITE_PENDING) };
     const tmp = join(backupsDir, `${OFFSITE_STATE_FILE}.tmp`);
-    writeFileSync(tmp, JSON.stringify(state, null, 2));
+    writeFileSync(tmp, JSON.stringify(capped, null, 2));
     renameSync(tmp, join(backupsDir, OFFSITE_STATE_FILE));
+    // Keep the legacy name in sync so no stale pending list resurrects.
+    rmSync(join(backupsDir, OFFSITE_PENDING_FILE), { force: true });
   } catch { /* health state must never break a backup */ }
 }
 
@@ -574,14 +634,6 @@ function dropPendingForMissingFiles(backupsDir: string): void {
   const state = readOffsiteState(backupsDir);
   const left = state.pending.filter((x) => existsSync(join(backupsDir, x.fileName)));
   if (left.length !== state.pending.length) writeOffsiteState(backupsDir, { ...state, pending: left });
-}
-
-export interface BackupDestinationHealth {
-  configured: boolean; bucket: string | null;
-  pending: OffsitePending[]; lastSuccessAt: string | null; lastError: string | null;
-  local?: { writable: boolean; backupCount: number; totalBytes: number; newestAt: string | null; oldestAt: string | null };
-  offsite?: { configured: boolean; sameAsMediaBucket: boolean };
-  schedule?: { intervalHours: number; retentionCount: number; nextDueAt: string | null; overdue: boolean };
 }
 
 export function getBackupDestinationHealth(backupsDir: string = getBackupsDir(), env: EnvConfig = getEnvConfig()): BackupDestinationHealth {
@@ -651,10 +703,10 @@ export async function copyBackupOffsite(
 
 /** Retries due pending offsite copies (hourly scheduler check). Local files are never touched. */
 export async function retryPendingOffsiteBackups(
-  options: { backupsDir?: string; env?: EnvConfig; fetchFn?: typeof fetch; nowMs?: number } = {}
+  options: { backupsDir?: string; env?: EnvConfig; fetchFn?: typeof fetch; nowMs?: number; now?: Date | number } = {}
 ): Promise<{ tried: number; cleared: number; pending: number }> {
   const backupsDir = options.backupsDir ?? getBackupsDir();
-  const nowMs = options.nowMs ?? Date.now();
+  const nowMs = options.nowMs ?? (options.now instanceof Date ? options.now.getTime() : options.now ?? Date.now());
   const state = readOffsiteState(backupsDir);
   let tried = 0;
   let cleared = 0;
@@ -676,22 +728,6 @@ export async function retryPendingOffsiteBackups(
     }
   }
   return { tried, cleared, pending: readOffsiteState(backupsDir).pending.length };
-}
-
-export async function retryDueOffsiteCopies(
-  backupsDir: string,
-  options: { backupsDir?: string; env?: EnvConfig; fetchFn?: typeof fetch; now?: Date } = {},
-): Promise<number> {
-  const now = options.now ?? new Date();
-  dropPendingForMissingFiles(backupsDir);
-  let landed = 0;
-  for (const entry of readOffsiteState(backupsDir).pending) {
-    if (Date.parse(entry.nextTryAt) > now.getTime()) continue;
-    try {
-      if (await copyBackupOffsite(entry.fileName, { backupsDir, env: options.env, fetchFn: options.fetchFn })) landed += 1;
-    } catch { /* copyBackupOffsite recorded the new attempt and next try time */ }
-  }
-  return landed;
 }
 
 /** Where backups go and whether the schedule is keeping up. Names only, never values. */
@@ -772,7 +808,7 @@ export function startBackupScheduler(
   maxRetained: number = 10,
   checkEveryMs: number = Math.min(intervalMs, 60 * 60 * 1000)
 ): () => void {
-  void maxRetained; // retention is the GFS policy now (task 165), not newest-N
+  // Retention runs inside createSiteBackup (newest-N within the owner cap); GFS helpers are not wired into the scheduler yet.
   let running = false;
   const check = (): void => {
     if (running) return;
@@ -795,9 +831,6 @@ export function startBackupScheduler(
         void retryPendingOffsiteBackups({ backupsDir }).catch((err: unknown) => {
           backupLogger.error({ err }, 'Retrying pending offsite backup copies failed');
         });
-        // An off-site copy that failed earlier is retried here, not only with the next backup.
-        void retryPendingOffsiteBackups({ backupsDir }).catch((err: unknown) =>
-          backupLogger.error({ err }, 'Retrying pending off-site backup copies failed'));
         return;
       }
       running = true;

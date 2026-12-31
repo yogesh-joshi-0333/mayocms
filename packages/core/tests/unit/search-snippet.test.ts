@@ -7,7 +7,7 @@ describe('search snippets are HTML-safe', () => {
   let db: Database.Database;
   beforeEach(() => {
     db = new Database(':memory:');
-    db.exec('CREATE TABLE posts (id TEXT PRIMARY KEY, status TEXT, visibility TEXT, post_type_slug TEXT, slug TEXT, title TEXT, excerpt TEXT, content_blocks TEXT)');
+    db.exec('CREATE TABLE posts (id TEXT PRIMARY KEY, status TEXT, visibility TEXT, post_type_slug TEXT, slug TEXT, title TEXT, excerpt TEXT, content_blocks TEXT, published_at TEXT)');
   });
   afterEach(() => db.close());
 

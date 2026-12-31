@@ -27,7 +27,7 @@ test('admin login has no serious axe violations', async ({ browser }, testInfo) 
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, reducedMotion: 'reduce' });
   const page = await context.newPage();
   await page.goto('/admin/login');
-  await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await expectAccessible(page, testInfo);
   await context.close();
 });

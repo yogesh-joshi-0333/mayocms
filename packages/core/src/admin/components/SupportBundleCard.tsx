@@ -130,7 +130,7 @@ export function SupportBundleCard() {
       </p>
       {message && <p role="status" className="text-sm text-slate-300">{message}</p>}
       {text && (
-        <pre className="max-h-64 overflow-auto rounded-md border border-slate-800 p-3 text-xs text-slate-300 whitespace-pre-wrap">{text}</pre>
+        <pre tabIndex={0} role="region" aria-label="Support bundle text" className="max-h-64 overflow-auto rounded-md border border-slate-800 p-3 text-xs text-slate-300 whitespace-pre-wrap">{text}</pre>
       )}
     </div>
   );

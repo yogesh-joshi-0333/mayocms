@@ -1333,8 +1333,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // index.html tail and a first-page parameter are duplicate copies, so they
   // move permanently to the canonical form before anything renders or caches.
   // After the redirect manager, so an owner's redirect answers in one hop.
+  // Reserved paths are exempt: hashed asset names (/_astro/...) are case-sensitive.
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || isReservedPath(req.path)) {
       next();
       return;
     }

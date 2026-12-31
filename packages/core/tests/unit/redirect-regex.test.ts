@@ -56,6 +56,14 @@ describe('regex redirects: pattern limits (task 118)', () => {
     // Each extra `(.*)-` segment multiplies the ways a failing path can be
     // split between segments; five of them stall on a 200-character path.
     expect(code(() => validateRegexPattern('^/(.*)-(.*)-(.*)!$'))).toBe('INVALID_REGEX_PATTERN');
+    // An empty class (`[]`, `[^]`) is complete in JavaScript; it must not
+    // swallow the rest of the pattern past the scanner.
+    expect(code(() => validateRegexPattern('^/[](a+)+$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/[^](a+)+$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/[](.*)-(.*)-(.*)!$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(validateRegexPattern('^/[^](a)$').groupCount).toBe(1);
+    expect(validateRegexPattern('^/[]](a)$').groupCount).toBe(1);
+    expect(validateRegexPattern('^/[\\]](a)$').groupCount).toBe(1);
     expect(code(() => validateRegexPattern('^/(.*)-(.*)-(.*)-(.*)-(.*)!$'))).toBe('INVALID_REGEX_PATTERN');
     expect(code(() => validateRegexPattern('^/([a-z]+)-([0-9]+)-(.+)$'))).toBe('INVALID_REGEX_PATTERN');
     expect(code(() => validateRegexPattern('^/(.{1,})-(.{0,})-(.*)$'))).toBe('INVALID_REGEX_PATTERN');

@@ -90,6 +90,15 @@ An unknown command or flag exits 2 and names the problem. Commands that replace 
 | `update:status [--json]` | Show the installed version and update state |
 | `update:rollback <snapshot> [--files-only] [--yes]` | Go back to an earlier version (and its database backup) |
 
+## Media and editorial
+
+| Command | |
+|---|---|
+| `media:usage-rebuild [--json]` | Rebuild the media usage index from content (where each file is used) |
+| `media:checksums [--dry-run] [--limit <n>] [--json]` | Fill missing media checksums from the stored files (old uploads); `--dry-run` only reports, default limit 1000 |
+| `media:usage [--unused] [--json]` | Media files and what uses them; `--unused` lists only unreferenced files |
+| `editorial:remind [--json]` | Email assignees whose editorial due date is within a day (once per due date) |
+
 ## Generators
 
 Generators never overwrite a file unless you pass `--force`.

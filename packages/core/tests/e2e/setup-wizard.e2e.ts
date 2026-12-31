@@ -78,7 +78,7 @@ test('a fresh site: setup wizard, sign in, publish a post, see it on the site', 
     await page.getByRole('link', { name: 'Continue to Login' }).click();
     await page.getByLabel('Email or Username').fill(OWNER.email);
     await page.getByLabel('Password', { exact: true }).fill(OWNER.password);
-    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page).toHaveURL(/\/admin\/?$/);
     await waitForAdmin(page);
 

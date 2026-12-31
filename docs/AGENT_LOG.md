@@ -8346,3 +8346,9 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   addresses and payment keys stay environment-only for the reasons in
   earlier settings batches; destination clone UI, CI restore proof,
   support mode, staging and remote database fields remain owner items.
+
+## 2026-12-31 — combined core batch CI/review fixes
+- Fixed the combined batch's CI failures and review blockers: search fixtures, reserved `/account`, starter theme head/templates, single audit writer for backup actions, backup GFS/offsite unification (both sidecar names read, pending capped, owner cap honoured), WordPress import orphan attachments, CLI registry/docs, reference docs, content bulk visibility body, comment delete confirmation, canonical redirect no longer lowercases reserved asset paths, e2e sign-in label, support bundle keyboard focus, updater manifest fixture, parent-FK migration test journal cut, and redirect pattern validation edge cases.
+- Verified locally: build passes; typecheck 0 errors; lint 0 errors (188 warnings); targeted unit/integration sets pass (74 + 118, starter-download 4/4 after restore). Full suite, PostgreSQL/MySQL/MariaDB, Windows/macOS and full e2e are CI proof.
+- Still open: GFS helpers are not wired into the backup scheduler yet (scheduler retention is newest-N within the owner cap via createSiteBackup); decide before claiming GFS retention live. Duplicate `tag === 'code'` sanitizer branch and bulk `duplicate` permission gating noted as follow-ups.
+- Admin bootstrap now drains unread error response bodies; an unread 401 body pinned a browser connection and hung network-idle waits. Setup-wizard e2e passes (11.8s) and accessibility e2e 45 passed after the fix.

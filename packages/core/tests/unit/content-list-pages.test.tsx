@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ContentListPager, ContentListUnreachable, bulkActionsFor, contentListQuery, contentListSearch, contentListState, contentRowActions, createLatestGate, parseContentListSearch, toggleSelection } from '../../src/admin/views/ContentListView.js';
+import { ContentListPager, ContentListUnreachable, bulkActionsFor, bulkRequestBody, contentListQuery, contentListSearch, contentListState, contentRowActions, createLatestGate, parseContentListSearch, toggleSelection } from '../../src/admin/views/ContentListView.js';
 
 const noop = () => {};
 
@@ -88,8 +88,11 @@ describe('admin content list sort, URL state and bulk bar', () => {
   });
 
   it('offers only the bulk actions a role may use', () => {
-    expect(bulkActionsFor({ canEdit: true, canDelete: true }).map((a) => a.value)).toEqual(['publish', 'unpublish', 'restore', 'embeds-on', 'embeds-off', 'embeds-default', 'trash', 'delete']);
-    expect(bulkActionsFor({ canEdit: true, canDelete: false }).map((a) => a.value)).toEqual(['publish', 'unpublish', 'restore', 'embeds-on', 'embeds-off', 'embeds-default']);
+    expect(bulkActionsFor({ canEdit: true, canDelete: true }).map((a) => a.value)).toEqual(['publish', 'unpublish', 'archive', 'unarchive', 'pending', 'private', 'restore', 'stick', 'unstick', 'visibility:public', 'visibility:members', 'duplicate', 'embeds-on', 'embeds-off', 'embeds-default', 'trash', 'delete']);
+    expect(bulkActionsFor({ canEdit: true, canDelete: false }).map((a) => a.value)).toEqual(['publish', 'unpublish', 'archive', 'unarchive', 'pending', 'private', 'restore', 'stick', 'unstick', 'visibility:public', 'visibility:members', 'duplicate', 'embeds-on', 'embeds-off', 'embeds-default']);
+    expect(bulkRequestBody('visibility:members', ['a'])).toEqual({ action: 'visibility', ids: ['a'], visibility: 'members' });
+    expect(bulkRequestBody('embeds-on', ['a'])).toEqual({ action: 'embeds', ids: ['a'], embedsClickToLoad: true });
+    expect(bulkRequestBody('publish', ['a'])).toEqual({ action: 'publish', ids: ['a'] });
     expect(bulkActionsFor({ canEdit: false, canDelete: true }).map((a) => a.value)).toEqual(['trash', 'delete']);
     expect(bulkActionsFor({ canEdit: false, canDelete: false })).toEqual([]);
   });

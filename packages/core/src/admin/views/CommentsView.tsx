@@ -133,6 +133,13 @@ export function CommentsView() {
   };
 
   const handleDelete = async (id: string) => {
+    const sure = await confirmDialog({
+      title: 'Delete this comment?',
+      message: 'It cannot be restored after this.',
+      confirmText: 'Delete',
+      danger: true,
+    });
+    if (!sure) return;
     const res = await fetch(`/api/v1/comments/${id}`, { method: 'DELETE' });
     if (!res.ok) {
       setError(await failureMessage(res, 'Could not delete the comment.'));
@@ -179,6 +186,15 @@ export function CommentsView() {
     });
 
   const handleBulk = async (action: CommentRow['status'] | 'delete') => {
+    if (action === 'delete' || action === 'trash' || action === 'spam') {
+      const sure = await confirmDialog({
+        title: `${action === 'delete' ? 'Delete' : action === 'trash' ? 'Move to trash' : 'Mark as spam'}: ${selected.size} comment${selected.size === 1 ? '' : 's'}?`,
+        message: action === 'delete' ? 'They cannot be restored after this.' : undefined,
+        confirmText: action === 'delete' ? 'Delete' : action === 'trash' ? 'Move to trash' : 'Mark as spam',
+        danger: true,
+      });
+      if (!sure) return;
+    }
     const res = await fetch('/api/v1/comments/bulk', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -103,6 +103,17 @@ export function bulkActionsFor(perms: { canEdit: boolean; canDelete: boolean }):
   ];
 }
 
+/** The request body for one bulk action; the server enum has no `visibility:*` or `embeds-*` values. */
+export function bulkRequestBody(action: string, ids: string[]): Record<string, unknown> {
+  if (action.startsWith('embeds-')) {
+    return { action: 'embeds', ids, embedsClickToLoad: action === 'embeds-on' ? true : action === 'embeds-off' ? false : null };
+  }
+  if (action.startsWith('visibility:')) {
+    return { action: 'visibility', ids, visibility: action.slice('visibility:'.length) };
+  }
+  return { action, ids };
+}
+
 /** One row checkbox toggled; never a duplicate id. */
 export function toggleSelection(selected: string[], id: string, checked: boolean): string[] {
   return checked ? (selected.includes(id) ? selected : [...selected, id]) : selected.filter((x) => x !== id);
@@ -376,9 +387,7 @@ export function ContentListView({
     const res = await fetch(`/api/v1/content/${postType.slug}/bulk`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(action.startsWith('embeds-')
-        ? { action: 'embeds', ids: selected, embedsClickToLoad: action === 'embeds-on' ? true : action === 'embeds-off' ? false : null }
-        : { action, ids: selected }),
+      body: JSON.stringify(bulkRequestBody(action, selected)),
     });
     if (!res.ok) {
       setError(await failureMessage(res, 'Bulk action failed.'));

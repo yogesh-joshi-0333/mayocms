@@ -198,6 +198,7 @@ export const CLI_COMMANDS: Record<string, { flags?: Record<string, FlagKind>; de
   'update:rollback': { flags: { 'files-only': 'boolean', yes: 'boolean' }, destructive: true },
   'media:checksums': { flags: { 'dry-run': 'boolean', limit: 'string', json: 'boolean' } },
   'media:usage': { flags: { unused: 'boolean', json: 'boolean' } },
+  'media:usage-rebuild': { flags: { json: 'boolean' } },
   'jobs:stats': { flags: { json: 'boolean' } },
   'jobs:list': { flags: { status: 'string', type: 'string', limit: 'string', json: 'boolean' } },
   'jobs:run': { flags: { max: 'string', type: 'string', json: 'boolean' } },
