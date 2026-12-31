@@ -8364,3 +8364,4 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Layout: post editor actions, posts list and Users toolbar on phones; public search and 404 forms no longer overflow at 320 px; one button colour in Tools.
 - Checked: 30 admin screens at 1440 (with axe), 390 and 720x450 px, 5 public pages at 4 widths, 22 browser behaviour checks, all screens with failing API; 73 admin test files (359 tests), typecheck, lint 0 errors.
 - Still open: axe `landmark-unique` (moderate) on Customise; no page size on Media, Audit and model records; no sort on Comments, Categories and Tags; date format and page width differ between some screens. Not checked: dark theme, screen readers, Firefox and Safari.
+- Verified by: local browser suites flows, accessibility, editor-phone, editor-text-styles and setup-wizard (55 passed), admin unit tests, typecheck and lint.
