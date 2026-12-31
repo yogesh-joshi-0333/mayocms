@@ -30,6 +30,10 @@ test('create and publish a post with a table (keyboard), then see it on the site
   await page.keyboard.type('/');
   const slashMenu = page.getByRole('listbox', { name: 'Insert block' });
   await expect(slashMenu).toBeVisible();
+  // Typing a name narrows the list; removing it brings the full list back.
+  await page.keyboard.type('tab');
+  await expect(slashMenu.getByRole('option')).toHaveText(['/Table']);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
   for (let i = 0; i < 20; i++) {
     if ((await slashMenu.getByRole('option', { selected: true }).textContent()) === '/Table') break;
     await page.keyboard.press('ArrowDown');

@@ -525,12 +525,28 @@ time {
 }
 
 input,
+select,
 textarea {
   font: inherit;
   width: 100%;
   padding: 0.5rem 0.75rem;
   border: 1px solid #8b929e;
   border-radius: 8px;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  width: auto;
+}
+
+.mayo-form {
+  max-width: 36rem;
+}
+
+.mayo-form fieldset {
+  margin: 1rem 0;
+  padding: 0;
+  border: 0;
 }
 
 .site-search input {
@@ -558,6 +574,7 @@ textarea {
   gap: 0.75rem;
 }
 
+.mayo-form button,
 .comment-form button {
   justify-self: start;
   font: inherit;

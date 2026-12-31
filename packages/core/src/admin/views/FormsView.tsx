@@ -16,6 +16,10 @@ interface FormFieldItem {
   type: FieldType;
   required: boolean;
   options?: string[];
+  /** Only while editing: the choices as typed, so a comma or space can be typed at all. */
+  choices?: string;
+  /** Only while editing: a new field whose key still follows its label. */
+  autoKey?: boolean;
 }
 
 interface FormRecord {
@@ -65,6 +69,28 @@ const iconBtn = 'p-1 rounded text-slate-400 hover:text-slate-100 disabled:opacit
 /** "Phone number" → "phone_number" (form keys allow letters, digits and _). */
 const keyFromLabel = (label: string) =>
   label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 'f_$1') || 'field';
+
+/** `base`, or `base_2`, `base_3`… when another field already uses it (answers are stored by key). */
+export function freeKey(base: string, taken: string[]): string {
+  let key = base;
+  for (let n = 2; taken.includes(key); n++) key = `${base}_${n}`;
+  return key;
+}
+
+/** A new label for field `index`; the key of a new field follows it until someone edits the key. */
+export function relabel(fields: FormFieldItem[], index: number, label: string): FormFieldItem[] {
+  const others = fields.filter((_, i) => i !== index).map((f) => f.key);
+  return fields.map((f, i) => (i === index ? { ...f, label, ...(f.autoKey ? { key: freeKey(keyFromLabel(label), others) } : {}) } : f));
+}
+
+/** The fields as the server stores them, without the editing helpers. */
+export function fieldsToSave(fields: FormFieldItem[]): FormFieldItem[] {
+  return fields.map(({ choices, autoKey: _autoKey, options, ...f }) =>
+    f.type === 'select' || f.type === 'radio'
+      ? { ...f, options: choices === undefined ? options ?? [] : choices.split(',').map((o) => o.trim()).filter(Boolean) }
+      : f
+  );
+}
 
 interface Draft {
   id: string | null;
@@ -141,7 +167,7 @@ export function FormsView({ settings }: FormsViewProps) {
         name: draft.name,
         notifyEmail: draft.notifyEmail.trim(),
         successMessage: draft.successMessage,
-        fields: draft.fields.map((f) => ({ ...f, options: f.type === 'select' || f.type === 'radio' ? f.options ?? [] : undefined })),
+        fields: fieldsToSave(draft.fields),
       };
       const res = draft.id
         ? await fetch(`/api/v1/forms/${draft.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -208,7 +234,7 @@ export function FormsView({ settings }: FormsViewProps) {
         </button>
       </div>
 
-      {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
+      {error && !draft && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
 
       {loading ? (
         <div className="flex items-center justify-center py-12 text-slate-400">
@@ -352,7 +378,7 @@ export function FormsView({ settings }: FormsViewProps) {
                   <span className="text-xs font-semibold text-slate-400">Fields (drag or use the arrows to reorder)</span>
                   <button
                     type="button"
-                    onClick={() => setFields((f) => [...f, { key: `field_${f.length + 1}`, label: 'New field', type: 'text', required: false }])}
+                    onClick={() => setFields((f) => [...f, { key: freeKey('new_field', f.map((x) => x.key)), label: 'New field', type: 'text', required: false, autoKey: true }])}
                     className="text-xs text-blue-400 hover:text-blue-300"
                   >
                     + Add field
@@ -380,7 +406,7 @@ export function FormsView({ settings }: FormsViewProps) {
                           required
                           aria-label={`Field ${idx + 1} label`}
                           value={f.label}
-                          onChange={(e) => patchField(idx, { label: e.target.value, ...(f.key.startsWith('field_') ? { key: keyFromLabel(e.target.value) } : {}) })}
+                          onChange={(e) => setFields((fields) => relabel(fields, idx, e.target.value))}
                           placeholder="Label"
                           className={`flex-1 min-w-[8rem] ${small}`}
                         />
@@ -390,7 +416,7 @@ export function FormsView({ settings }: FormsViewProps) {
                           pattern="[a-zA-Z][a-zA-Z0-9_]*"
                           aria-label={`Field ${idx + 1} key`}
                           value={f.key}
-                          onChange={(e) => patchField(idx, { key: e.target.value })}
+                          onChange={(e) => patchField(idx, { key: e.target.value, autoKey: false })}
                           placeholder="key"
                           className={`w-28 font-mono ${small}`}
                         />
@@ -423,8 +449,8 @@ export function FormsView({ settings }: FormsViewProps) {
                           type="text"
                           required
                           aria-label={`Field ${idx + 1} choices, comma-separated`}
-                          value={(f.options ?? []).join(', ')}
-                          onChange={(e) => patchField(idx, { options: e.target.value.split(',').map((o) => o.trim()).filter(Boolean) })}
+                          value={f.choices ?? (f.options ?? []).join(', ')}
+                          onChange={(e) => patchField(idx, { choices: e.target.value })}
                           placeholder="Choices, comma-separated: Small, Medium, Large"
                           className={`w-full ${small}`}
                         />

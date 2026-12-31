@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  slashMatches,
   blockOutline,
   findHeadingSkips,
   findMissingAlt,
@@ -154,5 +155,21 @@ describe('decorative flag in validation and rendering', () => {
     const described = blocksToHtml([{ type: 'image', attrs: { src: '/a.jpg', alt: '"><script>alert(1)</script>' } }]);
     expect(described).not.toContain('<script>');
     expect(described).toContain('&quot;&gt;&lt;script&gt;');
+  });
+});
+
+describe('slash menu search', () => {
+  const items = [
+    { label: 'Callout', keywords: 'note warning box' },
+    { label: 'Form', keywords: 'contact signup fields' },
+    { label: 'Footnote', keywords: 'note reference' },
+    { label: 'Columns (2 or 3)', keywords: 'grid side by side' },
+  ];
+  const found = (q: string) => slashMatches(items, q).map((i) => i.label);
+  it('lists everything first, then blocks whose name or keyword starts with the text', () => {
+    expect(found('')).toHaveLength(4);
+    expect(found('Fo')).toEqual(['Form', 'Footnote']);
+    expect(found('note')).toEqual(['Callout', 'Footnote']);
+    expect(found('orm')).toEqual([]);
   });
 });

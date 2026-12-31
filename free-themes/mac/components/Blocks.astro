@@ -162,6 +162,29 @@ const h = (level: unknown) => Math.min(6, Math.max(2, Number(level) || 2));
               </div>
               {form.fields.map((f) => {
                 const id = `${base}-${f.key}`;
+                if (f.type === 'checkbox' || f.type === 'consent') {
+                  return (
+                    <div class="field">
+                      <label for={id} style="display:flex;gap:.6rem;align-items:flex-start">
+                        <input id={id} type="checkbox" name={f.key} value="yes" required={f.required} style="width:1.15rem;min-height:0;height:1.15rem;flex:none;margin:.2rem 0 0" />
+                        <span>{f.label}{f.required && <span class="req" aria-hidden="true"> *</span>}</span>
+                      </label>
+                    </div>
+                  );
+                }
+                if (f.type === 'radio') {
+                  return (
+                    <fieldset class="field" style="border:0;padding:0;margin-inline:0">
+                      <legend style="font-weight:600;padding:0">{f.label}{f.required && <span class="req" aria-hidden="true"> *</span>}</legend>
+                      {(f.options ?? []).map((o) => (
+                        <label style="display:flex;gap:.6rem;align-items:flex-start;font-weight:400">
+                          <input type="radio" name={f.key} value={o} required={f.required} style="width:1.15rem;min-height:0;height:1.15rem;flex:none;margin:.2rem 0 0" />
+                          <span>{o}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  );
+                }
                 return (
                   <div class="field">
                     <label for={id}>{f.label}{f.required && <span class="req" aria-hidden="true"> *</span>}</label>
@@ -173,7 +196,7 @@ const h = (level: unknown) => Math.min(6, Math.max(2, Number(level) || 2));
                         {(f.options ?? []).map((o) => <option value={o}>{o}</option>)}
                       </select>
                     ) : (
-                      <input id={id} type={f.type === 'email' ? 'email' : 'text'} name={f.key} required={f.required} autocomplete={f.type === 'email' ? 'email' : undefined} placeholder={f.placeholder || undefined} />
+                      <input id={id} type={({ email: 'email', phone: 'tel', date: 'date', number: 'number' } as Record<string, string>)[f.type] ?? 'text'} step={f.type === 'number' ? 'any' : undefined} name={f.key} required={f.required} autocomplete={f.type === 'email' ? 'email' : f.type === 'phone' ? 'tel' : undefined} placeholder={f.placeholder || undefined} />
                     )}
                   </div>
                 );

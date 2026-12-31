@@ -158,6 +158,15 @@ describe('mayocms/theme data API', () => {
     expect(html).not.toContain('Ceramic Mug');
   });
 
+  it('prints a form placed in the content', async () => {
+    const form = await send('POST', '/api/v1/forms', { name: 'Visit', slug: 'visit', fields: [{ key: 'day', label: 'Which day?', type: 'date', required: true }] });
+    expect(form.status).toBe(201);
+    await send('POST', '/api/v1/content/post', { title: 'With form', slug: 'with-form', status: 'published', contentBlocks: [{ type: 'form', attrs: { formSlug: 'visit' } }] });
+    const html = renderContent((await getPost('post', 'with-form'))!);
+    expect(html).toMatch(/<form class="mayo-form" method="post"/);
+    expect(html).toMatch(/type="date" name="day" required/);
+  });
+
   it('tells a theme when comments are closed on one post', async () => {
     expect((await getPost('post', 'launch-day'))?.commentsOpen).toBe(true);
     expect((await send('PATCH', `/api/v1/content/post/${postId}`, { commentsOpen: false })).status).toBe(200);

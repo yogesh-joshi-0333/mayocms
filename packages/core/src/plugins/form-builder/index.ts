@@ -17,6 +17,7 @@ import type { PluginContext } from '../../server/services/plugins/plugin-loader.
 import {
   createForm,
   deleteForm,
+  FORM_FIELD_TYPES,
   FormError,
   getFormByIdOrSlug,
   listForms,
@@ -39,14 +40,14 @@ const FormFieldSchema = z
   .object({
     key: z.string().trim().min(1).max(64).regex(/^[a-zA-Z][a-zA-Z0-9_]*$/),
     label: z.string().trim().min(1).max(80),
-    type: z.enum(['text', 'email', 'textarea', 'select']),
+    type: z.enum(FORM_FIELD_TYPES),
     required: z.boolean().default(false),
     placeholder: z.string().max(120).optional(),
     options: z.array(z.string().trim().min(1).max(120)).max(100).optional(),
   })
   .strict();
 
-// Duplicate keys would overwrite each other in a submission; a select with no
+// Duplicate keys would overwrite each other in a submission; a dropdown or choice with no
 // (or repeated) options can never be answered; options on other types are
 // silently meaningless. Refuse all three with a named field.
 const FieldsSchema = z
@@ -60,14 +61,14 @@ const FieldsSchema = z
         ctx.addIssue({ code: 'custom', path: [i, 'key'], message: `Field key '${field.key}' is used more than once.` });
       }
       seen.add(field.key);
-      if (field.type === 'select') {
+      if (field.type === 'select' || field.type === 'radio') {
         if (!field.options?.length) {
-          ctx.addIssue({ code: 'custom', path: [i, 'options'], message: 'A dropdown field needs at least one option.' });
+          ctx.addIssue({ code: 'custom', path: [i, 'options'], message: `Field '${field.label}' needs at least one choice.` });
         } else if (new Set(field.options).size !== field.options.length) {
-          ctx.addIssue({ code: 'custom', path: [i, 'options'], message: 'Dropdown options must not repeat.' });
+          ctx.addIssue({ code: 'custom', path: [i, 'options'], message: `Field '${field.label}' has the same choice twice.` });
         }
       } else if (field.options !== undefined) {
-        ctx.addIssue({ code: 'custom', path: [i, 'options'], message: 'Only a dropdown field can have options.' });
+        ctx.addIssue({ code: 'custom', path: [i, 'options'], message: `Field '${field.label}' cannot have choices: only a dropdown or a choice (radio) can.` });
       }
     });
   });

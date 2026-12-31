@@ -270,7 +270,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
       )}
 
       <FirstStepsCard onNavigate={onNavigate} />
-      <SiteKindCard onNavigate={onNavigate} />
+      {canManageSite && <SiteKindCard onNavigate={onNavigate} />}
 
       {otherHealthProblems.length > 0 && (
         <div role="note" className="rounded-3xl glass p-4 border border-amber-500/40 flex items-center justify-between gap-4 flex-wrap text-sm text-slate-100">

@@ -196,7 +196,7 @@ async function toThemePost(source: PublicPostDTO, isMember: boolean, withLayout 
   const html =
     typeof filtered === 'string'
       ? sanitizePluginHtml(filtered)
-      : blocksToThemeHtml((Array.isArray(filtered) ? filtered : dto.contentBlocks) as TipTapNode[], dto.embedsClickToLoad !== false);
+      : blocksToThemeHtml((await withFormsRendered((Array.isArray(filtered) ? filtered : dto.contentBlocks) as Array<Record<string, unknown>>)) as TipTapNode[], dto.embedsClickToLoad !== false);
 
   // Single-post requests: the visual layout replaces the post's article area.
   let finalHtml = html;

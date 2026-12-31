@@ -1091,7 +1091,7 @@ export async function handleCustomThemeRequest(
       const body = layout.hasContentSlot ? blocksToHtml((await withFormsRendered(layout.contentBlocks)) as TipTapNode[], { embedsClickToLoad: post.embedsClickToLoad !== false }) : '';
       return `<article class="mayo-designed">${layout.before}${body}${layout.after}</article>${after}`;
     }
-    return `<article>${title}${blocksToHtml(post.contentBlocks as TipTapNode[], { embedsClickToLoad: post.embedsClickToLoad !== false })}</article>${after}`;
+    return `<article>${title}${blocksToHtml((await withFormsRendered(post.contentBlocks as Array<Record<string, unknown>>)) as TipTapNode[], { embedsClickToLoad: post.embedsClickToLoad !== false })}</article>${after}`;
   };
 
   const segments = req.path.split('/').filter(Boolean);

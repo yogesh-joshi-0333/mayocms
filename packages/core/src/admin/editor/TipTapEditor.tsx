@@ -38,7 +38,7 @@ import {
   Plus,
   Search,
 } from 'lucide-react';
-import { blockOutline, findHeadingSkips, insertedImageAlt, type InserterItem } from './editor-a11y';
+import { blockOutline, findHeadingSkips, insertedImageAlt, slashMatches, type InserterItem } from './editor-a11y';
 import { InserterPanel, ListViewPanel } from './EditorPanels';
 import { countEditorText, countInBlocks, replaceInBlocks } from './editor-text-tools';
 import { buildShortcode, type PluginBlockItem } from './plugin-blocks';
@@ -89,7 +89,8 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
   ref,
 ) {
   const [mediaModalMode, setMediaModalMode] = useState<'image' | 'gallery' | null>(null);
-  const [slashOpen, setSlashOpen] = useState(false);
+  /** What is typed after the "/" that opened the block menu; null while it is closed. */
+  const [slashQuery, setSlashQuery] = useState<string | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
   const [inserterOpen, setInserterOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
@@ -134,6 +135,8 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     { id: 'footnote', label: 'Footnote', category: 'Text', keywords: 'note reference citation endnote' },
     { id: 'code', label: 'Code block', category: 'Text', keywords: 'code snippet programming syntax' },
   ] as const;
+  const slashFound = slashQuery === null ? [] : slashMatches(slashItems, slashQuery);
+  const slashOpen = slashFound.length > 0;
   const inserterItems: InserterItem[] = [
     ...slashItems,
     { id: 'save-pattern', label: 'Save this post as a pattern', category: 'Layout', keywords: 'reusable template save blocks' },
@@ -218,22 +221,22 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
         if (!slashOpen) return false;
         if (event.key === 'ArrowDown') {
           event.preventDefault();
-          setSlashIndex((i) => (i + 1) % slashItems.length);
+          setSlashIndex((i) => (i + 1) % slashFound.length);
           return true;
         }
         if (event.key === 'ArrowUp') {
           event.preventDefault();
-          setSlashIndex((i) => (i - 1 + slashItems.length) % slashItems.length);
+          setSlashIndex((i) => (i - 1 + slashFound.length) % slashFound.length);
           return true;
         }
         if (event.key === 'Escape') {
           event.preventDefault();
-          setSlashOpen(false);
+          setSlashQuery(null);
           return true;
         }
         if (event.key === 'Enter') {
           event.preventDefault();
-          const chosen = slashItems[slashIndex];
+          const chosen = slashFound[slashIndex];
           if (chosen) {
             runSlashCommand(chosen.id);
           }
@@ -245,12 +248,9 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     onUpdate: ({ editor: instance }) => {
       const { $from } = instance.state.selection;
       const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
-      if ($from.parent.type.name === 'paragraph' && textBefore === '/') {
-        setSlashOpen(true);
-        setSlashIndex(0);
-      } else if (slashOpen) {
-        setSlashOpen(false);
-      }
+      const typed = $from.parent.type.name === 'paragraph' ? /^\/([\p{L}\d]*)$/u.exec(textBefore)?.[1] : undefined;
+      setSlashQuery(typed ?? null);
+      setSlashIndex(0);
 
       const json = instance.getJSON();
       const nodes = Array.isArray(json.content)
@@ -414,8 +414,8 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
   function runSlashCommand(id: (typeof slashItems)[number]['id']) {
     if (!editor) return;
     const { from } = editor.state.selection;
-    editor.chain().focus().deleteRange({ from: Math.max(1, from - 1), to: from }).run();
-    setSlashOpen(false);
+    editor.chain().focus().deleteRange({ from: Math.max(1, from - 1 - (slashQuery?.length ?? 0)), to: from }).run();
+    setSlashQuery(null);
     runInsert(id);
   }
 
@@ -1112,7 +1112,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           aria-label="Insert block"
           className="mx-4 mt-2 max-w-xs rounded-xl bg-slate-900 border border-slate-700 shadow-xl p-1.5 space-y-0.5"
         >
-          {slashItems.map((item, idx) => (
+          {slashFound.map((item, idx) => (
             <button
               key={item.id}
               type="button"

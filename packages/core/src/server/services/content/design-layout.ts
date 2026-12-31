@@ -220,7 +220,7 @@ export function formHtml(form: FormDTO): string {
       return `<p${cond}><label><input type="checkbox" id="${id(f.key)}" name="${esc(f.key)}" value="yes"${req}${described}> ${esc(f.label)}${f.required ? ' *' : ''}</label>${help}</p>`;
     }
     const inputType = f.type === 'email' ? 'email' : f.type === 'phone' ? 'tel' : f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text';
-    const bounds = f.type === 'number' ? `${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}` : '';
+    const bounds = f.type === 'number' ? ` step="any"${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}` : '';
     return `<p${cond}>${label}${help}<input id="${id(f.key)}" type="${inputType}" name="${esc(f.key)}"${req}${ph}${bounds}${described}></p>`;
   };
   // Multi-step forms (task 130): one fieldset per step, in step order. Without

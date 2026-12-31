@@ -207,3 +207,10 @@ export function groupInserterItems(
   }
   return groups;
 }
+
+/** Blocks for what is typed after "/": a word of the name or of a keyword starts with it, names first. */
+export function slashMatches<T extends { label: string; keywords: string }>(items: readonly T[], query: string): T[] {
+  const q = query.toLowerCase();
+  const starts = (text: string) => text.toLowerCase().split(/[^\p{L}\d]+/u).some((word) => word.startsWith(q));
+  return [...items.filter((i) => starts(i.label)), ...items.filter((i) => !starts(i.label) && starts(i.keywords))];
+}
