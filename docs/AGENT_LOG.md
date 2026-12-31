@@ -8376,3 +8376,14 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Checked: 30 admin screens at 1440, 1366, 768 and 390 px and in the 3 admin views, axe, 73 browser behaviour checks, editor/author/subscriber on 11 screens, loading speed on 7 pages.
 - Verified by: admin unit tests (57 files, 294 tests), 165 related unit and integration files, browser suites flows, accessibility, editor-phone, editor-text-styles and setup-wizard, typecheck, lint 0 errors. Two plugin test files need the right to create symlinks and fail on a Windows account without it.
 - Still open: server errors are shown at the top of a form, not beside the field; Tools asks for some data twice (support bundle card). Not checked: Firefox, Safari, a real screen reader, memory over a long session.
+
+## 2027-01-01 — core flows, end to end
+- Walked the main jobs in a real browser as owner, editor, author and member (writing, scheduling, media, comments, forms, menus, themes, designs, people, sign-up, backups and restore, redirects, webhooks, maintenance) and repaired what was wrong.
+- Forms: all ten field types can be saved, are drawn by the default and free themes, and forms print in HTML template themes. Answers show the question, not the field key.
+- Design editor: unsaved work survives the "Use for" box, a cancelled or failed save and a closed tab; the editor library's own usage reporting is off; sample pictures are inline. `fillWidgets()` prints the style for post cards and sub-menus, so saved designs get it too. The `site-menu` widget prints sub-pages as `<details>`.
+- Default theme: sub-menus open by touch. Public sign-in links to the password reset and takes recovery codes; member forms report a lost connection.
+- Lists: bulk actions start at "Choose an action…" and offer only what changes a selected row. `NumberInput` never turns an emptied box into 0.
+- Dates in model records and planned maintenance are typed in the site's time zone, as the lists show them. The record form warns about unsaved text and says when the connection is lost.
+- People: the list says whose sign-in is paused. Media library reads need `media:read` or `posts:create`.
+- Verified by: see the pull request for the local suite, browser suites, typecheck and lint.
+- Still open: the design editor library logs one error in the console when a design is swapped (no effect seen); server errors are shown at the top of a form, not beside the field. Not checked: Firefox, Safari, a real screen reader.

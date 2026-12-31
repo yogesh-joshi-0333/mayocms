@@ -1,3 +1,4 @@
+import { NumberInput } from '../components/NumberInput';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { confirmDialog } from '../components/Dialog';
 import { Code2, Loader2, Pencil, Plus, Route as RouteIcon, Trash2, X } from 'lucide-react';
@@ -535,11 +536,11 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
               </div>
               <div>
                 <label htmlFor="route-rate" className={labelCls}>Requests per minute per visitor</label>
-                <input id="route-rate" type="number" min={0} value={draft.rules.rateLimit} onChange={(e) => setRules({ rateLimit: Number(e.target.value) || 0 })} aria-describedby="route-zero-help" className={inputCls} />
+                <NumberInput id="route-rate" min={0} value={draft.rules.rateLimit} onChange={(n) => setRules({ rateLimit: n })} aria-describedby="route-zero-help" className={inputCls} />
               </div>
               <div>
                 <label htmlFor="route-cache" className={labelCls}>Cache for (seconds)</label>
-                <input id="route-cache" type="number" min={0} value={draft.rules.cacheTtl} onChange={(e) => setRules({ cacheTtl: Number(e.target.value) || 0 })} aria-describedby="route-zero-help" className={inputCls} />
+                <NumberInput id="route-cache" min={0} value={draft.rules.cacheTtl} onChange={(n) => setRules({ cacheTtl: n })} aria-describedby="route-zero-help" className={inputCls} />
               </div>
             </div>
             <p id="route-zero-help" className="text-xs text-slate-400">0 = off. Pages that depend on who is signed in are never cached publicly.</p>

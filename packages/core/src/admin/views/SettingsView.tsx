@@ -1,3 +1,4 @@
+import { NumberInput } from '../components/NumberInput';
 import { SectionTabs } from '../components/SectionTabs';
 import { ADMIN_PRESETS, brandStyle, SITE_PRESETS, plainErrorMessage } from '../ui';
 import { ColorPalette } from '../components/ColorPalette';
@@ -433,12 +434,11 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
               <label htmlFor="settings-blog-pages-show-at-most" className="block text-sm font-medium text-slate-200 mb-1.5">
                 Blog pages show at most
               </label>
-              <input id="settings-blog-pages-show-at-most"
-                type="number"
+              <NumberInput id="settings-blog-pages-show-at-most"
                 min={1}
                 max={100}
                 value={form.postsPerPage ?? 10}
-                onChange={(e) => setForm({ ...form, postsPerPage: Number(e.target.value) })}
+                onChange={(n) => setForm({ ...form, postsPerPage: n })}
                 className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
               />
             </div>
@@ -526,24 +526,22 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
             <label htmlFor="settings-revisions-per-post" className="block text-sm font-medium text-slate-200 mb-1.5 mt-4">
               Revisions kept per post
             </label>
-            <input id="settings-revisions-per-post"
-              type="number"
+            <NumberInput id="settings-revisions-per-post"
               min={0}
               max={500}
               value={form.revisionsPerPost ?? 50}
-              onChange={(e) => setForm({ ...form, revisionsPerPost: Number(e.target.value) })}
+              onChange={(n) => setForm({ ...form, revisionsPerPost: n })}
               className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             />
             <p className="mt-1 text-xs text-slate-400">How many old versions of each post are kept. 0 keeps none.</p>
             <label htmlFor="settings-media-quota" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
               Media library size limit (MB)
             </label>
-            <input id="settings-media-quota"
-              type="number"
+            <NumberInput id="settings-media-quota"
               min={0}
               max={1000000}
               value={form.mediaQuotaMb ?? 0}
-              onChange={(e) => setForm({ ...form, mediaQuotaMb: Number(e.target.value) })}
+              onChange={(n) => setForm({ ...form, mediaQuotaMb: n })}
               className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             />
             <p className="mt-1 text-xs text-slate-400">Uploads that would take the media library over this size are refused. 0 means no limit.</p>
@@ -565,20 +563,18 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
             <label htmlFor="settings-page-cache-size" className="block text-sm font-medium text-slate-200 mb-1.5 mt-4">
               Pages kept in the page cache
             </label>
-            <input id="settings-page-cache-size"
-              type="number" min={0} max={5000}
+            <NumberInput id="settings-page-cache-size" min={0} max={5000}
               value={form.pageCacheMaxEntries ?? 200}
-              onChange={(e) => setForm({ ...form, pageCacheMaxEntries: Number(e.target.value) })}
+              onChange={(n) => setForm({ ...form, pageCacheMaxEntries: n })}
               className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             />
             <p className="mt-1 text-xs text-slate-400">Public pages kept ready in memory (10 to 5000). 0 turns the page cache off. Applies at once.</p>
             <label htmlFor="settings-page-cache-ttl" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
               Cached pages stay fresh for (minutes)
             </label>
-            <input id="settings-page-cache-ttl"
-              type="number" min={1} max={1440}
+            <NumberInput id="settings-page-cache-ttl" min={1} max={1440}
               value={form.pageCacheTtlMinutes ?? 10}
-              onChange={(e) => setForm({ ...form, pageCacheTtlMinutes: Number(e.target.value) })}
+              onChange={(n) => setForm({ ...form, pageCacheTtlMinutes: n })}
               className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             />
             <p className="mt-1 text-xs text-slate-400">After this, a page is rendered again. Editing content clears the cache straight away either way.</p>
@@ -601,10 +597,9 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
             <label htmlFor="settings-backup-retention" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
               Backups kept
             </label>
-            <input id="settings-backup-retention"
-              type="number" min={3} max={100}
+            <NumberInput id="settings-backup-retention" min={3} max={100}
               value={form.backupRetentionCount ?? 10}
-              onChange={(e) => setForm({ ...form, backupRetentionCount: Number(e.target.value) })}
+              onChange={(n) => setForm({ ...form, backupRetentionCount: n })}
               className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             />
             <p className="mt-1 text-xs text-slate-400">When a new backup is made, older ones beyond this many are deleted.</p>
@@ -642,12 +637,11 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
             <label htmlFor="settings-jobs-alert-minutes" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
               Warn when a background job waits longer than (minutes)
             </label>
-            <input id="settings-jobs-alert-minutes"
-              type="number"
+            <NumberInput id="settings-jobs-alert-minutes"
               min={0}
               max={10080}
               value={form.jobsOldestPendingAlertMinutes ?? 60}
-              onChange={(e) => setForm({ ...form, jobsOldestPendingAlertMinutes: Number(e.target.value) })}
+              onChange={(n) => setForm({ ...form, jobsOldestPendingAlertMinutes: n })}
               className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             />
             <p className="mt-1 text-xs text-slate-400">The background-jobs card warns when the oldest waiting job passes this age. 0 turns the warning off.</p>
@@ -748,11 +742,10 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
             <label htmlFor="settings-ai-budget" className="block text-sm font-medium text-slate-200 mb-1.5 mt-5">
               Monthly AI budget (tokens, 0 = no cap)
             </label>
-            <input id="settings-ai-budget"
-              type="number"
+            <NumberInput id="settings-ai-budget"
               min={0}
               value={form.aiMonthlyBudgetTokens ?? 0}
-              onChange={(e) => setForm({ ...form, aiMonthlyBudgetTokens: Math.max(0, Number(e.target.value) || 0) })}
+              onChange={(n) => setForm({ ...form, aiMonthlyBudgetTokens: Math.max(0, n) })}
               className="w-48 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             />
             <p className="mt-1 text-xs text-slate-400">Caps the built-in AI assistant per calendar month: it warns at 80% and stops at 100%.</p>

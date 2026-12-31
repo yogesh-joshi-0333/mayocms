@@ -1,3 +1,4 @@
+import { NumberInput } from '../components/NumberInput';
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
@@ -131,7 +132,7 @@ export function WidgetsView({ settings }: { settings: SiteBrandingSettings }) {
               )}
               {widget.type === 'recent-posts' && (
                 <label className="block text-xs text-slate-400">How many posts (1–20)
-                  <input className={field} type="number" min={1} max={20} value={widget.count ?? 5} onChange={(e) => update(area, index, { count: Number(e.target.value) })} />
+                  <NumberInput className={field} min={1} max={20} value={widget.count ?? 5} onChange={(n) => update(area, index, { count: n })} />
                 </label>
               )}
               {widget.type === 'links' && (

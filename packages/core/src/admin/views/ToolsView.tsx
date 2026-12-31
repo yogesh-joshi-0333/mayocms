@@ -734,7 +734,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
       {tab === 'maintenance' && (
         <>
       <MaintenanceCard />
-      <OpsCard />
+      <OpsCard timezone={settings.timezone} />
         </>
       )}
     </div>
