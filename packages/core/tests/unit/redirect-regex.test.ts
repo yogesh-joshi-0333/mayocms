@@ -52,7 +52,7 @@ describe('regex redirects: pattern limits (task 118)', () => {
     expect(validateRegexPattern('^/old/(.*)$').groupCount).toBe(1);
   });
 
-  it('refuses more than two sequential unbounded quantifiers (they multiply backtracking)', () => {
+  it('refuses more than two sequential variable-length quantifiers (they multiply backtracking)', () => {
     // Each extra `(.*)-` segment multiplies the ways a failing path can be
     // split between segments; five of them stall on a 200-character path.
     expect(code(() => validateRegexPattern('^/(.*)-(.*)-(.*)!$'))).toBe('INVALID_REGEX_PATTERN');
@@ -61,12 +61,54 @@ describe('regex redirects: pattern limits (task 118)', () => {
     expect(code(() => validateRegexPattern('^/(.{1,})-(.{0,})-(.*)$'))).toBe('INVALID_REGEX_PATTERN');
     // A large bounded repeat behaves the same way, so it counts too.
     expect(code(() => validateRegexPattern('^/(.{0,64})-(.{0,64})-(.{0,64})$'))).toBe('INVALID_REGEX_PATTERN');
-    // Two unbounded quantifiers, small bounded repeats and one unbounded
+    // Two variable-length quantifiers, exact repeats and one variable-length
     // quantifier per alternation branch stay allowed.
     expect(validateRegexPattern('^/(\\d+)-([a-z-]+)$').groupCount).toBe(2);
     expect(validateRegexPattern('^/(\\d{4})/(\\d{2})/(.*)$').groupCount).toBe(3);
     expect(validateRegexPattern('^/(?:old/(.*)|older/(.*))$').groupCount).toBe(2);
     expect(code(() => validateRegexPattern('^/(?:a/(.*)-(.*)|b/(.*)-(.*)-(.*))$'))).toBe('INVALID_REGEX_PATTERN');
+  });
+
+  it('counts every variable-length quantifier towards the sequential cap', () => {
+    // Bounded repeats at or below the old 32 threshold stall the same way
+    // when enough of them sit in sequence: this pattern took ~40s on a
+    // 200-character failing path while only its two `(.*)` were counted.
+    expect(code(() => validateRegexPattern('^/(.*)(.{0,32})(.{0,32})(.{0,32})(.{0,32})(.*)!$')))
+      .toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/(.{0,32})-(.{0,32})-(.{0,32})$'))).toBe('INVALID_REGEX_PATTERN');
+    // Any range counts, however small, as does `?`: enough small repeats in
+    // sequence multiply the splits just like unbounded ones.
+    expect(code(() => validateRegexPattern('^/(.{0,1})-(.{1,2})-(.{2,3})$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern(`^/${'(?:.{0,2})'.repeat(20)}!$`))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/a?b?c?$'))).toBe('INVALID_REGEX_PATTERN');
+    expect(code(() => validateRegexPattern('^/(?:a/(.{0,32})|b/(.{0,32})-(.{0,32})-(.{0,32}))$')))
+      .toBe('INVALID_REGEX_PATTERN');
+    // Two variable-length quantifiers stay allowed, lazy markers are not a
+    // second quantifier, and one or two per alternation branch is fine.
+    expect(validateRegexPattern('^/(.*)(.{0,32})!$').groupCount).toBe(2);
+    expect(validateRegexPattern('^/(.{0,32}?)(.{1,32}?)$').groupCount).toBe(2);
+    expect(validateRegexPattern('^/old/?(.*)$').groupCount).toBe(1);
+    expect(validateRegexPattern('^/(?:a/(.{0,32})-(.{0,32})|b/(.{0,32}))$').groupCount).toBe(3);
+    // Exact repeats (`{4}`, `{32}`) cannot change length, so they do not count.
+    expect(validateRegexPattern('^/(\\d{4})/(\\d{2})/(\\d{2})/(.*)$').groupCount).toBe(4);
+    expect(validateRegexPattern('^/(.{32})(.{32})(.*)$').groupCount).toBe(3);
+  });
+
+  it('refuses the bounded-repeat stall pattern quickly and runs the worst allowed one fast', () => {
+    // Refusal must happen at validation time, without ever running the
+    // pattern against a path (running it is the ~40s stall).
+    let started = Date.now();
+    expect(code(() => validateRegexPattern('^/(.*)(.{0,32})(.{0,32})(.{0,32})(.{0,32})(.*)!$')))
+      .toBe('INVALID_REGEX_PATTERN');
+    expect(Date.now() - started).toBeLessThan(1000);
+    // The heaviest bounded pattern still allowed answers a maximum-length
+    // failing path quickly.
+    const { regex } = validateRegexPattern('^/(.*)(.{0,32})!$');
+    const path = `/${'a'.repeat(MAX_REGEX_MATCH_PATH_LENGTH - 1)}`;
+    expect(path.length).toBe(MAX_REGEX_MATCH_PATH_LENGTH);
+    started = Date.now();
+    expect(regex.test(path)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it('caps choices, so repeated ambiguous groups cannot stall either', () => {

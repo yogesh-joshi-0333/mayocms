@@ -5079,3 +5079,29 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   unbounded, small bounded, one per branch) and a timing check on the
   worst allowed pattern against a 200-character failing path. The new
   tests failed before the fix and pass after (11/11).
+
+## 2026-12-31 — PR574 fix follow-up: bounded repeats count too
+- Review found the entry above left a hole: bounded repeats at or below 32
+  were not counted, so `^/(.*)(.{0,32})(.{0,32})(.{0,32})(.{0,32})(.*)!$`
+  passed validation and took ~40s on a 200-character failing path. The
+  sequential cap now counts every variable-length quantifier (`*`, `+`, `?`,
+  `{n,}`, and `{n,m}` with n != m, however small the range — enough small
+  repeats in sequence multiply the splits the same way), still at most 2 per
+  alternation branch (`MAX_SEQUENTIAL_VARIABLE_QUANTIFIERS`, renamed from
+  `MAX_SEQUENTIAL_UNBOUNDED_QUANTIFIERS`). Only exact repeats (`{4}`,
+  `{4,4}`) stay free, since they cannot change how a path is split; lazy
+  markers (`.*?`, `.{0,32}?`) are not a second quantifier. Deliberate
+  trade-off: a pattern with three `?`/`{n,m}` segments is now refused even
+  when each range is tiny, and a stored rule that no longer validates never
+  matches (existing load behaviour).
+- Tests: two new redirect-regex cases (every variable-length form counts,
+  incl. the reported pattern, `{0,1}`/`{1,2}`/`{2,3}`, twenty `.{0,2}`,
+  three `?`, per-branch bounded repeats, exact repeats still allowed; and a
+  timing case proving the reported pattern is refused at validation in
+  under 1s without being run, while the worst allowed bounded pattern
+  `^/(.*)(.{0,32})!$` answers a 200-character failing path in under 1s).
+  Both failed before the fix (2 failed / 11 passed) and pass after (13/13);
+  eslint on the two changed files and `tsc --noEmit` (server project) clean.
+  Integration redirect patterns in the suite use at most 2 variable-length
+  quantifiers, so none needed changing; the integration suite itself was
+  not re-run locally (needs a built dist).

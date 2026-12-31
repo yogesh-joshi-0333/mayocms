@@ -27,11 +27,15 @@ export const MAX_REGEX_REDIRECTS = 100;
 /** Regex rules only run on paths up to this length; exact rules still match longer paths. */
 export const MAX_REGEX_MATCH_PATH_LENGTH = 200;
 /**
- * At most this many unbounded (or large bounded) quantifiers in sequence on
- * any one alternation branch: each extra one multiplies the ways a failing
- * path can be split between segments, which is how a pattern stalls.
+ * At most this many variable-length quantifiers in sequence on any one
+ * alternation branch: each extra one multiplies the ways a failing path can
+ * be split between segments, which is how a pattern stalls. Every quantifier
+ * whose length can vary counts (`*`, `+`, `?`, `{n,}`, `{n,m}` with n < m) —
+ * bounded repeats like `.{0,32}` stall the same way once enough of them sit
+ * in sequence, so there is no size threshold below which they are free.
+ * Exact repeats (`{4}`, `{4,4}`) cannot change length and do not count.
  */
-export const MAX_SEQUENTIAL_UNBOUNDED_QUANTIFIERS = 2;
+export const MAX_SEQUENTIAL_VARIABLE_QUANTIFIERS = 2;
 
 // Backslash (browsers read it as '/') and C0/DEL control characters.
 const UNSAFE_URL_CHARS = /[\\\u0000-\u001f\u007f]/;
@@ -191,10 +195,11 @@ export function validateRegexPattern(raw: string): RegexRedirectPattern {
   let groupCount = 0;
   let quantifiers = 0;
   let choices = 0;
-  // Per alternation branch: `unbounded` counts the current branch, `worst`
-  // the heaviest finished branch. The root frame is the whole pattern.
-  interface Frame { risky: boolean; unbounded: number; worst: number }
-  const stack: Frame[] = [{ risky: false, unbounded: 0, worst: 0 }];
+  // Per alternation branch: `variable` counts the variable-length quantifiers
+  // on the current branch, `worst` the heaviest finished branch. The root
+  // frame is the whole pattern.
+  interface Frame { risky: boolean; variable: number; worst: number }
+  const stack: Frame[] = [{ risky: false, variable: 0, worst: 0 }];
   let lastWasQuantifier = false;
   let lastGroupRisky: boolean | null = null;
   for (let i = 0; i < pattern.length; i++) {
@@ -211,7 +216,7 @@ export function validateRegexPattern(raw: string): RegexRedirectPattern {
     if (ch === '(') {
       if (pattern.startsWith('(?:', i)) i += 2;
       else groupCount++;
-      stack.push({ risky: false, unbounded: 0, worst: 0 });
+      stack.push({ risky: false, variable: 0, worst: 0 });
       lastWasQuantifier = false; lastGroupRisky = null; continue;
     }
     if (ch === ')') {
@@ -219,7 +224,7 @@ export function validateRegexPattern(raw: string): RegexRedirectPattern {
       const group = stack.pop()!;
       const parent = stack[stack.length - 1]!;
       parent.risky ||= group.risky;
-      parent.unbounded += Math.max(group.worst, group.unbounded);
+      parent.variable += Math.max(group.worst, group.variable);
       lastGroupRisky = group.risky;
       lastWasQuantifier = false; continue;
     }
@@ -227,8 +232,8 @@ export function validateRegexPattern(raw: string): RegexRedirectPattern {
       choices++;
       const frame = stack[stack.length - 1]!;
       if (stack.length > 1) frame.risky = true;
-      frame.worst = Math.max(frame.worst, frame.unbounded);
-      frame.unbounded = 0;
+      frame.worst = Math.max(frame.worst, frame.variable);
+      frame.variable = 0;
       lastWasQuantifier = false; lastGroupRisky = null; continue;
     }
     const brace = ch === '{' ? /^\{(\d+)(?:,(\d*))?\}/.exec(pattern.slice(i)) : null;
@@ -242,12 +247,15 @@ export function validateRegexPattern(raw: string): RegexRedirectPattern {
       quantifiers++;
       const frame = stack[stack.length - 1]!;
       if (stack.length > 1) frame.risky = true;
-      // `*`, `+` and `{n,}` are unbounded; a bounded repeat past 32 behaves
-      // the same on a path this long, so it counts towards the same cap.
-      // `?` and small bounded repeats (`{4}`, `{2,3}`) do not.
-      const unbounded = ch === '*' || ch === '+'
-        || (brace !== null && (brace[0].includes(',') && (brace[2] === '' || Number(brace[2]) > 32)));
-      if (unbounded) frame.unbounded++;
+      // Every variable-length quantifier counts towards the sequential cap:
+      // `*`, `+`, `?`, `{n,}` and `{n,m}` with n != m, however small the
+      // range. Only exact repeats (`{4}`, `{4,4}`) are free, because they
+      // cannot change how the path is split between segments. (A lazy `?`
+      // after a quantifier was handled above and never reaches here.)
+      const variable = ch === '*' || ch === '+' || ch === '?'
+        || (brace !== null && brace[0].includes(',')
+          && (brace[2] === '' || Number(brace[2]) !== Number(brace[1])));
+      if (variable) frame.variable++;
       if (brace) i += brace[0].length - 1;
       lastWasQuantifier = true; lastGroupRisky = null; continue;
     }
@@ -257,9 +265,9 @@ export function validateRegexPattern(raw: string): RegexRedirectPattern {
   if (groupCount > 9) throw invalidPattern('Regex pattern can have at most 9 capture groups ($1 to $9).');
   if (quantifiers > 24 || choices > 12) throw invalidPattern('Regex pattern is too complex; split it into simpler rules.');
   const root = stack[0]!;
-  if (Math.max(root.worst, root.unbounded) > MAX_SEQUENTIAL_UNBOUNDED_QUANTIFIERS) {
+  if (Math.max(root.worst, root.variable) > MAX_SEQUENTIAL_VARIABLE_QUANTIFIERS) {
     throw invalidPattern(
-      `Regex pattern has more than ${MAX_SEQUENTIAL_UNBOUNDED_QUANTIFIERS} unbounded quantifiers in sequence (like (.*)- twice); ` +
+      `Regex pattern has more than ${MAX_SEQUENTIAL_VARIABLE_QUANTIFIERS} variable-length quantifiers in sequence (like (.*)- or (.{0,32}) twice); ` +
       'each extra one can stall the server on a long path, so split it into simpler rules.'
     );
   }
