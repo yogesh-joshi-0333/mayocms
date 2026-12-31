@@ -4,7 +4,7 @@
  * The server checks the permission again on every route.
  */
 import { useEffect, useState } from 'react';
-import { brandStyle } from '../ui';
+import { counted, brandStyle } from '../ui';
 import { confirmDialog } from './Dialog';
 import { adminDateTime } from '../admin-dates';
 
@@ -99,7 +99,7 @@ export function SettingsTransferPanel({ adminColor }: { adminColor?: string }) {
     setPending(null);
     setStatus({
       ok: true,
-      text: `Imported: ${result.diff.length} setting(s) changed.${result.skippedLocked?.length ? ` Skipped, set in the environment: ${result.skippedLocked.join(', ')}.` : ''} Reload the page to see the new values.`,
+      text: `Imported: ${counted(result.diff.length, 'setting')} changed.${result.skippedLocked?.length ? ` Skipped, set in the environment: ${result.skippedLocked.join(', ')}.` : ''} Reload the page to see the new values.`,
     });
     await loadHistory();
   };
@@ -121,7 +121,7 @@ export function SettingsTransferPanel({ adminColor }: { adminColor?: string }) {
     if (!(await confirmDialog({ title: 'Put back earlier settings?', message: `The settings from before this ${item.action} (${adminDateTime(item.at)}) are restored.`, confirmText: 'Put back' }))) return;
     const result = await post(`/history/${item.id}/revert`);
     if (!result) return;
-    setStatus({ ok: true, text: `Reverted (${result.diff.length} setting(s) changed). Reload the page to see them.` });
+    setStatus({ ok: true, text: `Reverted (${counted(result.diff.length, 'setting')} changed). Reload the page to see them.` });
     await loadHistory();
   };
 

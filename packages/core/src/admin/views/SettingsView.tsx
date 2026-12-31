@@ -1,3 +1,4 @@
+import { SectionTabs } from '../components/SectionTabs';
 import { ADMIN_PRESETS, brandStyle, SITE_PRESETS, plainErrorMessage } from '../ui';
 import { ColorPalette } from '../components/ColorPalette';
 import { LanguagesPanel } from '../components/LanguagesPanel';
@@ -19,6 +20,8 @@ interface SettingsViewProps {
   /** Shows the server settings tabs (the server checks this too). */
   isSuperAdmin?: boolean;
   /** Tab shown first (tests and deep links); defaults to General. */
+  /** The address query; `?tab=` picks the section. */
+  search?: string;
   initialTab?: SettingsTab;
 }
 
@@ -35,7 +38,15 @@ const SERVER_TABS: ReadonlyArray<readonly [ServerTab, string]> = [
   ['operations', 'Server operation'],
 ];
 
-export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false, initialTab = 'general' }: SettingsViewProps) {
+/** The section named in the address (`/admin/settings?tab=email`); server sections only for a Super Admin. */
+export const settingsTabFrom = (search: string, isSuperAdmin: boolean): SettingsTab => {
+  const id = new URLSearchParams(search).get('tab') as SettingsTab;
+  const open: SettingsTab[] = ['reading', 'discussion', 'writing', 'datetime', 'languages', 'privacy'];
+  const server: SettingsTab[] = [...SERVER_TABS.map(([t]) => t), 'transfer'];
+  return open.includes(id) || (isSuperAdmin && server.includes(id)) ? id : 'general';
+};
+
+export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false, search = '', initialTab = settingsTabFrom(search, isSuperAdmin) }: SettingsViewProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [emailReady, setEmailReady] = useState<boolean | null>(null);
   const [form, setForm] = useState<SiteBrandingSettings>({
@@ -159,38 +170,26 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
         </p>
       </div>
 
-      <div className="flex gap-2 flex-wrap">
-        {(
-          [
-            ['general', 'General & Branding'],
-            ['reading', 'Reading'],
-            ['discussion', 'Discussion'],
-            ['writing', 'Writing & upkeep'],
-            ['datetime', 'Date & Time'],
-            ['languages', 'Languages'],
-            ['privacy', 'Privacy'],
-            ...(isSuperAdmin ? [...SERVER_TABS, ['transfer', 'Export & history'] as const] : []),
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            className={`px-3.5 py-1.5 rounded text-xs font-semibold transition ${
-              tab === id
-                ? 'text-white'
-                : 'bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800'
-            }`}
-            style={tab === id ? brandStyle(form.adminColor) : undefined}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <SectionTabs<SettingsTab>
+        label="Settings sections"
+        active={tab}
+        onSelect={setTab}
+        color={form.adminColor}
+        tabs={[
+          ['general', 'General & Branding'],
+          ['reading', 'Reading'],
+          ['discussion', 'Discussion'],
+          ['writing', 'Writing & upkeep'],
+          ['datetime', 'Date & Time'],
+          ['languages', 'Languages'],
+          ['privacy', 'Privacy'],
+          ...(isSuperAdmin ? [...SERVER_TABS, ['transfer', 'Export & history'] as const] : []),
+        ]}
+      />
 
       {restartKeys.length > 0 && (
         <div className="p-3.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm" role="status">
-          Restart Mayo to apply the changed <code className="font-mono">mayo.config</code> setting(s):{' '}
+          Restart Mayo to apply the changed <code className="font-mono">mayo.config</code> {restartKeys.length === 1 ? 'setting' : 'settings'}:{' '}
           {restartKeys.join(', ')}. Settings saved in this admin apply at once and need no restart.
         </div>
       )}

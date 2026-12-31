@@ -278,7 +278,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
             <span className="font-semibold">Site health: {otherHealthProblems.length} {otherHealthProblems.length === 1 ? 'thing needs' : 'things need'} attention.</span>{' '}
             <span className="text-slate-400">{otherHealthProblems[0]?.message}</span>
           </span>
-          <button type="button" onClick={() => onNavigate('/admin/tools')} className="text-blue-400 underline hover:text-blue-300">
+          <button type="button" onClick={() => onNavigate('/admin/tools?tab=health')} className="text-blue-400 underline hover:text-blue-300">
             Open Tools
           </button>
         </div>

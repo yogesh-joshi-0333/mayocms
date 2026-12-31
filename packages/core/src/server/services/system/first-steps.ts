@@ -41,7 +41,7 @@ export function evaluateFirstSteps(f: FirstStepsFacts): FirstStep[] {
     { id: 'menu', label: 'Set up your menu', done: f.menuItemIds.some((id) => !id.startsWith(SEED_MENU_ITEM_PREFIX)), href: '/admin/menus', permission: 'settings:manage' },
     { id: 'first-page', label: 'Publish your first page', done: f.ownContentCount > 0, href: '/admin/content/page', permission: 'posts:create' },
     { id: 'test-email', label: 'Send a test email', done: f.emailTested, href: '/admin/settings', permission: 'settings:manage' },
-    { id: 'backup', label: 'Make a backup', done: f.hasBackup, href: '/admin/tools', permission: 'settings:manage' },
+    { id: 'backup', label: 'Make a backup', done: f.hasBackup, href: '/admin/tools?tab=backups', permission: 'settings:manage' },
   ];
 }
 

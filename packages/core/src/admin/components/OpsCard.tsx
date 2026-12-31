@@ -1,6 +1,6 @@
-/** Tools → Planned maintenance, diagnostics bundle and audit-log retention. */
+/** Tools → Planned maintenance and audit-log retention. */
 import { useCallback, useEffect, useState } from 'react';
-import { CalendarClock, Download, ScrollText } from 'lucide-react';
+import { CalendarClock, ScrollText } from 'lucide-react';
 import { confirmDialog } from './Dialog';
 import { BusyButton } from './BusyButton';
 import { adminDateTime } from '../admin-dates';
@@ -140,16 +140,6 @@ export function OpsCard() {
             Purge {retention.expired} old entries now
           </BusyButton>
         )}
-      </div>
-
-      <div className="space-y-2">
-        <h3 className="text-sm font-bold text-slate-100">Diagnostics bundle</h3>
-        <p className="text-sm text-slate-400">
-          A text file for support: versions, setting names, health and job state. Secrets are scrubbed and no file paths are included.
-        </p>
-        <a href="/api/v1/tools/diagnostics/bundle" download="mayo-diagnostics.txt" className={BUTTON}>
-          <Download className="w-3.5 h-3.5" aria-hidden="true" /> Download diagnostics
-        </a>
       </div>
 
       {note && <p role="status" className="text-sm text-slate-300">{note}</p>}

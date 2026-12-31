@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SettingsView } from '../../src/admin/views/SettingsView.js';
+import { SettingsView, settingsTabFrom } from '../../src/admin/views/SettingsView.js';
 
 // Scan B8: the permalink structure setting was saved but no URL ever used it
 // (links are /<slug> for pages and /<type>/<slug> for the rest everywhere).
@@ -45,6 +45,13 @@ describe('settings groups and transfer tab (phase 9, 158/159)', () => {
     const html = renderToStaticMarkup(createElement(SettingsView, { settings, onSettingsUpdated: noop, initialTab: 'writing' }));
     expect(html).toMatch(/Writing/);
     expect(html).toMatch(/id="settings-revisions-per-post"/);
+  });
+
+  it('opens the section named in the address, server sections only for a Super Admin', () => {
+    expect(settingsTabFrom('?tab=privacy', false)).toBe('privacy');
+    expect(settingsTabFrom('?tab=email', true)).toBe('email');
+    expect(settingsTabFrom('?tab=email', false)).toBe('general');
+    expect(settingsTabFrom('?tab=nope', true)).toBe('general');
   });
 
   it('shows Export & history only to a Super Admin, with export/import/reset/history', () => {

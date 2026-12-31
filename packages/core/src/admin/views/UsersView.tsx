@@ -1,5 +1,5 @@
 import { PasswordInput } from '../components/PasswordInput';
-import { brandStyle, plainErrorMessage } from '../ui';
+import { counted, brandStyle, plainErrorMessage } from '../ui';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Download, Loader2, LockOpen, Mail, Pencil, Plus, Trash2, UserCog, Users, X, Upload, ShieldAlert } from 'lucide-react';
 import { RolesSection } from '../components/RolesSection';
@@ -410,7 +410,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         const owned = json.error.details;
         const answer = await formDialog({
           title: 'Who gets their content?',
-          message: `This user has ${owned?.posts ?? 0} post(s) and ${owned?.media ?? 0} media file(s). Nothing is deleted: choose the new owner.`,
+          message: `This user has ${counted(owned?.posts ?? 0, 'post')} and ${counted(owned?.media ?? 0, 'media file')}. Nothing is deleted: choose the new owner.`,
           fields: [{ name: 'owner', label: 'New owner', required: true, options: users.filter((u) => u.id !== userId && u.status === 'active').map((u) => ({ value: u.id, label: u.displayName || u.username })) }],
           confirmText: 'Move and delete user',
         });

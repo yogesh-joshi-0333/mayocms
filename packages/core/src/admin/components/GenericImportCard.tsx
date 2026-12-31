@@ -86,7 +86,7 @@ export function GenericImportCard() {
         onChange={(e: ChangeEvent<HTMLInputElement>) => setFiles(Array.from(e.target.files ?? []))}
         className="block w-full text-sm text-slate-200"
       />
-      {files.length > 1 && <p className="text-sm text-slate-400">{files.length} files chosen. Each becomes its own post(s); a bad file is reported and does not stop the rest.</p>}
+      {files.length > 1 && <p className="text-sm text-slate-400">{files.length} files chosen. Each is imported on its own; a bad file is reported and does not stop the rest.</p>}
       <label className="block text-sm text-slate-400">
         Model slug (CSV only, optional)
         <input

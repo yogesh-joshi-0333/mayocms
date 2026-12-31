@@ -57,9 +57,9 @@ export function evaluateSiteHealth(i: SiteHealthInput): SiteHealthCheck[] {
     i.emailConfigured ? 'Email sending is set up.' : 'Email is not set up, so password resets and notifications will not arrive.', i.emailConfigured ? undefined : 'SMTP_HOST');
 
   const url = (i.env.SITE_URL ?? '').trim();
-  if (!url) add('site-url', 'warn', 'SITE_URL is not set, so links in emails and feeds may be wrong.', 'SITE_URL');
-  else if (!/^https:\/\//i.test(url)) add('site-url', i.env.NODE_ENV === 'production' ? 'warn' : 'ok', 'SITE_URL does not start with https://, so visitors may see "not secure".', 'SITE_URL');
-  else add('site-url', 'ok', 'SITE_URL uses HTTPS.');
+  if (!url) add('site-url', 'warn', 'The site address is not set, so links in emails and feeds may be wrong.', 'SITE_URL');
+  else if (!/^https:\/\//i.test(url)) add('site-url', i.env.NODE_ENV === 'production' ? 'warn' : 'ok', 'The site address does not start with https://, so visitors may see "not secure".', 'SITE_URL');
+  else add('site-url', 'ok', 'The site address uses HTTPS.');
 
   const provider = (i.env.STORAGE_PROVIDER ?? 'local').trim() || 'local';
   const storageBroken = (i.diskless && provider === 'local')

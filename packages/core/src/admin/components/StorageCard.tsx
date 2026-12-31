@@ -1,4 +1,5 @@
 /** Tools → Storage: disk used by each part of the site, plus where backups go. */
+import { counted } from '../ui';
 import { useEffect, useState } from 'react';
 import { HardDrive } from 'lucide-react';
 import { adminDateTime } from '../admin-dates';
@@ -57,7 +58,7 @@ export function StorageCard() {
           <div key={section.id} className="rounded-md border border-slate-800 p-3">
             <dt className="text-slate-400 text-xs">{section.label}</dt>
             <dd className="text-xl font-bold text-slate-100">{size(section.bytes)}</dd>
-            <dd className="text-xs text-slate-400">{section.files} file(s)</dd>
+            <dd className="text-xs text-slate-400">{counted(section.files, 'file')}</dd>
           </div>
         ))}
       </dl>
@@ -78,7 +79,7 @@ export function StorageCard() {
           {' · '}
           {schedule.intervalHours === 0
             ? 'scheduled backups are off'
-            : `scheduled every ${schedule.intervalHours} hour(s), keeping ${schedule.retentionCount}`}
+            : `scheduled every ${counted(schedule.intervalHours, 'hour')}, keeping ${schedule.retentionCount}`}
           {schedule.overdue ? ' · the newest backup is overdue' : ''}
           {schedule.nextDueAt && !schedule.overdue
             ? ` · next due ${adminDateTime(schedule.nextDueAt)}`

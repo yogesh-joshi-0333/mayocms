@@ -1,4 +1,5 @@
 /** Tools → Find & replace: preview text replacements across content, then apply. */
+import { counted } from '../ui';
 import { useState } from 'react';
 import { Replace } from 'lucide-react';
 import { confirmDialog } from './Dialog';
@@ -12,8 +13,6 @@ interface FindReplaceData {
 }
 
 const field = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
-
-const counted = (n: number, word: string, plural = 's') => `${n} ${word}${n === 1 ? '' : plural}`;
 
 export function FindReplaceCard() {
   const [find, setFind] = useState('');

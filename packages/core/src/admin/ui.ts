@@ -6,6 +6,9 @@ import { accentStyle } from '../shared/contrast';
 
 export const brandStyle = accentStyle;
 
+/** `1 page`, `3 pages`, `2 matches` (with 'es'). */
+export const counted = (n: number, word: string, plural = 's'): string => `${n} ${word}${n === 1 ? '' : plural}`;
+
 /** Preset admin colours: single colours and two-colour mixes. Each keeps 4.5:1 button text. */
 export const ADMIN_PRESETS: Array<{ label: string; value: string }> = [
   { label: 'Graphite', value: '#111113' },

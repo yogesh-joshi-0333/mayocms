@@ -1,4 +1,5 @@
-import { brandStyle, plainErrorMessage } from '../ui';
+import { SectionTabs } from '../components/SectionTabs';
+import { counted, brandStyle, plainErrorMessage } from '../ui';
 import { confirmDialog } from '../components/Dialog';
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Bot, Database, Download, Loader2, RotateCcw, Search, Trash2, Upload, Wrench } from 'lucide-react';
@@ -18,6 +19,8 @@ import { CapabilityNote, useHosting } from '../hooks-hosting';
 import { adminDateTime } from '../admin-dates';
 
 interface ToolsViewProps {
+  /** The address query; `?tab=` picks the section. */
+  search?: string;
   settings: SiteBrandingSettings;
   /** Download and restore are super-admin only (a backup holds every password hash and secret). */
   isSuperAdmin?: boolean;
@@ -55,7 +58,26 @@ const readImportState = async (): Promise<ImportState | null> => {
   return res?.ok ? ((await res.json()) as { data: ImportState }).data : null;
 };
 
-export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
+const TOOLS_TABS = [
+  ['transfer', 'Import & export'],
+  ['backups', 'Backups'],
+  ['content', 'Content'],
+  ['health', 'Site health'],
+  ['jobs', 'Background jobs'],
+  ['maintenance', 'Maintenance'],
+] as const;
+export type ToolsTab = (typeof TOOLS_TABS)[number][0];
+
+/** The section named in the address (`/admin/tools?tab=jobs`), so links and a reload open the right one. */
+export const toolsTabFrom = (search: string): ToolsTab =>
+  TOOLS_TABS.find(([id]) => id === new URLSearchParams(search).get('tab'))?.[0] ?? 'transfer';
+
+export function ToolsView({ settings, isSuperAdmin = false, search = '' }: ToolsViewProps) {
+  const [tab, setTab] = useState<ToolsTab>(() => toolsTabFrom(search));
+  const selectTab = (id: ToolsTab) => {
+    setTab(id);
+    window.history.replaceState(window.history.state, '', `/admin/tools?tab=${id}`);
+  };
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [previewOnly, setPreviewOnly] = useState(true);
@@ -71,8 +93,9 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
 
   // FTS5 Search Test state
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchNote, setSearchNote] = useState<string | null>(null);
   const [searchResults, setSearchResults] = useState<
-    Array<{ id: string; postTypeSlug: string; slug: string; title: string; snippet: string }>
+    Array<{ id: string; postType: string; slug: string; title: string; snippet: string }>
   >([]);
   const [searching, setSearching] = useState(false);
 
@@ -151,7 +174,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
     if (
       !(await confirmDialog({
         title: 'Delete old backups?',
-        message: `${prunePlan.candidates.length} backup(s) older than 30 days (keeping the newest 10 and all safety backups) will be deleted. This cannot be undone.`,
+        message: `${counted(prunePlan.candidates.length, 'backup')} older than 30 days (keeping the newest 10 and all safety backups) will be deleted. This cannot be undone.`,
         confirmText: 'Delete',
         danger: true,
       }))
@@ -169,7 +192,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
     } | null;
     setBackupsLoading(false);
     if (res?.ok && json?.data) {
-      setBackupMessage(`Deleted ${json.data.deleted.length} old backup(s), freed ${(json.data.bytesFreed / 1024).toFixed(1)} KB.`);
+      setBackupMessage(`Deleted ${counted(json.data.deleted.length, 'old backup')}, freed ${(json.data.bytesFreed / 1024).toFixed(1)} KB.`);
       setPrunePlan(null);
       await loadBackups();
     } else {
@@ -293,20 +316,24 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
     <div className="space-y-6 max-w-3xl">
       <div>
         <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
-          <Wrench className="w-6 h-6 text-blue-400" /> Tools & Import / Export
+          <Wrench className="w-6 h-6 text-blue-400" /> Tools
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Export your content or import it from WordPress WXR (.xml) and Mayo (.json).
+          Move content in and out, keep backups, and look after the site.
         </p>
       </div>
 
+      <SectionTabs label="Tools sections" tabs={TOOLS_TABS} active={tab} onSelect={selectTab} color={settings.adminColor} />
+
+      {tab === 'transfer' && (
+        <>
       <div className="rounded-3xl glass p-6 space-y-4">
         <h2 className="text-base font-bold text-slate-100">Export Site Content</h2>
         <p className="text-sm text-slate-400">
           Download your content as a JSON file, as a WordPress-compatible WXR 1.2 XML file, or as Markdown (one document per post, with frontmatter), to move it to another site.
           The JSON file holds the posts and pages, terms, post types, menus, forms and public settings. It does <strong>not</strong> hold
           media files, comments, authors, custom field values, the links between posts and terms, or the passwords of protected posts
-          (those come back as members-only). It is not a backup: for that use <em>Database Backups &amp; Restore</em> below.
+          (those come back as members-only). It is not a backup: for that use <em>Database Backups</em> under Backups.
         </p>
         <div className="flex flex-wrap gap-3">
           <a
@@ -332,136 +359,6 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
             <Download className="w-4 h-4" /> Download Markdown (.md)
           </a>
         </div>
-      </div>
-
-      <div className="rounded-3xl glass p-6 space-y-4">
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <div>
-            <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-              <Database className="w-4 h-4 text-blue-400" /> Database Backups &amp; Restore
-            </h2>
-            <p className="text-sm text-slate-400 mt-1">
-              Make a copy of the whole site database, download it, or put an earlier copy back. A safety copy is made before every restore.
-            </p>
-          </div>
-          {hosting && !hosting.localBackups.available ? (
-            <CapabilityNote cap={hosting.localBackups} docsUrl={hosting.docsUrl} />
-          ) : (
-          <button
-            type="button"
-            disabled={backupsLoading}
-            onClick={() => void handleCreateBackup()}
-            style={brandStyle(settings.adminColor)} className="inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
-          >
-            {backupsLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
-            Create Backup Now
-          </button>
-          )}
-        </div>
-
-        {backupMessage && (
-          <div role="status" className="p-3 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
-            {backupMessage}
-          </div>
-        )}
-        {backupError && (
-          <div role="alert" className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
-            {backupError}
-          </div>
-        )}
-
-        {backupSummary && backupSummary.count > 0 && (
-          <p className="text-xs text-slate-400">
-            {backupSummary.count} backup(s), {(backupSummary.totalBytes / 1024 / 1024).toFixed(1)} MB in total
-            {backupSummary.newestAt ? ` · newest ${adminDateTime(backupSummary.newestAt)}` : ''}.
-          </p>
-        )}
-        {isSuperAdmin && backups.length > 10 && (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <button
-              type="button"
-              disabled={backupsLoading}
-              onClick={() => void handlePrunePreview()}
-              className="px-3 py-1.5 rounded-full bg-slate-800 text-slate-100 font-semibold disabled:opacity-50"
-            >
-              Preview old-backup cleanup
-            </button>
-            {prunePlan && (
-              <span className="text-slate-300">
-                {prunePlan.candidates.length === 0
-                  ? 'Nothing to delete: everything is recent, among the newest 10, or protected.'
-                  : `${prunePlan.candidates.length} backup(s) older than 30 days can go (${(prunePlan.candidateBytes / 1024).toFixed(1)} KB); ${prunePlan.protected.length} safety backup(s) stay.`}
-              </span>
-            )}
-            {prunePlan && prunePlan.candidates.length > 0 && (
-              <button
-                type="button"
-                disabled={backupsLoading}
-                onClick={() => void handlePruneApply()}
-                className="px-3 py-1.5 rounded-full bg-red-600/20 text-red-300 font-semibold disabled:opacity-50"
-              >
-                Delete those backups
-              </button>
-            )}
-          </div>
-        )}
-
-        {backups.length === 0 ? (
-          backupsLoaded && !backupError ? (
-            <p className="text-xs text-slate-400">No backups yet. Create one with the button above so you can put the site back if something goes wrong.</p>
-          ) : null
-        ) : (
-          <div className="divide-y divide-slate-800 rounded-md border border-slate-800 overflow-hidden">
-            {backups.map((b) => (
-              <div key={b.fileName} className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-950/60 text-xs">
-                <div>
-                  <p className="font-mono text-slate-200">{b.fileName}</p>
-                  <p className="text-slate-400">
-                    {(b.sizeBytes / 1024).toFixed(1)} KB · {adminDateTime(b.createdAt)}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  {isSuperAdmin && (
-                  <>
-                  <a
-                    href={`/api/v1/tools/backups/${encodeURIComponent(b.fileName)}/download`}
-                    className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Download
-                  </a>
-                  <button
-                    type="button"
-                    disabled={backupsLoading}
-                    onClick={() => void handleVerifyBackup(b.fileName)}
-                    className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1"
-                    title="Check this backup can be restored, without changing anything"
-                  >
-                    Verify
-                  </button>
-                  <button
-                    type="button"
-                    disabled={backupsLoading}
-                    onClick={() => void handleRestoreBackup(b.fileName)}
-                    className="px-2.5 py-1.5 rounded bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 inline-flex items-center gap-1"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" /> Restore
-                  </button>
-                  </>
-                  )}
-                  <button
-                    type="button"
-                    disabled={backupsLoading}
-                    onClick={() => void handleDeleteBackup(b.fileName)}
-                    className="px-2 py-1.5 rounded bg-red-600/20 hover:bg-red-600/30 text-red-300"
-                    aria-label={`Delete backup ${b.fileName}`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
 
       <div className="rounded-3xl glass p-6 space-y-4">
@@ -550,6 +447,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
         )}
       </div>
 
+      <GenericImportCard />
       {/* Built-in MCP Server for AI Agents */}
       <div className="rounded-3xl glass p-6 space-y-4">
         <div className="flex items-center justify-between gap-4">
@@ -605,15 +503,153 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
           </div>
         )}
       </div>
+        </>
+      )}
+      {tab === 'backups' && (
+        <>
+      <div className="rounded-3xl glass p-6 space-y-4">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
+              <Database className="w-4 h-4 text-blue-400" /> Database Backups &amp; Restore
+            </h2>
+            <p className="text-sm text-slate-400 mt-1">
+              Make a copy of the whole site database, download it, or put an earlier copy back. A safety copy is made before every restore.
+            </p>
+          </div>
+          {hosting && !hosting.localBackups.available ? (
+            <CapabilityNote cap={hosting.localBackups} docsUrl={hosting.docsUrl} />
+          ) : (
+          <button
+            type="button"
+            disabled={backupsLoading}
+            onClick={() => void handleCreateBackup()}
+            style={brandStyle(settings.adminColor)} className="inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {backupsLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
+            Create Backup Now
+          </button>
+          )}
+        </div>
 
+        {backupMessage && (
+          <div role="status" className="p-3 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
+            {backupMessage}
+          </div>
+        )}
+        {backupError && (
+          <div role="alert" className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+            {backupError}
+          </div>
+        )}
+
+        {backupSummary && backupSummary.count > 0 && (
+          <p className="text-xs text-slate-400">
+            {counted(backupSummary.count, 'backup')}, {(backupSummary.totalBytes / 1024 / 1024).toFixed(1)} MB in total
+            {backupSummary.newestAt ? ` · newest ${adminDateTime(backupSummary.newestAt)}` : ''}.
+          </p>
+        )}
+        {isSuperAdmin && backups.length > 10 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="button"
+              disabled={backupsLoading}
+              onClick={() => void handlePrunePreview()}
+              className="px-3 py-1.5 rounded-full bg-slate-800 text-slate-100 font-semibold disabled:opacity-50"
+            >
+              Preview old-backup cleanup
+            </button>
+            {prunePlan && (
+              <span className="text-slate-300">
+                {prunePlan.candidates.length === 0
+                  ? 'Nothing to delete: everything is recent, among the newest 10, or protected.'
+                  : `${counted(prunePlan.candidates.length, 'backup')} older than 30 days can go (${(prunePlan.candidateBytes / 1024).toFixed(1)} KB); ${counted(prunePlan.protected.length, 'safety backup')} kept.`}
+              </span>
+            )}
+            {prunePlan && prunePlan.candidates.length > 0 && (
+              <button
+                type="button"
+                disabled={backupsLoading}
+                onClick={() => void handlePruneApply()}
+                className="px-3 py-1.5 rounded-full bg-red-600/20 text-red-300 font-semibold disabled:opacity-50"
+              >
+                Delete those backups
+              </button>
+            )}
+          </div>
+        )}
+
+        {backups.length === 0 ? (
+          backupsLoaded && !backupError ? (
+            <p className="text-xs text-slate-400">No backups yet. Create one with the button above so you can put the site back if something goes wrong.</p>
+          ) : null
+        ) : (
+          <div className="divide-y divide-slate-800 rounded-md border border-slate-800 overflow-hidden">
+            {backups.map((b) => (
+              <div key={b.fileName} className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-950/60 text-xs">
+                <div>
+                  <p className="font-mono text-slate-200">{b.fileName}</p>
+                  <p className="text-slate-400">
+                    {(b.sizeBytes / 1024).toFixed(1)} KB · {adminDateTime(b.createdAt)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {isSuperAdmin && (
+                  <>
+                  <a
+                    href={`/api/v1/tools/backups/${encodeURIComponent(b.fileName)}/download`}
+                    className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download
+                  </a>
+                  <button
+                    type="button"
+                    disabled={backupsLoading}
+                    onClick={() => void handleVerifyBackup(b.fileName)}
+                    className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1"
+                    title="Check this backup can be restored, without changing anything"
+                  >
+                    Verify
+                  </button>
+                  <button
+                    type="button"
+                    disabled={backupsLoading}
+                    onClick={() => void handleRestoreBackup(b.fileName)}
+                    className="px-2.5 py-1.5 rounded bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 inline-flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Restore
+                  </button>
+                  </>
+                  )}
+                  <button
+                    type="button"
+                    disabled={backupsLoading}
+                    onClick={() => void handleDeleteBackup(b.fileName)}
+                    className="px-2 py-1.5 rounded bg-red-600/20 hover:bg-red-600/30 text-red-300"
+                    aria-label={`Delete backup ${b.fileName}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+        </>
+      )}
+      {tab === 'content' && (
+        <>
+      <FindReplaceCard />
+      <BrokenLinksCard />
       {/* SQLite FTS5 Full-Text Search Inspector */}
       <div className="rounded-3xl glass p-6 space-y-4">
         <div>
           <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-            <Search className="w-4 h-4 text-sky-400" /> Full-Text Search (SQLite FTS5)
+            <Search className="w-4 h-4 text-sky-400" /> Try the site search
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Ranked BM25 full-text search across all published posts and pages.
+            See what visitors find: published, public posts and pages, best match first.
           </p>
         </div>
 
@@ -628,7 +664,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
                 data?: {
                   items: Array<{
                     id: string;
-                    postTypeSlug: string;
+                    postType: string;
                     slug: string;
                     title: string;
                     snippet: string;
@@ -636,6 +672,9 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
                 };
               };
               setSearchResults(json.data?.items ?? []);
+              setSearchNote(!res.ok || !json.data ? 'The search did not work. Try again.' : json.data.items.length === 0 ? 'Nothing found.' : null);
+            } catch {
+              setSearchNote('The search did not work. Check your connection and try again.');
             } finally {
               setSearching(false);
             }
@@ -659,6 +698,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
           </button>
         </form>
 
+        {searchNote && <p role="status" className="text-sm text-slate-300">{searchNote}</p>}
         {searchResults.length > 0 && (
           <div className="space-y-2">
             {searchResults.map((hit) => (
@@ -669,7 +709,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
                 <p className="font-semibold text-slate-100">
                   {hit.title}{' '}
                   <span className="font-mono text-slate-400">
-                    ({hit.postTypeSlug}/{hit.slug})
+                    ({hit.postType}/{hit.slug})
                   </span>
                 </p>
                 {/* The server HTML-escapes the snippet and only adds <mark> around matches (search-service renderSnippet). */}
@@ -679,17 +719,24 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
           </div>
         )}
       </div>
-      <BrokenLinksCard />
-      <FindReplaceCard />
-      <GenericImportCard />
+        </>
+      )}
+      {tab === 'health' && (
+        <>
       <SiteHealthCard />
-      <DatabaseDiagnosticsCard />
-      <JobsCard />
       <SupportBundleCard />
-      <MaintenanceCard />
-      <CacheCard />
       <StorageCard />
+      <CacheCard />
+      <DatabaseDiagnosticsCard />
+        </>
+      )}
+      {tab === 'jobs' && <JobsCard />}
+      {tab === 'maintenance' && (
+        <>
+      <MaintenanceCard />
       <OpsCard />
+        </>
+      )}
     </div>
   );
 }

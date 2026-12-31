@@ -889,7 +889,7 @@ export function startBackupScheduler(
               category: 'system',
               title: 'Automated backup failed',
               body: `The scheduled backup did not finish: ${err instanceof Error ? err.message.slice(0, 300) : 'unknown error'}. Check Admin → Tools → Backups.`,
-              link: '/admin/tools',
+              link: '/admin/tools?tab=backups',
             });
           } catch {
             // The log line above stands; a failed notice must not break the scheduler.

@@ -1,4 +1,5 @@
 /** Tools → Page cache: how much this server holds, and a clear button for after a manual fix. */
+import { counted } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Eraser, Gauge } from 'lucide-react';
 import { BusyButton } from './BusyButton';
@@ -42,8 +43,8 @@ export function CacheCard() {
       setCache(json.data.cache);
       setMessage(
         paths
-          ? `Cleared ${json.data.dropped} cached copy/copies of that page.`
-          : `Cleared ${json.data.dropped} cached page(s). Visitors get fresh pages now.`
+          ? `Cleared ${json.data.dropped} cached ${json.data.dropped === 1 ? 'copy' : 'copies'} of that page.`
+          : `Cleared ${counted(json.data.dropped, 'cached page')}. Visitors get fresh pages now.`
       );
     } else {
       setMessage(json?.error?.message ?? 'That did not work. Try again.');
