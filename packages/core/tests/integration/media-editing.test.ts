@@ -263,4 +263,33 @@ describe('B7: media focal point, crop copy, and bulk actions (C18)', () => {
     expect(stats.byType.image.count).toBe(stats.total);
     expect(stats.missingAlt).toBeGreaterThan(0);
   });
+
+  it('turns and flips to a new copy, keeps the original, refuses a no-op', async () => {
+    const pngBuf = await sharp({ create: { width: 60, height: 30, channels: 3, background: { r: 10, g: 20, b: 30 } } }).png().toBuffer();
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(pngBuf)], { type: 'image/png' }), 'wide.png');
+    const up = await fetch(`${baseUrl}/api/v1/media/upload`, { method: 'POST', headers: { Origin: baseUrl, Cookie: cookie }, body: form });
+    expect(up.status).toBe(201);
+    const orig = ((await up.json()) as { data: { id: string; width: number; height: number } }).data;
+    expect([orig.width, orig.height]).toEqual([60, 30]);
+
+    const turnedRes = await send('POST', `/api/v1/media/${orig.id}/transform`, { rotate: 90 });
+    expect(turnedRes.status).toBe(201);
+    const turned = ((await turnedRes.json()) as { data: { asset: { id: string; width: number; height: number; originalName: string } } }).data.asset;
+    expect(turned.id).not.toBe(orig.id);
+    expect([turned.width, turned.height]).toEqual([30, 60]);
+    expect(turned.originalName).toContain('turned-90');
+
+    const flippedRes = await send('POST', `/api/v1/media/${orig.id}/transform`, { flipHorizontal: true });
+    expect(flippedRes.status).toBe(201);
+    const flipped = ((await flippedRes.json()) as { data: { asset: { width: number; height: number } } }).data.asset;
+    expect([flipped.width, flipped.height]).toEqual([60, 30]);
+
+    expect((await send('POST', `/api/v1/media/${orig.id}/transform`, {})).status).toBe(400);
+    expect((await send('POST', `/api/v1/media/${orig.id}/transform`, { rotate: 45 })).status).toBe(400);
+    expect((await send('POST', '/api/v1/media/nope/transform', { rotate: 90 })).status).toBe(404);
+    // The original is still listed with its first size.
+    const list = ((await (await send('GET', '/api/v1/media?limit=100')).json()) as { data: { items: Array<{ id: string; width: number }> } }).data;
+    expect(list.items.find((i) => i.id === orig.id)?.width).toBe(60);
+  });
 });

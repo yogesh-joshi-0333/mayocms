@@ -7,7 +7,12 @@ import { getSiteDir } from './config/paths.js';
 import { getDatabase } from './db/client.js';
 import { buildHreflangLinks, currentPublicPath, getLocaleConfig, getPostTranslations, languageName, localizePath, splitLocale } from './services/content/i18n-service.js';
 import {
+  getAdjacentPosts as adjacentPosts,
+  countApprovedCommentsForPost,
   getApprovedCommentsForPost,
+  getDateArchives as dateArchives,
+  getPublicAuthors,
+  getRelatedPosts as relatedPosts,
   getPublicNavigation,
   getPublicSiteSettings,
   getPublishedPostBySlug,
@@ -15,6 +20,8 @@ import {
   getPublishedPostsByTerm,
   getPublicTerms,
   searchPublishedPosts,
+  type PublicAuthorDTO,
+  type PublicDateArchive,
   type PublicTermDTO,
   type PublicCommentDTO,
   type PublicNavLink,
@@ -22,11 +29,13 @@ import {
   type PublicSiteSettings,
 } from './services/content/public-content-service.js';
 import { canonicalUrl } from './services/content/canonical-url.js';
-import { buildProductJsonLd, pagedLinks, withXDefault, type Crumb } from '../shared/seo.js';
+import { buildCollectionJsonLd, buildProductJsonLd, buildProfileJsonLd, cleanMetaDescription, pagedLinks, withXDefault, type Crumb, dateArchiveOf, searchPageLinks, articleMeta, cleanMetaText, ArchiveFeedPaths, archiveFeedPaths, emptyArchiveRobots, normalizeCanonicalOverride, normalizeSeoRobots, postSeoPath } from '../shared/seo.js';
+import { isIndexingAllowed } from './services/content/search-visibility.js';
+import { extractPlainText, blocksToHtml, headingAnchors, renderLayoutBlockHtml, type TipTapNode } from './services/content/tiptap-html.js';
 import { getEnvConfig } from './config/env.js';
 import { getFocalPointsForUrls } from './services/media/media-service.js';
 import { getFormByIdOrSlug } from '../plugins/form-builder/form-service.js';
-import { blocksToHtml, renderLayoutBlockHtml, type TipTapNode } from './services/content/tiptap-html.js';
+
 import { sanitizeHeadHtml, sanitizePluginHtml } from './services/content/html-sanitizer.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { renderSlot, type SlotPostInput } from './services/plugins/site-slots.js';
@@ -53,6 +62,8 @@ import {
 } from './services/themes/route-resolver.js';
 import type { TemplateRouteKind } from './services/themes/template-hierarchy.js';
 
+import { MissingSuggestion, missingPageSuggestions } from './services/content/missing-page-suggestions.js';
+import { Widget, WidgetArea, getWidgetAreas, renderWidgetsHtml } from './services/content/widgets.js';
 export type { ThemeRoute, TemplateRouteKind, ThemeViewer };
 // Block rendering helpers, so themes can render stored blocks (images, forms, tables…) themselves.
 export {
@@ -71,6 +82,10 @@ export { mediaSrcset } from '../shared/media-srcset.js';
 export { ensureContrast, readableTextColor } from '../shared/contrast.js';
 export { FONT_STACKS } from '../shared/fonts.js';
 export { formatSiteDate } from '../shared/site-date.js';
+export { threadComments } from '../shared/comments.js';
+export { shareLinks, type ShareLink } from '../shared/seo.js';
+/** Reading time in whole minutes (200 words a minute) for a post byline; 0 for empty text. */
+export { readingTimeMinutes } from '../shared/seo.js';
 
 export interface ThemeSite {
   title: string;
@@ -143,8 +158,10 @@ function blocksToThemeHtml(blocks: TipTapNode[], embedsClickToLoad = true): stri
   if (!Array.isArray(blocks)) return '';
   const parts: string[] = [];
   let run: TipTapNode[] = [];
+  // Anchors for the whole document, so heading ids and a contents block agree across split runs.
+  const anchors = headingAnchors(blocks);
   const flush = () => {
-    if (run.length) parts.push(sanitizePluginHtml(blocksToHtml(run, { embedsClickToLoad })));
+    if (run.length) parts.push(sanitizePluginHtml(blocksToHtml(run, { embedsClickToLoad, headingAnchors: anchors })));
     run = [];
   };
   for (const b of blocks) {
@@ -155,7 +172,7 @@ function blocksToThemeHtml(blocks: TipTapNode[], embedsClickToLoad = true): stri
     }
     // Images, galleries, buttons, columns...: built by the renderer from escaped text and checked URLs,
     // so they skip the strict text allowlist (which has no <img>) like designs skip it.
-    const layout = b ? renderLayoutBlockHtml(b, { embedsClickToLoad }) : null;
+    const layout = b ? renderLayoutBlockHtml(b, { embedsClickToLoad, headingAnchors: anchors }) : null;
     if (layout !== null) {
       flush();
       parts.push(layout);
@@ -235,6 +252,32 @@ export async function getMenu(location: 'header' | 'footer' = 'header'): Promise
   return getPublicNavigation(location);
 }
 
+/** The widgets placed in one area (Admin → Widgets), in order. */
+export async function getWidgets(area: WidgetArea = 'sidebar'): Promise<Widget[]> {
+  const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+  return (await getWidgetAreas(db))[area];
+}
+
+/**
+ * One widget area as safe HTML for a theme sidebar/footer. Recent posts and
+ * categories are filled from published content; text is escaped, there is no
+ * raw-HTML widget. Returns '' when the area is empty.
+ */
+export async function renderWidgets(area: WidgetArea = 'sidebar'): Promise<string> {
+  const widgets = await getWidgets(area);
+  if (widgets.length === 0) return '';
+  const needsPosts = widgets.some((w) => w.type === 'recent-posts');
+  const needsCategories = widgets.some((w) => w.type === 'categories');
+  const [posts, terms] = await Promise.all([
+    needsPosts ? getPosts({ limit: 20 }) : Promise.resolve([]),
+    needsCategories ? getTerms('category') : Promise.resolve([]),
+  ]);
+  return renderWidgetsHtml(widgets, {
+    recentPosts: posts.filter((p) => !p.locked).map((p) => ({ title: p.title, url: p.url })),
+    categories: terms.map((t) => ({ name: t.name, url: `/category/${t.slug}`, count: t.count })),
+  });
+}
+
 export interface ThemeLanguage {
   /** Language code, for `lang` and `hreflang`. */
   locale: string;
@@ -288,7 +331,7 @@ export async function getPost(type: string, slug: string, viewer?: ThemeViewer):
 
 export async function search(query: string, limit?: number, viewer?: ThemeViewer): Promise<ThemePost[]> {
   const capped = clampLimit(limit, 20);
-  const items = await searchPublishedPosts(query);
+  const items = await searchPublishedPosts(query, { limit: capped });
   const member = await isMemberViewer(viewer);
   const locked = await lockPostsForViewer(items.slice(0, capped), viewer);
   return Promise.all(locked.map((dto) => toThemePost(dto, member)));
@@ -330,6 +373,38 @@ export async function getTerms(taxonomy: 'category' | 'post_tag', opts: { postId
   return getPublicTerms(taxonomy, opts.postId);
 }
 
+export type ThemeAuthor = PublicAuthorDTO;
+export type ThemeDateArchive = PublicDateArchive;
+
+/** Authors with published blog posts (name, username, avatar, post count; never an email), for an author index. */
+export async function getAuthors(): Promise<ThemeAuthor[]> {
+  return getPublicAuthors();
+}
+
+/** Months holding published blog posts, newest first, each with its `/YYYY/MM` archive address and count. */
+export async function getDateArchives(): Promise<ThemeDateArchive[]> {
+  return dateArchives();
+}
+
+/**
+ * The older (`prev`) and newer (`next`) public post of the same type, for previous/next
+ * navigation under a post. Locked and future-dated posts are never pointed at.
+ */
+export async function getAdjacentPosts(postId: string, viewer?: ThemeViewer): Promise<{ prev: ThemePost | null; next: ThemePost | null }> {
+  const { prev, next } = await adjacentPosts(postId);
+  const member = await isMemberViewer(viewer);
+  return {
+    prev: prev ? await toThemePost(prev, member) : null,
+    next: next ? await toThemePost(next, member) : null,
+  };
+}
+
+/** Posts related to this one (shared categories/tags first, newest fills the gaps); public and live only. */
+export async function getRelatedPosts(postId: string, limit = 3, viewer?: ThemeViewer): Promise<ThemePost[]> {
+  const member = await isMemberViewer(viewer);
+  return Promise.all((await relatedPosts(postId, limit)).map((dto) => toThemePost(dto, member)));
+}
+
 /** hreflang links for a post's published translations (empty when it has none). */
 export async function getAlternates(postId: string, origin: string): Promise<Array<{ locale: string; href: string }>> {
   const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
@@ -339,21 +414,68 @@ export async function getAlternates(postId: string, origin: string): Promise<Arr
   return links.length > 1 ? withXDefault(links, defaultLocale) : [];
 }
 
-/**
- * Head data for a route, for `<MayoHead />` (set it on `Astro.locals` in the theme's router):
- * `mayoBreadcrumbs` (Home › first category › the post, for posts and pages in a category; printed as a
- * schema.org BreadcrumbList) and `mayoPrev` / `mayoNext` (`rel="prev"` / `rel="next"` on paged home and
- * archive lists). Addresses are built from SITE_URL like the canonical address.
- */
+export interface RouteSeo {
+  mayoBreadcrumbs?: Crumb[];
+  mayoPrev?: string;
+  mayoNext?: string;
+  mayoCanonical?: string;
+  mayoImage?: string;
+  mayoProductJsonLd?: Record<string, unknown>;
+  /** CollectionPage (archive/home) or ProfilePage (author) JSON-LD, printed by the head. */
+  mayoPageJsonLd?: Record<string, unknown>;
+  /** Description derived from the post body when neither SEO description nor excerpt was written. */
+  mayoDescription?: string;
+  /** Meta robots for an indexable public page (large image previews allowed). */
+  mayoRobots?: string;
+  /** `/?p=<id>` shortlink of a public post or page. */
+  mayoShortlink?: string;
+  /** This post's comments feed address (RSS), for `<link rel="alternate">`. */
+  mayoCommentsFeed?: string;
+  /** hreflang alternates of a home/archive address in every site language. */
+  mayoAlternates?: Array<{ locale: string; href: string }>;
+  /** Author archive only: the username, for `og:type=profile` + `profile:username`. */
+  mayoProfileUsername?: string;
+  mayoArticleSection?: string;
+  mayoArticleTags?: string[];
+  mayoImageAlt?: string;
+  mayoImageWidth?: number;
+  mayoImageHeight?: number;
+  mayoFeed?: ArchiveFeedPaths;
+}
+
+/** Head data for a route, for `<MayoHead />`. */
 export async function getRouteSeo(
-  route: Pick<ThemeRoute, 'kind' | 'status' | 'locale' | 'post' | 'page' | 'hasNextPage'> & { preview?: boolean },
+  route: Pick<ThemeRoute, 'kind' | 'status' | 'locale' | 'post' | 'posts' | 'page' | 'hasNextPage' | 'query' | 'dateArchive' | 'author' | 'archive' | 'term' | 'slugOrType'> & { preview?: boolean },
   url: URL
-): Promise<{ mayoBreadcrumbs?: Crumb[]; mayoPrev?: string; mayoNext?: string; mayoCanonical?: string; mayoImage?: string; mayoProductJsonLd?: Record<string, unknown> }> {
-  const out: { mayoBreadcrumbs?: Crumb[]; mayoPrev?: string; mayoNext?: string; mayoCanonical?: string; mayoImage?: string; mayoProductJsonLd?: Record<string, unknown> } = {};
-  if (route.status !== 200 || route.preview) return out;
+): Promise<RouteSeo> {
+  const out: RouteSeo = {};
   const siteUrl = getEnvConfig().SITE_URL;
+  // A draft/revision preview is a snapshot of a post, never a page of its own: its canonical
+  // names the post's real address (not /__preview?token=…) and it stays out of indexes.
+  if (route.preview) {
+    out.mayoRobots = 'noindex, nofollow';
+    if (route.post) out.mayoCanonical = canonicalUrl(siteUrl, postSeoPath(route.post.postTypeSlug, route.post.slug));
+    return out;
+  }
+  if (route.status !== 200) {
+    if (route.status === 404 || route.status === 410) out.mayoRobots = 'noindex, follow';
+    return out;
+  }
+  const settings = await getPublicSiteSettings();
+  const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+  const localeConfig = await getLocaleConfig(db);
+  const prefix = route.locale && route.locale !== localeConfig.defaultLocale ? `/${route.locale}` : '';
+  const canonical = canonicalUrl(siteUrl, url.pathname, url.search);
+  const isPublicPost = route.post && !route.post.locked && (route.post.visibility ?? 'public') === 'public';
+
   // A plugin page's checked SEO (S4): canonical, breadcrumbs and Product JSON-LD built here
   // from plain fields, with addresses made absolute from SITE_URL like every canonical.
+  // The post's own canonical override + robots (task 116), re-checked here so a
+  // value stored before validation existed can never reach the head unchecked.
+  const ownCanonical = normalizeCanonicalOverride(route.post?.canonicalUrl);
+  if (ownCanonical) out.mayoCanonical = ownCanonical.startsWith('/') ? canonicalUrl(siteUrl, ownCanonical) : ownCanonical;
+  const ownRobots = normalizeSeoRobots(route.post?.seoRobots);
+  if (ownRobots) out.mayoRobots = ownRobots;
   const pluginSeo = route.post?.seo;
   if (pluginSeo) {
     const canonicalPath = pluginSeo.canonicalPath ?? url.pathname;
@@ -372,13 +494,28 @@ export async function getRouteSeo(
       if (ld) out.mayoProductJsonLd = ld;
     }
   }
+  // Featured-image size/alt for og:image:width/height/alt (only when no plugin picture overrides it).
+  const featured = route.post?.featuredImage;
+  if (featured && !out.mayoImage) {
+    if (featured.width) out.mayoImageWidth = featured.width;
+    if (featured.height) out.mayoImageHeight = featured.height;
+    if (featured.alt) out.mayoImageAlt = featured.alt;
+  }
+  // Article fields for the head (article:section / article:tag, og:image:alt):
+  // a public post's own terms and featured-image alt text. Locked or
+  // members/password posts give none of it, and a custom shared picture
+  // (ogImage) has no alt text of its own, so the featured alt is not borrowed.
+  if (route.post && !pluginSeo && (route.kind === 'single' || route.kind === 'page') && !route.post.locked && (route.post.visibility ?? 'public') === 'public') {
+    const [categories, tags] = await Promise.all([getPublicTerms('category', route.post.id), getPublicTerms('post_tag', route.post.id)]);
+    const meta = articleMeta(categories.map((c) => c.name), tags.map((t) => t.name));
+    if (meta.section) out.mayoArticleSection = meta.section;
+    if (meta.tags.length > 0) out.mayoArticleTags = meta.tags;
+    const alt = route.post.ogImage ? null : cleanMetaText(route.post.featuredImage?.alt);
+    if (alt) out.mayoImageAlt = alt;
+  }
   if (route.post && !out.mayoBreadcrumbs && (route.kind === 'single' || route.kind === 'page')) {
     const [category] = await getPublicTerms('category', route.post.id);
     if (category) {
-      const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
-      const { defaultLocale } = await getLocaleConfig(db);
-      const prefix = route.locale && route.locale !== defaultLocale ? `/${route.locale}` : '';
-      const settings = await getPublicSiteSettings();
       out.mayoBreadcrumbs = [
         { name: settings.siteTitle || 'Home', url: canonicalUrl(siteUrl, `${prefix}/`) },
         { name: category.name, url: canonicalUrl(siteUrl, `${prefix}/category/${encodeURIComponent(category.slug)}`) },
@@ -386,21 +523,140 @@ export async function getRouteSeo(
       ];
     }
   }
-  if (route.kind === 'index' || route.kind === 'archive' || route.kind === 'category' || route.kind === 'tag' || route.kind === 'author') {
+  if (route.kind === 'index' || route.kind === 'archive' || route.kind === 'category' || route.kind === 'tag' || route.kind === 'author' || route.kind === 'date') {
     const links = pagedLinks(canonicalUrl(siteUrl, url.pathname, url.search), route.page, route.hasNextPage);
     if (links.prev) out.mayoPrev = links.prev;
     if (links.next) out.mayoNext = links.next;
+    if (route.kind === 'author' && route.author) {
+      out.mayoProfileUsername = route.author.username;
+      out.mayoPageJsonLd = buildProfileJsonLd({
+        name: route.author.name,
+        username: route.author.username,
+        url: canonical,
+        siteTitle: settings.siteTitle,
+        image: route.author.avatarUrl
+          ? route.author.avatarUrl.startsWith('/')
+            ? canonicalUrl(siteUrl, route.author.avatarUrl)
+            : route.author.avatarUrl
+          : null,
+      });
+    } else {
+      out.mayoPageJsonLd = buildCollectionJsonLd({
+        name: route.kind === 'index' ? settings.siteTitle : (route.archive?.pluralName ?? settings.siteTitle),
+        description: route.kind === 'index' ? settings.siteTagline : route.archive?.description,
+        url: canonical,
+        siteTitle: settings.siteTitle,
+        items: (route.posts ?? [])
+          .filter((post) => !post.locked)
+          .map((post) => ({
+            name: post.title,
+            url: canonicalUrl(siteUrl, `${prefix}/${post.postTypeSlug}/${encodeURIComponent(post.slug)}`),
+          })),
+      });
+    }
+    // The same home/archive address exists in every site language (the term,
+    // author or type slug does not change), so search engines can pair them.
+    if (localeConfig.supportedLocales.length > 1) {
+      const bare = prefix && url.pathname.startsWith(`${prefix}/`) ? url.pathname.slice(prefix.length) : url.pathname;
+      const pageQuery = route.page && route.page > 1 ? `?page=${route.page}` : '';
+      const alternates = localeConfig.supportedLocales.map((locale) => ({
+        locale,
+        href: canonicalUrl(siteUrl, `${locale === localeConfig.defaultLocale ? '' : `/${locale}`}${bare === '/' && locale !== localeConfig.defaultLocale ? '' : bare}${pageQuery}`),
+      }));
+      out.mayoAlternates = withXDefault(alternates, localeConfig.defaultLocale);
+    }
+  }
+
+  // Indexable public pages may show large image previews and full snippets;
+  // when indexing is switched off the X-Robots-Tag header already says noindex
+  // and no meta here may contradict it.
+  const indexableKinds = ['index', 'single', 'page'];
+  if (indexableKinds.includes(route.kind) && (!route.post || isPublicPost) && (await isIndexingAllowed())) {
+    out.mayoRobots = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
+  }
+  // Archive head (category/tag/author/type): Home › archive breadcrumb, a self-canonical that
+  // keeps only ?page= (tracking parameters never become the canonical), the archive's own
+  // feed where one exists, and noindex while the archive is empty.
+  if (route.kind === 'archive' || route.kind === 'category' || route.kind === 'tag' || route.kind === 'author') {
+    out.mayoCanonical = canonicalUrl(siteUrl, url.pathname, url.search);
+    const feed = archiveFeedPaths(route.kind, route.term?.slug ?? route.slugOrType);
+    if (feed) out.mayoFeed = feed;
+    const robots = emptyArchiveRobots(route.posts?.length);
+    if (robots) out.mayoRobots = robots;
+    if (!out.mayoBreadcrumbs) {
+      const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+      const { defaultLocale } = await getLocaleConfig(db);
+      const prefix = route.locale && route.locale !== defaultLocale ? `/${route.locale}` : '';
+      const settings = await getPublicSiteSettings();
+      const label = route.term?.name || (route.archive?.pluralName ?? '').replace(/^(Category|Tag|Author): /, '') || route.slugOrType || '';
+      if (label) {
+        out.mayoBreadcrumbs = [
+          { name: settings.siteTitle || 'Home', url: canonicalUrl(siteUrl, `${prefix}/`) },
+          { name: label, url: canonicalUrl(siteUrl, url.pathname) },
+        ];
+      }
+    }
+  }
+  if (route.kind === 'date' && route.dateArchive && !out.mayoBreadcrumbs) {
+    // Home › 2026 › December 2026 (› 31 December 2026): each crumb is its own archive address.
+    const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+    const { defaultLocale } = await getLocaleConfig(db);
+    const prefix = route.locale && route.locale !== defaultLocale ? `/${route.locale}` : '';
+    const settings = await getPublicSiteSettings();
+    const { year, month, day } = route.dateArchive;
+    const crumbs: Crumb[] = [{ name: settings.siteTitle || 'Home', url: canonicalUrl(siteUrl, `${prefix}/`) }];
+    const periods = [
+      dateArchiveOf([String(year)]),
+      month ? dateArchiveOf([String(year), String(month).padStart(2, '0')]) : null,
+      month && day ? dateArchiveOf([String(year), String(month).padStart(2, '0'), String(day).padStart(2, '0')]) : null,
+    ];
+    for (const period of periods) {
+      if (period) crumbs.push({ name: period.label, url: canonicalUrl(siteUrl, `${prefix}${period.path}`) });
+    }
+    if (crumbs.length >= 2) out.mayoBreadcrumbs = crumbs;
+  }
+  if (route.post && isPublicPost) {
+    out.mayoShortlink = `${siteUrl.replace(/\/+$/, '')}/?${route.post.postTypeSlug === 'page' ? 'page_id' : 'p'}=${encodeURIComponent(route.post.id)}`;
+    out.mayoCommentsFeed = `${postSeoPath(route.post.postTypeSlug, route.post.slug)}/comments/feed.xml`;
+    if (!route.post.seoDescription && !route.post.excerpt) {
+      const text = extractPlainText({ type: 'doc', content: Array.isArray(route.post.contentBlocks) ? route.post.contentBlocks : [] } as never).replace(/\s+/g, ' ').trim();
+      if (text) out.mayoDescription = text.slice(0, 160);
+    }
+  }
+  if (route.kind === 'search') {
+    out.mayoRobots = 'noindex, follow';
+    // The canonical search address keeps the query (and the page past 1); prev/next keep both too.
+    const links = searchPageLinks(siteUrl, route.query ?? '', route.page ?? 1, route.hasNextPage ?? false);
+    if (links.prev) out.mayoPrev = links.prev;
+    if (links.next) out.mayoNext = links.next;
+    const self = searchPageLinks(siteUrl, route.query ?? '', (route.page ?? 1) + 1, false).prev;
+    if (self) out.mayoCanonical = self;
   }
   return out;
+}
+
+/** Similar public pages for a 404/410 template ("did you mean…?"); never draft/members/password/future. */
+export async function getMissingPageSuggestions(path: string, locale?: string): Promise<MissingSuggestion[]> {
+  return missingPageSuggestions(path, locale);
 }
 
 /**
  * Approved comments of a post. A members-only or password post gives its comments only to a viewer who may read the
  * post (pass `{ cookie: request.headers.get('cookie') }`); without a viewer the list is empty.
  */
-export async function getComments(postId: string, viewer?: ThemeViewer): Promise<ThemeComment[]> {
+export async function getComments(
+  postId: string,
+  viewer?: ThemeViewer,
+  options: { limit?: number; offset?: number } = {}
+): Promise<ThemeComment[]> {
   if (!(await viewerMayReadPost(postId, viewer))) return [];
-  return getApprovedCommentsForPost(postId);
+  return getApprovedCommentsForPost(postId, options);
+}
+
+/** How many approved comments a post has, for a heading or structured data; 0 when the viewer may not read it. */
+export async function getCommentCount(postId: string, viewer?: ThemeViewer): Promise<number> {
+  if (!(await viewerMayReadPost(postId, viewer))) return 0;
+  return countApprovedCommentsForPost(postId);
 }
 
 export { resolveRoute };

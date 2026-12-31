@@ -96,9 +96,9 @@ describe('model API hardening (filters, ETag, batch, new field kinds)', () => {
     expect(alpha.json.data.state).toBe('new'); // default applied when omitted
     const beta = await send('GET', `/api/v1/models/gadget/${ids.beta}`);
     expect(beta.json.data.state).toBe('used'); // explicit value wins
-    expect((await send('POST', '/api/v1/models/gadget', { name: 'bad-date', released: '2026-02-30' })).status).toBe(400);
-    expect((await send('POST', '/api/v1/models/gadget', { name: 'bad-date2', released: '15/01/2026' })).status).toBe(400);
-    expect((await send('POST', '/api/v1/models/gadget', { name: 'bad-colour', colours: ['purple'] })).status).toBe(400);
+    expect((await send('POST', '/api/v1/models/gadget', { name: 'bad-date', released: '2026-02-30' })).status).toBe(422);
+    expect((await send('POST', '/api/v1/models/gadget', { name: 'bad-date2', released: '15/01/2026' })).status).toBe(422);
+    expect((await send('POST', '/api/v1/models/gadget', { name: 'bad-colour', colours: ['purple'] })).status).toBe(422);
     const models = await send('GET', '/api/v1/models');
     const gadget = models.json.data.items.find((m: { slug: string }) => m.slug === 'gadget');
     expect(gadget.fields.find((f: { name: string }) => f.name === 'state').help).toContain('life');

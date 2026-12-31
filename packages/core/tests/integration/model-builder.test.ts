@@ -239,17 +239,17 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : '
       category: 'missing',
       extra: 1,
     });
-    expect(bad.status).toBe(400);
+    expect(bad.status).toBe(422);
     const paths = bad.json.error!.details.map((d: { path: string }) => d.path);
     expect(paths).toEqual(expect.arrayContaining(['name', 'sku', 'price', 'size', 'contact', 'website']));
     expect((await send('POST', '/api/v1/models/product', { name: 'Okay', category: 'missing' })).json.error!.details[0].path).toBe('category');
-    expect((await send('POST', '/api/v1/models/product', {})).status).toBe(400); // name required
+    expect((await send('POST', '/api/v1/models/product', {})).status).toBe(422); // name required
     expect((await send('POST', '/api/v1/models/product', { name: 'Twin', sku: 'RUN-1' })).status).toBe(409);
 
     const updated = await send('PATCH', `/api/v1/models/product/${ids.walker}`, { stock: 7, tags: [] });
     expect(updated.status).toBe(200);
     expect(updated.json.data).toMatchObject({ name: 'Walker', stock: 7, tags: [] });
-    expect((await send('PATCH', `/api/v1/models/product/${ids.walker}`, { name: null })).status).toBe(400);
+    expect((await send('PATCH', `/api/v1/models/product/${ids.walker}`, { name: null })).status).toBe(422);
     expect((await send('PATCH', '/api/v1/models/product/nope', { stock: 1 })).status).toBe(404);
   });
 
@@ -265,7 +265,7 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : '
     expect((await q('name.like=alk')).items.map((r: { name: string }) => r.name)).toEqual(['Walker']);
     const page = await q('sort=name&limit=2&page=2');
     expect(page.items.map((r: { name: string }) => r.name)).toEqual(['Walker']);
-    expect(page.pagination).toEqual({ total: 3, page: 2, limit: 2, totalPages: 2 });
+    expect(page.pagination).toEqual({ total: 3, page: 2, limit: 2, totalPages: 2, nextCursor: null });
 
     for (const badQuery of ['sort=meta', 'nope=1', 'price.gte=abc', 'name.drop=1', 'sort=name;DROP TABLE users']) {
       expect((await send('GET', `/api/v1/models/product?${badQuery}`)).status, badQuery).toBe(400);
@@ -332,8 +332,9 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : '
       ...def,
       fields: def.fields.map((f: { name: string }) => (f.name === 'stock' ? { ...f, type: 'text' } : f)),
     });
-    expect(typeChange.status).toBe(400);
-    expect(typeChange.json.error!.code).toBe('UNSUPPORTED_CHANGE');
+    // Safe type conversion (task 149) is destructive: without confirm it refuses.
+    expect(typeChange.status).toBe(409);
+    expect(typeChange.json.error!.code).toBe('CONFIRMATION_REQUIRED');
 
     // Making "category" unique fails (Runner and Walker share one); the whole change rolls back.
     const failing = await send('PUT', '/api/v1/schema/models/product', {
@@ -344,7 +345,7 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : '
     expect(failing.json.error!.code).toBe('SCHEMA_CHANGE_FAILED');
     const after = (await send('GET', '/api/v1/schema/models/product')).json.data;
     expect(after.fields.map((f: { name: string }) => f.name)).not.toContain('extra');
-    expect((await send('POST', '/api/v1/models/product', { name: 'Probe', extra: 'x' })).status).toBe(400);
+    expect((await send('POST', '/api/v1/models/product', { name: 'Probe', extra: 'x' })).status).toBe(422);
   });
 
   it('requires confirmation with impact, backs up, then removes and renames fields', async () => {
@@ -477,7 +478,7 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : '
     expect((await send('GET', '/api/v1/models/note')).json.data.pagination.total).toBe(1);
     // And a new over-long value for an indexed field is a 400 field error, never truncated.
     expect((await send('POST', '/api/v1/schema/models', { slug: 'tagged', label: 'Tagged', fields: [{ name: 'sku', label: 'SKU', type: 'text', index: true }] })).status).toBe(201);
-    expect((await send('POST', '/api/v1/models/tagged', { sku: 'y'.repeat(256) })).status).toBe(400);
+    expect((await send('POST', '/api/v1/models/tagged', { sku: 'y'.repeat(256) })).status).toBe(422);
     expect((await send('POST', '/api/v1/models/tagged', { sku: 'y'.repeat(255) })).status).toBe(201);
   });
 });

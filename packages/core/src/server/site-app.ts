@@ -24,9 +24,8 @@ import { isReservedPath } from './services/content/redirect-service.js';
 import { escapeHtml } from './services/content/tiptap-html.js';
 import { API_VERSION } from './http/api-version.js';
 import { can } from './services/auth/policy.js';
-import { getDeveloperRoutePatterns, setDeveloperRoutePatterns, type DeveloperRoutePattern } from './services/routes/developer-patterns.js';
+import { getDeveloperRoutePatterns, setDeveloperRoutePatterns, type DeveloperRoutePattern, routeShapeKey } from './services/routes/developer-patterns.js';
 import { listPluginPages } from './services/plugins/plugin-pages.js';
-import { routeShapeKey } from './services/routes/developer-patterns.js';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
@@ -690,7 +689,6 @@ export function watchSiteFiles(siteDir: string, onChange: (changed: Set<string>)
     watchers.clear();
   };
 }
-
 
 /** The developer routes in `routes.ts` (valid entries only), for the generated AI context. Empty when there is none. */
 export async function listSiteRoutes(siteDir: string): Promise<RouteDefinition[]> {

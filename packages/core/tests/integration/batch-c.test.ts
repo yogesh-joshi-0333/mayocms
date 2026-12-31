@@ -6,11 +6,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase } from '../../src/server/db/client.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { setMailTransport, type MailMessage } from '../../src/server/services/email/mailer.js';
 import sharp from 'sharp';
-import { getDatabase } from '../../src/server/db/client.js';
+
 import { deleteMediaAsset, processAndStoreMedia } from '../../src/server/services/media/media-service.js';
 import type { StorageProvider } from '../../src/server/services/media/storage-provider.js';
 import { getPublishedPosts } from '../../src/server/services/content/public-content-service.js';
