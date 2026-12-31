@@ -46,7 +46,9 @@ export function resetMaintenanceCache(): void {
 export function maintenanceMode(): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const state = currentState();
-    if (!state.active || ALWAYS_OPEN.some((re) => re.test(req.path)) || isMaintenanceBypassIp(req.ip, state.allowedIps) || (await isAdmin(req))) {
+    // The sign-in screen needs the site's public name and logo.
+    const publicBranding = req.method === 'GET' && req.path === '/api/v1/settings';
+    if (!state.active || publicBranding || ALWAYS_OPEN.some((re) => re.test(req.path)) || isMaintenanceBypassIp(req.ip, state.allowedIps) || (await isAdmin(req))) {
       next();
       return;
     }

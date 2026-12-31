@@ -11,6 +11,7 @@ import { execAll, execRun } from '../../src/server/db/async-adapter.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 import { runCli } from '../../src/server/cli.js';
+import { resetMaintenanceCache } from '../../src/server/middleware/maintenance.js';
 import {
   clearJobHandlers,
   drainJobQueue,
@@ -157,7 +158,12 @@ describe('core r6 settings/ops: jobs service, tools/settings routes, CLI', () =>
       (await api('/api/v1/tools/maintenance', { method: 'PUT', body: JSON.stringify({ enabled: true, message: 'x'.repeat(301) }) })).status
     ).toBe(400);
     expect((await api('/api/v1/tools/maintenance', { method: 'PUT', body: JSON.stringify({ enabled: true, message: 'Soon' }) })).status).toBe(200);
+    // Visitors are turned away, but the sign-in screen still gets the site's public name.
+    resetMaintenanceCache();
+    expect((await fetch(`${baseUrl}/`)).status).toBe(503);
+    expect((await fetch(`${baseUrl}/api/v1/settings`)).status).toBe(200);
     expect((await api('/api/v1/tools/maintenance', { method: 'PUT', body: JSON.stringify({ enabled: false }) })).status).toBe(200);
+    resetMaintenanceCache();
     expect((await api('/api/v1/tools/backups', { method: 'POST', body: JSON.stringify({ maxRetained: 2 }) })).status).toBe(400);
     expect((await api('/api/v1/tools/backups', { method: 'POST', body: JSON.stringify({ maxRetained: 10 }) })).status).toBe(201);
     const actions = await auditActions();

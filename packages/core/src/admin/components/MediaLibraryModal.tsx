@@ -74,6 +74,8 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
   const [unusedOnly, setUnusedOnly] = useState(false);
   const [trashOnly, setTrashOnly] = useState(false);
   const [savingAlt, setSavingAlt] = useState(false);
+  /** What was just saved for one file; shown only while that file is open. */
+  const [saved, setSaved] = useState<{ id: string; text: string } | null>(null);
   const [focalDraft, setFocalDraft] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
   const [cropRatio, setCropRatio] = useState<'free' | '1:1' | '4:3' | '16:9'>('1:1');
   const [cropping, setCropping] = useState(false);
@@ -324,6 +326,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
         return;
       }
       setSelected(result.asset);
+      setSaved({ id: result.asset.id, text: 'Alt text saved.' });
       await loadMedia();
     } finally {
       setSavingAlt(false);
@@ -339,6 +342,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
       return;
     }
     setSelected(result.asset);
+    setSaved({ id: result.asset.id, text: 'Caption saved.' });
     await loadMedia();
   };
 
@@ -408,6 +412,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
       return;
     }
     setSelected(result.asset);
+    setSaved({ id: result.asset.id, text: 'Focal point saved.' });
     await loadMedia();
   };
 
@@ -450,6 +455,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
       setSelected(json.data.asset);
       setAltDraft(json.data.asset.altText ?? '');
       setCaptionDraft(json.data.asset.caption ?? '');
+      setSaved({ id: json.data.asset.id, text: 'Saved as a new copy, open here now. The original is unchanged.' });
       await loadMedia();
     } catch (err) {
       setError(plainErrorMessage(err, 'Failed to crop image.'));
@@ -473,6 +479,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
       setSelected(json.data.asset);
       setAltDraft(json.data.asset.altText ?? '');
       setCaptionDraft(json.data.asset.caption ?? '');
+      setSaved({ id: json.data.asset.id, text: 'Saved as a new copy, open here now. The original is unchanged.' });
       await loadMedia();
     } catch (err) {
       setError(plainErrorMessage(err, 'Could not edit this picture.'));
@@ -828,6 +835,8 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
+
+              <p role="status" className="text-xs text-emerald-400 empty:hidden">{saved?.id === selected.id ? saved.text : ''}</p>
 
               {selected.mimeType.startsWith('image/') && (
                 <div className="space-y-2">

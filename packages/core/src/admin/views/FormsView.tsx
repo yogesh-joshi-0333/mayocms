@@ -329,7 +329,7 @@ export function FormsView({ settings }: FormsViewProps) {
                   <p className="text-slate-400 mb-2">{formatSiteDateTime(sub.createdAt, settings)}</p>
                   {Object.entries(sub.data).map(([k, v]) => (
                     <p key={k} className="text-slate-200">
-                      <span className="font-semibold text-slate-400">{k}:</span> {v}
+                      <span className="font-semibold text-slate-400">{activeForm.fields.find((f) => f.key === k)?.label ?? k}:</span> {v}
                     </p>
                   ))}
                 </div>
