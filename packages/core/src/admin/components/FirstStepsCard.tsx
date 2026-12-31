@@ -1,6 +1,7 @@
 /** Dashboard "first steps": ticks itself from real data, can be dismissed per user, hidden when all done. */
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Circle, X } from 'lucide-react';
+import { BusyButton } from './BusyButton';
 
 interface Step {
   id: string;
@@ -45,9 +46,9 @@ export function FirstStepsCard({ onNavigate }: { onNavigate: (path: string) => v
           <h2 className="text-base font-bold text-slate-100">Get started</h2>
           <p className="text-sm text-slate-400">{doneCount} of {steps.length} done — {left} {left === 1 ? 'step' : 'steps'} left to set up your site.</p>
         </div>
-        <button type="button" aria-label="Dismiss first steps" onClick={() => void dismiss()} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800">
+        <BusyButton type="button" aria-label="Dismiss first steps" onClick={() => dismiss()} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800">
           <X className="w-4 h-4" />
-        </button>
+        </BusyButton>
       </div>
       <div
         role="progressbar"

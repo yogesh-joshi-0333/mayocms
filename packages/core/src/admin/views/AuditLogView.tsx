@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Download, Loader2, ScrollText, ShieldCheck } from 'lucide-react';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
-import { EmptyState } from '../components/EmptyState';
+import { EmptyState, LoadErrorState } from '../components/EmptyState';
 import { auditAction, auditDetails } from '../readable';
 
 interface AuditItem {
@@ -26,6 +26,8 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** The list itself could not be loaded: then an empty list would be a lie. */
+  const [loadFailed, setLoadFailed] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [result, setResult] = useState<Verification | null>(null);
   const [action, setAction] = useState('');
@@ -53,8 +55,10 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
       setItems((prev) => (beforeSeq === undefined ? json.data!.items : [...prev, ...json.data!.items]));
       setNames((prev) => ({ ...prev, ...json.data!.names }));
       setMore(json.data.nextBeforeSeq !== null);
+      setLoadFailed(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load the audit log.');
+      setError(plainErrorMessage(err, 'Unable to load the audit log.'));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -73,7 +77,7 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
       if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Verification failed.');
       setResult(json.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verification failed.');
+      setError(plainErrorMessage(err, 'Verification failed.'));
     } finally {
       setVerifying(false);
     }
@@ -93,7 +97,7 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
         </p>
       </div>
 
-      {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
+      {error && !(loadFailed && items.length === 0) && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
 
       <div className="flex flex-wrap items-center gap-3">
         <button
@@ -173,7 +177,9 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
       </form>
 
       <div className="rounded-3xl glass p-6 space-y-4">
-        {items.length === 0 && !loading ? (
+        {loadFailed && items.length === 0 && !loading ? (
+          <LoadErrorState what="audit log" detail={error} onRetry={() => void load()} />
+        ) : items.length === 0 && !loading ? (
           <EmptyState
             title={applied.action || applied.from || applied.to ? 'No entries match these filters.' : 'No audit entries yet.'}
             purpose="Sign-ins, changes to users and settings are recorded here."

@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { Loader2, Palette, Upload, X } from 'lucide-react';
 import type { SetupFormData } from './types';
+import { plainErrorMessage } from '../ui';
 
 interface StepBrandingProps {
   formData: SetupFormData;
@@ -34,7 +35,7 @@ export function StepBranding({ formData, onChange, errors, telemetryAvailable }:
       }
       onChange({ logoUrl: json.data.url });
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Logo upload failed.');
+      setUploadError(plainErrorMessage(err, 'Logo upload failed.'));
     } finally {
       setUploadingLogo(false);
     }

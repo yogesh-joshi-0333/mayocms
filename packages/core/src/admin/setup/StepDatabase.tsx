@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Database, Check, Loader2 } from 'lucide-react';
 import type { SetupFormData } from './types';
+import { plainErrorMessage } from '../ui';
 
 interface StepDatabaseProps {
   formData: SetupFormData;
@@ -64,7 +65,7 @@ export function StepDatabase({
     } catch (err) {
       setTestResult({
         ok: false,
-        message: err instanceof Error ? err.message : 'Unable to reach server.',
+        message: plainErrorMessage(err, 'Unable to reach server.'),
       });
     } finally {
       setTesting(false);

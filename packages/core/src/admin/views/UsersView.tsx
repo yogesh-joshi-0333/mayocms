@@ -1,4 +1,4 @@
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Download, Loader2, LockOpen, Mail, Pencil, Plus, Trash2, UserCog, Users, X, Upload, ShieldAlert } from 'lucide-react';
 import { RolesSection } from '../components/RolesSection';
@@ -6,6 +6,9 @@ import { confirmDialog, formDialog } from '../components/Dialog';
 import type { AdminUser, ManagedUser, RoleOption, SiteBrandingSettings } from '../types';
 import { searchParamFromUrl } from '../command-palette';
 import { PageSizeSelect, type AdminPageSize } from '../components/AdminList';
+import { BusyButton } from '../components/BusyButton';
+import { LoadErrorState } from '../components/EmptyState';
+import { ModalKeys } from '../components/ModalKeys';
 
 interface UsersViewProps {
   currentUser: AdminUser;
@@ -26,6 +29,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** The list itself could not be loaded: then an empty list would be a lie. */
+  const [loadFailed, setLoadFailed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -96,6 +101,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
 
       if (request !== latestRequest.current) return;
       setUsers(usersJson.data.items);
+      setLoadFailed(false);
       setTotal(usersJson.data.total);
       // Deleting the last user of the last page leaves it empty: go back one.
       if (usersJson.data.items.length === 0 && page > 1) setPage(page - 1);
@@ -103,7 +109,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       const statsJson = (await statsRes.json().catch(() => null)) as { success: boolean; data?: typeof stats } | null;
       if (statsRes.ok && statsJson?.success && statsJson.data) setStats(statsJson.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load user directory.');
+      setError(plainErrorMessage(err, 'Unable to load user directory.'));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -137,7 +144,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       setPassword('');
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error creating user.');
+      setError(plainErrorMessage(err, 'Error creating user.'));
     } finally {
       setCreating(false);
     }
@@ -164,7 +171,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       setInviteName('');
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error sending the invitation.');
+      setError(plainErrorMessage(err, 'Error sending the invitation.'));
     } finally {
       setInviting(false);
     }
@@ -193,7 +200,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       setImportResult(json.data);
       if (!dryRun) await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error importing users.');
+      setError(plainErrorMessage(err, 'Error importing users.'));
     } finally {
       setImporting(false);
     }
@@ -224,7 +231,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       await loadData();
       setNotice(`Role changed to ${nextName}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update role.');
+      setError(plainErrorMessage(err, 'Failed to update role.'));
       await loadData();
     }
   };
@@ -243,7 +250,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         setShowInvite(true);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to send the invitation again.');
+      setError(plainErrorMessage(err, 'Failed to send the invitation again.'));
     }
   };
 
@@ -292,7 +299,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       setError(null);
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save this user.');
+      setError(plainErrorMessage(err, 'Could not save this user.'));
     }
   };
 
@@ -311,7 +318,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       setError(null);
       setNotice(`${u.displayName || u.username} can sign in again.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not unlock this account.');
+      setError(plainErrorMessage(err, 'Could not unlock this account.'));
     }
   };
 
@@ -327,7 +334,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       const links = json.data.results.map((r) => r.inviteLink).filter(Boolean);
       setNotice(links.length > 0 ? `Email is not set up. Share these links: ${links.join(' ')}` : `Sent ${json.data.resent} invitation${json.data.resent === 1 ? '' : 's'} again.`);
       await loadData();
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not send the invitations again.'); }
+    } catch (err) { setError(plainErrorMessage(err, 'Could not send the invitations again.')); }
   };
 
   /** Lost authenticator / stolen sign-in help for another account. */
@@ -354,7 +361,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       if (!res.ok) throw new Error(json.error?.message ?? 'Could not do that.');
       setNotice(`Done for ${u.displayName || u.username}.`);
       await loadData();
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not do that.'); }
+    } catch (err) { setError(plainErrorMessage(err, 'Could not do that.')); }
   };
 
   const handleDelete = async (userId: string) => {
@@ -387,7 +394,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       }
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete user.');
+      setError(plainErrorMessage(err, 'Failed to delete user.'));
     }
   };
 
@@ -433,7 +440,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       setSelected([]);
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Bulk action failed.');
+      setError(plainErrorMessage(err, 'Bulk action failed.'));
     } finally {
       setBulkBusy(false);
     }
@@ -454,7 +461,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       setError(null);
       setNotice(kind === 'cancel-invite' ? `Invitation for ${u.email} cancelled.` : json.data?.emailed ? `Password-reset link emailed to ${u.email}.` : 'A reset link was made, but email is not set up on this site, so nothing was sent.');
       await loadData();
-    } catch (err) { setError(err instanceof Error ? err.message : 'That did not work.'); }
+    } catch (err) { setError(plainErrorMessage(err, 'That did not work.')); }
   };
 
   return (
@@ -462,7 +469,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
-            <Users className="w-6 h-6 text-emerald-400" /> Users & Roles
+            <Users className="w-6 h-6" aria-hidden="true" /> Users & Roles
           </h1>
           <p className="text-sm text-slate-400 mt-1">
             Create accounts and assign role-based permissions.
@@ -507,6 +514,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
             setImportResult(null);
             setShowImport(true);
           }}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-semibold text-slate-100 bg-slate-800 shrink-0"
         >
           <Upload className="w-4 h-4" aria-hidden="true" /> Import users
         </button>
@@ -527,7 +535,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         </div>
       )}
 
-      {error && (
+      {error && !(loadFailed && users.length === 0) && (
         <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
@@ -560,23 +568,6 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         </select>
         <PageSizeSelect value={perPage} onChange={(size) => { setPerPage(size); setPage(1); }} />
       </div>
-      <label className="sr-only" htmlFor="users-role-filter">Show only this role</label>
-      <select
-        id="users-role-filter"
-        value={roleFilter}
-        onChange={(e) => {
-          setRoleFilter(e.target.value);
-          setPage(1);
-        }}
-        className="px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-      >
-        <option value="">All roles</option>
-        {roles.map((r) => (
-          <option key={r.id} value={r.id}>
-            {r.name}
-          </option>
-        ))}
-      </select>
       </div>
 
 
@@ -617,9 +608,9 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         </select>
       </label>
       {users.some((u) => u.status === 'pending') && (
-        <button type="button" onClick={() => void handleResendInvites(users.filter((u) => u.status === 'pending'))} className="px-3 py-2 rounded bg-slate-800 text-slate-100 text-sm">
+        <BusyButton type="button" onClick={() => handleResendInvites(users.filter((u) => u.status === 'pending'))} className="px-3 py-2 rounded bg-slate-800 text-slate-100 text-sm">
           Send pending invitations again
-        </button>
+        </BusyButton>
       )}
       </div>
 
@@ -627,6 +618,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         <div className="flex items-center justify-center py-12 text-slate-400">
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading users...
         </div>
+      ) : loadFailed && users.length === 0 ? (
+        <LoadErrorState what="users" detail={error} onRetry={() => void loadData()} />
       ) : (
         <div className="rounded-3xl glass overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -696,59 +689,59 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                   </td>
                   <td className="px-5 py-3.5 text-right whitespace-nowrap">
                     {u.status === 'pending' && (
-                      <button
+                      <BusyButton
                         type="button"
-                        onClick={() => void handleResendInvite(u)}
+                        onClick={() => handleResendInvite(u)}
                         className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/40 transition"
                         aria-label={`Send the invitation again to ${u.username}`}
                         title="Send the invitation again"
                       >
                         <Mail className="w-4 h-4" />
-                      </button>
+                      </BusyButton>
                     )}
-                    <button
+                    <BusyButton
                       type="button"
-                      onClick={() => void handleEdit(u)}
+                      onClick={() => handleEdit(u)}
                       className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/40 transition"
                       aria-label={`Edit ${u.username}`}
                       title="Edit name, switch off, or set a new password"
                     >
                       <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
+                    </BusyButton>
+                    <BusyButton
                       type="button"
-                      onClick={() => void handleUnlock(u)}
+                      onClick={() => handleUnlock(u)}
                       className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/40 transition"
                       aria-label={`Unlock sign-in for ${u.username}`}
                       title="Unlock sign-in (clear too-many-wrong-passwords pause)"
                     >
                       <LockOpen className="w-4 h-4" />
-                    </button>
+                    </BusyButton>
                     {u.status === 'pending' && (
-                      <button type="button" onClick={() => void handleResendInvites([u])} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/40 transition" aria-label={`Send invitation again to ${u.username}`} title="Send invitation again">
+                      <BusyButton type="button" onClick={() => handleResendInvites([u])} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/40 transition" aria-label={`Send invitation again to ${u.username}`} title="Send invitation again">
                         <Mail className="w-4 h-4" />
-                      </button>
+                      </BusyButton>
                     )}
                     {u.id !== currentUser.id && (
-                      <button type="button" onClick={() => void handleSecurity(u)} className="p-1.5 rounded text-slate-400 hover:text-amber-300 hover:bg-slate-700/40 transition" aria-label={`Sign-in help for ${u.username}`} title="Lost authenticator or stolen sign-in help">
+                      <BusyButton type="button" onClick={() => handleSecurity(u)} className="p-1.5 rounded text-slate-400 hover:text-amber-300 hover:bg-slate-700/40 transition" aria-label={`Sign-in help for ${u.username}`} title="Lost authenticator or stolen sign-in help">
                         <ShieldAlert className="w-4 h-4" />
-                      </button>
+                      </BusyButton>
                     )}
                     {u.status === 'pending' && (
-                      <button type="button" onClick={() => void handleSignInHelp(u, 'cancel-invite')} className="px-2 py-1 rounded text-xs text-slate-300 hover:bg-slate-700/40">Cancel invitation</button>
+                      <BusyButton type="button" onClick={() => handleSignInHelp(u, 'cancel-invite')} className="px-2 py-1 rounded text-xs text-slate-300 hover:bg-slate-700/40">Cancel invitation</BusyButton>
                     )}
                     {u.status === 'active' && u.id !== currentUser.id && (
-                      <button type="button" onClick={() => void handleSignInHelp(u, 'send-password-reset')} className="px-2 py-1 rounded text-xs text-slate-300 hover:bg-slate-700/40">Send reset link</button>
+                      <BusyButton type="button" onClick={() => handleSignInHelp(u, 'send-password-reset')} className="px-2 py-1 rounded text-xs text-slate-300 hover:bg-slate-700/40">Send reset link</BusyButton>
                     )}
                     {u.id !== currentUser.id && (
-                      <button
+                      <BusyButton
                         type="button"
-                        onClick={() => void handleDelete(u.id)}
+                        onClick={() => handleDelete(u.id)}
                         className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition"
                         aria-label={`Delete ${u.username}`}
                       >
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </BusyButton>
                     )}
                   </td>
                 </tr>
@@ -782,6 +775,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       {showImport && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="import-title" className="max-w-lg w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 shadow-2xl">
+            <ModalKeys onClose={() => setShowImport(false)} />
             <div className="flex items-center justify-between mb-4">
               <h2 id="import-title" className="text-lg font-bold text-slate-100">Import users</h2>
               <button type="button" onClick={() => setShowImport(false)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
@@ -843,6 +837,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       {showInvite && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="invite-title" className="max-w-md w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 shadow-2xl">
+            <ModalKeys onClose={() => setShowInvite(false)} />
             <div className="flex items-center justify-between mb-4">
               <h2 id="invite-title" className="text-lg font-bold text-slate-100">Invite a user</h2>
               <button type="button" onClick={() => setShowInvite(false)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
@@ -898,6 +893,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="create-user-title" className="max-w-md w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 shadow-2xl">
+            <ModalKeys onClose={() => setShowModal(false)} />
             <div className="flex items-center justify-between mb-4">
               <h2 id="create-user-title" className="text-lg font-bold text-slate-100">Create New User</h2>
               <button

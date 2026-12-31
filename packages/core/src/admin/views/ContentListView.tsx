@@ -7,6 +7,8 @@ import { confirmDialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { ContentCalendar, type CalendarItem } from './ContentCalendar';
 import { BulkBar, BulkResultNotice, PageSizeSelect, SortableHeader, bulkResultSummary, canSelectAllMatching, nextSort, parsePageSize, type AdminPageSize } from '../components/AdminList';
+import { BusyButton } from '../components/BusyButton';
+import { statusLabel } from '../plain-labels';
 
 interface ContentListViewProps {
   postType: CustomPostType;
@@ -525,9 +527,9 @@ export function ContentListView({
               <option key={a.value} value={a.value}>{a.label}</option>
             ))}
           </select>
-          <button type="button" onClick={() => void runBulk()} className="px-3 py-1.5 rounded bg-slate-100 text-slate-900 font-semibold">
+          <BusyButton type="button" onClick={() => runBulk()} className="px-3 py-1.5 rounded bg-slate-100 text-slate-900 font-semibold">
             Apply
-          </button>
+          </BusyButton>
           <button type="button" onClick={() => setSelected([])} className="underline text-slate-400">
             Clear selection
           </button>
@@ -535,9 +537,9 @@ export function ContentListView({
       )}
       {statusFilter === 'trash' && canDelete && (counts?.trash ?? items.length) > 0 && (
         <div>
-          <button type="button" onClick={() => void emptyTrash()} className="inline-flex items-center gap-2 px-3.5 py-2 rounded bg-red-500/15 text-red-300 hover:bg-red-500/25 text-sm font-medium">
+          <BusyButton type="button" onClick={() => emptyTrash()} className="inline-flex items-center gap-2 px-3.5 py-2 rounded bg-red-500/15 text-red-300 hover:bg-red-500/25 text-sm font-medium">
             <Trash2 className="w-4 h-4" /> Empty trash{counts ? ` (${counts.trash})` : ''}
-          </button>
+          </BusyButton>
         </div>
       )}
       {bulkResult && (
@@ -603,7 +605,7 @@ export function ContentListView({
             <thead className="border-b border-slate-800 text-xs text-slate-400 bg-slate-900">
               <tr>
                 {bulkActions.length > 0 && (
-                  <th className="px-5 py-3.5">
+                  <th className="px-2.5 sm:px-5 py-3.5">
                     <input
                       type="checkbox"
                       aria-label="Select all on this page"
@@ -613,17 +615,17 @@ export function ContentListView({
                   </th>
                 )}
                 <SortableHeader field="title" label="Title" sort={{ field: sortField, direction: sortDirection }} onSort={sortByHeader} />
-                <th className="px-5 py-3.5">Status</th>
-                <th className="px-5 py-3.5 hidden md:table-cell">Author</th>
+                <th className="px-2.5 sm:px-5 py-3.5">Status</th>
+                <th className="px-2.5 sm:px-5 py-3.5 hidden md:table-cell">Author</th>
                 <SortableHeader field="updatedAt" label="Updated" sort={{ field: sortField, direction: sortDirection }} onSort={sortByHeader} className="hidden md:table-cell" />
-                <th className="px-5 py-3.5 text-right">Actions</th>
+                <th className="px-2.5 sm:px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
               {items.map((item) => (
                 <tr key={item.id} className="hover:bg-slate-800/30">
                   {bulkActions.length > 0 && (
-                    <td className="px-5 py-3.5">
+                    <td className="px-2.5 sm:px-5 py-3.5">
                       <input
                         type="checkbox"
                         aria-label={`Select ${item.title}`}
@@ -632,7 +634,7 @@ export function ContentListView({
                       />
                     </td>
                   )}
-                  <td className="px-5 py-3.5">
+                  <td className="px-2.5 sm:px-5 py-3.5">
                     {item.status === 'trash' || !canEdit ? (
                       <p className="font-medium text-slate-100">{item.title}</p>
                     ) : (
@@ -646,7 +648,7 @@ export function ContentListView({
                     )}
                     <p className="text-xs text-slate-400 font-mono">/{item.slug}</p>
                   </td>
-                  <td className="px-5 py-3.5">
+                  <td className="px-2.5 sm:px-5 py-3.5">
                     <span
                       className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
                         item.status === 'published'
@@ -654,27 +656,27 @@ export function ContentListView({
                           : 'bg-amber-500/15 text-amber-300'
                       }`}
                     >
-                      {item.status}
+                      {statusLabel(item.status)}
                     </span>
                   </td>
-                  <td className="px-5 py-3.5 text-slate-300 hidden md:table-cell">{item.author.displayName}</td>
-                  <td className="px-5 py-3.5 text-slate-400 text-xs hidden md:table-cell">
+                  <td className="px-2.5 sm:px-5 py-3.5 text-slate-300 hidden md:table-cell">{item.author.displayName}</td>
+                  <td className="px-2.5 sm:px-5 py-3.5 text-slate-400 text-xs whitespace-nowrap hidden md:table-cell">
                     {formatSiteDate(item.updatedAt, settings)}
                   </td>
-                  <td className="px-5 py-3.5 text-right">
+                  <td className="px-2.5 sm:px-5 py-3.5 text-right">
                     <div className="inline-flex items-center gap-1">
                       {sort === 'menuOrder-asc' && canEdit && (
                         <>
-                          <button type="button" onClick={() => void moveItem(item, -1)}
+                          <BusyButton type="button" onClick={() => moveItem(item, -1)}
                             className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
                             title={`Move ${item.title} up`} aria-label={`Move ${item.title} up`}>
                             <ChevronUp className="w-4 h-4" />
-                          </button>
-                          <button type="button" onClick={() => void moveItem(item, 1)}
+                          </BusyButton>
+                          <BusyButton type="button" onClick={() => moveItem(item, 1)}
                             className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
                             title={`Move ${item.title} down`} aria-label={`Move ${item.title} down`}>
                             <ChevronDown className="w-4 h-4" />
-                          </button>
+                          </BusyButton>
                         </>
                       )}
                       {item.status === 'published' && (
@@ -690,15 +692,15 @@ export function ContentListView({
                         </a>
                       )}
                       {actions(item).restore && (
-                        <button
+                        <BusyButton
                           type="button"
-                          onClick={() => void handleRestore(item)}
+                          onClick={() => handleRestore(item)}
                           className="p-1.5 rounded text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10"
                           title={`Restore ${item.title}`}
                           aria-label={`Restore ${item.title}`}
                         >
                           <RotateCcw className="w-4 h-4" />
-                        </button>
+                        </BusyButton>
                       )}
                       {canEdit && (
                       <button
@@ -712,9 +714,9 @@ export function ContentListView({
                       </button>
                       )}
                       {actions(item).remove && (
-                      <button
+                      <BusyButton
                         type="button"
-                        onClick={() => void handleTrashOrDelete(item)}
+                        onClick={() => handleTrashOrDelete(item)}
                         className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                         title={
                           item.status === 'trash'
@@ -724,7 +726,7 @@ export function ContentListView({
                         aria-label={`Delete ${item.title}`}
                       >
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </BusyButton>
                       )}
                     </div>
                   </td>

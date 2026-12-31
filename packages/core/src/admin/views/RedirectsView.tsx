@@ -5,6 +5,8 @@ import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
 import { formatSiteDate } from '../../shared/site-date';
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
+import { BusyButton } from '../components/BusyButton';
+import { ListSearch, NoMatches, matchesSearch } from '../components/AdminList';
 
 type RedirectStatusCode = 301 | 302 | 307 | 308 | 410;
 
@@ -42,6 +44,11 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [code, setCode] = useState('');
+  const [sort, setSort] = useState<'newest' | 'from' | 'to'>('newest');
+  const shown = items.filter((r) => (!code || String(r.statusCode) === code) && matchesSearch(search, r.fromPath, r.toUrl));
+  if (sort !== 'newest') shown.sort((a, b) => (sort === 'from' ? a.fromPath.localeCompare(b.fromPath) : (a.toUrl ?? '').localeCompare(b.toUrl ?? '')));
 
   const [fromPath, setFromPath] = useState('');
   const [toUrl, setToUrl] = useState('');
@@ -104,7 +111,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
       setIsRegex(false);
       await loadRedirects();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create redirect.');
+      setError(plainErrorMessage(err, 'Unable to create redirect.'));
     } finally {
       setSaving(false);
     }
@@ -128,7 +135,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
       setEditing(null);
       await loadRedirects();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update redirect.');
+      setError(plainErrorMessage(err, 'Unable to update redirect.'));
     } finally {
       setSaving(false);
     }
@@ -245,9 +252,9 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
         <div className="rounded-3xl glass p-6 space-y-4">
           <div className="flex items-center justify-between gap-4">
             <h2 className="text-base font-bold text-slate-100">Missing pages (404)</h2>
-            <button type="button" onClick={() => void dismissMissing()} className="text-xs text-slate-400 hover:text-slate-100">
+            <BusyButton type="button" onClick={() => dismissMissing()} className="text-xs text-slate-400 hover:text-slate-100">
               Clear log
-            </button>
+            </BusyButton>
           </div>
           <p className="text-sm text-slate-400">
             Addresses visitors asked for that do not exist, most asked first. Create a redirect for the ones that should land somewhere.
@@ -273,14 +280,14 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
                   >
                     Create redirect
                   </button>
-                  <button
+                  <BusyButton
                     type="button"
-                    onClick={() => void dismissMissing(item.path)}
+                    onClick={() => dismissMissing(item.path)}
                     aria-label={`Dismiss ${item.path}`}
                     className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
                   >
                     <X className="w-4 h-4" />
-                  </button>
+                  </BusyButton>
                 </div>
               </div>
             ))}
@@ -297,8 +304,23 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
         ) : items.length === 0 ? (
           <EmptyState title="No redirects yet." purpose="Send an old address to a new one so visitors and search engines do not land on an error page." />
         ) : (
+          <>
+          <div className="flex flex-wrap items-center gap-2">
+            <ListSearch value={search} onChange={setSearch} label="Search redirects" />
+            <select aria-label="Filter by status code" value={code} onChange={(e) => setCode(e.target.value)} className="px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm">
+              <option value="">All codes</option>
+              {[...new Set(items.map((r) => r.statusCode))].sort().map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <select aria-label="Sort redirects" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm">
+              <option value="newest">Newest first</option>
+              <option value="from">From path, A to Z</option>
+              <option value="to">Target, A to Z</option>
+            </select>
+          </div>
+          {items.length >= 500 && <p className="text-xs text-slate-400">The newest 500 redirects are listed and searched here.</p>}
+          {shown.length === 0 && <NoMatches onClear={() => { setSearch(''); setCode(''); }} />}
           <div className="divide-y divide-slate-800">
-            {items.map((item) => (
+            {shown.map((item) => (
               <div key={item.id} className="py-3 flex items-center justify-between gap-4">
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -326,18 +348,19 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
                   >
                     <Pencil className="w-4 h-4" />
                   </button>
-                  <button
+                  <BusyButton
                     type="button"
-                    onClick={() => void handleDelete(item)}
+                    onClick={() => handleDelete(item)}
                     aria-label={`Delete redirect ${item.fromPath}`}
                     className="p-1.5 rounded text-red-400 hover:bg-red-500/10"
                   >
                     <Trash2 className="w-4 h-4" />
-                  </button>
+                  </BusyButton>
                 </div>
               </div>
             ))}
           </div>
+          </>
         )}
       </div>
 

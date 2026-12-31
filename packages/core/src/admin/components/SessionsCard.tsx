@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Laptop } from 'lucide-react';
 import { deviceName } from '../readable';
 import { promptDialog } from './Dialog';
+import { plainErrorMessage } from '../ui';
 
 interface SessionItem {
   id: string;
@@ -27,7 +28,7 @@ export function SessionsCard() {
       if (!res.ok) throw new Error(json.error?.message ?? 'Could not load sessions.');
       setItems(json.data ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load sessions.');
+      setError(plainErrorMessage(err, 'Could not load sessions.'));
     }
   }, []);
 
@@ -53,7 +54,7 @@ export function SessionsCard() {
       }
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not sign out.');
+      setError(plainErrorMessage(err, 'Could not sign out.'));
     } finally {
       setBusy(false);
     }
@@ -134,7 +135,7 @@ export function SessionsCard() {
               }
               window.location.reload();
             } catch (err) {
-              setError(err instanceof Error ? err.message : 'Could not sign out everywhere.');
+              setError(plainErrorMessage(err, 'Could not sign out everywhere.'));
               setBusy(false);
             }
           }}

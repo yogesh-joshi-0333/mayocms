@@ -1,4 +1,4 @@
-import { brandStyle, failureMessage } from '../ui';
+import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
 import { confirmDialog, promptDialog } from './Dialog';
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -6,6 +6,8 @@ import { Check, FolderPlus, Image as ImageIcon, Loader2, Search, Trash2, Upload,
 import type { MediaAsset, SiteBrandingSettings } from '../types';
 import { bulkMediaRequest, fetchMediaPage } from '../media-api';
 import { createUploadItem, markUpload, nextQueued, uploadSummary, type UploadItem } from '../upload-queue';
+import { BusyButton } from './BusyButton';
+import { LoadErrorState } from './EmptyState';
 
 interface MediaManagerProps {
   settings: SiteBrandingSettings;
@@ -80,6 +82,10 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
   const [folders, setFolders] = useState<Array<{ id: string; name: string; parentId: string | null; fileCount: number }>>([]);
   /** '' = every file, 'root' = files in no folder, otherwise a folder id. */
   const [folder, setFolder] = useState('');
+  const [type, setType] = useState('');
+  const [sort, setSort] = useState('');
+  /** The list itself could not be loaded: then "no files" would be a lie. */
+  const [loadFailed, setLoadFailed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   /** Upload queue (task 64): one file at a time, progress, cancel, retry. */
   const [queue, setQueue] = useState<UploadItem[]>([]);
@@ -98,27 +104,29 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
     setError(null);
     pageRef.current = 1;
     try {
-      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: 1, unused: unusedOnly, trashed: trashOnly });
+      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: 1, unused: unusedOnly, trashed: trashOnly, type, sort });
       setItems(result.items);
+      setLoadFailed(false);
       setHasMore(result.hasMore);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load media.');
+      setError(plainErrorMessage(err, 'Unable to load media.'));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [search, folder, unusedOnly, trashOnly]);
+  }, [search, folder, unusedOnly, trashOnly, type, sort]);
 
   /** The next page is added below the files already shown. */
   const loadMore = async () => {
     setLoadingMore(true);
     setError(null);
     try {
-      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: pageRef.current + 1, unused: unusedOnly, trashed: trashOnly });
+      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: pageRef.current + 1, unused: unusedOnly, trashed: trashOnly, type, sort });
       pageRef.current += 1;
       setItems((prev) => [...prev, ...result.items.filter((n) => !prev.some((p) => p.id === n.id))]);
       setHasMore(result.hasMore);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load more files.');
+      setError(plainErrorMessage(err, 'Unable to load more files.'));
     } finally {
       setLoadingMore(false);
     }
@@ -441,7 +449,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
       setCaptionDraft(json.data.asset.caption ?? '');
       await loadMedia();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to crop image.');
+      setError(plainErrorMessage(err, 'Failed to crop image.'));
     } finally {
       setCropping(false);
     }
@@ -464,7 +472,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
       setCaptionDraft(json.data.asset.caption ?? '');
       await loadMedia();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not edit this picture.');
+      setError(plainErrorMessage(err, 'Could not edit this picture.'));
     } finally {
       setCropping(false);
     }
@@ -623,17 +631,29 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
             <option key={f.id} value={f.id}>{folderLabel(f.id)} ({f.fileCount})</option>
           ))}
         </select>
-        <button type="button" onClick={() => void createFolder()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-100">
+        <select aria-label="Filter by file type" value={type} onChange={(e) => { setType(e.target.value); setBulkIds([]); }} className="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs">
+          <option value="">All types</option>
+          <option value="image">Images</option>
+          <option value="pdf">PDFs</option>
+          <option value="audio">Audio</option>
+        </select>
+        <select aria-label="Sort files" value={sort} onChange={(e) => { setSort(e.target.value); setBulkIds([]); }} className="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs">
+          <option value="">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="name">Name, A to Z</option>
+          <option value="size">Largest first</option>
+        </select>
+        <BusyButton type="button" onClick={() => createFolder()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-100">
           <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" /> New folder
-        </button>
+        </BusyButton>
         {folder && folder !== 'root' && (
-          <button type="button" onClick={() => void deleteFolder()} className="px-3 py-1.5 rounded bg-red-600/20 hover:bg-red-600/30 text-xs text-red-300">
+          <BusyButton type="button" onClick={() => deleteFolder()} className="px-3 py-1.5 rounded bg-red-600/20 hover:bg-red-600/30 text-xs text-red-300">
             Delete folder
-          </button>
+          </BusyButton>
         )}
       </div>
 
-      {error && (
+      {error && !(loadFailed && items.length === 0) && (
         <div className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
           {error}
         </div>
@@ -646,10 +666,12 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
             <div className="flex items-center justify-center py-12 text-slate-400">
               <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading assets...
             </div>
+          ) : loadFailed && items.length === 0 ? (
+            <LoadErrorState what="files" detail={error} onRetry={() => void loadMedia()} />
           ) : items.length === 0 ? (
             <div className="rounded-md border border-slate-800 bg-slate-900/50 p-10 text-center text-slate-400 text-sm">
               <ImageIcon className="w-8 h-8 mx-auto mb-2 opacity-60" />
-              {trashOnly ? 'The trash is empty.' : 'No media assets found. Upload your first image above.'}
+              {trashOnly ? 'The trash is empty.' : search || folder || type || unusedOnly ? 'No files match your search or filters.' : 'No files yet. Upload your first image above.'}
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">

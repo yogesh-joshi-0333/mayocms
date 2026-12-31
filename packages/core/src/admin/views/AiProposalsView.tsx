@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { confirmDialog } from '../components/Dialog';
 import { Check, Loader2, Sparkles, Undo2, X } from 'lucide-react';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
+import { LoadErrorState } from '../components/EmptyState';
+import { ModalKeys } from '../components/ModalKeys';
 
 interface FieldChange {
   field: string;
@@ -58,14 +60,19 @@ export function AiProposalsView({ settings }: { settings: SiteBrandingSettings }
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
 
+  /** The list itself could not be loaded: then an empty list would be a lie. */
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const data = await call<{ items: Proposal[] }>(`/api/v1/ai/proposals?limit=100${status ? `&status=${status}` : ''}`);
       setItems(data.items);
+      setLoadFailed(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load proposals.');
+      setError(plainErrorMessage(err, 'Unable to load proposals.'));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -91,7 +98,7 @@ export function AiProposalsView({ settings }: { settings: SiteBrandingSettings }
       setNote('');
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Action failed.');
+      setError(plainErrorMessage(err, 'Action failed.'));
       await load();
     } finally {
       setBusy(false);
@@ -109,7 +116,7 @@ export function AiProposalsView({ settings }: { settings: SiteBrandingSettings }
         </p>
       </div>
 
-      {error && (
+      {error && !(loadFailed && items.length === 0) && (
         <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
@@ -137,6 +144,8 @@ export function AiProposalsView({ settings }: { settings: SiteBrandingSettings }
       <div className="rounded-3xl glass p-6">
         {loading ? (
           <p className="text-sm text-slate-400">Loading proposals...</p>
+        ) : loadFailed && items.length === 0 ? (
+          <LoadErrorState what="proposals" detail={error} onRetry={() => void load()} />
         ) : items.length === 0 ? (
           <p className="text-sm text-slate-400">No proposals here.</p>
         ) : (
@@ -187,6 +196,7 @@ export function AiProposalsView({ settings }: { settings: SiteBrandingSettings }
 
       {open && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="proposal-title">
+            <ModalKeys onClose={() => setOpen(null)} />
           <div className="max-w-3xl w-full max-h-[90dvh] overflow-y-auto rounded-3xl glass-strong p-6 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <h2 id="proposal-title" className="text-lg font-bold text-slate-100">

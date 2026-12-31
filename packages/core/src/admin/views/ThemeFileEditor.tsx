@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { confirmDialog } from '../components/Dialog';
 import { FileCode2, Hammer, History, Loader2, Save, X } from 'lucide-react';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
+import { BusyButton } from '../components/BusyButton';
+import { ModalKeys } from '../components/ModalKeys';
 
 /** The scanner is a heuristic (SECURITY.md, "The upload scanner is advisory"); do not promise more. */
 const SAVE_SCAN_NOTE =
@@ -44,7 +46,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
       if (!res.ok) throw new Error(json.error?.message ?? 'Could not list theme files.');
       setFiles(json.data.items as ThemeFile[]);
     } catch (err) {
-      setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+      setMessage({ kind: 'error', text: plainErrorMessage(err, 'Something went wrong. Try again.') });
     } finally {
       setLoading(false);
     }
@@ -66,7 +68,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
       setContent(json.data.content);
       setSaved(json.data.content);
     } catch (err) {
-      setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+      setMessage({ kind: 'error', text: plainErrorMessage(err, 'Something went wrong. Try again.') });
     }
   };
 
@@ -95,7 +97,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
       });
       void loadFiles();
     } catch (err) {
-      setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+      setMessage({ kind: 'error', text: plainErrorMessage(err, 'Something went wrong. Try again.') });
     } finally {
       setSaving(false);
     }
@@ -115,7 +117,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
       setNeedsBuild(false);
       setMessage({ kind: 'ok', text: 'Built. If this theme is active, the live site now uses your changes.' });
     } catch (err) {
-      setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+      setMessage({ kind: 'error', text: plainErrorMessage(err, 'Something went wrong. Try again.') });
     } finally {
       setBuilding(false);
     }
@@ -133,7 +135,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
       if (!res.ok) throw new Error(json.error?.message ?? 'Could not load older versions.');
       setBackups(json.data.items);
     } catch (err) {
-      setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+      setMessage({ kind: 'error', text: plainErrorMessage(err, 'Something went wrong. Try again.') });
     }
   };
 
@@ -156,7 +158,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
       if (json.data.needsBuild) setNeedsBuild(true);
       setMessage({ kind: 'ok', text: json.data.needsBuild ? 'Older version restored. Click Build to apply it.' : 'Older version restored and live.' });
     } catch (err) {
-      setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+      setMessage({ kind: 'error', text: plainErrorMessage(err, 'Something went wrong. Try again.') });
     }
   };
 
@@ -167,6 +169,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 flex items-stretch justify-center p-4" role="dialog" aria-modal="true" aria-label={`Edit files of ${name}`}>
+            <ModalKeys onClose={() => void close()} />
       <div className="flex flex-col w-full max-w-6xl rounded-md border border-slate-700 bg-slate-950 overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800">
           <div>
@@ -252,9 +255,9 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
                         {b.wasNew ? (
                           <span className="text-slate-500">file was created then</span>
                         ) : (
-                          <button type="button" onClick={() => void restore(b.id, b.createdAt)} className="text-slate-100 underline">
+                          <BusyButton type="button" onClick={() => restore(b.id, b.createdAt)} className="text-slate-100 underline">
                             Restore
-                          </button>
+                          </BusyButton>
                         )}
                       </li>
                     ))}

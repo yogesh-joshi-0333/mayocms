@@ -57,7 +57,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
     'w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
 
   return (
-    <div className="min-h-dvh flex items-center justify-center p-4">
+    <main className="min-h-dvh flex items-center justify-center p-4">
       <div className="max-w-md w-full rounded-3xl glass-strong p-8 shadow-2xl">
         <div className="text-center mb-6">
           <div
@@ -152,6 +152,6 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
           <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" /> Back to sign in
         </a>
       </div>
-    </div>
+    </main>
   );
 }

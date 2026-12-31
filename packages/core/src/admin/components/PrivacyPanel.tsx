@@ -1,6 +1,6 @@
 /** Settings → Privacy: AI crawlers, form-submission retention, personal-data export and erasure (tasks 126-128). */
 import { useEffect, useState } from 'react';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import { confirmDialog } from './Dialog';
 import { AI_CRAWLERS } from '../../shared/seo';
 
@@ -158,7 +158,7 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
       URL.revokeObjectURL(url);
       setStatus({ ok: true, text: 'Personal data downloaded.' });
     } catch (err) {
-      setStatus({ ok: false, text: err instanceof Error ? err.message : 'Export failed.' });
+      setStatus({ ok: false, text: plainErrorMessage(err, 'Export failed.') });
     } finally {
       setBusy(false);
     }
@@ -180,7 +180,7 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
       if (!res.ok || !json.data) throw new Error(json.error?.message ?? 'Erase failed.');
       setStatus({ ok: !json.data.pluginFailures?.length, text: `Erased. Comments anonymised: ${json.data.commentsAnonymised}, form submissions deleted: ${json.data.formSubmissionsDeleted}.${json.data.pluginFailures?.length ? ` Warning: these plugins failed to erase their data: ${json.data.pluginFailures.map((f) => f.plugin).join(', ')}.` : ''}` });
     } catch (err) {
-      setStatus({ ok: false, text: err instanceof Error ? err.message : 'Erase failed.' });
+      setStatus({ ok: false, text: plainErrorMessage(err, 'Erase failed.') });
     } finally {
       setBusy(false);
     }

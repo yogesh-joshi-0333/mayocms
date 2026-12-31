@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
+import { BusyButton } from './BusyButton';
 
 /**
  * The admin notification bell (tasks 79/80): unread count, the latest rows,
@@ -143,9 +144,9 @@ export function NotificationBell({ onNavigate }: { onNavigate: (path: string) =>
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-slate-100">Notifications</h2>
             {unread > 0 && (
-              <button type="button" onClick={() => void markAllRead()} className="text-sm underline text-slate-300">
+              <BusyButton type="button" onClick={() => markAllRead()} className="text-sm underline text-slate-300">
                 Mark all read
-              </button>
+              </BusyButton>
             )}
           </div>
           {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
@@ -155,9 +156,9 @@ export function NotificationBell({ onNavigate }: { onNavigate: (path: string) =>
             <ul className="space-y-2">
               {items.map((item) => (
                 <li key={item.id}>
-                  <button
+                  <BusyButton
                     type="button"
-                    onClick={() => void markRead(item)}
+                    onClick={() => markRead(item)}
                     className={`w-full text-left p-3 rounded-2xl border text-sm ${item.readAt ? 'border-slate-800 text-slate-400' : 'border-blue-500/40 bg-blue-500/10 text-slate-100'}`}
                   >
                     <span className="font-semibold block">{item.title}</span>
@@ -166,7 +167,7 @@ export function NotificationBell({ onNavigate }: { onNavigate: (path: string) =>
                       {CATEGORY_LABELS[item.category] ?? item.category} · {new Date(item.createdAt).toLocaleString()}
                       {!item.readAt && ' · unread'}
                     </span>
-                  </button>
+                  </BusyButton>
                 </li>
               ))}
             </ul>

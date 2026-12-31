@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Plus, Save, X } from 'lucide-react';
 import { brandStyle } from '../ui';
+import { BusyButton } from './BusyButton';
 
 const CODE = /^[a-z]{2}(?:-[A-Za-z]{2,4})?$/;
 const COMMON: Array<[string, string]> = [
@@ -113,9 +114,9 @@ export function LanguagesPanel({ adminColor }: { adminColor?: string }) {
         </select>
       </div>
       <div className="flex justify-end">
-        <button type="button" onClick={() => void save()} className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold" style={brandStyle(adminColor)}>
+        <BusyButton type="button" onClick={() => save()} className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold" style={brandStyle(adminColor)}>
           <Save className="w-4 h-4" aria-hidden="true" /> Save languages
-        </button>
+        </BusyButton>
       </div>
     </section>
   );

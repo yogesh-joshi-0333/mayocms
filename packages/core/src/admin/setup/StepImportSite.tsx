@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Loader2, Upload } from 'lucide-react';
+import { plainErrorMessage } from '../ui';
 
 /**
  * "Start from an existing site" (HO14): upload the one file `mayo site:export` made on the old
@@ -50,7 +51,7 @@ export function StepImportSite({
       }
       onImported(json.data?.redirectUrl ?? '/admin/login');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The site could not be imported.');
+      setError(plainErrorMessage(err, 'The site could not be imported.'));
     } finally {
       setBusy(false);
     }

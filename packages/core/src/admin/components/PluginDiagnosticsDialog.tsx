@@ -1,6 +1,8 @@
 /** Plugins → Diagnostics: newest log lines, host-call statistics and the failure record of one plugin. */
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { BusyButton } from './BusyButton';
+import { ModalKeys } from './ModalKeys';
 
 export interface PluginDiagnosticsData {
   slug: string;
@@ -123,7 +125,8 @@ export function PluginDiagnosticsDialog({ slug, name, onClose }: { slug: string;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-      <div role="dialog" aria-label={`Diagnostics for ${name}`} className="glass rounded-3xl p-6 w-full max-w-xl max-h-[85dvh] overflow-y-auto space-y-4">
+      <div role="dialog" aria-modal="true" aria-label={`Diagnostics for ${name}`} className="glass rounded-3xl p-6 w-full max-w-xl max-h-[85dvh] overflow-y-auto space-y-4">
+            <ModalKeys onClose={onClose} />
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold text-slate-100">Diagnostics: {name}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="p-1 text-slate-400 hover:text-slate-100">
@@ -138,15 +141,13 @@ export function PluginDiagnosticsDialog({ slug, name, onClose }: { slug: string;
             <option value="warn">Warnings</option>
             <option value="error">Errors</option>
           </select>
-          <button
+          <BusyButton
             type="button"
             className="ml-auto px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
-            onClick={() => {
-              void fetch(`/api/v1/plugins/${encodeURIComponent(slug)}/diagnostics`, { method: 'DELETE' }).then(() => setReload((n) => n + 1));
-            }}
+            onClick={() => fetch(`/api/v1/plugins/${encodeURIComponent(slug)}/diagnostics`, { method: 'DELETE' }).then(() => setReload((n) => n + 1))}
           >
             Clear logs
-          </button>
+          </BusyButton>
         </div>
         {!loaded ? <p className="text-sm text-slate-400">Loading…</p> : !data ? <p className="text-sm text-slate-400">The report could not be read.</p> : <PluginDiagnosticsView data={data} />}
         {data && (

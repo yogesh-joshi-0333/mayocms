@@ -93,7 +93,7 @@ export function SortableHeader<T extends string>({ field, label, sort, onSort, c
   const active = sort.field === field;
   return (
     <th
-      className={`px-5 py-3.5 ${className}`}
+      className={`px-2.5 sm:px-5 py-3.5 ${className}`}
       aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}
     >
       <button
@@ -166,6 +166,36 @@ export function BulkResultNotice({ result }: { result: string | null }) {
   return (
     <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
       {result}
+    </div>
+  );
+}
+
+/** Words typed in a search box, all of them anywhere in the given texts, in any order. */
+export function matchesSearch(query: string, ...texts: Array<string | null | undefined>): boolean {
+  const haystack = texts.filter(Boolean).join(' ').toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((word) => haystack.includes(word));
+}
+
+/** The search box of a list that is already loaded in full. */
+export function ListSearch({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+  return (
+    <input
+      type="search"
+      aria-label={label}
+      placeholder={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full sm:max-w-xs px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+    />
+  );
+}
+
+/** Shown when the list has items, but none of them match. */
+export function NoMatches({ onClear }: { onClear: () => void }) {
+  return (
+    <div role="status" className="rounded-3xl glass p-8 text-center text-sm text-slate-300">
+      Nothing matches your search.{' '}
+      <button type="button" onClick={onClear} className="underline font-semibold">Clear search</button>
     </div>
   );
 }

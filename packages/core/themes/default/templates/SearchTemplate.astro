@@ -27,8 +27,8 @@ const pageHref = (n: number) => `/search?q=${encodeURIComponent(query)}${n > 1 ?
         type="search"
         name="q"
         value={query}
-        placeholder="Search posts and pages..."
-        style="flex: 1; padding: 0.6rem 0.85rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem;"
+        placeholder="Search posts and pages..." aria-label="Search this site"
+        style="min-width: 0; flex: 1; padding: 0.6rem 0.85rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem;"
       />
       <button
         type="submit"

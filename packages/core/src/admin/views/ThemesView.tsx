@@ -1,4 +1,4 @@
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import { confirmDialog, promptDialog } from '../components/Dialog';
 import { ScanAdvisoryNote, ScanCleanBadge } from '../components/ScanNotice';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
@@ -7,6 +7,9 @@ import { ThemeFileEditor } from './ThemeFileEditor';
 import { ThemeVisualEditor } from '../editor/ThemeVisualEditor';
 import type { SiteBrandingSettings } from '../types';
 import { useHosting } from '../hooks-hosting';
+import { BusyButton } from '../components/BusyButton';
+import { ListSearch, NoMatches, matchesSearch } from '../components/AdminList';
+import { LoadErrorState } from '../components/EmptyState';
 
 interface SecurityReport {
   status: 'safe' | 'warning' | 'blocked';
@@ -86,6 +89,9 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
   const [buildingSlug, setBuildingSlug] = useState<string | null>(null);
   const [buildError, setBuildError] = useState<{ slug: string; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The list itself could not be loaded: then an empty list would be a lie. */
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [search, setSearch] = useState('');
   const [uploadWarnings, setUploadWarnings] = useState<{ name: string; items: string[] } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -114,8 +120,10 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
       }
       // The active theme is always listed first.
       setItems([...json.data.items].sort((a: ThemeItem, b: ThemeItem) => Number(b.isActive) - Number(a.isActive)));
+      setLoadFailed(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load themes.');
+      setError(plainErrorMessage(err, 'Unable to load themes.'));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -158,7 +166,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
       if (uploaded?.warnings?.length) setUploadWarnings({ name: uploaded.name, items: uploaded.warnings });
       await loadThemes();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to upload theme ZIP.');
+      setError(plainErrorMessage(err, 'Failed to upload theme ZIP.'));
     } finally {
       setUploading(false);
     }
@@ -198,7 +206,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
       if (!res.ok || !json.success) throw new Error(json.error?.message ?? 'Could not duplicate the theme.');
       await loadThemes();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not duplicate the theme.');
+      setError(plainErrorMessage(err, 'Could not duplicate the theme.'));
     }
   };
 
@@ -242,7 +250,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
       const addJson = (await add.json()) as { success: boolean; error?: { message: string } };
       if (!add.ok || !addJson.success) throw new Error(addJson.error?.message ?? 'Could not add the sample content.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not use the sample content.');
+      setError(plainErrorMessage(err, 'Could not use the sample content.'));
     }
   };
 
@@ -348,6 +356,8 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
     await loadThemes();
   };
 
+  const shown = items.filter((t) => matchesSearch(search, t.name, t.slug, t.description));
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -390,8 +400,8 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
         </a>
       </div>
 
-      {error && (
-        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+      {error && !(loadFailed && items.length === 0) && (
+        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -428,9 +438,14 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
         <div className="flex items-center justify-center py-12 text-slate-400">
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading themes...
         </div>
+      ) : loadFailed && items.length === 0 ? (
+        <LoadErrorState what="themes" detail={error} onRetry={() => void loadThemes()} />
       ) : (
+        <>
+        {items.length > 5 && <ListSearch value={search} onChange={setSearch} label="Search themes" />}
+        {shown.length === 0 && items.length > 0 && <NoMatches onClear={() => setSearch('')} />}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {items.map((theme) => (
+          {shown.map((theme) => (
             <div
               key={theme.slug}
               className={`rounded-md border p-5 flex flex-col justify-between gap-4 ${
@@ -571,7 +586,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
                     </button>
                   )}
                   {canEditFiles && !theme.bundled && (theme.type === 'template' || theme.type === 'astro' || theme.slug === 'default') && (
-                    <button
+                    <BusyButton
                       type="button"
                       onClick={async () => {
                         if (theme.slug === 'default') {
@@ -590,29 +605,29 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
                       title="Edit files"
                     >
                       <FileCode2 className="w-4 h-4" />
-                    </button>
+                    </BusyButton>
                   )}
                   {!theme.bundled && (theme.type === 'template' || theme.type === 'astro' || theme.slug === 'default') && (
-                    <button
+                    <BusyButton
                       type="button"
-                      onClick={() => void handleDuplicate(theme)}
+                      onClick={() => handleDuplicate(theme)}
                       className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
                       aria-label={`Duplicate ${theme.name}`}
                       title="Duplicate"
                     >
                       <Copy className="w-4 h-4" />
-                    </button>
+                    </BusyButton>
                   )}
                   {!theme.bundled && theme.slug !== 'default' && (
-                    <button
+                    <BusyButton
                       type="button"
-                      onClick={() => void handleSampleContent(theme)}
+                      onClick={() => handleSampleContent(theme)}
                       className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
                       aria-label={`Sample content of ${theme.name}`}
                       title="Sample content (add or remove)"
                     >
                       <FileStack className="w-4 h-4" />
-                    </button>
+                    </BusyButton>
                   )}
                   {theme.slug !== 'default' && !theme.bundled && (
                     <a
@@ -626,21 +641,22 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
                     </a>
                   )}
                   {theme.slug !== 'default' && !theme.bundled && !theme.isActive && (
-                    <button
+                    <BusyButton
                       type="button"
-                      onClick={() => void handleDelete(theme.slug)}
+                      onClick={() => handleDelete(theme.slug)}
                       className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                       aria-label={`Delete ${theme.name}`}
                       title="Delete"
                     >
                       <Trash2 className="w-4 h-4" />
-                    </button>
+                    </BusyButton>
                   )}
                 </div>
               </div>
             </div>
           ))}
         </div>
+        </>
       )}
 
       {visual && (

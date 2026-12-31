@@ -4,6 +4,7 @@ import { Code2, Loader2, Pencil, Plus, Route as RouteIcon, Trash2, X } from 'luc
 import { brandStyle, plainErrorMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
+import { BusyButton } from '../components/BusyButton';
 
 type Action = 'show' | 'list' | 'page' | 'redirect' | 'create' | 'json' | 'update' | 'delete' | 'plugin';
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -325,9 +326,9 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
                   <button type="button" onClick={() => setDraft(toDraft(r))} aria-label={`Edit route ${r.path}`} className="p-1.5 rounded text-slate-300 hover:bg-slate-800">
                     <Pencil className="w-4 h-4" aria-hidden="true" />
                   </button>
-                  <button type="button" onClick={() => void remove(r)} aria-label={`Delete route ${r.path}`} className="p-1.5 rounded text-red-400 hover:bg-red-500/10">
+                  <BusyButton type="button" onClick={() => remove(r)} aria-label={`Delete route ${r.path}`} className="p-1.5 rounded text-red-400 hover:bg-red-500/10">
                     <Trash2 className="w-4 h-4" aria-hidden="true" />
-                  </button>
+                  </BusyButton>
                 </div>
               </li>
             ))}

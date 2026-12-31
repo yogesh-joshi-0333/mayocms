@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Loader2, Save, X } from 'lucide-react';
 import type { Editor } from 'grapesjs';
 import { confirmDialog } from '../components/Dialog';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import type { MediaAsset } from '../types';
 
 export interface DesignValue {
@@ -307,7 +307,7 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
         editorRef.current = editor;
         setLoading(false);
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        setError(plainErrorMessage(err, 'Something went wrong. Try again.'));
         setLoading(false);
       }
     })();
