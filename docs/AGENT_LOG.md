@@ -8355,3 +8355,5 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Second fix wave: redirect substituted target + regex flatten guard, GFS wired into scheduled backups within owner cap, payment currencies environment-only, plugin migrations wired on activation, schema parity updated_at, hook inventory, plus full-suite failure groups fixed (wp-compat accuracy, pagination, scoped-token app-password guard, robots/search visibility, jobs bell, CLI lazy DB load, OpenAPI extra responses). Beta direction: secure/minimal/accurate, hide buggy features.
 
 - CI retrigger: postgres/mysql jobs cancelled at the 12-minute job timeout with no test failure reported; rerunning the same tree to get complete DB proof.
+
+- Second CI retrigger for MySQL timeout-cancelled job; all other 20 checks green, 2 skipped.
