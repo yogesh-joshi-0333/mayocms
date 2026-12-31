@@ -38,13 +38,13 @@ export const SITE_PRESETS: Array<{ label: string; value: string }> = [
  * A readable message for a failed API call: the API's own message when the body is JSON with
  * `error.message`, otherwise the fallback (never a raw body or a JSON parse error).
  */
-/** Plain words for a thrown error: a dead connection never reads "Failed to fetch" (QA U7/U41). */
+/** Plain words for a thrown error: never "Failed to fetch" (QA U7/U41) or a JSON parser's complaint about a proxy page. */
 export function plainErrorMessage(err: unknown, fallback: string): string {
   const message = err instanceof Error ? err.message.trim() : '';
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(message)) {
     return 'Mayo could not be reached. Check your connection and try again.';
   }
-  if (!message) return fallback;
+  if (!message || /is not valid json|unexpected (token|end of)|json\.parse|execute 'json'/i.test(message)) return fallback;
   return message;
 }
 

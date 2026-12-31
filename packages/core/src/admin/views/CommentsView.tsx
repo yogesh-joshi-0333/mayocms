@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { failureMessage } from '../ui';
 import { Check, Loader2, MessageSquare, Pencil, Reply, ShieldAlert, Trash2 } from 'lucide-react';
-import { EmptyState } from '../components/EmptyState';
+import { EmptyState, LoadErrorState } from '../components/EmptyState';
 import { BulkBar, BulkResultNotice, PageSizeSelect, bulkResultSummary, type AdminPageSize } from '../components/AdminList';
 import { confirmDialog } from '../components/Dialog';
 import { statusLabel } from '../plain-labels';
+import { BusyButton } from '../components/BusyButton';
 
 interface CommentRow {
   id: string;
@@ -38,6 +39,9 @@ export function CommentsView() {
   const [bulkAction, setBulkAction] = useState('');
   const [bulkResult, setBulkResult] = useState<string | null>(null);
 
+  /** The list itself could not be loaded: then an empty list would be a lie. */
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const loadComments = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -51,15 +55,18 @@ export function CommentsView() {
       const json = (await res.json()) as { success: boolean; data?: { items: CommentRow[]; total: number }; error?: { message?: string } };
       if (res.ok && json.success && json.data) {
         setItems(json.data.items);
+        setLoadFailed(false);
         setSelected(new Set());
         setTotal(json.data.total);
         // The last comment on a page was removed: step back to the new last page.
         if (json.data.items.length === 0 && page > 1) setPage(page - 1);
       } else {
         setError(json.error?.message ?? 'Could not load the comments.');
+        setLoadFailed(true);
       }
     } catch {
       setError('Could not load the comments. Check your connection and try again.');
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -261,7 +268,7 @@ export function CommentsView() {
             aria-pressed={filter === tab}
             className={`px-3.5 py-1.5 rounded text-xs font-semibold transition ${
               filter === tab
-                ? 'bg-blue-600 text-white'
+                ? 'bg-slate-800 text-slate-100 border border-slate-300'
                 : 'bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800'
             }`}
           >
@@ -305,23 +312,23 @@ export function CommentsView() {
         {selected.size > 0 && (
           <>
             <span className="text-sm text-slate-400">{selected.size} selected</span>
-            <button type="button" onClick={() => void handleBulk('approved')} className="px-3 py-1.5 rounded text-xs font-semibold bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25">Approve</button>
-            <button type="button" onClick={() => void handleBulk('spam')} className="px-3 py-1.5 rounded text-xs font-semibold bg-amber-500/15 text-amber-300 hover:bg-amber-500/25">Spam</button>
-            <button type="button" onClick={() => void handleBulk('trash')} className="px-3 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Trash</button>
-            <button type="button" onClick={() => void handleBulk('delete')} className="px-3 py-1.5 rounded text-xs font-semibold bg-red-500/15 text-red-400 hover:bg-red-500/25">Delete</button>
+            <BusyButton type="button" onClick={() => handleBulk('approved')} className="px-3 py-1.5 rounded text-xs font-semibold bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25">Approve</BusyButton>
+            <BusyButton type="button" onClick={() => handleBulk('spam')} className="px-3 py-1.5 rounded text-xs font-semibold bg-amber-500/15 text-amber-300 hover:bg-amber-500/25">Spam</BusyButton>
+            <BusyButton type="button" onClick={() => handleBulk('trash')} className="px-3 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Trash</BusyButton>
+            <BusyButton type="button" onClick={() => handleBulk('delete')} className="px-3 py-1.5 rounded text-xs font-semibold bg-red-500/15 text-red-400 hover:bg-red-500/25">Delete</BusyButton>
           </>
         )}
       </div>
 
       {(filter === 'spam' || filter === 'trash') && total > 0 && (
         <div>
-          <button type="button" onClick={() => void handleEmpty()} className="inline-flex items-center gap-2 px-3.5 py-2 rounded bg-red-500/15 text-red-300 hover:bg-red-500/25 text-sm font-medium">
+          <BusyButton type="button" onClick={() => handleEmpty()} className="inline-flex items-center gap-2 px-3.5 py-2 rounded bg-red-500/15 text-red-300 hover:bg-red-500/25 text-sm font-medium">
             <Trash2 className="w-4 h-4" /> Empty {filter} ({total})
-          </button>
+          </BusyButton>
         </div>
       )}
 
-      {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
+      {error && !(loadFailed && items.length === 0) && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
 
       {notice && (
         <div role="status" className="flex flex-wrap items-center gap-3 p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-200 text-sm">
@@ -339,6 +346,8 @@ export function CommentsView() {
         <div className="flex items-center justify-center py-12 text-slate-400">
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading comments...
         </div>
+      ) : loadFailed && items.length === 0 ? (
+        <LoadErrorState what="comments" detail={error} onRetry={() => void loadComments()} />
       ) : items.length === 0 ? (
         <EmptyState
           title={filter === 'pending' ? 'Nothing is waiting for approval.' : 'No comments in this view.'}
@@ -402,9 +411,9 @@ export function CommentsView() {
                       className="w-full px-2.5 py-1.5 rounded text-sm bg-slate-900 text-slate-200 border border-slate-800"
                     />
                     <div className="flex gap-2">
-                      <button type="button" onClick={() => void handleEditSave()} className="px-3 py-1.5 rounded text-xs font-semibold bg-blue-600 text-white">
+                      <BusyButton type="button" onClick={() => handleEditSave()} className="px-3 py-1.5 rounded text-xs font-semibold bg-blue-600 text-white">
                         Save
-                      </button>
+                      </BusyButton>
                       <button type="button" onClick={() => setEditing(null)} className="px-3 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300">
                         Cancel
                       </button>
@@ -483,14 +492,14 @@ export function CommentsView() {
                 >
                   <Pencil className="w-3.5 h-3.5" /> Edit
                 </button>
-                <button
+                <BusyButton
                   type="button"
-                  onClick={() => void handleDelete(c.id)}
+                  onClick={() => handleDelete(c.id)}
                   className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                   aria-label={`Delete the comment from ${c.authorName}`}
                 >
                   <Trash2 className="w-4 h-4" />
-                </button>
+                </BusyButton>
               </div>
             </div>
           ))}

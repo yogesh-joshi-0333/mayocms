@@ -1,4 +1,4 @@
-import { ADMIN_PRESETS, brandStyle, SITE_PRESETS } from '../ui';
+import { ADMIN_PRESETS, brandStyle, SITE_PRESETS, plainErrorMessage } from '../ui';
 import { ColorPalette } from '../components/ColorPalette';
 import { LanguagesPanel } from '../components/LanguagesPanel';
 import { ServerSettingsPanel } from '../components/ServerSettingsPanel';
@@ -127,7 +127,7 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
       guard.markSaved(JSON.stringify(form));
       setSavedNotice(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unexpected error saving settings.');
+      setError(plainErrorMessage(err, 'Unexpected error saving settings.'));
     } finally {
       setSaving(false);
     }

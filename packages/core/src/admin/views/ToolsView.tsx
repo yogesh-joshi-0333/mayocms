@@ -1,4 +1,4 @@
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import { confirmDialog } from '../components/Dialog';
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Bot, Database, Download, Loader2, RotateCcw, Search, Trash2, Upload, Wrench } from 'lucide-react';
@@ -124,7 +124,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
       setBackupMessage(`Created backup: ${json.data.backup.fileName}`);
       await loadBackups();
     } catch (err) {
-      setBackupError(err instanceof Error ? err.message : 'Backup failed.');
+      setBackupError(plainErrorMessage(err, 'Backup failed.'));
     } finally {
       setBackupsLoading(false);
     }
@@ -188,7 +188,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
       setBackupMessage(`Database restored from ${fileName}.`);
       await loadBackups();
     } catch (err) {
-      setBackupError(err instanceof Error ? err.message : 'Restore failed.');
+      setBackupError(plainErrorMessage(err, 'Restore failed.'));
     } finally {
       setBackupsLoading(false);
     }
@@ -209,7 +209,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
       const tables = Object.keys(json.data.report.tables).length;
       setBackupMessage(`Restore drill passed: ${fileName} can be restored (${json.data.report.format}${tables ? `, ${tables} tables` : ''}). Nothing was changed.`);
     } catch (err) {
-      setBackupError(err instanceof Error ? err.message : 'This backup cannot be restored.');
+      setBackupError(plainErrorMessage(err, 'This backup cannot be restored.'));
     } finally {
       setBackupsLoading(false);
     }
@@ -234,7 +234,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
       setBackupMessage(`Deleted backup: ${fileName}`);
       await loadBackups();
     } catch (err) {
-      setBackupError(err instanceof Error ? err.message : 'The backup could not be deleted. Try again.');
+      setBackupError(plainErrorMessage(err, 'The backup could not be deleted. Try again.'));
     } finally {
       setBackupsLoading(false);
     }
@@ -280,7 +280,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
       }
       setImportReport(json.data);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : 'Unable to import file.');
+      setImportError(plainErrorMessage(err, 'Unable to import file.'));
     } finally {
       window.clearInterval(timer);
       setImporting(false);
@@ -350,7 +350,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
             type="button"
             disabled={backupsLoading}
             onClick={() => void handleCreateBackup()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50"
+            style={brandStyle(settings.adminColor)} className="inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
           >
             {backupsLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
             Create Backup Now
@@ -466,7 +466,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
       <div className="rounded-3xl glass p-6 space-y-4">
         <h2 className="text-base font-bold text-slate-100">Import Content (WordPress WXR / JSON)</h2>
         <p className="text-sm text-slate-400">
-          Upload a WordPress eXtended RSS (<code>.xml</code>) export or an Mayo{' '}
+          Upload a WordPress eXtended RSS (<code>.xml</code>) export or a Mayo{' '}
           <code>.json</code> backup to import posts, pages, categories, and tags.
         </p>
 
@@ -485,7 +485,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
           </label>
         </div>
 
-        <label className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 cursor-pointer">
+        <label style={brandStyle(settings.adminColor)} className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-white cursor-pointer">
           {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
           <span>{importing ? (progress?.total ? `Importing ${progress.done} of ${progress.total}...` : 'Importing...') : 'Choose WXR (.xml) or JSON File'}</span>
           <input
@@ -579,7 +579,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
                 setMcpLoading(false);
               }
             }}
-            className="px-4 py-2 rounded text-xs font-semibold text-white bg-purple-600 hover:bg-purple-500 disabled:opacity-50 shrink-0"
+            style={brandStyle(settings.adminColor)} className="px-4 py-2 rounded text-xs font-semibold text-white disabled:opacity-50 shrink-0"
           >
             {mcpLoading ? 'Testing...' : 'Test MCP Tools'}
           </button>
@@ -652,7 +652,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
           <button
             type="submit"
             disabled={searching}
-            className="px-4 py-2 rounded text-sm font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:opacity-50"
+            style={brandStyle(settings.adminColor)} className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
           >
             {searching ? 'Searching...' : 'Search'}
           </button>

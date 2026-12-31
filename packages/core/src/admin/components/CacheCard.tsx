@@ -1,6 +1,7 @@
 /** Tools → Page cache: how much this server holds, and a clear button for after a manual fix. */
 import { useCallback, useEffect, useState } from 'react';
 import { Eraser, Gauge } from 'lucide-react';
+import { BusyButton } from './BusyButton';
 
 interface CacheStats {
   entries: number;
@@ -55,13 +56,13 @@ export function CacheCard() {
         <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
           <Gauge className="w-5 h-5" aria-hidden="true" /> Page cache
         </h2>
-        <button
+        <BusyButton
           type="button"
-          onClick={() => void purge()}
+          onClick={() => purge()}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
         >
           <Eraser className="w-3.5 h-3.5" aria-hidden="true" /> Clear all cached pages
-        </button>
+        </BusyButton>
       </div>
       <p className="text-sm text-slate-400">
         Public pages are kept in memory for up to {cache ? Math.round(cache.ttlMs / 60_000) : 10} minutes so visitors

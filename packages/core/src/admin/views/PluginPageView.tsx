@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, Download, Info, Loader2, XCircle } from 'lucide-react';
 import { alertDialog, confirmDialog } from '../components/Dialog';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 
 type RestPath = string;
@@ -193,7 +193,7 @@ function useSource(url: string | null, reloadKey: number) {
       })
       .catch((err: unknown) => {
         if (seq !== reqSeq.current || ac.signal.aborted) return;
-        setState({ loading: false, data: null, error: err instanceof Error ? err.message : 'Failed to load.' });
+        setState({ loading: false, data: null, error: plainErrorMessage(err, 'Failed to load.') });
       });
     return () => {
       ac.abort();
@@ -269,7 +269,7 @@ function Table({ slug, c, reloadKey, onChanged, settings }: {
       await callPlugin(pluginApiUrl(slug, action.path, id), action.method.toUpperCase(), action.method === 'delete' ? undefined : { id });
       onChanged();
     } catch (err) {
-      await alertDialog({ title: `${action.label} failed`, message: err instanceof Error ? err.message : 'Something went wrong.' });
+      await alertDialog({ title: `${action.label} failed`, message: plainErrorMessage(err, 'Something went wrong.') });
     } finally {
       setBusy(null);
     }
@@ -390,7 +390,7 @@ function Form({ slug, c, reloadKey, onChanged, settings, formId }: {
       if (!c.source) setValues(Object.fromEntries(c.fields.map((f) => [f.key, f.type === 'boolean' ? false : ''])));
       onChanged();
     } catch (err) {
-      setResult({ tone: 'error', text: err instanceof Error ? err.message : 'Could not save.' });
+      setResult({ tone: 'error', text: plainErrorMessage(err, 'Could not save.') });
     } finally {
       setSaving(false);
     }
@@ -593,7 +593,7 @@ function Detail({ slug, c, reloadKey, onChanged, settings }: {
       await callPlugin(pluginApiUrl(slug, action.path, id), action.method.toUpperCase(), body);
       onChanged();
     } catch (err) {
-      await alertDialog({ title: `${action.label} failed`, message: err instanceof Error ? err.message : 'Something went wrong.' });
+      await alertDialog({ title: `${action.label} failed`, message: plainErrorMessage(err, 'Something went wrong.') });
     } finally {
       setBusy(null);
     }

@@ -1,9 +1,12 @@
 import { confirmDialog } from '../components/Dialog';
-import { brandStyle, failureMessage } from '../ui';
+import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
 import { filterTerms, flattenTerms, termDescendants } from '../taxonomy-tree';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { FolderTree, Loader2, Pencil, Plus, Tag, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
+import { BusyButton } from '../components/BusyButton';
+import { LoadErrorState } from '../components/EmptyState';
+import { NoMatches } from '../components/AdminList';
 
 interface TermItem {
   id: string;
@@ -35,6 +38,8 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
   const [hierarchical, setHierarchical] = useState(isCategory);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** The list itself could not be loaded: then an empty list would be a lie. */
+  const [loadFailed, setLoadFailed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
@@ -66,13 +71,15 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
         throw new Error(json.error?.message ?? 'Failed to load terms.');
       }
       setTerms(json.data.items);
+      setLoadFailed(false);
       if (taxRes?.ok) {
         const taxJson = (await taxRes.json()) as { data?: { items: Array<{ slug: string; hierarchical: boolean }> } };
         const tax = taxJson.data?.items.find((t) => t.slug === taxonomySlug);
         if (tax) setHierarchical(Boolean(tax.hierarchical));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load terms.');
+      setError(plainErrorMessage(err, 'Unable to load terms.'));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -107,7 +114,7 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
       setNotice(`Added "${name}".`);
       await loadTerms();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error creating term.');
+      setError(plainErrorMessage(err, 'Error creating term.'));
     } finally {
       setSaving(false);
     }
@@ -174,7 +181,7 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
       if (!res.ok) throw new Error(await failureMessage(res, 'Failed to save term.'));
       setEditing(null); setNotice(`Saved "${editName}".`);
       await loadTerms();
-    } catch (err) { setError(err instanceof Error ? err.message : 'Error saving term.'); }
+    } catch (err) { setError(plainErrorMessage(err, 'Error saving term.')); }
     finally { setSaving(false); }
   };
   const handleMerge = async () => {
@@ -239,15 +246,15 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
         </p>
       </div>
 
-      <button
+      <BusyButton
         type="button"
-        onClick={() => void handlePruneUnused()}
+        onClick={() => handlePruneUnused()}
         className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800"
       >
         <Trash2 className="w-4 h-4" /> Delete unused {title.toLowerCase()}
-      </button>
+      </BusyButton>
 
-      {error && (
+      {error && !(loadFailed && terms.length === 0) && (
         <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
@@ -347,6 +354,10 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
               <div className="flex items-center justify-center py-12 text-slate-400">
                 <Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading...
               </div>
+            ) : loadFailed && terms.length === 0 ? (
+              <LoadErrorState what={title.toLowerCase()} detail={error} onRetry={() => void loadTerms()} />
+            ) : visible.length === 0 && search ? (
+              <NoMatches onClear={() => setSearch('')} />
             ) : (
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-800 text-xs text-slate-400 bg-slate-900">
@@ -380,14 +391,14 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
                         aria-label={`Move ${t.name} down`}>
                         <ChevronDown className="w-4 h-4" />
                       </button>
-                      <button
+                      <BusyButton
                         type="button"
-                        onClick={() => void handleDelete(t.id)}
+                        onClick={() => handleDelete(t.id)}
                         className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                         aria-label={`Delete ${t.name}`}
                       >
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </BusyButton>
                     </td>
                   </tr>
                 ))}

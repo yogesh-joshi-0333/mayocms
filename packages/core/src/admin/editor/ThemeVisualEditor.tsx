@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Save, X } from 'lucide-react';
 import type { Editor } from 'grapesjs';
 import { confirmDialog } from '../components/Dialog';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import { BLOCK_CSS, BLOCKS } from './DesignEditor';
 import { joinThemeHtml, linkedThemeCss, splitThemeHtml, VISUAL_CSS_FILE, type ThemeHtmlParts } from './theme-html';
 
@@ -57,7 +57,7 @@ export function ThemeVisualEditor({ slug, name, adminColor, onClose }: ThemeVisu
         setFiles(html);
         if (html.length && !html.includes('index.html')) setFile(html[0]!);
       } catch (err) {
-        setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+        setMessage({ kind: 'error', text: plainErrorMessage(err, 'Something went wrong. Try again.') });
       }
     })();
   }, [slug]);
@@ -114,7 +114,7 @@ export function ThemeVisualEditor({ slug, name, adminColor, onClose }: ThemeVisu
         editorRef.current = editor;
         setDirty(false);
       } catch (err) {
-        setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+        setMessage({ kind: 'error', text: plainErrorMessage(err, 'Something went wrong. Try again.') });
       } finally {
         setLoading(false);
       }
@@ -153,7 +153,7 @@ export function ThemeVisualEditor({ slug, name, adminColor, onClose }: ThemeVisu
       setDirty(false);
       setMessage({ kind: 'ok', text: `Saved ${file}. HTML themes are live at once; the previous version is in Edit files → Older versions.` });
     } catch (err) {
-      setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+      setMessage({ kind: 'error', text: plainErrorMessage(err, 'Something went wrong. Try again.') });
     } finally {
       setSaving(false);
     }

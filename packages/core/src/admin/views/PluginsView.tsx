@@ -1,10 +1,14 @@
 import { confirmDialog } from '../components/Dialog';
 import { ScanAdvisoryNote } from '../components/ScanNotice';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Loader2, Plug, Power, Settings, ShieldAlert, ShieldCheck, Trash2, Upload, Download, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 import { PluginDiagnosticsDialog } from '../components/PluginDiagnosticsDialog';
+import { BusyButton } from '../components/BusyButton';
+import { ListSearch, NoMatches, matchesSearch } from '../components/AdminList';
+import { LoadErrorState } from '../components/EmptyState';
+import { ModalKeys } from '../components/ModalKeys';
 
 interface SecurityReport {
   status: 'safe' | 'warning' | 'blocked';
@@ -60,6 +64,9 @@ export function PluginsView({ settings }: PluginsViewProps) {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The list itself could not be loaded: then an empty list would be a lie. */
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [search, setSearch] = useState('');
   const [consentPlugin, setConsentPlugin] = useState<PluginItem | null>(null);
   const [settingsPlugin, setSettingsPlugin] = useState<PluginItem | null>(null);
   const [diagnosticsPlugin, setDiagnosticsPlugin] = useState<PluginItem | null>(null);
@@ -83,8 +90,10 @@ export function PluginsView({ settings }: PluginsViewProps) {
         throw new Error(json.error?.message ?? 'Failed to load plugins.');
       }
       setItems(json.data.items);
+      setLoadFailed(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load plugins.');
+      setError(plainErrorMessage(err, 'Unable to load plugins.'));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -169,7 +178,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
       }
       await loadPlugins();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to upload plugin ZIP.');
+      setError(plainErrorMessage(err, 'Failed to upload plugin ZIP.'));
     } finally {
       setUploading(false);
     }
@@ -258,11 +267,13 @@ export function PluginsView({ settings }: PluginsViewProps) {
       }
       setSettingsPlugin(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save plugin settings.');
+      setError(plainErrorMessage(err, 'Unable to save plugin settings.'));
     } finally {
       setSavingSettings(false);
     }
   };
+
+  const shown = items.filter((p) => matchesSearch(search, p.name, p.slug, p.description));
 
   return (
     <div className="space-y-6">
@@ -305,8 +316,8 @@ export function PluginsView({ settings }: PluginsViewProps) {
         </a>
       </div>
 
-      {error && (
-        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+      {error && !(loadFailed && items.length === 0) && (
+        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -315,9 +326,13 @@ export function PluginsView({ settings }: PluginsViewProps) {
         <div className="flex items-center justify-center py-12 text-slate-400">
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Scanning plugins...
         </div>
+      ) : loadFailed && items.length === 0 ? (
+        <LoadErrorState what="plugins" detail={error} onRetry={() => void loadPlugins()} />
       ) : (
         <div className="space-y-3">
-          {items.map((plugin) => (
+          {items.length > 5 && <ListSearch value={search} onChange={setSearch} label="Search plugins" />}
+          {shown.length === 0 && items.length > 0 && <NoMatches onClear={() => setSearch('')} />}
+          {shown.map((plugin) => (
             <div
               key={plugin.slug}
               className="rounded-3xl glass p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -395,25 +410,25 @@ export function PluginsView({ settings }: PluginsViewProps) {
                     <span>Diagnostics</span>
                   </button>
                 )}
-                <button
+                <BusyButton
                   type="button"
-                  onClick={() => void handleToggle(plugin)}
+                  onClick={() => handleToggle(plugin)}
                   aria-label={`${plugin.isActive ? 'Deactivate' : 'Activate'} ${plugin.name}`}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-xs font-semibold text-white"
                   style={plugin.isActive ? { backgroundColor: '#3f3f46', color: '#ffffff' } : brandStyle(settings.adminColor)}
                 >
                   <Power className="w-3.5 h-3.5" />
                   <span>{plugin.isActive ? 'Deactivate' : 'Activate'}</span>
-                </button>
+                </BusyButton>
                 {!plugin.isBuiltin && (
-                  <button
+                  <BusyButton
                     type="button"
-                    onClick={() => void handleDelete(plugin)}
+                    onClick={() => handleDelete(plugin)}
                     className="p-2 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                     aria-label={`Delete ${plugin.name}`}
                   >
                     <Trash2 className="w-4 h-4" />
-                  </button>
+                  </BusyButton>
                 )}
               </div>
             </div>
@@ -428,9 +443,9 @@ export function PluginsView({ settings }: PluginsViewProps) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="consent-title"
-            onKeyDown={(e) => e.key === 'Escape' && setConsentPlugin(null)}
             className="max-w-md w-full max-h-full flex flex-col rounded-3xl glass-strong p-6 shadow-2xl gap-4"
           >
+            <ModalKeys onClose={() => setConsentPlugin(null)} />
             <h2 id="consent-title" className="text-lg font-bold text-slate-100">
               Approve Permissions for {consentPlugin.name}
             </h2>
@@ -470,20 +485,20 @@ export function PluginsView({ settings }: PluginsViewProps) {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                autoFocus
+                data-autofocus
                 onClick={() => setConsentPlugin(null)}
                 className="px-4 py-2 rounded text-xs text-slate-300 hover:bg-slate-800"
               >
                 Cancel
               </button>
-              <button
+              <BusyButton
                 type="button"
-                onClick={() => void handleToggle(consentPlugin, consentPlugin.permissions ?? [])}
+                onClick={() => handleToggle(consentPlugin, consentPlugin.permissions ?? [])}
                 className="px-4 py-2 rounded text-xs font-semibold text-white"
                 style={brandStyle(settings.adminColor)}
               >
                 Approve &amp; Activate
-              </button>
+              </BusyButton>
             </div>
           </div>
         </div>
@@ -495,9 +510,10 @@ export function PluginsView({ settings }: PluginsViewProps) {
 
       {settingsPlugin && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="max-w-lg w-full rounded-3xl glass-strong p-6 shadow-2xl space-y-4 my-8">
+          <div role="dialog" aria-modal="true" aria-labelledby="plugin-settings-title" className="max-w-lg w-full rounded-3xl glass-strong p-6 shadow-2xl space-y-4 my-8">
+            <ModalKeys onClose={() => setSettingsPlugin(null)} />
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <h2 className="text-lg font-bold text-slate-100">{settingsPlugin.name} — Settings</h2>
+              <h2 id="plugin-settings-title" className="text-lg font-bold text-slate-100">{settingsPlugin.name} — Settings</h2>
               <button
                 type="button"
                 onClick={() => setSettingsPlugin(null)}

@@ -78,7 +78,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
   };
 
   return (
-    <div className="min-h-dvh flex items-center justify-center p-4">
+    <main className="min-h-dvh flex items-center justify-center p-4">
       <div className="max-w-md w-full rounded-3xl glass-strong p-8 shadow-2xl">
         <div className="text-center mb-6">
           {settings.logoUrl ? (
@@ -283,6 +283,6 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { KeyRound, Loader2, Plus, RotateCcw, Send, Trash2, Webhook, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
+import { BusyButton } from '../components/BusyButton';
+import { ModalKeys } from '../components/ModalKeys';
 
 interface WebhookRecord {
   id: string;
@@ -190,14 +192,14 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                   />
                   On
                 </label>
-                <button
+                <BusyButton
                   type="button"
-                  onClick={() => void run(() => api(`/api/v1/webhooks/${hook.id}/test`, { method: 'POST' }).then(() => undefined), 'Test event queued. Check the delivery log in a few seconds.')}
+                  onClick={() => run(() => api(`/api/v1/webhooks/${hook.id}/test`, { method: 'POST' }).then(() => undefined), 'Test event queued. Check the delivery log in a few seconds.')}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
                 >
                   <Send className="w-3.5 h-3.5" aria-hidden="true" /> Send test
-                </button>
-                <button
+                </BusyButton>
+                <BusyButton
                   type="button"
                   onClick={async () => {
                     if (await confirmDialog({ title: `Change the secret for "${hook.name}"?`, message: 'The receiver must be updated with the new secret, or it will reject deliveries.', confirmText: 'Change secret' }))
@@ -209,11 +211,11 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
                 >
                   <KeyRound className="w-3.5 h-3.5" aria-hidden="true" /> New secret
-                </button>
+                </BusyButton>
                 <button type="button" onClick={() => void showLog(hook)} className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100">
                   Delivery log
                 </button>
-                <button
+                <BusyButton
                   type="button"
                   aria-label={`Delete webhook ${hook.name}`}
                   onClick={async () => {
@@ -222,7 +224,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                   className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                 >
                   <Trash2 className="w-4 h-4" aria-hidden="true" />
-                </button>
+                </BusyButton>
               </div>
             </li>
           ))}
@@ -308,11 +310,11 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                       </details>
                     </td>
                     <td>
-                      <button
+                      <BusyButton
                         type="button"
                         aria-label={`Send delivery again (${EVENT_LABELS[d.event] ?? d.event})`}
                         onClick={() =>
-                          void run(async () => {
+                          run(async () => {
                             await api(`/api/v1/webhooks/${logFor.id}/deliveries/${d.id}/redeliver`, { method: 'POST' });
                             await showLog(logFor, logPage);
                           }, 'Delivery queued again.')
@@ -320,7 +322,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
                       >
                         <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" /> Send again
-                      </button>
+                      </BusyButton>
                     </td>
                   </tr>
                 ))}
@@ -357,6 +359,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
       {showCreate && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
           <div role="dialog" aria-modal="true" aria-labelledby="new-webhook-title" className="max-w-lg w-full rounded-3xl glass-strong p-6 shadow-2xl my-8">
+            <ModalKeys onClose={() => setShowCreate(false)} />
             <div className="flex items-center justify-between mb-4">
               <h2 id="new-webhook-title" className="text-lg font-bold text-slate-100">New webhook</h2>
               <button type="button" onClick={() => setShowCreate(false)} className="text-slate-400 hover:text-slate-50" aria-label="Close">

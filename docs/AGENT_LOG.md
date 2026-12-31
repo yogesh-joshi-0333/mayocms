@@ -8357,3 +8357,10 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - CI retrigger: postgres/mysql jobs cancelled at the 12-minute job timeout with no test failure reported; rerunning the same tree to get complete DB proof.
 
 - Second CI retrigger for MySQL timeout-cancelled job; all other 20 checks green, 2 skipped.
+
+## 2026-12-31 — admin UI quality round
+- Shared fixes: `BusyButton` (one request per action, busy state) on about 80 action buttons; `ModalKeys` (start focus, Tab stays inside, Escape, focus back to the opener, asks before typed text is lost) in 11 dialogs; JSON parser messages never reach the user; each screen has its own tab title; the menu scrolls to the current item.
+- Lists: search on Redirects, Plugins, Themes and Marketplace; code filter and sort on Redirects; type filter and sort in Media; "Try again" state instead of an empty list on Audit, Users, Terms, Media, Comments, Proposals, Plugins, Themes, Marketplace, Customise and content types.
+- Layout: post editor actions, posts list and Users toolbar on phones; public search and 404 forms no longer overflow at 320 px; one button colour in Tools.
+- Checked: 30 admin screens at 1440 (with axe), 390 and 720x450 px, 5 public pages at 4 widths, 22 browser behaviour checks, all screens with failing API; 73 admin test files (359 tests), typecheck, lint 0 errors.
+- Still open: axe `landmark-unique` (moderate) on Customise; no page size on Media, Audit and model records; no sort on Comments, Categories and Tags; date format and page width differ between some screens. Not checked: dark theme, screen readers, Firefox and Safari.

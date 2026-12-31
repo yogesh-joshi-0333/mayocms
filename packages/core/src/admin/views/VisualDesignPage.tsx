@@ -3,6 +3,8 @@ import { ExternalLink, Loader2 } from 'lucide-react';
 import { BLOCK_CSS, DesignEditor, PART_STARTERS, TEMPLATE_STARTER, type DesignValue } from '../editor/DesignEditor';
 import { confirmDialog } from '../components/Dialog';
 import type { SiteBrandingSettings } from '../types';
+import { BusyButton } from '../components/BusyButton';
+import { plainErrorMessage } from '../ui';
 
 /** Channel the page editor listens on, so it reloads after a design is saved in this tab. */
 export const DESIGN_CHANNEL = 'mayo-visual-design';
@@ -114,7 +116,7 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
         setMode(isTemplateRoute ? 'template' : 'post');
         setReady(true);
       } catch (err) {
-        setStatus({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+        setStatus({ kind: 'error', text: plainErrorMessage(err, 'Something went wrong. Try again.') });
       }
     })();
   }, [postType, postId, isTemplateRoute]);
@@ -186,7 +188,7 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
         saved(`Saved. Only this ${L.one} uses this design`);
       }
     } catch (err) {
-      setStatus({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+      setStatus({ kind: 'error', text: plainErrorMessage(err, 'Something went wrong. Try again.') });
     }
   };
 
@@ -268,9 +270,9 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
         </label>
       )}
       {mode === 'post' && hasOwn && (
-        <button type="button" onClick={() => void removeOwn()} className="px-2 py-1 rounded text-xs text-slate-300 border border-slate-700 hover:bg-slate-800">
+        <BusyButton type="button" onClick={() => removeOwn()} className="px-2 py-1 rounded text-xs text-slate-300 border border-slate-700 hover:bg-slate-800">
           Use the template again
-        </button>
+        </BusyButton>
       )}
       {publicUrl && (
         <a href={publicUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-slate-300 border border-slate-700 hover:bg-slate-800">

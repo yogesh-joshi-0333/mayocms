@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Languages, Plus } from 'lucide-react';
+import { plainErrorMessage } from '../ui';
 
 /** "Gujarati" for `gu`. */
 const languageName = (code: string): string => {
@@ -80,7 +81,7 @@ export function LanguageCard({ postTypeSlug, postId, locale, onLocaleChange, sou
       if (!link.ok) throw new Error('The translation was created but could not be linked.');
       window.location.assign(`/admin/content/${postTypeSlug}/edit/${json.data.post.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create the translation.');
+      setError(plainErrorMessage(err, 'Could not create the translation.'));
       setBusy(null);
     }
   };

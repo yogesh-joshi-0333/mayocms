@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent, useRef, type ChangeEvent } from 'react';
 import { confirmDialog, formDialog } from './Dialog';
 import { Loader2, Pencil, Plus, Shield, Trash2, X, Copy, Upload } from 'lucide-react';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import type { AdminUser, RoleOption, SiteBrandingSettings } from '../types';
+import { BusyButton } from './BusyButton';
 
 /** Permissions that are effectively server-level; shown under the checkbox. */
 export const PERMISSION_WARNINGS: Record<string, string> = {
@@ -117,7 +118,7 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
       setMfaRoles(json.data.requiredRoles);
       setMfaSaved(json.data.requiredRoles);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the two-factor rule.');
+      setError(plainErrorMessage(err, 'Could not save the two-factor rule.'));
     } finally {
       setMfaSaving(false);
     }
@@ -180,7 +181,7 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
       setModalOpen(false);
       await onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save role.');
+      setError(plainErrorMessage(err, 'Unable to save role.'));
     } finally {
       setSaving(false);
     }
@@ -280,7 +281,7 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
       setNotice(`Imported: ${done.created.length} new, ${done.updated.length} changed, ${done.skipped.length} skipped.`);
       await onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to import that file.');
+      setError(plainErrorMessage(err, 'Unable to import that file.'));
     } finally {
       setImporting(false);
     }
@@ -384,15 +385,15 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {role.id !== 'super-admin' && (
-                  <button
+                  <BusyButton
                     type="button"
-                    onClick={() => void handleClone(role)}
+                    onClick={() => handleClone(role)}
                     aria-label={`Copy role ${role.name}`}
                     title="Copy this role"
                     className="p-1.5 rounded text-slate-300 hover:text-slate-100 hover:bg-slate-800"
                   >
                     <Copy className="w-4 h-4" />
-                  </button>
+                  </BusyButton>
                 )}
                 {role.id !== 'super-admin' && (
                   <button

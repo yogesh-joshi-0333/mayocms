@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Circle } from 'lucide-react';
 import { confirmDialog } from '../components/Dialog';
+import { BusyButton } from './BusyButton';
 
 interface Suggestion {
   type: 'theme' | 'plugin' | 'page';
@@ -81,9 +82,9 @@ export function SiteKindCard({ onNavigate }: { onNavigate: (path: string) => voi
               </button>
             )}
             {s.done && s.type === 'theme' && (
-              <button type="button" onClick={() => void addSample(s.id)} className="text-blue-400 hover:text-blue-300 underline">
+              <BusyButton type="button" onClick={() => addSample(s.id)} className="text-blue-400 hover:text-blue-300 underline">
                 Add sample content
-              </button>
+              </BusyButton>
             )}
           </li>
         ))}

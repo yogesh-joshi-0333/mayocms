@@ -11,6 +11,7 @@ import { InstallComplete } from './InstallComplete';
 import type { SetupFormData, SystemHealthReport } from './types';
 import { isValidTimeZone } from '../../shared/site-date';
 import { SETUP_DRAFT_KEY, parseSetupDraft, serializeSetupDraft } from './setup-draft';
+import { plainErrorMessage } from '../ui';
 
 const STEPS = [
   { id: 1, label: 'Health' },
@@ -79,7 +80,7 @@ export function SetupWizard() {
       }
       setHealth(json.data);
     } catch (err) {
-      setHealthError(err instanceof Error ? err.message : 'Unable to reach server.');
+      setHealthError(plainErrorMessage(err, 'Unable to reach server.'));
     } finally {
       setHealthLoading(false);
     }
@@ -245,7 +246,7 @@ export function SetupWizard() {
       try { sessionStorage.removeItem(SETUP_DRAFT_KEY); } catch { /* storage may be blocked */ }
       setInstalledRedirect(json.data?.redirectUrl ?? '/admin/login');
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Unexpected installation error.');
+      setSubmitError(plainErrorMessage(err, 'Unexpected installation error.'));
     } finally {
       setSubmitting(false);
     }

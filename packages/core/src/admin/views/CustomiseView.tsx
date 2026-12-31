@@ -1,4 +1,4 @@
-import { brandStyle, failureMessage, SITE_PRESETS } from '../ui';
+import { brandStyle, failureMessage, SITE_PRESETS, plainErrorMessage } from '../ui';
 import { ColorPalette } from '../components/ColorPalette';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -7,6 +7,7 @@ import { Image as ImageIcon, Loader2, RotateCcw, Send, SlidersHorizontal, X } fr
 import type { SiteBrandingSettings } from '../types';
 import { FONT_FAMILY_KEYS, FONT_FAMILY_LABELS, type FontFamilyKey } from '../../shared/fonts';
 import { DEFAULT_UI_BUTTONS, DEFAULT_UI_CORNERS, DEFAULT_UI_SPACING, type UiButtons, type UiCorners, type UiSpacing } from '../../shared/ui-tokens';
+import { LoadErrorState } from '../components/EmptyState';
 
 const CORNER_CHOICES: Array<[UiCorners, string]> = [['sharp', 'Square'], ['soft', 'Soft'], ['round', 'Round']];
 const SPACING_CHOICES: Array<[UiSpacing, string]> = [['compact', 'Compact'], ['normal', 'Normal'], ['roomy', 'Roomy']];
@@ -61,6 +62,8 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
   const [menus, setMenus] = useState<MenuSummary[]>([]);
   const [saved, setSaved] = useState<Draft | null>(null);
   const [form, setForm] = useState<Draft | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [previewSrc, setPreviewSrc] = useState('/?mayo_preview=1');
   const [busy, setBusy] = useState<'publish' | 'discard' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -83,8 +86,15 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
   }, []);
 
   useEffect(() => {
+    // A server fault must not open the form with empty values: publishing them would replace the real ones.
+    const get = async (url: string) => {
+      const res = await fetch(url);
+      if (res.status >= 500) throw new Error(`HTTP ${res.status}`);
+      return (await res.json().catch(() => null)) as unknown;
+    };
+    setLoadFailed(false);
     void (async () => {
-      const menusJson = (await (await fetch('/api/v1/menus')).json().catch(() => null)) as {
+      const menusJson = (await get('/api/v1/menus')) as {
         data?: { items: MenuSummary[] };
       } | null;
       const items = menusJson?.data?.items ?? [];
@@ -101,15 +111,15 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
         fontFamily: 'system',
       };
       // Pick up an unpublished draft from earlier in this session.
-      const draftJson = (await (await fetch('/api/v1/customizer/draft')).json().catch(() => null)) as {
+      const draftJson = (await get('/api/v1/customizer/draft')) as {
         data?: { draft: Partial<Draft> | null; saved?: Pick<Draft, 'uiCorners' | 'uiButtons' | 'uiSpacing' | 'fontFamily'> };
       } | null;
       const published: Draft = { ...current, ...(draftJson?.data?.saved ?? {}) };
       setSaved(published);
       setForm({ ...published, ...(draftJson?.data?.draft ?? {}) });
-    })();
+    })().catch(() => setLoadFailed(true));
     // Initial values only: later settings changes come from Publish here.
-  }, []);
+  }, [attempt]);
 
   const sendDraft = useCallback(
     async (next: Draft): Promise<boolean> => {
@@ -163,7 +173,7 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
       setNotice('Published. Visitors now see these changes.');
       reloadPreview();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Publishing failed.');
+      setError(plainErrorMessage(err, 'Publishing failed.'));
     } finally {
       setBusy(null);
     }
@@ -206,7 +216,9 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
       {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
       {notice && <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">{notice}</div>}
 
-      {!form ? (
+      {!form && loadFailed ? (
+        <LoadErrorState what="theme settings" onRetry={() => setAttempt((n) => n + 1)} />
+      ) : !form ? (
         <Loader2 className="w-6 h-6 animate-spin text-slate-400" aria-label="Loading" />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-5 items-start">

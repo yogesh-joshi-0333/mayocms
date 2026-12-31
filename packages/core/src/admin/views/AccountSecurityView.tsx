@@ -1,4 +1,4 @@
-import { brandStyle, failureMessage } from '../ui';
+import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { passkeyErrorText } from '../passkey-error';
 import { Fingerprint, KeyRound, UserCog } from 'lucide-react';
@@ -7,6 +7,7 @@ import { SessionsCard } from '../components/SessionsCard';
 import { LoginHistoryCard } from '../components/LoginHistoryCard';
 import { formDialog, promptDialog } from '../components/Dialog';
 import type { AdminUser, SiteBrandingSettings } from '../types';
+import { BusyButton } from '../components/BusyButton';
 
 interface AppPasswordItem {
   id: string;
@@ -102,7 +103,7 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
           : 'Saved. Your new name shows after the page is reloaded.',
       });
     } catch (err) {
-      setMessage({ ok: false, text: err instanceof Error ? err.message : 'Could not save.' });
+      setMessage({ ok: false, text: plainErrorMessage(err, 'Could not save.') });
     } finally {
       setBusy(false);
     }
@@ -133,7 +134,7 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
       const pending = await fetch('/api/v1/auth/email/pending').then(async (r) => (await r.json().catch(() => ({}))) as { data?: { pending: boolean; expiresAt: string | null } }).catch(() => null);
       setPendingEmail(pending?.data?.pending ? pending.data.expiresAt : false);
     } catch (err) {
-      setMessage({ ok: false, text: err instanceof Error ? err.message : 'Could not change your email.' });
+      setMessage({ ok: false, text: plainErrorMessage(err, 'Could not change your email.') });
     } finally {
       setBusy(false);
     }
@@ -259,7 +260,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
       if (appPassJson.success && appPassJson.data) setAppPasswords(appPassJson.data);
       if (passkeysJson.success && passkeysJson.data) setPasskeysList(passkeysJson.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load your sign-in methods.');
+      setError(plainErrorMessage(err, 'Could not load your sign-in methods.'));
     }
   }, []);
 
@@ -449,9 +450,9 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
         )}
 
         {appPasswords.some((ap) => ap.expiresAt && new Date(ap.expiresAt).getTime() <= Date.now()) && (
-          <button type="button" className="px-3 py-1.5 rounded text-xs bg-slate-800 text-slate-100" onClick={async () => { await fetch('/api/v1/auth/app-passwords/expired', { method: 'DELETE' }); await loadData(); }}>
+          <BusyButton type="button" className="px-3 py-1.5 rounded text-xs bg-slate-800 text-slate-100" onClick={async () => { await fetch('/api/v1/auth/app-passwords/expired', { method: 'DELETE' }); await loadData(); }}>
             Clear expired application passwords
-          </button>
+          </BusyButton>
         )}
         {appPasswords.length > 0 && (
           <div className="divide-y divide-slate-800 border-t border-slate-800 pt-2">
@@ -478,7 +479,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                 </div>
                 <span className="flex items-center gap-1 shrink-0">
                   {ap.expiresAt && (
-                    <button
+                    <BusyButton
                       type="button"
                       onClick={async () => {
                         const password = await askCurrentPassword();
@@ -499,9 +500,9 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                       className="px-2.5 py-1 rounded text-xs text-slate-300 hover:bg-slate-500/10"
                     >
                       Extend 30 days
-                    </button>
+                    </BusyButton>
                   )}
-                  <button
+                  <BusyButton
                     type="button"
                     onClick={async () => {
                       await fetch(`/api/v1/auth/app-passwords/${ap.id}`, { method: 'DELETE' });
@@ -510,7 +511,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                     className="px-2.5 py-1 rounded text-xs text-red-400 hover:bg-red-500/10"
                   >
                     Revoke
-                  </button>
+                  </BusyButton>
                 </span>
               </div>
             ))}
@@ -633,7 +634,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                   </p>
                 </div>
                 <span className="flex items-center gap-1">
-                  <button
+                  <BusyButton
                     type="button"
                     onClick={async () => {
                       const name = (await promptDialog({ title: 'Rename passkey', label: 'Passkey name', defaultValue: pk.name, confirmText: 'Rename' }))?.trim();
@@ -654,8 +655,8 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                     className="px-2.5 py-1 rounded text-xs text-slate-300 hover:bg-slate-500/10"
                   >
                     Rename
-                  </button>
-                  <button
+                  </BusyButton>
+                  <BusyButton
                     type="button"
                     onClick={async () => {
                       await fetch(`/api/v1/auth/passkeys/${pk.id}`, { method: 'DELETE' });
@@ -664,7 +665,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                     className="px-2.5 py-1 rounded text-xs text-red-400 hover:bg-red-500/10"
                   >
                     Remove
-                  </button>
+                  </BusyButton>
                 </span>
               </div>
             ))}

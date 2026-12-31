@@ -5,6 +5,7 @@ import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { ArrowDown, ArrowUp, Copy, GripVertical, Loader2, Menu as MenuIcon, Plus, Save, Trash2 } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
+import { BusyButton } from '../components/BusyButton';
 
 type LinkType = 'custom' | 'page' | 'post';
 
@@ -204,13 +205,13 @@ export function MenusView({ settings }: MenusViewProps) {
             </select>
           )}
           {activeMenu && (
-            <button type="button" onClick={() => void handleDuplicateMenu()} className="inline-flex items-center gap-1 px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-100 whitespace-nowrap">
+            <BusyButton type="button" onClick={() => handleDuplicateMenu()} className="inline-flex items-center gap-1 px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-100 whitespace-nowrap">
               <Copy className="w-3.5 h-3.5" aria-hidden="true" /> Duplicate
-            </button>
+            </BusyButton>
           )}
-          <button type="button" onClick={() => void handleCreateMenu()} className="inline-flex items-center gap-1 px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-100 whitespace-nowrap">
+          <BusyButton type="button" onClick={() => handleCreateMenu()} className="inline-flex items-center gap-1 px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-100 whitespace-nowrap">
             <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New menu
-          </button>
+          </BusyButton>
         </div>
       </div>
 

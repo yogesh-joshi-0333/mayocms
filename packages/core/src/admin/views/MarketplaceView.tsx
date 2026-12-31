@@ -1,9 +1,11 @@
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Download, Loader2, RefreshCw, Store } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 import { installBlockedReason, installStatusText } from '../marketplace-status';
-import { EmptyState } from '../components/EmptyState';
+import { EmptyState, LoadErrorState } from '../components/EmptyState';
+import { BusyButton } from '../components/BusyButton';
+import { ListSearch, NoMatches, matchesSearch } from '../components/AdminList';
 
 interface CatalogItem {
   slug: string;
@@ -39,6 +41,9 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
   const [updates, setUpdates] = useState<UpdateItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** The list itself could not be loaded: then an empty list would be a lie. */
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [search, setSearch] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [kind, setKind] = useState<'all' | 'plugin' | 'theme'>('all');
@@ -52,13 +57,15 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
       const cat = (await catRes.json()) as { data?: { items: CatalogItem[]; dropped?: number }; error?: { message: string } };
       if (!catRes.ok || !cat.data) throw new Error(cat.error?.message ?? 'The marketplace could not be reached.');
       setItems(cat.data.items);
+      setLoadFailed(false);
       if (cat.data.dropped) {
         setNotice(`${cat.data.dropped} catalogue ${cat.data.dropped === 1 ? 'entry was' : 'entries were'} left out because they did not validate. Everything else is shown.`);
       }
       const upd = (await updRes.json().catch(() => null)) as { data?: { items: UpdateItem[] } } | null;
       setUpdates(upd?.data?.items ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The marketplace could not be reached.');
+      setError(plainErrorMessage(err, 'The marketplace could not be reached.'));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -92,7 +99,7 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
       forgetTypedKey(key);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Install failed.');
+      setError(plainErrorMessage(err, 'Install failed.'));
     } finally {
       setBusy(null);
     }
@@ -114,13 +121,13 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
       );
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The licence could not be removed.');
+      setError(plainErrorMessage(err, 'The licence could not be removed.'));
     } finally {
       setBusy(null);
     }
   };
 
-  const shown = items.filter((i) => kind === 'all' || i.kind === kind);
+  const shown = items.filter((i) => (kind === 'all' || i.kind === kind) && matchesSearch(search, i.name, i.slug, i.description));
 
   return (
     <div className="space-y-6">
@@ -131,7 +138,8 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
           </h1>
           <p className="text-sm text-slate-400 mt-1">Install and update plugins and themes. Every download is checked against its published SHA-256 hash.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ListSearch value={search} onChange={setSearch} label="Search the marketplace" />
           <select aria-label="Show" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} className="px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm">
             <option value="all">Everything</option>
             <option value="plugin">Plugins</option>
@@ -143,11 +151,15 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
         </div>
       </div>
 
-      {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
+      {error && !(loadFailed && items.length === 0) && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
       {notice && <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">{notice}</div>}
 
       {loading ? (
         <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
+      ) : loadFailed && items.length === 0 ? (
+        <LoadErrorState what="marketplace" detail={error} onRetry={() => void load()} />
+      ) : shown.length === 0 && search ? (
+        <NoMatches onClear={() => setSearch('')} />
       ) : shown.length === 0 ? (
         !error && (
           <EmptyState title="Nothing here yet." purpose="Themes and plugins you can add to your site are listed here." />
@@ -199,9 +211,9 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
                     {item.licensed ? (
                       <p className="text-xs text-slate-400">
                         Licence key saved.{' '}
-                        <button type="button" onClick={() => void removeLicence(item)} className="underline text-slate-300">
+                        <BusyButton type="button" onClick={() => removeLicence(item)} className="underline text-slate-300">
                           Remove licence
-                        </button>
+                        </BusyButton>
                       </p>
                     ) : (
                       <>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Bot, Loader2, Send, Trash2 } from 'lucide-react';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 
 interface Step {
@@ -50,7 +50,7 @@ export function AiAssistantView({ settings, onNavigate }: { settings: SiteBrandi
       if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'The assistant did not answer.');
       setTurns((t) => [...t, { role: 'assistant', content: json.data!.answer, steps: json.data!.steps, proposals: json.data!.proposals }]);
     } catch (err) {
-      setTurns((t) => [...t, { role: 'assistant', content: err instanceof Error ? err.message : 'The assistant did not answer.', error: true }]);
+      setTurns((t) => [...t, { role: 'assistant', content: plainErrorMessage(err, 'The assistant did not answer.'), error: true }]);
     } finally {
       setBusy(false);
       inputRef.current?.focus();

@@ -81,6 +81,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
   }, []);
 
   useEffect(() => {
+    void loadStats();
     void (async () => {
       try {
         const widgetRes = await fetch('/api/v1/plugins/dashboard-widgets');
@@ -88,13 +89,8 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
           const widgetJson = (await widgetRes.json()) as { success: boolean; data?: { items: DashboardWidget[] } };
           if (widgetJson.success && widgetJson.data) setWidgets(widgetJson.data.items);
         }
-        const res = await fetch('/api/v1/tools/dashboard-stats');
-        if (res.ok) {
-          const json = (await res.json()) as { success: boolean; data?: DashboardStats };
-          if (json.success && json.data) setStats(json.data);
-        }
       } catch {
-        // Stats are optional; still run the update check below.
+        // Widgets are optional; still run the checks below.
       }
 
       if (user.role === 'super-admin' || user.permissions.includes('settings:manage')) {

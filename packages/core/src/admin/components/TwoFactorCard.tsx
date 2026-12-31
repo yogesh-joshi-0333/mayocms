@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Loader2, ShieldCheck, Smartphone } from 'lucide-react';
 import { encode } from 'uqr';
 import { promptDialog } from './Dialog';
+import { plainErrorMessage } from '../ui';
 
 type Mode = 'loading' | 'off' | 'setup' | 'on';
 
@@ -71,7 +72,7 @@ export function TwoFactorCard() {
       setSetupExpiresAt(typeof data.expiresAt === 'string' ? data.expiresAt : null);
       setMode('setup');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not start setup.');
+      setError(plainErrorMessage(err, 'Could not start setup.'));
     }
   };
 
@@ -87,7 +88,7 @@ export function TwoFactorCard() {
       setSecret('');
       setMode('on');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'That code is not valid.';
+      const message = plainErrorMessage(err, 'That code is not valid.');
       setError(message);
       if (message.includes('expired')) {
         setSecret('');
@@ -106,7 +107,7 @@ export function TwoFactorCard() {
       setCodes(list);
       setRemaining(list.length);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create new codes.');
+      setError(plainErrorMessage(err, 'Could not create new codes.'));
     }
   };
 
@@ -117,7 +118,7 @@ export function TwoFactorCard() {
       setPassword('');
       setMode('off');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not turn it off.');
+      setError(plainErrorMessage(err, 'Could not turn it off.'));
     }
   };
 

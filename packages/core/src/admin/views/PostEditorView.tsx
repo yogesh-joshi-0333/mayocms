@@ -1,4 +1,4 @@
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import { formatSiteDateTime, isoToSiteInput, siteInputToIso, tomorrowSiteInput } from '../../shared/site-date';
 import { alertDialog, confirmDialog } from '../components/Dialog';
 import { DESIGN_CHANNEL } from './VisualDesignPage';
@@ -22,6 +22,7 @@ import type {
   PostRevision,
   SiteBrandingSettings,
 } from '../types';
+import { BusyButton } from '../components/BusyButton';
 
 interface TermOption {
   id: string;
@@ -328,7 +329,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
         }
       }
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Unable to load post.');
+      setLoadError(plainErrorMessage(err, 'Unable to load post.'));
     } finally {
       setLoading(false);
     }
@@ -504,7 +505,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
     } catch (err) {
       const problem = classifySaveProblem(err, failCode, failStatus);
       setSignedOut(problem === 'signed-out');
-      setError(saveProblemMessage(problem, err instanceof Error ? err.message : 'Save failed.'));
+      setError(saveProblemMessage(problem, plainErrorMessage(err, 'Save failed.')));
       return false;
     } finally {
       setSaving(false);
@@ -599,7 +600,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {isEditing && slug && status === 'published' && (
             <a
               href={postType.slug === 'page' ? `/${slug}` : `/${postType.slug}/${slug}`}
@@ -649,12 +650,12 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
           </button>
 
           {isEditing && (
-            <button
+            <BusyButton
               type="button"
               onClick={() => {
                 // Open the tab synchronously (popup blockers), then point it at the signed link.
                 const tab = window.open('', '_blank');
-                void fetch(`/api/v1/content/${postType.slug}/${postId}/preview-link`, { method: 'POST' })
+                return fetch(`/api/v1/content/${postType.slug}/${postId}/preview-link`, { method: 'POST' })
                   .then(async (res) => {
                     const json = (await res.json()) as { data?: { url: string }; error?: { message: string } };
                     if (!res.ok || !json.data) throw new Error(json.error?.message ?? 'Could not create a preview link.');
@@ -662,14 +663,14 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                   })
                   .catch((err: unknown) => {
                     tab?.close();
-                    setError(err instanceof Error ? err.message : 'Could not create a preview link.');
+                    setError(plainErrorMessage(err, 'Could not create a preview link.'));
                   });
               }}
               className="inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700"
               title="Preview the saved version on your site (link valid for 1 hour)"
             >
               <Eye className="w-4 h-4" aria-hidden="true" /> Preview
-            </button>
+            </BusyButton>
           )}
 
           <button
@@ -1041,13 +1042,13 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                   aria-label="New category name"
                   className="flex-1 min-w-0 rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-xs text-slate-100"
                 />
-                <button
+                <BusyButton
                   type="button"
-                  onClick={() => void addTerm('category', newCategory).then(() => setNewCategory(''))}
+                  onClick={() => addTerm('category', newCategory).then(() => setNewCategory(''))}
                   className="px-2 py-1 rounded-lg text-xs border border-slate-700 text-slate-200 hover:bg-slate-800"
                 >
                   Add
-                </button>
+                </BusyButton>
               </div>
               <div className="space-y-1.5 pt-2 border-t border-slate-800">
                   <p className="text-xs font-medium text-slate-400">Tags</p>
@@ -1090,13 +1091,13 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                       aria-label="New tag name"
                       className="flex-1 min-w-0 rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-xs text-slate-100"
                     />
-                    <button
+                    <BusyButton
                       type="button"
-                      onClick={() => void addTerm('post_tag', newTag).then(() => setNewTag(''))}
+                      onClick={() => addTerm('post_tag', newTag).then(() => setNewTag(''))}
                       className="px-2 py-1 rounded-lg text-xs border border-slate-700 text-slate-200 hover:bg-slate-800"
                     >
                       Add
-                    </button>
+                    </BusyButton>
                   </div>
                 </div>
               {termNote && <p role="status" className="text-xs text-slate-400">{termNote}</p>}
@@ -1185,13 +1186,13 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                           {formatSiteDateTime(rev.createdAt, settings)}
                         </p>
                       </div>
-                      <button
+                      <BusyButton
                         type="button"
-                        onClick={() => void handleRestore(rev.id)}
+                        onClick={() => handleRestore(rev.id)}
                         className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 shrink-0"
                       >
                         <RotateCcw className="w-3 h-3" /> Restore
-                      </button>
+                      </BusyButton>
                     </div>
                   ))}
                 </div>

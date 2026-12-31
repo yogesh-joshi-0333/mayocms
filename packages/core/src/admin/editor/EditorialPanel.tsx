@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarClock, GitCompareArrows, Loader2, MessageSquare, TimerOff, UserCheck } from 'lucide-react';
 import { formatSiteDateTime, isoToSiteInput, siteInputToIso, tomorrowSiteInput } from '../../shared/site-date';
+import { plainErrorMessage } from '../ui';
 
 /** Renew well inside the server lock TTL (90s in content-lifecycle.ts). */
 export const LOCK_HEARTBEAT_MS = 45_000;
@@ -176,7 +177,7 @@ export function EditorialPanel({ postTypeSlug, postId, timezone, current }: {
       await load();
       return true;
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'That did not work. Try again.');
+      setMessage(plainErrorMessage(err, 'That did not work. Try again.'));
       return false;
     } finally { setBusy(false); }
   };
@@ -463,7 +464,7 @@ export function RevisionCompare({ postTypeSlug, postId, revisions, formatDate }:
       setLines(compareLines(json.data));
     } catch (err) {
       setLines(null);
-      setError(err instanceof Error ? err.message : 'Could not compare those versions.');
+      setError(plainErrorMessage(err, 'Could not compare those versions.'));
     } finally { setBusy(false); }
   };
 

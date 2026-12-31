@@ -14,6 +14,7 @@ import { allowBackNavigation, confirmLeave } from './editor/unsaved-guard';
 import { dropAllDrafts } from './editor/local-draft';
 import { resolveAdminRoute, rememberReturnPath, takeReturnPath } from './route-access';
 import { NotFoundView, AccessDeniedView } from './views/RouteErrorViews';
+import { LoadErrorState } from './components/EmptyState';
 
 // Signed-in screens load on demand, so the editor and other heavy views don't slow the first load.
 const DashboardView = lazy(() => import('./views/DashboardView').then((m) => ({ default: m.DashboardView })));
@@ -79,29 +80,32 @@ export function AdminApp() {
   const [pluginAdmin, setPluginAdmin] = useState<PluginAdminData>({ menus: [], pages: {} });
   const [booting, setBooting] = useState(true);
 
+  /** The content types did not arrive: their screens then offer a retry instead of "Page not found". */
+  const [typesFailed, setTypesFailed] = useState(false);
+
   const loadPostTypes = useCallback(async () => {
-    const res = await fetch('/api/v1/schema/post-types');
-    if (res.ok) {
-      const json = (await res.json()) as {
-        success: boolean;
-        data?: { items: CustomPostType[] };
-      };
-      if (json.success && json.data) {
-        setPostTypes(json.data.items);
+    // Each part loads on its own: one failed answer must not empty the others.
+    const get = async <T,>(url: string): Promise<{ data?: T; failed?: boolean }> => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) {
+          await drain(res);
+          return { failed: res.status >= 500 };
+        }
+        return { data: ((await res.json()) as { data?: T }).data };
+      } catch {
+        return { failed: true };
       }
-    } else await drain(res);
+    };
+    const types = await get<{ items: CustomPostType[] }>('/api/v1/schema/post-types');
+    if (types.data) setPostTypes(types.data.items);
+    setTypesFailed(types.failed === true);
     // Model Builder models this user can read (sidebar "Data" section).
-    const modelsRes = await fetch('/api/v1/models');
-    if (modelsRes.ok) {
-      const json = (await modelsRes.json()) as { success: boolean; data?: { items: AccessibleModel[] } };
-      if (json.success && json.data) setModels(json.data.items);
-    } else await drain(modelsRes);
+    const readable = await get<{ items: AccessibleModel[] }>('/api/v1/models');
+    if (readable.data) setModels(readable.data.items);
     // Admin menus and pages declared by active plugins (only those this user may open).
-    const pluginRes = await fetch('/api/v1/plugins/admin-pages');
-    if (pluginRes.ok) {
-      const json = (await pluginRes.json()) as { success: boolean; data?: PluginAdminData };
-      if (json.success && json.data) setPluginAdmin(json.data);
-    } else await drain(pluginRes);
+    const pages = await get<PluginAdminData>('/api/v1/plugins/admin-pages');
+    if (pages.data) setPluginAdmin(pages.data);
   }, []);
 
   // PluginsView announces activations and deletions: plugin menus and models may have changed.
@@ -232,7 +236,6 @@ export function AdminApp() {
 
   const handleSettingsUpdated = (next: SiteBrandingSettings) => {
     setSettings(next);
-    document.title = `${next.brandName} — Admin`;
   };
 
   if (booting) {
@@ -272,6 +275,7 @@ export function AdminApp() {
     pluginPagePaths: Object.keys(pluginAdmin.pages).map((k) => `/admin/p/${k}`),
     pluginTaxonomyPaths: pluginAdmin.menus.flatMap((m) => m.items.map((i) => i.path)),
   });
+  const typesMissing = typesFailed && postTypes.length === 0 && ((access === 'not-found' && contentSlug !== null) || currentPath === '/admin/schema');
   const activePostType = contentSlug
     ? postTypes.find((t) => t.slug === contentSlug) ?? null
     : null;
@@ -283,7 +287,7 @@ export function AdminApp() {
       postTypes={postTypes}
       models={models}
       pluginMenus={pluginAdmin.menus}
-      pageTitleOverride={access === 'forbidden' ? 'Access denied' : access === 'not-found' ? 'Page not found' : activePluginPage?.title}
+      pageTitleOverride={access === 'forbidden' ? 'Access denied' : typesMissing ? 'Content' : access === 'not-found' ? 'Page not found' : activePluginPage?.title}
       currentPath={contentSlug ? `/admin/content/${contentSlug}` : activeModel ? `/admin/data/${activeModel.slug}` : currentPath}
       onNavigate={navigate}
       onLogout={handleLogout}
@@ -299,6 +303,8 @@ export function AdminApp() {
       >
       {access === 'forbidden' ? (
         <AccessDeniedView onNavigate={navigate} />
+      ) : typesMissing ? (
+        <LoadErrorState what="content types" onRetry={() => void loadPostTypes()} />
       ) : access === 'not-found' ? (
         <NotFoundView onNavigate={navigate} />
       ) : currentPath === '/admin/settings' ? (

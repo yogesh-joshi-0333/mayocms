@@ -1,10 +1,11 @@
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import { confirmDialog } from '../components/Dialog';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, Check, Layers, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { fieldOptions } from '../components/CustomFieldInput';
 import { IconPicker } from '../post-type-icons';
 import type { CustomFieldDefinition, CustomFieldType, CustomPostType, SiteBrandingSettings } from '../types';
+import { ModalKeys } from '../components/ModalKeys';
 
 interface SchemaBuilderViewProps {
   postTypes: CustomPostType[];
@@ -103,7 +104,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
       await onSchemaChanged();
       if (done) setNotice(done);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong.');
+      setError(plainErrorMessage(err, 'Something went wrong.'));
     }
   };
 
@@ -436,6 +437,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
       {showNewTypeModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="new-type-title" className="max-w-md w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 shadow-2xl">
+            <ModalKeys onClose={() => setShowNewTypeModal(false)} />
             <div className="flex items-center justify-between mb-4">
               <h2 id="new-type-title" className="text-lg font-bold text-slate-100">New post type</h2>
               <button type="button" aria-label="Close" onClick={() => setShowNewTypeModal(false)} className="text-slate-400 hover:text-slate-50">
@@ -449,7 +451,6 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                   id="schema-builder-singular-name"
                   type="text"
                   required
-                  autoFocus
                   value={singularName}
                   onChange={(e) => {
                     const v = e.target.value;

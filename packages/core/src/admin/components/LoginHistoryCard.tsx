@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { History } from 'lucide-react';
 import { auditAction, deviceName } from '../readable';
+import { plainErrorMessage } from '../ui';
 
 interface SecurityEvent {
   at: string;
@@ -34,7 +35,7 @@ export function LoginHistoryCard() {
         const ev = await fetch('/api/v1/auth/security-events?limit=10').catch(() => null);
         if (ev?.ok) setEvents(((await ev.json()) as { data?: { items?: SecurityEvent[] } }).data?.items ?? []);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not load the sign-in history.');
+        setError(plainErrorMessage(err, 'Could not load the sign-in history.'));
       }
   }, []);
 

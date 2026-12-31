@@ -1,6 +1,7 @@
 /** Tools → Background jobs: queue health, failed jobs with their error, retry and "run now". */
 import { useCallback, useEffect, useState } from 'react';
 import { ListChecks, Pause, Play, RotateCcw } from 'lucide-react';
+import { BusyButton } from './BusyButton';
 
 interface Job {
   id: string;
@@ -256,22 +257,22 @@ export function JobsCard() {
           <ListChecks className="w-5 h-5" aria-hidden="true" /> Background jobs
         </h2>
         <span className="inline-flex flex-wrap gap-2">
-          <button
+          <BusyButton
             type="button"
-            onClick={() => void togglePause()}
+            onClick={() => togglePause()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
           >
             {stats?.paused
               ? <><Play className="w-3.5 h-3.5" aria-hidden="true" /> Resume automatic jobs</>
               : <><Pause className="w-3.5 h-3.5" aria-hidden="true" /> Pause automatic jobs</>}
-          </button>
-          <button
+          </BusyButton>
+          <BusyButton
             type="button"
-            onClick={() => void act('/api/v1/tools/jobs/process', 'Waiting jobs were run.')}
+            onClick={() => act('/api/v1/tools/jobs/process', 'Waiting jobs were run.')}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
           >
             <Play className="w-3.5 h-3.5" aria-hidden="true" /> Run waiting jobs now
-          </button>
+          </BusyButton>
         </span>
       </div>
       <p className="text-sm text-slate-400">Work Mayo does in the background, such as sending webhooks. Jobs retry automatically before giving up.</p>
@@ -333,25 +334,25 @@ export function JobsCard() {
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => void act('/api/v1/tools/jobs/purge-completed', 'Finished jobs were cleared.')}
+        <BusyButton type="button" onClick={() => act('/api/v1/tools/jobs/purge-completed', 'Finished jobs were cleared.')}
           className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100">
           Clear finished jobs
-        </button>
-        <button type="button" onClick={() => void act('/api/v1/tools/jobs/purge-dead', 'Jobs that gave up were cleared.')}
+        </BusyButton>
+        <BusyButton type="button" onClick={() => act('/api/v1/tools/jobs/purge-dead', 'Jobs that gave up were cleared.')}
           className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100">
           Clear jobs that gave up
-        </button>
+        </BusyButton>
       </div>
       {(stats?.stuckRunning ?? 0) > 0 && (
         <div className="flex flex-wrap items-center gap-3 text-sm text-amber-300">
           <span>{stats!.stuckRunning} job(s) look stuck: running far longer than any job should, probably cut off by a restart.</span>
-          <button
+          <BusyButton
             type="button"
-            onClick={() => void act('/api/v1/tools/jobs/recover-stale', 'Stuck jobs were handed back to the queue.')}
+            onClick={() => act('/api/v1/tools/jobs/recover-stale', 'Stuck jobs were handed back to the queue.')}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" /> Recover stuck jobs
-          </button>
+          </BusyButton>
         </div>
       )}
       {stats?.paused && (
@@ -374,13 +375,13 @@ export function JobsCard() {
             ? `Finished jobs are kept forever (${history.completedTotal} in history).`
             : `Finished jobs are kept ${history.retentionDays} days (${history.completedTotal} in history${history.expiredCompleted > 0 ? `, ${history.expiredCompleted} past that` : ''}).`}
           {history.expiredCompleted > 0 && (
-            <button
+            <BusyButton
               type="button"
-              onClick={() => void act('/api/v1/tools/jobs/history-retention/run', 'Old finished jobs were deleted.')}
+              onClick={() => act('/api/v1/tools/jobs/history-retention/run', 'Old finished jobs were deleted.')}
               className="ml-2 inline-flex items-center px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 text-xs font-semibold"
             >
               Delete old history now
-            </button>
+            </BusyButton>
           )}
         </p>
       )}
@@ -404,21 +405,21 @@ export function JobsCard() {
                     </span>
                   </span>
                   <span className="inline-flex gap-1.5">
-                    <button
+                    <BusyButton
                       type="button"
                       aria-label={`Run ${t.label} now`}
                       onClick={() =>
-                        void act(`/api/v1/tools/jobs/scheduled/${encodeURIComponent(t.id)}/run`, `${t.label} was queued.`)
+                        act(`/api/v1/tools/jobs/scheduled/${encodeURIComponent(t.id)}/run`, `${t.label} was queued.`)
                       }
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold"
                     >
                       <Play className="w-3 h-3" aria-hidden="true" /> Run now
-                    </button>
-                    <button
+                    </BusyButton>
+                    <BusyButton
                       type="button"
                       aria-label={`${t.enabled ? 'Disable' : 'Enable'} ${t.label}`}
                       onClick={() =>
-                        void act(
+                        act(
                           `/api/v1/tools/jobs/scheduled/${encodeURIComponent(t.id)}/enable`,
                           t.enabled ? `${t.label} is off.` : `${t.label} is on.`,
                           { enabled: !t.enabled }
@@ -427,7 +428,7 @@ export function JobsCard() {
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold"
                     >
                       {t.enabled ? 'Disable' : 'Enable'}
-                    </button>
+                    </BusyButton>
                   </span>
                 </div>
                 <p className="text-slate-400">
@@ -504,7 +505,7 @@ export function JobsCard() {
             {pausedTypes.map((t) => (
               <li key={t.type} className="flex items-center justify-between gap-2 p-3 rounded-md border border-slate-800 text-xs">
                 <span className="text-slate-100">{t.type}{t.reason ? <span className="text-slate-400"> · {t.reason}</span> : null}</span>
-                <button type="button" onClick={() => void resumeOne(t.type)} className="px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold">Resume</button>
+                <BusyButton type="button" onClick={() => resumeOne(t.type)} className="px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold">Resume</BusyButton>
               </li>
             ))}
           </ul>
@@ -518,7 +519,7 @@ export function JobsCard() {
             placeholder="kind of job, e.g. webhook:deliver"
             className="px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
           />
-          <button type="button" onClick={() => void pauseOne()} className="px-3 py-1.5 rounded-full bg-slate-800 text-slate-100 text-xs font-semibold">Pause this kind</button>
+          <BusyButton type="button" onClick={() => pauseOne()} className="px-3 py-1.5 rounded-full bg-slate-800 text-slate-100 text-xs font-semibold">Pause this kind</BusyButton>
         </div>
       </div>
       {problems.length > 0 && (
@@ -563,13 +564,13 @@ export function JobsCard() {
                 >
                   {inspected?.id === j.id ? 'Hide details' : 'Details'}
                 </button>
-                <button
+                <BusyButton
                   type="button"
-                  onClick={() => void act(`/api/v1/tools/jobs/${j.id}/retry`, 'Job queued again.')}
+                  onClick={() => act(`/api/v1/tools/jobs/${j.id}/retry`, 'Job queued again.')}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold"
                 >
                   <RotateCcw className="w-3 h-3" aria-hidden="true" /> Retry
-                </button>
+                </BusyButton>
                 </span>
               </div>
               {inspected?.id === j.id && (

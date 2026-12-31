@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarClock, Download, ScrollText } from 'lucide-react';
 import { confirmDialog } from './Dialog';
+import { BusyButton } from './BusyButton';
 
 interface MaintenanceState {
   active: boolean;
@@ -115,9 +116,9 @@ export function OpsCard() {
             <span className="block">Message for visitors (optional)</span>
             <input type="text" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={300} className={INPUT} />
           </label>
-          <button type="button" onClick={() => void schedule()} className={BUTTON}>Plan window</button>
+          <BusyButton type="button" onClick={() => schedule()} className={BUTTON}>Plan window</BusyButton>
           {maintenance?.scheduled && (
-            <button type="button" onClick={() => void clearSchedule()} className={BUTTON}>Cancel plan</button>
+            <BusyButton type="button" onClick={() => clearSchedule()} className={BUTTON}>Cancel plan</BusyButton>
           )}
         </div>
       </div>
@@ -134,9 +135,9 @@ export function OpsCard() {
             : 'Loading…'}
         </p>
         {retention && retention.days > 0 && retention.expired > 0 && (
-          <button type="button" onClick={() => void runRetention()} className={BUTTON}>
+          <BusyButton type="button" onClick={() => runRetention()} className={BUTTON}>
             Purge {retention.expired} old entries now
-          </button>
+          </BusyButton>
         )}
       </div>
 

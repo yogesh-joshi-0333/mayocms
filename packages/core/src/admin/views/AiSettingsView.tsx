@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Loader2, Save, ScrollText } from 'lucide-react';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 
 type Mode = 'off' | 'read' | 'proposals' | 'direct';
@@ -71,7 +71,7 @@ export function AiSettingsView({ settings }: { settings: SiteBrandingSettings })
         setRoles(p.roles);
         setTools(t.items);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to load the AI policy.');
+        setError(plainErrorMessage(err, 'Unable to load the AI policy.'));
       }
     })();
   }, []);
@@ -83,7 +83,7 @@ export function AiSettingsView({ settings }: { settings: SiteBrandingSettings })
       for (const [k, v] of Object.entries(filters)) if (v.trim()) qs.set(k, v.trim());
       setAudit(await call<{ items: AuditEntry[]; total: number }>(`/api/v1/ai/audit?${qs.toString()}`));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load the audit log.');
+      setError(plainErrorMessage(err, 'Unable to load the audit log.'));
     } finally {
       setAuditLoading(false);
     }
@@ -108,7 +108,7 @@ export function AiSettingsView({ settings }: { settings: SiteBrandingSettings })
       setPolicy(data.policy);
       setSaved(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save the AI policy.');
+      setError(plainErrorMessage(err, 'Unable to save the AI policy.'));
     } finally {
       setSaving(false);
     }
@@ -346,7 +346,7 @@ function AssistantSettingsCard({ settings }: { settings: SiteBrandingSettings })
   };
 
   useEffect(() => {
-    void call<AssistantState>('/api/v1/ai/assistant/settings').then(apply, (err: unknown) => setError(err instanceof Error ? err.message : 'Unable to load assistant settings.'));
+    void call<AssistantState>('/api/v1/ai/assistant/settings').then(apply, (err: unknown) => setError(plainErrorMessage(err, 'Unable to load assistant settings.')));
   }, []);
 
   const save = async (e: FormEvent) => {
@@ -361,7 +361,7 @@ function AssistantSettingsCard({ settings }: { settings: SiteBrandingSettings })
       setRemoveKey(false);
       setSaved(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save assistant settings.');
+      setError(plainErrorMessage(err, 'Unable to save assistant settings.'));
     } finally {
       setSaving(false);
     }

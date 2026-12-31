@@ -206,6 +206,17 @@ export function AdminLayout({
 
   const helpHref = helpUrlFor(currentPath, settings.helpUrl);
 
+  // Each screen has its own tab title, so tabs, history and screen readers can tell them apart.
+  useEffect(() => {
+    document.title = `${pageTitle} — ${settings.brandName} Admin`;
+  }, [pageTitle, settings.brandName]);
+
+  // The menu is longer than most windows: keep the current item in view.
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [currentPath]);
+
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('mayo.sidebar') === 'collapsed';
@@ -268,7 +279,7 @@ export function AdminLayout({
       {/* Sidebar */}
       <aside
         className={`fixed lg:sticky lg:top-0 lg:h-dvh inset-y-0 left-0 z-40 ${hideLabels ? 'w-[min(16rem,85vw)] lg:w-20' : 'w-[min(16rem,85vw)] lg:w-64'} admin-dark glass-dark lg:rounded-r-[28px] flex flex-col transition-transform duration-200 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full max-lg:!shadow-none lg:translate-x-0'
         }`}
       >
         <div className={`h-20 px-4 flex items-center gap-2 ${hideLabels ? 'lg:flex-col lg:justify-center lg:h-28' : 'justify-between'}`}>
@@ -307,7 +318,7 @@ export function AdminLayout({
           </button>
         </div>
 
-        <nav aria-label="Admin" className="flex-1 px-3 pb-3 space-y-4 overflow-y-auto">
+        <nav ref={navRef} aria-label="Admin" className="flex-1 px-3 pb-3 space-y-4 overflow-y-auto">
           <div className="space-y-1">{navButton('/admin', 'Dashboard', Home)}</div>
 
           {postTypes.length > 0 && hasPermission('posts:create') && (
