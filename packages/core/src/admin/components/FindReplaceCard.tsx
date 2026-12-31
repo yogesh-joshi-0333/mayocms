@@ -13,6 +13,8 @@ interface FindReplaceData {
 
 const field = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
 
+const counted = (n: number, word: string, plural = 's') => `${n} ${word}${n === 1 ? '' : plural}`;
+
 export function FindReplaceCard() {
   const [find, setFind] = useState('');
   const [replace, setReplace] = useState('');
@@ -29,8 +31,8 @@ export function FindReplaceCard() {
     }
     if (apply) {
       const sure = await confirmDialog({
-        title: `Replace in ${result?.posts.length ?? 0} item(s)?`,
-        message: 'Titles, excerpts, SEO fields and block text change. URLs inside blocks and trashed items are left alone.',
+        title: `Replace in ${counted(result?.posts.length ?? 0, 'item')}?`,
+        message: 'Titles, excerpts, SEO fields and text change. Links and trashed items stay as they are. The version before the change is kept in each item\'s revisions, unless you have switched revisions off.',
         confirmText: 'Replace everywhere',
         danger: true,
       });
@@ -60,7 +62,7 @@ export function FindReplaceCard() {
         <Replace className="w-5 h-5 text-blue-400" aria-hidden="true" /> Find &amp; replace
       </h2>
       <p className="text-sm text-slate-400">
-        Replace plain text in titles, excerpts, SEO fields and block text. Preview first — nothing changes until you apply.
+        Replace words in titles, excerpts, SEO fields and the text of posts and pages. Preview first: nothing changes until you apply.
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label className="text-sm text-slate-300 space-y-1">
@@ -97,8 +99,7 @@ export function FindReplaceCard() {
       {result && (
         <div role="status" className="text-sm text-slate-300 space-y-2">
           <p>
-            {result.applied ? 'Replaced' : 'Would replace'} {result.replacements} occurrence(s) in {result.posts.length}
-            {result.truncated ? '+' : ''} item(s), scanned {result.scanned}.
+            {result.applied ? 'Replaced' : 'Would replace'} {counted(result.replacements, 'match', 'es')} in {result.truncated ? 'more than ' : ''}{counted(result.posts.length, 'item')}. {counted(result.scanned, 'item')} checked.
           </p>
           <ul className="space-y-1 text-xs text-slate-400">
             {result.posts.slice(0, 20).map((p) => (

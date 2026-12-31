@@ -228,8 +228,8 @@ export function toolsRouter(): Router {
       res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'find is required and must differ from replace.' } });
       return;
     }
-    const { db } = getDatabase(getDbPath());
-    const data = await findReplaceInContent(db, { ...parsed.data, apply: parsed.data.apply === true });
+    const { db, sqlite } = getDatabase(getDbPath());
+    const data = await findReplaceInContent(db, { ...parsed.data, apply: parsed.data.apply === true }, { actorId: req.userSession!.user.id, sqlite });
     if (data.applied && data.replacements > 0) {
       publicRouteCache.invalidateAll();
       await recordAudit(db, {

@@ -11,6 +11,22 @@ interface TemplateStatus {
   empty: boolean;
 }
 
+/** The parts of the site a design can replace. `part` completes "the theme's …". */
+const SITE_PARTS = [
+  { slug: '_header', name: 'Header', one: 'page', part: 'header' },
+  { slug: '_footer', name: 'Footer', one: 'page', part: 'footer' },
+  { slug: '_sidebar', name: 'Sidebar', one: 'page', part: 'sidebar' },
+  { slug: '_after-post', name: 'Below a post', one: 'blog post', part: 'area below a post' },
+  { slug: '_archive', name: 'Blog archive', one: 'blog, category and tag page', part: 'blog archive' },
+  { slug: '_view-product', name: 'Shop product page', one: 'product page', part: 'product page' },
+  { slug: '_view-cart', name: 'Cart page', one: 'cart page', part: 'cart page' },
+  { slug: '_view-course', name: 'Course page', one: 'course page', part: 'course page' },
+];
+
+/** `_view-*` pages come from plugins: without one (or a design already made) their rows would do nothing. */
+export const siteParts = (hasPlugin: boolean, status: Record<string, { empty: boolean }>) =>
+  SITE_PARTS.filter((p) => !p.slug.startsWith('_view-') || hasPlugin || status[p.slug]?.empty === false);
+
 interface Props {
   settings: SiteBrandingSettings;
   postTypes: CustomPostType[];
@@ -24,6 +40,7 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
   const [status, setStatus] = useState<Record<string, TemplateStatus>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [hasPlugin, setHasPlugin] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -41,6 +58,11 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
   }, []);
 
   useEffect(() => {
+    fetch('/api/v1/plugins?active=true')
+      .then(async (res) => {
+        if (res.ok) setHasPlugin(((await res.json()) as { data: { items: Array<{ isBuiltin: boolean }> } }).data.items.some((p) => !p.isBuiltin));
+      })
+      .catch(() => undefined); // unknown: keep every row
     void load();
     // Refresh when coming back from the editor tab.
     const onFocus = () => void load();
@@ -49,25 +71,18 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
   }, [load]);
 
   const types = [
-    { slug: '_header', name: 'Header', one: 'page' },
-    { slug: '_footer', name: 'Footer', one: 'page' },
-    { slug: '_sidebar', name: 'Sidebar', one: 'page' },
-    { slug: '_after-post', name: 'Below a post', one: 'blog post' },
-    { slug: '_archive', name: 'Blog archive', one: 'blog, category and tag page' },
-    { slug: '_view-product', name: 'Shop product page', one: 'product page' },
-    { slug: '_view-cart', name: 'Cart page', one: 'cart page' },
-    { slug: '_view-course', name: 'Course page', one: 'course page' },
-    { slug: 'post', name: 'Blog posts', one: 'blog post' },
-    { slug: 'page', name: 'Pages', one: 'page' },
-    ...postTypes.filter((t) => t.slug !== 'post' && t.slug !== 'page').map((t) => ({ slug: t.slug, name: t.pluralName, one: t.singularName.toLowerCase() })),
+    ...siteParts(hasPlugin, status),
+    { slug: 'post', name: 'Blog posts', one: 'blog post', part: '' },
+    { slug: 'page', name: 'Pages', one: 'page', part: '' },
+    ...postTypes.filter((t) => t.slug !== 'post' && t.slug !== 'page').map((t) => ({ slug: t.slug, name: t.pluralName, one: t.singularName.toLowerCase(), part: '' })),
   ];
 
-  const open = async (slug: string, name: string) => {
+  const open = async ({ slug, name, one, part }: (typeof types)[number]) => {
     const ok = await confirmDialog({
-      title: `Open the visual editor for ${name.toLowerCase()}?`,
-      message: slug.startsWith('_')
-        ? `It opens full screen in a new tab. The ${name.toLowerCase()} you design replaces the theme's ${name.toLowerCase()} on the site (default theme and themes that support the Theme Builder).`
-        : `It opens full screen in a new tab. The design you make is used for every ${name.toLowerCase().replace(/s$/, '')} that does not have its own design.`,
+      title: `Open the visual editor for ${part ? `the ${part}` : name.toLowerCase()}?`,
+      message: part
+        ? `It opens full screen in a new tab. Your design replaces the theme's ${part} (in the default theme and themes that support the Theme Builder).`
+        : `It opens full screen in a new tab. The design you make is used for every ${one} that does not have its own design.`,
       confirmText: 'Open visual editor',
     });
     if (ok) window.open(`/admin/visual/${encodeURIComponent(slug)}/template`, '_blank');
@@ -130,22 +145,23 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
                   </span>
                 </div>
                 <p className="text-xs text-slate-400">
-                  {t.slug.startsWith('_') && !has
-                    ? `Uses the active theme's ${t.name.toLowerCase()}. Create a design to replace it on every page.`
+                  {t.part && !has
+                    ? `Uses the active theme's ${t.part}. Create a design to replace it on every ${t.one}.`
                     : has
                     ? s.enabled
-                      ? t.slug.startsWith('_')
-                        ? `Your ${t.name.toLowerCase()} design is used on every ${t.one}.`
+                      ? t.part
+                        ? `Your design is used on every ${t.one}.`
                         : `Every ${t.one} uses your design (except ${t.one}s with their own design).`
-                      : t.slug.startsWith('_')
-                        ? `Your design is saved but switched off: the site uses the theme's ${t.name.toLowerCase()}.`
+                      : t.part
+                        ? `Your design is saved but switched off: the site uses the theme's ${t.part}.`
                         : `Your design is saved but switched off: ${t.name.toLowerCase()} use the theme's layout.`
                     : `${t.name} use the active theme's layout. Create a design to change how all of them look.`}
                 </p>
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
                   <button
                     type="button"
-                    onClick={() => void open(t.slug, t.name)}
+                    onClick={() => void open(t)}
+                    aria-label={`${has ? 'Edit' : 'Create'} design: ${t.name}`}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold text-white"
                     style={brandStyle(settings.adminColor)}
                   >
@@ -154,7 +170,7 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
                   {has && (
                     <label className="flex items-center gap-1.5 text-xs text-slate-300">
                       <input type="checkbox" checked={s.enabled} onChange={(e) => void toggle(t.slug, e.target.checked)} />
-                      {t.slug.startsWith('_') ? `Use for the site ${t.name.toLowerCase()}` : `Use for all ${t.name.toLowerCase()}`}
+                      {t.part ? 'Use on the site' : `Use for all ${t.name.toLowerCase()}`}
                     </label>
                   )}
                 </div>

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { siteParts } from '../../src/admin/views/ThemeBuilderView';
 
 const read = (p: string) => readFileSync(new URL(`../../src/admin/${p}`, import.meta.url), 'utf8');
 
@@ -15,6 +16,13 @@ describe('visual editor toolbar icons (U50)', () => {
     expect(css).toContain('.fa-arrows::before');
     expect(css).toContain('.fa-trash::before');
     expect(css).not.toMatch(/https?:\/\//);
+  });
+
+  it('Theme Builder lists shop and course pages only with a plugin, or when a design exists', () => {
+    const slugs = (...args: Parameters<typeof siteParts>) => siteParts(...args).map((p) => p.slug).filter((s) => s.startsWith('_view-'));
+    expect(slugs(false, {})).toEqual([]);
+    expect(slugs(false, { '_view-cart': { empty: false }, '_view-course': { empty: true } })).toEqual(['_view-cart']);
+    expect(slugs(true, {})).toHaveLength(3);
   });
 
   it('reads "an uppercase letter" in the password rule and names header/footer switches correctly', () => {

@@ -278,6 +278,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
                       setFromPath(item.path);
                       document.getElementById('redirect-to')?.focus();
                     }}
+                    aria-label={`Create redirect for ${item.path}`}
                     className="px-3 py-1.5 rounded text-xs font-semibold text-white"
                     style={brandStyle(settings.adminColor)}
                   >

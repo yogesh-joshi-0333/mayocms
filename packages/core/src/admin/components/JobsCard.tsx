@@ -464,6 +464,7 @@ export function JobsCard() {
                   type="button"
                   disabled={job.status === 'running'}
                   onClick={() => void runRecurring(job)}
+                  aria-label={`Run now: ${job.label}`}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold disabled:opacity-50 shrink-0"
                 >
                   <Play className="w-3 h-3" aria-hidden="true" /> Run now
