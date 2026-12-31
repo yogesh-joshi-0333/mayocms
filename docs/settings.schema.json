@@ -448,11 +448,6 @@
           "type": "string",
           "default": ""
         },
-        "PAYMENTS_CURRENCIES": {
-          "description": "Three-letter currency codes separated by commas. A checkout in a currency that is not listed is refused. Your payment provider must also support each currency.",
-          "type": "string",
-          "default": "usd,eur,gbp,inr,aud,cad,sgd,jpy"
-        },
         "MAYO_MAX_ACTIVE_PLUGINS": {
           "description": "From 1 to 1000. The default 20 suits a server with about 1 GB of memory; raise it only when the host has room. Lowering it does not stop plugins that already run.",
           "type": "string",

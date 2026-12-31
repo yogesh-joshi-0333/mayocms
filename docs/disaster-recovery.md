@@ -49,9 +49,12 @@ means the backup itself survives losing the server.
 ## Retention and offsite copies
 
 Scheduled backups are kept grandfather-father-son style: the newest of each
-of the last 7 days and the oldest of each of the last 4 weeks and 6 months (at most 17), plus any backup an
-update snapshot needs for rollback, any `pre-*` safety backup younger than
-7 days, and any backup whose offsite copy is still pending. A failed
+of the last 7 days and the oldest of each of the last 4 weeks and 6 months (at most 17), trimmed to the
+owner's **Backups kept** cap (default 10; raise it to 17 for the full depth).
+Backups an update snapshot needs for rollback and `pre-*` safety backups
+younger than 7 days are always kept, even past the cap; a backup whose
+offsite copy is still pending is kept ahead of plain older backups, within
+the cap. A failed
 offsite upload is recorded and retried on the hourly scheduler check with
 growing pauses; the local file is never deleted by an upload failure.
 
@@ -88,8 +91,9 @@ Off-site copies: when `BACKUP_S3_BUCKET` (a private bucket, never the public
 media bucket) is set, each scheduled backup is copied there. A failed copy
 is recorded as pending and retried by the scheduler with growing pauses;
 the local backup is never deleted because an upload failed. Retention keeps
-a grandfather-father-son set (daily 7, weekly 4, monthly 6), so an old
-problem discovered late still has an older backup to go back to.
+a grandfather-father-son set (daily 7, weekly 4, monthly 6) within the
+Backups-kept cap, so an old problem discovered late still has an older
+backup to go back to.
 1. Install Mayo on the new machine and point `MAYO_SITE_DIR` at the new
    site folder. Do not run the setup wizard to completion yet if you are
    restoring a bundle over it.
