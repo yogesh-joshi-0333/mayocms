@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
-import { confirmDialog } from './Dialog';
-import { Loader2, Pencil, Plus, Shield, Trash2, X } from 'lucide-react';
+import { useEffect, useState, type FormEvent, useRef, type ChangeEvent } from 'react';
+import { confirmDialog, formDialog } from './Dialog';
+import { Loader2, Pencil, Plus, Shield, Trash2, X, Copy, Upload } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { AdminUser, RoleOption, SiteBrandingSettings } from '../types';
 
@@ -84,6 +84,48 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
   const [selectedPerms, setSelectedPerms] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Roles whose members must set up two-factor sign-in (mfa_required_roles).
+  const [mfaRoles, setMfaRoles] = useState<string[]>([]);
+  const [mfaSaved, setMfaSaved] = useState<string[] | null>(null);
+  const [mfaSaving, setMfaSaving] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void fetch('/api/v1/users/mfa-policy')
+      .then((res) => res.json())
+      .then((json: { success: boolean; data?: { requiredRoles: string[] } }) => {
+        if (live && json.success && json.data) {
+          setMfaRoles(json.data.requiredRoles);
+          setMfaSaved(json.data.requiredRoles);
+        }
+      })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+
+  const saveMfaPolicy = async () => {
+    setMfaSaving(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/v1/users/mfa-policy', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requiredRoles: mfaRoles }),
+      });
+      const json = (await res.json()) as { success: boolean; data?: { requiredRoles: string[] }; error?: { message: string } };
+      if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Could not save the two-factor rule.');
+      setMfaRoles(json.data.requiredRoles);
+      setMfaSaved(json.data.requiredRoles);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the two-factor rule.');
+    } finally {
+      setMfaSaving(false);
+    }
+  };
+  const [notice, setNotice] = useState<string | null>(null);
+  const [importOverwrite, setImportOverwrite] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const importFileRef = useRef<HTMLInputElement>(null);
 
   const isSuperAdmin = currentUser.role === 'super-admin';
 
@@ -145,15 +187,103 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
   };
 
   const handleDelete = async (role: RoleOption) => {
-    if (!(await confirmDialog({ title: `Delete the role "${role.name}"?`, message: 'This cannot be undone.', confirmText: 'Delete role', danger: true }))) return;
+    const count = role.userCount ?? 0;
+    let reassignTo = '';
+    if (count > 0) {
+      const values = await formDialog({
+        title: `Delete the role "${role.name}"?`,
+        message: `${count} ${count === 1 ? 'person has' : 'people have'} this role. Choose the role they move to, then this role is deleted.`,
+        fields: [{ name: 'reassignTo', label: 'Move them to', required: true, options: roles.filter((r) => r.id !== role.id).map((r) => ({ value: r.id, label: r.name })) }],
+        confirmText: 'Move and delete role',
+      });
+      if (!values?.reassignTo) return;
+      reassignTo = values.reassignTo;
+    } else if (!(await confirmDialog({ title: `Delete the role "${role.name}"?`, message: 'This cannot be undone.', confirmText: 'Delete role', danger: true }))) return;
     setError(null);
-    const res = await fetch(`/api/v1/users/roles/${role.id}`, { method: 'DELETE' });
+    const res = await fetch(`/api/v1/users/roles/${role.id}${reassignTo ? `?reassignTo=${encodeURIComponent(reassignTo)}` : ''}`, { method: 'DELETE' });
     const json = (await res.json()) as { success: boolean; error?: { message: string } };
     if (!res.ok || !json.success) {
       setError(json.error?.message ?? 'Failed to delete role.');
       return;
     }
     await onChanged();
+  };
+
+
+  const handleClone = async (role: RoleOption) => {
+    const values = await formDialog({
+      title: `Copy the role "${role.name}"?`,
+      message: 'The copy gets the same permissions and no users. You can change it afterwards.',
+      fields: [{ name: 'name', label: 'Name for the copy', defaultValue: `${role.name} copy`, required: true }],
+      confirmText: 'Copy role',
+    });
+    if (!values?.name.trim()) return;
+    setError(null);
+    const res = await fetch(`/api/v1/users/roles/${role.id}/clone`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: values.name.trim() }),
+    });
+    const json = (await res.json()) as { success: boolean; error?: { message: string } };
+    if (!res.ok || !json.success) {
+      setError(json.error?.message ?? 'Failed to copy role.');
+      return;
+    }
+    await onChanged();
+  };
+
+  /** Import roles from a roles export file: check first, confirm, then write. */
+  const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    setNotice(null);
+    setImporting(true);
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      const rolesFromFile = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray((parsed as { roles?: unknown })?.roles)
+          ? (parsed as { roles: unknown[] }).roles
+          : Array.isArray((parsed as { data?: { roles?: unknown } })?.data?.roles)
+            ? (parsed as { data: { roles: unknown[] } }).data.roles
+            : null;
+      if (!rolesFromFile) throw new Error('That file does not look like a roles export (no roles list in it).');
+      const callImport = async (dryRun: boolean) => {
+        const res = await fetch('/api/v1/users/roles/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ roles: rolesFromFile, dryRun, overwrite: importOverwrite }),
+        });
+        const json = (await res.json()) as {
+          success: boolean;
+          data?: { created: string[]; updated: string[]; skipped: Array<{ id: string; reason: string }> };
+          error?: { message: string };
+        };
+        if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Import failed.');
+        return json.data;
+      };
+      const plan = await callImport(true);
+      const summary = `${plan.created.length} new, ${plan.updated.length} changed, ${plan.skipped.length} skipped (built-in or already here).`;
+      if (plan.created.length + plan.updated.length === 0) {
+        setNotice(`Nothing to import: ${summary}`);
+        return;
+      }
+      const ok = await confirmDialog({
+        title: 'Import these roles?',
+        message: `${summary}${importOverwrite ? ' Existing custom roles in the file will be overwritten.' : ''} Built-in roles are never changed.`,
+        confirmText: 'Import roles',
+      });
+      if (!ok) return;
+      const done = await callImport(false);
+      setNotice(`Imported: ${done.created.length} new, ${done.updated.length} changed, ${done.skipped.length} skipped.`);
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to import that file.');
+    } finally {
+      setImporting(false);
+    }
   };
 
   return (
@@ -167,19 +297,51 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
             Create custom roles or adjust permissions for existing roles. Built-in roles cannot be deleted.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded text-xs font-semibold text-white"
-          style={brandStyle(settings.adminColor)}
-        >
-          <Plus className="w-3.5 h-3.5" /> New Role
-        </button>
+        <div className="flex items-center gap-3 flex-wrap">
+          <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={importOverwrite}
+              onChange={(e) => setImportOverwrite(e.target.checked)}
+            />
+            Overwrite existing custom roles on import
+          </label>
+          <input
+            ref={importFileRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            aria-label="Roles export file to import"
+            onChange={(e) => void handleImportFile(e)}
+          />
+          <button
+            type="button"
+            onClick={() => importFileRef.current?.click()}
+            disabled={importing}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded text-xs font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 disabled:opacity-50"
+          >
+            {importing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+            Import roles
+          </button>
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded text-xs font-semibold text-white"
+            style={brandStyle(settings.adminColor)}
+          >
+            <Plus className="w-3.5 h-3.5" /> New Role
+          </button>
+        </div>
       </div>
 
       {error && !modalOpen && (
         <div className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
           {error}
+        </div>
+      )}
+      {notice && (
+        <div className="p-3 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs" role="status">
+          {notice}
         </div>
       )}
 
@@ -224,6 +386,17 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
                 {role.id !== 'super-admin' && (
                   <button
                     type="button"
+                    onClick={() => void handleClone(role)}
+                    aria-label={`Copy role ${role.name}`}
+                    title="Copy this role"
+                    className="p-1.5 rounded text-slate-300 hover:text-slate-100 hover:bg-slate-800"
+                  >
+                    <Copy className="w-4 h-4" />
+                  </button>
+                )}
+                {role.id !== 'super-admin' && (
+                  <button
+                    type="button"
                     onClick={() => openEdit(role)}
                     aria-label={`Edit role ${role.name}`}
                     className="p-1.5 rounded text-slate-300 hover:text-slate-100 hover:bg-slate-800"
@@ -235,8 +408,7 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
                   <button
                     type="button"
                     onClick={() => void handleDelete(role)}
-                    disabled={count > 0}
-                    title={count > 0 ? 'Reassign users before deleting this role' : 'Delete role'}
+                    title={count > 0 ? 'Move its users to another role and delete it' : 'Delete role'}
                     aria-label={`Delete role ${role.name}`}
                     className="p-1.5 rounded text-red-400 hover:bg-red-500/10 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
@@ -247,6 +419,38 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
             </div>
           );
         })}
+      </div>
+
+      <div className="border-t border-slate-800 pt-4 space-y-2">
+        <p className="text-sm font-medium text-slate-200">Two-factor sign-in required for</p>
+        <p className="text-xs text-slate-400">
+          People in a ticked role must set up two-factor sign-in under My account before they can use the admin.
+          They are not locked out: signing in still works, and only the set-up screens open until it is done.
+        </p>
+        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+          {roles.map((role) => (
+            <label key={role.id} className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={mfaRoles.includes(role.id)}
+                onChange={() => setMfaRoles((prev) => (prev.includes(role.id) ? prev.filter((r) => r !== role.id) : [...prev, role.id]))}
+              />
+              <span>{role.name}</span>
+            </label>
+          ))}
+        </div>
+        {mfaSaved !== null && JSON.stringify([...mfaRoles].sort()) !== JSON.stringify([...mfaSaved].sort()) && (
+          <button
+            type="button"
+            disabled={mfaSaving}
+            onClick={() => void saveMfaPolicy()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded text-xs font-semibold text-white disabled:opacity-50"
+            style={brandStyle(settings.adminColor)}
+          >
+            {mfaSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            Save two-factor rule
+          </button>
+        )}
       </div>
 
       {modalOpen && (

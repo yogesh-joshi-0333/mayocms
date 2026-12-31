@@ -18,6 +18,13 @@ const EMAIL_RE = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/;
 const TOKEN_RE = /^[a-f0-9]{64}$/;
 const STATUSES = ['pending', 'confirmed', 'unsubscribed'];
 
+/** One CSV cell: quoted, quotes doubled, and a leading formula character neutralised. */
+function csvCell(value) {
+  const text = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 /** @param {string} v */
 function html(v) {
   return v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -56,6 +63,7 @@ function cleanAddress(v) {
 
 /** @type {import('mayocms/plugin').MayoPlugin} */
 module.exports = {
+  csvCell,
   register(ctx) {
     /** @param {string} key @param {string} fallback */
     const setting = async (key, fallback) => String((await ctx.options.get(key)) ?? '').trim() || fallback;
@@ -209,11 +217,42 @@ module.exports = {
       res.json({ items, total: result.total });
     }, ADMIN);
 
+    // Confirmed subscribers as CSV for the owner's mail service (formula-safe cells).
+    r.get('/subscribers.csv', async (_req, res) => {
+      const rows = [];
+      for (let page = 1; page <= 100; page++) {
+        const result = await ctx.models.list(MODEL, { page, limit: 100, sort: 'created_at', where: { status: 'confirmed' } });
+        rows.push(...result.items);
+        if (rows.length >= result.total || result.items.length === 0) break;
+      }
+      const csv = ['email,signed_up,confirmed', ...rows.map((s) => [csvCell(s.email), csvCell(s.created_at), csvCell(s.confirmed_at ?? '')].join(','))].join('\n') + '\n';
+      if (typeof res.file === 'function') return res.file('subscribers.csv', csv);
+      return res.json({ csv });
+    }, ADMIN);
+
     r.delete('/subscribers/:id', async (req, res) => {
       await ctx.models.delete(MODEL, String(req.params.id));
       res.json({ deleted: true });
     }, ADMIN);
 
     ctx.mountApiRouter('/', r);
+
+    // ---- Personal data (export / erase) -------------------------------------------------------------
+    // The subscriber row is what this plugin holds about a person; the link key hash never leaves.
+    ctx.hooks.on('privacy_export_data', async (value, context) => {
+      const email = cleanEmail(context?.email);
+      const row = email ? await findByEmail(email) : null;
+      return {
+        ...value,
+        'mayo-newsletter': row
+          ? [{ email: row.email, status: row.status, signedUpAt: row.created_at ?? null, confirmedAt: row.confirmed_at ?? null }]
+          : [],
+      };
+    });
+    ctx.hooks.on('privacy_erase', async (context) => {
+      const email = cleanEmail(context?.email);
+      const row = email ? await findByEmail(email) : null;
+      if (row) await ctx.models.delete(MODEL, String(row.id));
+    });
   },
 };

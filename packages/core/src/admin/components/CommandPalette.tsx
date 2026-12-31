@@ -280,21 +280,19 @@ export function CommandPaletteView({ query, groups, activeId, loading, error, in
         )}
 
         {groups.length > 0 ? (
-          <ul role="listbox" id={LISTBOX_ID} aria-label="Search results" className="max-h-[50dvh] overflow-y-auto p-2">
+          <div role="listbox" id={LISTBOX_ID} aria-label="Search results" className="max-h-[50dvh] overflow-y-auto p-2">
             {groups.map((group) => {
-              const labelId = `mayo-palette-group-${group.id}`;
               return (
-                <li key={group.id} role="presentation">
-                  <div role="group" aria-labelledby={labelId}>
-                    <p id={labelId} className="px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                <div key={group.id} role="group" aria-label={group.label}>
+                    <p aria-hidden="true" className="px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
                       {group.label}
                     </p>
-                    <ul>
+                    <div>
                       {group.items.map((item) => {
                         const rowKey = paletteRowKey(group.id, item.id);
                         const active = rowKey === activeId;
                         return (
-                          <li
+                          <div
                             key={rowKey}
                             role="option"
                             id={paletteOptionId(rowKey)}
@@ -305,15 +303,14 @@ export function CommandPaletteView({ query, groups, activeId, loading, error, in
                           >
                             <span className="block truncate text-sm font-medium">{item.title}</span>
                             {item.subtitle && <span className="block truncate text-xs text-slate-400">{item.subtitle}</span>}
-                          </li>
+                          </div>
                         );
                       })}
-                    </ul>
-                  </div>
-                </li>
+                    </div>
+                </div>
               );
             })}
-          </ul>
+          </div>
         ) : (
           !error && (
             <p className="px-4 py-8 text-center text-sm text-slate-400">

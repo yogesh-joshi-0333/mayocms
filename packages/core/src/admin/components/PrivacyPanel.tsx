@@ -2,10 +2,14 @@
 import { useEffect, useState } from 'react';
 import { brandStyle } from '../ui';
 import { confirmDialog } from './Dialog';
+import { AI_CRAWLERS } from '../../shared/seo';
 
 interface PrivacySettings {
   aiCrawlersAllowed: boolean;
+  aiCrawlersBlocked: string[];
   formSubmissionRetentionDays: number;
+  commentIpRetentionDays: number;
+  commentSpamRetentionDays: number;
   embedsClickToLoad: boolean;
 }
 
@@ -46,6 +50,18 @@ export function PrivacyPanelView({
         <p className="text-xs text-slate-400">
           On by default: no third-party request happens until the click. A single post or page can override this in its editor.
         </p>
+        <fieldset>
+          <legend className="text-sm font-medium text-slate-200 mb-1.5">Block these AI crawlers one by one</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+            {AI_CRAWLERS.map((bot) => (
+              <label key={bot} className="flex items-center gap-1.5 text-sm text-slate-200 cursor-pointer">
+                <input type="checkbox" name="aiCrawlersBlocked" value={bot} defaultChecked={(settings.aiCrawlersBlocked ?? []).includes(bot)} />
+                {bot}
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-slate-400 mt-1">Used when AI crawlers are allowed in general; turning the switch above off blocks all of them.</p>
+        </fieldset>
         <div>
           <label htmlFor="privacy-retention-days" className="block text-sm font-medium text-slate-200 mb-1.5">
             Delete form submissions after (days, 0 = keep forever)
@@ -59,6 +75,22 @@ export function PrivacyPanelView({
             defaultValue={settings.formSubmissionRetentionDays}
             className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
           />
+        </div>
+        <div>
+          <label htmlFor="privacy-comment-ip-days" className="block text-sm font-medium text-slate-200 mb-1.5">
+            Clear comment IP addresses after (days, 0 = keep forever)
+          </label>
+          <input id="privacy-comment-ip-days" name="commentIpRetentionDays" type="number" min={0} max={3650}
+            defaultValue={settings.commentIpRetentionDays}
+            className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm" />
+        </div>
+        <div>
+          <label htmlFor="privacy-comment-spam-days" className="block text-sm font-medium text-slate-200 mb-1.5">
+            Delete spam and trash comments after (days, 0 = keep forever)
+          </label>
+          <input id="privacy-comment-spam-days" name="commentSpamRetentionDays" type="number" min={0} max={3650}
+            defaultValue={settings.commentSpamRetentionDays}
+            className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm" />
         </div>
       </div>
       <div>
@@ -79,7 +111,7 @@ export function PrivacyPanelView({
 }
 
 export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?: string; isSuperAdmin?: boolean }) {
-  const [settings, setSettings] = useState<PrivacySettings>({ aiCrawlersAllowed: true, formSubmissionRetentionDays: 0, embedsClickToLoad: true });
+  const [settings, setSettings] = useState<PrivacySettings>({ aiCrawlersAllowed: true, aiCrawlersBlocked: [], formSubmissionRetentionDays: 0, commentIpRetentionDays: 0, commentSpamRetentionDays: 0, embedsClickToLoad: true });
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -91,7 +123,10 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
       if (json.data) {
         setSettings({
           aiCrawlersAllowed: json.data.aiCrawlersAllowed ?? true,
+          aiCrawlersBlocked: json.data.aiCrawlersBlocked ?? [],
           formSubmissionRetentionDays: json.data.formSubmissionRetentionDays ?? 0,
+          commentIpRetentionDays: json.data.commentIpRetentionDays ?? 0,
+          commentSpamRetentionDays: json.data.commentSpamRetentionDays ?? 0,
           embedsClickToLoad: json.data.embedsClickToLoad ?? true,
         });
       }
@@ -141,9 +176,9 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
       const res = await fetch('/api/v1/users/privacy/erase', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, confirm: true }),
       });
-      const json = (await res.json()) as { data?: { commentsAnonymised: number; formSubmissionsDeleted: number }; error?: { message?: string } };
+      const json = (await res.json()) as { data?: { commentsAnonymised: number; formSubmissionsDeleted: number; pluginFailures?: Array<{ plugin: string }> }; error?: { message?: string } };
       if (!res.ok || !json.data) throw new Error(json.error?.message ?? 'Erase failed.');
-      setStatus({ ok: true, text: `Erased. Comments anonymised: ${json.data.commentsAnonymised}, form submissions deleted: ${json.data.formSubmissionsDeleted}.` });
+      setStatus({ ok: !json.data.pluginFailures?.length, text: `Erased. Comments anonymised: ${json.data.commentsAnonymised}, form submissions deleted: ${json.data.formSubmissionsDeleted}.${json.data.pluginFailures?.length ? ` Warning: these plugins failed to erase their data: ${json.data.pluginFailures.map((f) => f.plugin).join(', ')}.` : ''}` });
     } catch (err) {
       setStatus({ ok: false, text: err instanceof Error ? err.message : 'Erase failed.' });
     } finally {
@@ -158,6 +193,12 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
         if (t.name === 'aiCrawlersAllowed') void patch({ aiCrawlersAllowed: t.checked });
         if (t.name === 'embedsClickToLoad') void patch({ embedsClickToLoad: t.checked });
         if (t.name === 'formSubmissionRetentionDays') void patch({ formSubmissionRetentionDays: Math.max(0, Number(t.value) || 0) });
+        if (t.name === 'commentIpRetentionDays') void patch({ commentIpRetentionDays: Math.max(0, Number(t.value) || 0) });
+        if (t.name === 'commentSpamRetentionDays') void patch({ commentSpamRetentionDays: Math.max(0, Number(t.value) || 0) });
+        if (t.name === 'aiCrawlersBlocked') {
+          const boxes = (e.currentTarget as HTMLElement).querySelectorAll<HTMLInputElement>('input[name="aiCrawlersBlocked"]:checked');
+          void patch({ aiCrawlersBlocked: [...boxes].map((b) => b.value) });
+        }
         if (t.name === 'privacyEmail') setEmail(t.value);
       }}
     >

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Laptop } from 'lucide-react';
 import { deviceName } from '../readable';
+import { promptDialog } from './Dialog';
 
 interface SessionItem {
   id: string;
@@ -9,6 +10,7 @@ interface SessionItem {
   ip: string | null;
   createdAt: string;
   expiresAt: string;
+  lastSeenAt: string | null;
 }
 
 /** Devices signed in to this account, with sign-out for the others. */
@@ -16,6 +18,7 @@ export function SessionsCard() {
   const [items, setItems] = useState<SessionItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -37,9 +40,16 @@ export function SessionsCard() {
     setError(null);
     try {
       const res = await fetch(path, { method: 'DELETE' });
+      const json = (await res.json().catch(() => ({}))) as {
+        data?: { revokedCount?: number };
+        error?: { message: string };
+      };
       if (!res.ok) {
-        const json = (await res.json().catch(() => ({}))) as { error?: { message: string } };
         throw new Error(json.error?.message ?? 'Could not sign out.');
+      }
+      if (typeof json.data?.revokedCount === 'number') {
+        const n = json.data.revokedCount;
+        setNotice(n === 0 ? 'No other sessions were signed in.' : `Signed out ${n} other session${n === 1 ? '' : 's'}.`);
       }
       await load();
     } catch (err) {
@@ -63,6 +73,11 @@ export function SessionsCard() {
           {error}
         </p>
       )}
+      {notice && !error && (
+        <p role="status" className="text-xs text-emerald-300">
+          {notice}
+        </p>
+      )}
       {items === null && !error && <p className="text-xs text-slate-400">Loading…</p>}
       {items && (
         <ul className="divide-y divide-slate-800">
@@ -74,6 +89,7 @@ export function SessionsCard() {
                 </p>
                 <p className="text-xs text-slate-400">
                   {s.ip ?? 'Unknown IP'} · signed in {new Date(s.createdAt).toLocaleString()}
+                  {s.lastSeenAt ? ` · last active ${new Date(s.lastSeenAt).toLocaleString()}` : ''}
                 </p>
               </div>
               {!s.current && (
@@ -85,11 +101,47 @@ export function SessionsCard() {
           ))}
         </ul>
       )}
-      {others.length > 0 && (
-        <button type="button" className={button} disabled={busy} onClick={() => void revoke('/api/v1/auth/sessions')}>
-          Sign out all other sessions
+      <div className="flex flex-wrap gap-2">
+        {others.length > 0 && (
+          <button type="button" className={button} disabled={busy} onClick={() => void revoke('/api/v1/auth/sessions')}>
+            Sign out all other sessions
+          </button>
+        )}
+        <button
+          type="button"
+          className={button}
+          disabled={busy}
+          onClick={async () => {
+            const password = await promptDialog({
+              title: 'Sign out everywhere',
+              message: 'This signs out every device, including this one. Enter your current password to continue.',
+              label: 'Current password',
+              secret: true,
+              confirmText: 'Sign out everywhere',
+            });
+            if (!password) return;
+            setBusy(true);
+            setError(null);
+            try {
+              const res = await fetch('/api/v1/auth/logout-all', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password }),
+              });
+              if (!res.ok) {
+                const json = (await res.json().catch(() => ({}))) as { error?: { message: string } };
+                throw new Error(json.error?.message ?? 'Could not sign out everywhere.');
+              }
+              window.location.reload();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Could not sign out everywhere.');
+              setBusy(false);
+            }
+          }}
+        >
+          Sign out everywhere
         </button>
-      )}
+      </div>
     </section>
   );
 }

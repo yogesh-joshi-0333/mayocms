@@ -339,5 +339,24 @@ module.exports = {
     }, ADMIN);
 
     ctx.mountApiRouter('/', r);
+
+    // ---- Personal data (export / erase) -------------------------------------------------------------
+    // Every booking under the address; the cancel link key hash and slot key never leave.
+    const bookingsOf = async (email) => {
+      const clean = String(email ?? '').trim().toLowerCase();
+      if (!clean || clean.length > 254) return [];
+      const found = await ctx.models.list(MODEL, { where: { email: clean }, limit: 200 });
+      return found.items;
+    };
+    ctx.hooks.on('privacy_export_data', async (value, context) => ({
+      ...value,
+      'mayo-booking': (await bookingsOf(context?.email)).map((b) => ({
+        name: b.name, email: b.email, service: b.service, date: b.date, time: b.time,
+        message: b.message ?? '', status: b.status, createdAt: b.created_at ?? null,
+      })),
+    }));
+    ctx.hooks.on('privacy_erase', async (context) => {
+      for (const b of await bookingsOf(context?.email)) await ctx.models.delete(MODEL, String(b.id));
+    });
   },
 };

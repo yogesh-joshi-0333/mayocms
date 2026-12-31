@@ -11,7 +11,7 @@
   "properties": {
     "slug": {
       "type": "string",
-      "pattern": "^[a-z0-9-]+$",
+      "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$",
       "maxLength": 60
     },
     "name": {
@@ -21,14 +21,16 @@
     },
     "version": {
       "type": "string",
-      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
       "maxLength": 30
     },
     "description": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 1000
     },
     "author": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 80
     },
     "type": {
       "type": "string",
@@ -42,11 +44,15 @@
     },
     "entry": {
       "type": "string",
-      "default": "server/entry.mjs"
+      "maxLength": 200,
+      "default": "server/entry.mjs",
+      "description": "Theme-relative path"
     },
     "assetsDir": {
       "type": "string",
-      "default": "assets"
+      "maxLength": 200,
+      "default": "assets",
+      "description": "Theme-relative path"
     },
     "mayo": {
       "type": "string",
@@ -64,7 +70,8 @@
         "properties": {
           "slug": {
             "type": "string",
-            "pattern": "^[a-z0-9-]+$"
+            "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$",
+            "maxLength": 60
           },
           "version": {
             "type": "string",
@@ -90,7 +97,7 @@
     },
     "parent": {
       "type": "string",
-      "pattern": "^[a-z0-9-]+$",
+      "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$",
       "maxLength": 60
     },
     "requires": {
@@ -111,7 +118,8 @@
             "properties": {
               "slug": {
                 "type": "string",
-                "pattern": "^[a-z0-9-]+$"
+                "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$",
+                "maxLength": 60
               },
               "version": {
                 "type": "string",
@@ -127,7 +135,7 @@
       "maxItems": 30,
       "items": {
         "type": "string",
-        "pattern": "^[a-z0-9-]+$",
+        "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$",
         "maxLength": 40
       }
     },
@@ -211,7 +219,8 @@
         "properties": {
           "id": {
             "type": "string",
-            "pattern": "^[a-z0-9-]+$"
+            "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$",
+            "maxLength": 60
           },
           "label": {
             "type": "string",
@@ -233,7 +242,8 @@
         "properties": {
           "slug": {
             "type": "string",
-            "pattern": "^[a-z0-9-]+$"
+            "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$",
+            "maxLength": 60
           },
           "name": {
             "type": "string",

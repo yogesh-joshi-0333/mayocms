@@ -27,6 +27,7 @@ export function FirstStepsCard({ onNavigate }: { onNavigate: (path: string) => v
 
   if (!steps) return null;
   const left = steps.filter((s) => !s.done).length;
+  const doneCount = steps.length - left;
 
   const dismiss = async () => {
     setSteps(null);
@@ -42,11 +43,21 @@ export function FirstStepsCard({ onNavigate }: { onNavigate: (path: string) => v
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-base font-bold text-slate-100">Get started</h2>
-          <p className="text-sm text-slate-400">{left} {left === 1 ? 'step' : 'steps'} left to set up your site.</p>
+          <p className="text-sm text-slate-400">{doneCount} of {steps.length} done — {left} {left === 1 ? 'step' : 'steps'} left to set up your site.</p>
         </div>
         <button type="button" aria-label="Dismiss first steps" onClick={() => void dismiss()} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800">
           <X className="w-4 h-4" />
         </button>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Setup progress"
+        aria-valuemin={0}
+        aria-valuemax={steps.length}
+        aria-valuenow={doneCount}
+        className="h-2 rounded-full bg-slate-800 overflow-hidden"
+      >
+        <div className="h-full bg-emerald-500" style={{ width: `${steps.length ? (doneCount / steps.length) * 100 : 0}%` }} />
       </div>
       <ul className="space-y-2">
         {steps.map((s) => (

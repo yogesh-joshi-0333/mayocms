@@ -1,7 +1,7 @@
 {
   "slug": "mayo-page-counts",
   "name": "Page Counts",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Privacy-friendly visitor counts: how many times each page was opened per day and which sites linked to you. No cookies, no IP addresses, no scripts, no outside service.",
   "author": "Mayo",
   "entry": "index.cjs",
@@ -25,6 +25,12 @@
       "label": "Do not count links from these sites, e.g. your own address (one host per line, like example.com)",
       "type": "textarea",
       "default": ""
+    },
+    {
+      "key": "goals",
+      "label": "Goals, one per line like: Signed up = /thank-you (views of that page, and pages under it, are counted as the goal)",
+      "type": "textarea",
+      "default": ""
     }
   ],
   "models": [
@@ -46,7 +52,9 @@
           "options": [
             "total",
             "page",
-            "referrer"
+            "referrer",
+            "source",
+            "goal"
           ],
           "required": true
         },
@@ -120,6 +128,49 @@
               "views"
             ],
             "emptyText": "No links from other sites counted yet."
+          },
+          {
+            "type": "table",
+            "title": "Views per day (last 30 days, table)",
+            "source": "rest:/series",
+            "columns": [
+              {
+                "key": "day",
+                "label": "Day"
+              },
+              "views"
+            ],
+            "emptyText": "No visits counted yet."
+          },
+          {
+            "type": "table",
+            "title": "Where visits came from (last 30 days)",
+            "source": "rest:/sources",
+            "columns": [
+              {
+                "key": "item",
+                "label": "Source"
+              },
+              "views"
+            ],
+            "emptyText": "No visits counted yet."
+          },
+          {
+            "type": "table",
+            "title": "Goals (last 30 days)",
+            "source": "rest:/goals",
+            "columns": [
+              {
+                "key": "item",
+                "label": "Goal"
+              },
+              "views"
+            ],
+            "emptyText": "No goal views yet. Add goals in this plugin's settings."
+          },
+          {
+            "type": "markdown",
+            "text": "Download the numbers as CSV from `/api/v1/mayo-page-counts/export.csv` while signed in as an admin."
           }
         ]
       }

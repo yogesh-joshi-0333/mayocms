@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { AdminLayout } from './components/AdminLayout';
+import { AdminLayout, PluginAdminData } from './components/AdminLayout';
 import { LoginView } from './views/LoginView';
 import { ResetPasswordView } from './views/ResetPasswordView';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from './types';
 import type { AccessibleModel } from './views/model-types';
-import type { PluginAdminData } from './components/AdminLayout';
+
 import { setDialogAccent } from './components/Dialog';
 import { VisualDesignPage } from './views/VisualDesignPage';
 import { ThemeBuilderView } from './views/ThemeBuilderView';
@@ -32,6 +32,7 @@ const TaxonomiesView = lazy(() => import('./views/TaxonomiesView').then((m) => (
 const CommentsView = lazy(() => import('./views/CommentsView').then((m) => ({ default: m.CommentsView })));
 const CustomiseView = lazy(() => import('./views/CustomiseView').then((m) => ({ default: m.CustomiseView })));
 const MenusView = lazy(() => import('./views/MenusView').then((m) => ({ default: m.MenusView })));
+const WidgetsView = lazy(() => import('./views/WidgetsView').then((m) => ({ default: m.WidgetsView })));
 const UpdatesView = lazy(() => import('./views/UpdatesView').then((m) => ({ default: m.UpdatesView })));
 const ToolsView = lazy(() => import('./views/ToolsView').then((m) => ({ default: m.ToolsView })));
 const WebhooksView = lazy(() => import('./views/WebhooksView').then((m) => ({ default: m.WebhooksView })));
@@ -332,6 +333,8 @@ export function AdminApp() {
         <CustomiseView settings={settings} onSettingsUpdated={handleSettingsUpdated} />
       ) : currentPath === '/admin/menus' ? (
         <MenusView settings={settings} />
+      ) : currentPath === '/admin/widgets' ? (
+        <WidgetsView settings={settings} />
       ) : currentPath === '/admin/webhooks' ? (
         <WebhooksView settings={settings} />
       ) : currentPath === '/admin/redirects' ? (

@@ -37,20 +37,20 @@ export function GenericImportReportView({ report }: { report: GenericReportView 
 }
 
 export function GenericImportCard() {
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [model, setModel] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<GenericReportView | null>(null);
 
   const run = async (preview: boolean) => {
-    if (!file) return;
+    if (files.length === 0) return;
     setBusy(true);
     setError(null);
     setReport(null);
     try {
       const form = new FormData();
-      form.append('file', file);
+      for (const f of files) form.append('files', f);
       if (preview) form.append('preview', 'true');
       if (model.trim()) form.append('model', model.trim());
       const res = await fetch('/api/v1/tools/import-generic', { method: 'POST', body: form });
@@ -75,17 +75,18 @@ export function GenericImportCard() {
         <FileUp className="w-4 h-4 text-blue-400" /> Import from a file
       </h2>
       <p className="text-sm text-slate-400">
-        CSV or a JSON list of posts, one Markdown post, an RSS/Atom feed, or a Ghost export.
+        CSV or a JSON list of posts, one Markdown post, an RSS/Atom feed, a Ghost export, or a zip of Markdown/CSV/JSON/feed files.
         Posts already here (same address) are skipped, so running it again is safe.
         For CSV into a model instead of posts, name the model below.
       </p>
       <input
         type="file"
-        accept=".csv,.json,.md,.markdown,.xml,.rss,.atom"
+        accept=".csv,.json,.md,.markdown,.xml,.rss,.atom,.zip"
         aria-label="Import file"
-        onChange={(e: ChangeEvent<HTMLInputElement>) => setFile(e.target.files?.[0] ?? null)}
+        onChange={(e: ChangeEvent<HTMLInputElement>) => setFiles(Array.from(e.target.files ?? []))}
         className="block w-full text-sm text-slate-200"
       />
+      {files.length > 1 && <p className="text-sm text-slate-400">{files.length} files chosen. Each becomes its own post(s); a bad file is reported and does not stop the rest.</p>}
       <label className="block text-sm text-slate-400">
         Model slug (CSV only, optional)
         <input
@@ -98,7 +99,7 @@ export function GenericImportCard() {
       <div className="flex gap-2">
         <button
           type="button"
-          disabled={!file || busy}
+          disabled={files.length === 0 || busy}
           onClick={() => void run(true)}
           className="rounded px-4 py-2 text-sm bg-slate-800 text-slate-100 disabled:opacity-50"
         >
@@ -106,7 +107,7 @@ export function GenericImportCard() {
         </button>
         <button
           type="button"
-          disabled={!file || busy}
+          disabled={files.length === 0 || busy}
           onClick={() => void run(false)}
           className="rounded px-4 py-2 text-sm bg-blue-600 text-white disabled:opacity-50 flex items-center gap-2"
         >

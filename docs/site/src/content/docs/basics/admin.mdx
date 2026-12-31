@@ -19,7 +19,7 @@ Press **Ctrl+K** (or **Cmd+K** on a Mac), or the **Search** button in the top ba
   - Designs work with every theme. They are cleaned before they are shown (no scripts) and their styles only affect the design.
 - **Custom post types and fields.** Add your own content types (for example "Products") with fields such as number, select and media. You can also create them from the CLI with `make:model`.
 - **Categories and tags.** Group content with taxonomies.
-- **Media.** Upload images (Mayo resizes them and converts them to WebP), PDFs, and MP3 or M4A audio. Audio is stored as is after a strict check of its content (an MP3 must be real MPEG audio frames, an M4A/MP4 must have a sound track and no video); a renamed HTML, script or program file is refused. The size cap for audio is `MAX_AUDIO_UPLOAD_SIZE_MB`.
+- **Media.** Upload images (Mayo resizes them and converts them to WebP), PDFs, MP3 or M4A audio, and MP4 or WebM video. Audio and video are stored as is after a strict check of their content (an MP3 must be real MPEG audio frames, an M4A/MP4 audio file must have a sound track and no video, an MP4/WebM video must have a video track); a renamed HTML, script or program file is refused. The size caps are `MAX_AUDIO_UPLOAD_SIZE_MB` and `MAX_VIDEO_UPLOAD_SIZE_MB`.
 - **Comments.** Moderate comments left on your posts.
 - **Menus.** Header and footer menus for your theme.
 
@@ -45,7 +45,7 @@ Add users, set their role, and edit what each role may do in **Users → Roles**
 
 - **Import and export.** Import a WordPress WXR file or a Mayo JSON export. See [Import from WordPress](/docs/guides/wordpress-import/).
 - **Backups.** Create, download and restore full backups. See [Backups](/docs/guides/backups/).
-- **Redirects.** 301/302 redirects for moved pages.
+- **Redirects.** 301/302/307/308 redirects for moved pages, 410 Gone for pages removed for good, regular-expression rules for a whole family of addresses (`^/old/(.*)$` to `/new/$1`), CSV import/export, and a log of the most-hit missing pages (404s) to turn into redirects.
 - **Webhooks.** Call another service when content changes.
 - **Accessibility audit.** Checks your published content for common WCAG problems.
 

@@ -5,7 +5,7 @@ description: Every mayo command-line command.
 
 Run commands with `npm run cli -- <command>` from the repository, or `npx mayo <command>` in an installed site. `--help` lists them all.
 
-An unknown command or flag exits 2 and names the problem. Commands that replace data (`backup:restore`, `backup:bundle-restore`, `db:rollback`, `db:switch` (except `--dry-run`), `update`, `update:rollback`) ask in a terminal and need `--yes` without one (exit 4, nothing changed). Exit codes: 0 done, 1 failed, 2 usage mistake, 3 `doctor` failure, 4 confirmation needed.
+An unknown command or flag exits 2 and names the problem. Commands that replace data (`backup:restore`, `backup:bundle-restore`, `site:import`, `db:rollback`, `db:switch` (except `--dry-run`), `update`, `update:rollback`) ask in a terminal and need `--yes` without one (exit 4, nothing changed). Exit codes: 0 done, 1 failed, 2 usage mistake, 3 `doctor` failure, 4 confirmation needed.
 
 ## Server
 
@@ -31,6 +31,7 @@ An unknown command or flag exits 2 and names the problem. Commands that replace 
 |---|---|
 | `db:migrate` (or `migrate`) | Run Mayo's migrations, then your `migrations/*.sql` |
 | `db:status [--json]` | Show applied and pending migrations without changing the database |
+| `db:check [--json]` | Read-only integrity check: orphan rows for known relations, plus SQLite integrity and foreign-key checks; exit 1 on problems, changes nothing |
 | `db:rollback [--yes]` | Undo the newest database update, only if it ships a down file (a backup is taken first) |
 | `db:switch --to postgres\|mysql --url <url> [--force] [--dry-run] [--yes]` | Copy all data to PostgreSQL or MySQL and switch to it |
 | `db:switch --to sqlite [--path <file>] [--force] [--dry-run] [--yes]` | Copy all data to SQLite and switch to it |
@@ -38,11 +39,47 @@ An unknown command or flag exits 2 and names the problem. Commands that replace 
 | `backup:bundle <folder>` | Whole-site bundle: database backup plus `uploads`, `themes`, `plugins` and `config`, with a manifest of sizes and checksums. Set `MAYO_BACKUP_PASSPHRASE` (8+ characters) to lock every part |
 | `backup:bundle-check <folder>` | Check that a bundle is whole (nothing missing, cut or changed) |
 | `backup:bundle-restore <folder> [--yes]` | Check the bundle, then put its files back and save its database backup for `backup:restore` |
+| `site:export <file.zip> [--url <address>]` | One file to move the finished site to another host: database plus `uploads`, `themes` and `plugins`, with a manifest of sizes and checksums. Sessions, tokens, licence keys, secret settings and pending jobs never travel; user accounts do. Set `MAYO_BACKUP_PASSPHRASE` (8+ characters) to lock the file (`.zip.enc`) |
+| `site:check <file.zip>` | Check a site transfer file is whole, and see what was left behind (nothing written) |
+| `site:import <file.zip> [--url <new address>] [--yes]` | Replace this site with a transfer file: manifest checked first, safety backup taken, old address rewritten to the new one in the content. Sign in with the same user name and password; set up two-factor, passkeys, app passwords and webhook secrets again |
+| `jobs:stats [--json]` | Background job counts: due, scheduled, running, failed, dead |
+| `jobs:list [--status <s>] [--type <t>] [--limit <n>] [--json]` | List background jobs; payloads stay hidden |
+| `jobs:run [--max <n>] [--type <t>] [--json]` | Run due built-in jobs now. Plugin jobs run in the server process and are refused here, so their retries are not burned |
+| `jobs:retry <id> [--json]` | Queue a failed or dead job again |
+| `jobs:cancel <id> [--yes] [--json]` | Cancel a waiting or failed job |
+| `jobs:purge-dead [--type <t>] [--yes] [--json]` | Delete jobs that gave up |
+| `jobs:purge-completed [--older-than-days <n>] [--yes] [--json]` | Delete finished jobs older than n days (default 7) |
+| `maintenance:status [--json]` | Is maintenance mode on? |
+| `maintenance:on [--message <text>] [--json]` | Turn maintenance mode on; visitors get a 503 page, admins keep working |
+| `maintenance:off [--json]` | Turn maintenance mode off |
+| `diagnostics [--json]` | Support bundle with secrets scrubbed; `--json` prints the doctor checks as JSON |
 | `doctor [--json]` | Check Node, writable folders, disk space, native modules, database and migrations. Exit code 3 when a check fails |
 | `--version` | Print the installed Mayo version |
 | `help [<command>]`, `<command> --help` | Print the usage for one command without running it |
 | `backup:list [--json]` | List backups |
+| `backup:prune [--keep N] [--older-than-days N] [--json] [--yes]` | Preview old-backup cleanup (keeps the newest N, default 10, plus safety and update-snapshot backups); `--yes` deletes |
+| `jobs:retry-policy [--json]` | Show background-job tries, the longest wait between tries, the gave-up mail interval, and any per-type retry policies registered in code |
+| `settings:history [--json]` | List settings import/reset/revert entries kept for undo (changed keys only, no values) |
 | `backup:restore <fileName> [--yes]` | Restore a backup (a safety backup is taken first) |
+| `backup:rewrite-origin <old> <new> [--dry-run] [--yes]` | After a clone/restore under a new address, replace the old site address in settings, content, menus, redirects and media data |
+| `backup:verify [<fileName>] [--json]` | Restore drill: check a backup (the newest when unnamed) can be restored. Changes nothing |
+| `backup:destination [--json]` | Where backups go: local folder, off-site copy, schedule and whether it is overdue |
+| `storage [--json]` | Disk used by uploads, backups, database, themes and plugins |
+| `jobs:recover-stale [--json]` | Hand stuck background jobs (cut off by a restart) back to the queue |
+| `maintenance:schedule <startsAt> <endsAt> [--message <text>] [--json]` | Plan a maintenance window (ISO dates with times); visitors see the holding page only inside it |
+| `maintenance:schedule --clear [--json]` | Cancel the planned maintenance window |
+| `jobs:pause [--reason <text>] [--json]` | Hold automatic background jobs (worker and cron); run-now in the admin still works |
+| `jobs:resume [--json]` | Let automatic background jobs run again |
+| `jobs:failures [--days <n>] [--json]` | Background-job failures grouped by type (default 7 days, errors scrubbed) |
+| `jobs:recurring [--json]` | Built-in schedules: next due, last finished, overdue |
+| `audit:retention [--json]` | Show audit-log retention and what a purge would delete |
+| `audit:retention --run --yes [--json]` | Purge audit entries past retention now |
+| `cron:status [--json]` | When scheduled work last ran: the host scheduler (cron address) and the built-in worker, and whether the signed scheduler address is set up |
+| `jobs:history [--json] [--run --yes]` | How long finished jobs are kept as history and how many are past that choice; `--run --yes` deletes those now |
+| `maintenance:allow [<ip-or-range>...] [--clear] [--json]` | Show or set the addresses (exact IP or CIDR range, at most 20) that may still see the site while maintenance mode is on. A range covering everyone is refused |
+| `jobs:paused-types [--json]` | Kinds of background job the automatic worker currently skips |
+| `jobs:pause-type <type> [--reason <text>] [--json]` | Pause one kind of job; other kinds keep running and running waiting jobs by hand still runs it |
+| `jobs:resume-type <type> [--json]` | Resume one paused kind of job |
 
 ## Updates
 
@@ -63,6 +100,8 @@ Generators never overwrite a file unless you pass `--force`.
 | `make:model <slug> --table [--fields …] [--public]` | A Model Builder model with its own table |
 | `make:model <Name> --file [--fields …] [--public]` | `models/<name>.ts`, a model defined in code |
 | `models:sync [--confirm]` | Apply `models/*`; `--confirm` also applies removals and renames |
+| `models:snapshots [slug] [--json]` | Model rollback points kept for 30 days, one per schema change |
+| `models:rollback <changeId> --confirm` | Restore a model definition and its records from its snapshot (backup first; only the latest change) |
 | `make:controller <Name>` | `controllers/<Name>.ts` |
 | `make:middleware <name>` | `middleware/<name>.ts` |
 | `make:view <path>` | `views/<path>.html` |
@@ -72,7 +111,7 @@ Generators never overwrite a file unless you pass `--force`.
 | `scaffold:theme <slug> [--astro]` (or `make:theme`) | A theme starter |
 | `scaffold:plugin <slug>` (or `make:plugin`) | A plugin starter |
 | `generate:types` | TypeScript types for post types and models |
-| `routes:list [--json]` | Every route in serving order (core, developer `routes.ts`, no-code), with shadowed routes flagged. Plugin pages are listed by `GET /api/v1/routes/table` on the running site |
+| `routes:list [--json] [--conflicts]` | Every route in serving order (core, developer `routes.ts`, no-code), with shadowed routes flagged; `--conflicts` shows only shadowed routes and exits 1 if any. Plugin pages are listed by `GET /api/v1/routes/table` on the running site |
 
 `make:model` also accepts `--plural <name>` for a post type, and `--label <name>` with `--table` or `--file`.
 
@@ -95,6 +134,8 @@ Generators never overwrite a file unless you pass `--force`.
 | Command | |
 |---|---|
 | `plugin:check <dir> [--json]` | Check a plugin folder before packing: manifest, permissions, entry file, security scan. Exit 1 on errors |
+| `plugin:certify <dir> [--json] [--strict]` | Marketplace-readiness report: docs, licence, links, permissions, folder. Exit 1 when not-ready (or below certified with `--strict`) |
+| `plugin:types <dir> [--out <file>]` | Generate `mayo-plugin.d.ts` (settings, model and permission types) from `plugin.json` |
 | `theme:check <dir> [--json]` | Check a theme folder before packing: manifest, entry, security scan. Exit 1 on errors |
 | `plugin:pack <dir> [--out <file.zip>]` | Pack a plugin folder into a ZIP you can upload in Admin → Plugins (runs `plugin:check` first; dot files and `node_modules` are left out) |
 | `plugin:run <slug> <command> [args...]` | Run a command that an active plugin provides (permission `cli:commands`) |

@@ -57,6 +57,19 @@ MAYO_BACKUP_PASSPHRASE='a long phrase' npm run cli -- backup:bundle-restore ../m
 
 A bundle is a folder with the database backup, the files of `uploads`, `themes`, `plugins` and `config`, and a manifest with the size and checksum of every part. With `MAYO_BACKUP_PASSPHRASE` every part is locked with AES-256-GCM; without the passphrase it cannot be read, so keep it safe. Restoring checks the whole bundle first and writes nothing if a part is missing or changed. The database backup is saved into the backups folder; run `backup:restore` with its name to use it. Locking many small files takes a little time per file.
 
+## Check that a restore works
+
+A backup you have never restored is a hope, not a backup. Two checks:
+
+- `mayo doctor` warns when no database backup exists or the newest one is
+  more than 7 days old, and when background jobs have failed permanently.
+- From a clone of the repository, `npm run backup:rto-smoke` (after
+  `npm run build`) bundles a throwaway site, deletes it, restores the bundle
+  into a fresh folder, compares every file by checksum, and prints one JSON
+  line with the restore time. That proves the bundle round-trip on that
+  machine; it does not prove your real database restore, so also restore a
+  real backup into a copy of your site before you need it.
+
 ## Not included
 
 - **`uploads/`** (your media files) unless you use a bundle

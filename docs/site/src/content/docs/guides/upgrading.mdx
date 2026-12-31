@@ -1,0 +1,84 @@
+---
+title: Upgrading Mayo
+description: Back up, update, check the site, and roll back if something is wrong.
+---
+
+Read the release notes for the new version before you update, especially the
+"Breaking" list. While Mayo is 0.x, a minor version may contain breaking
+changes; a patch version never does. See
+[Versions and support](/docs/reference/versions-and-support/).
+
+## 1. Back up first
+
+- **Admin:** Tools → Backups → **Create backup**, or
+- **CLI:** `npm run cli -- backup:create`
+
+A database backup does not include your media files or `.env`. For a whole
+site, make a bundle as well (see [Backups](/docs/guides/backups/)), or copy
+the whole site folder while Mayo is stopped. Keep the backup somewhere other
+than the same server.
+
+Two things to check before updating:
+
+- **Trash:** trashed content and media are deleted for good after the number
+  of days in Admin → Settings → Writing (30 by default). Restore anything you
+  still need before updating, or set it to "never" first.
+- **Plugins and themes:** a plugin or theme that is not compatible with the
+  new version may be switched off with an admin notice; the site stays up.
+
+## 2. Update
+
+Pick the row that matches how you installed Mayo.
+
+| Installed with | Update |
+|---|---|
+| One-line installer | Stop Mayo, back up the `site` folder, then run the same one line again (see [Install Mayo](/docs/install/)). This needs a copy installed with Git; otherwise install into a new folder and copy your `site` folder across |
+| Git clone | `git pull`, then `npm install`, `npm run build`, `npm start` |
+| Signed release | `npm run cli -- update:check` to look, `npm run cli -- update` to install. A backup is taken first. In a script (no terminal) add `--yes`; without it the command exits with code 4 and changes nothing |
+
+Database changes run by themselves when Mayo starts. Do not edit migration
+files: Mayo checks them and refuses to start if an old one was changed. Only
+one update or migration runs at a time; a second one is refused, not queued.
+
+If an update is interrupted (for example the process is killed during a
+database change), start Mayo again and read the message: it either finishes
+the change or refuses to serve a half-updated site and tells you how to
+recover. Do not delete the database to "fix" it — restore your backup
+instead.
+
+## 3. Check the site
+
+1. `npm run cli -- update:status` — shows the installed version and update state.
+2. `npm run cli -- doctor` — checks Node, folders, disk, native modules,
+   database and migrations (exit code 3 means a check failed).
+3. Open the home page, one post, and the admin; sign in.
+4. If you use an Astro theme, build it once more so it uses the new
+   version's shared parts.
+5. Check Admin → Tools for any notice about a plugin or theme that was
+   switched off.
+
+## 4. Roll back if something is wrong
+
+```sh
+npm run cli -- update:status
+npm run cli -- update:rollback <snapshot> --yes
+```
+
+`update:rollback` goes back to the earlier version and its database backup;
+`--files-only` keeps the current database. Running older code against a newer
+database without rolling back is refused with a clear message — always use
+the rollback command or restore your pre-update backup
+(`npm run cli -- backup:restore <fileName>`).
+
+After a rollback, repeat the checks in step 3 and keep the backup until you
+have updated successfully.
+
+## Troubleshooting
+
+| You see | Fix |
+|---|---|
+| Exit code 4 from `update` or `update:rollback` in a script | Add `--yes`. Nothing was changed |
+| Exit code 2, unknown flag | Remove the flag; `npm run cli -- --help` lists the commands |
+| "Migration checksum" or a refused start after editing files | Restore the original migration files from the release; never edit them |
+| Strange public pages after updating a clone | Delete `packages/core/dist` and run `npm run build` again |
+| A plugin stopped working after the update | Read its admin notice; update or replace the plugin, or roll back |

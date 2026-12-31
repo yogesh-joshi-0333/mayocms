@@ -50,6 +50,7 @@ Core actions fire after the change succeeded, except `before_delete_post`.
 | `set_user_role` | `{ userId, oldRole, newRole }` |
 | `delete_user` | `{ userId, roleId }` |
 | `privacy_erase` | `{ email, userId }`. An admin erased this person; the delete waits for you. Delete what your plugin holds about them. The approval screen says the email is shared |
+| `consent_changed` | `{ choice }` (`accepted`, `declined` or `reset`). A visitor answered the cookie-consent form. The choice only, never who they are |
 | `wp_login` | `{ userId, username, ipAddress }` |
 | `wp_logout` | `{ userId }` |
 | `wp_login_failed` | `{ reason, ip }` |
