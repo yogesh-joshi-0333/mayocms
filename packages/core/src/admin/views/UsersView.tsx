@@ -505,7 +505,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       const json = (await res.json()) as { success: boolean; data?: { emailed?: boolean }; error?: { message?: string } };
       if (!res.ok || !json.success) throw new Error(json.error?.message ?? 'That did not work.');
       setError(null);
-      setNotice(kind === 'cancel-invite' ? `Invitation for ${u.email} cancelled.` : json.data?.emailed ? `Password-reset link emailed to ${u.email}.` : 'A reset link was made, but email is not set up on this site, so nothing was sent.');
+      setNotice(kind === 'cancel-invite' ? `Invitation for ${u.email} cancelled.` : json.data?.emailed ? `Password-reset link emailed to ${u.email}.` : 'Nothing was sent, because email is not set up on this site. Set it up under Settings → Email, or give them a new password with the edit button in their row.');
       await loadData();
     } catch (err) { setError(plainErrorMessage(err, 'That did not work.')); }
   };
