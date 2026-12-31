@@ -5052,3 +5052,18 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   locally — CI database matrix must prove the migration.
 - Still open: updates/orders producers, HTML email templates, pruning old
   read rows, plugin notify API (permission design). Tasks 79/80 stay partly.
+
+- 2026-12-31 QA/CI fix (PR #571, local only): preference save is an upsert
+  (no select-then-insert race); digest stays waiting when no mail server
+  is configured instead of being marked failed/lost, and a category
+  switched to email-off after queueing is not emailed; 'notifications'
+  reserved as a core API segment (plugin slugs + core prefixes, REST
+  reference row, admin-phone test updated for the sortable header); MySQL
+  notifications migration statements separated with the statement
+  breakpoint and re-hashed in the lock file; changelog entries added.
+  Build pass; notifications/admin-list/background-jobs + admin-phone,
+  admin-list-contract, plugin-reserved-slugs, migrations-lock,
+  migration-state, schema-parity, openapi-drift 50/50 on SQLite.
+  MySQL/MariaDB/PostgreSQL proof is CI. Still to land with later PRs:
+  digest on the scheduler registry (572) and scoped-credential bell
+  guard (573).

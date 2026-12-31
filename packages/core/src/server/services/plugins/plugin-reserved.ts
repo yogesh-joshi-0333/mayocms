@@ -21,6 +21,7 @@ export const RESERVED_PLUGIN_SLUGS: ReadonlySet<string> = new Set([
   'mcp',
   'media',
   'menus',
+  'notifications',
   'models',
   'openapi',
   'payments',

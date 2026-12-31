@@ -73,21 +73,14 @@ export async function setPreference(
     emailMode: patch.emailMode ?? current.emailMode,
   };
   const now = new Date().toISOString();
-  const existing = await execGet(
-    db.select({ userId: notificationPreferences.userId }).from(notificationPreferences)
-      .where(and(eq(notificationPreferences.userId, userId), eq(notificationPreferences.category, category))),
-  );
-  if (existing) {
-    await execRun(
-      db.update(notificationPreferences)
-        .set({ inApp: next.inApp, emailMode: next.emailMode, updatedAt: now })
-        .where(and(eq(notificationPreferences.userId, userId), eq(notificationPreferences.category, category))),
-    );
-  } else {
-    await execRun(db.insert(notificationPreferences).values({
+  await execRun(
+    db.insert(notificationPreferences).values({
       userId, category, inApp: next.inApp, emailMode: next.emailMode, updatedAt: now,
-    }));
-  }
+    }).onConflictDoUpdate({
+      target: [notificationPreferences.userId, notificationPreferences.category],
+      set: { inApp: next.inApp, emailMode: next.emailMode, updatedAt: now },
+    }),
+  );
   return next;
 }
 
@@ -250,10 +243,13 @@ export async function markRead(db: MayoDB, userId: string, id: string | null): P
   const filter = id
     ? and(eq(notifications.userId, userId), eq(notifications.id, id), isNull(notifications.readAt))
     : and(eq(notifications.userId, userId), isNull(notifications.readAt));
-  const before = await execAll(db.select({ id: notifications.id }).from(notifications).where(filter)) as Array<{ id: string }>;
-  if (before.length === 0) return 0;
+  const before = await execGet(
+    db.select({ total: sql<number>`count(*)` }).from(notifications).where(filter),
+  ) as { total: number } | undefined;
+  const count = Number(before?.total ?? 0);
+  if (count === 0) return 0;
   await execRun(db.update(notifications).set({ readAt: now }).where(filter));
-  return before.length;
+  return count;
 }
 
 /**
@@ -271,14 +267,27 @@ export async function sendNotificationDigests(db: MayoDB): Promise<{ people: num
   ) as Array<{ id: string; userId: string; category: string; title: string; body: string; link: string | null }>;
   const byUser = new Map<string, typeof waiting>();
   for (const row of waiting) byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), row]);
+  // Without a mail server the digest stays waiting instead of being marked
+  // failed and lost; configuring mail later still delivers it.
+  if (!isEmailConfigured()) return { people: byUser.size, sent: 0, failed: 0 };
   const base = getEnvConfig().SITE_URL.replace(/\/+$/, '');
   let sent = 0;
   let failed = 0;
-  for (const [userId, rows] of byUser) {
+  for (const [userId, allRows] of byUser) {
     const user = await execGet(
       db.select({ email: users.email, status: users.status }).from(users).where(eq(users.id, userId)),
     ) as { email: string; status: string } | undefined;
     if (!user?.email || user.status !== 'active') continue;
+    // A category switched to email-off after the row was queued is not emailed.
+    const prefs = await getPreferences(db, userId);
+    const rows = [];
+    for (const row of allRows) {
+      const pref = prefs.find((p) => p.category === row.category);
+      if (pref && pref.emailMode === 'off') {
+        await execRun(db.update(notifications).set({ emailState: 'none' }).where(eq(notifications.id, row.id)));
+      } else rows.push(row);
+    }
+    if (rows.length === 0) continue;
     const lines = rows.flatMap((r) => [`• ${r.title}`, ...(r.body ? [`  ${r.body}`] : []), ...(r.link ? [`  ${base}${r.link}`] : [])]);
     const categories = [...new Set(rows.map((r) => r.category))].filter(isNotificationCategory);
     const unsubscribes = await Promise.all(categories.map(async (c) => `Stop ${c} emails: ${await unsubscribeUrl(db, userId, c)}`));

@@ -14,7 +14,7 @@ CREATE TABLE `notifications` (
   KEY `idx_notifications_user_read` (`user_id`, `read_at`),
   KEY `idx_notifications_email_state` (`email_state`),
   CONSTRAINT `fk_notifications_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;--> statement-breakpoint
 CREATE TABLE `notification_preferences` (
   `user_id` varchar(255) NOT NULL,
   `category` varchar(64) NOT NULL,

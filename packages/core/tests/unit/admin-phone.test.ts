@@ -56,7 +56,8 @@ describe('admin on a phone', () => {
   it('hides secondary list columns on a phone', () => {
     const list = read('views/ContentListView.tsx');
     expect(list).toContain('hidden md:table-cell">Author</th>');
-    expect(list).toContain('hidden md:table-cell">Updated</th>');
+    expect(list).toContain('<SortableHeader field="updatedAt" label="Updated"');
+    expect(list).toContain('className="hidden md:table-cell"');
     expect(read('views/TaxonomiesView.tsx')).toContain('hidden sm:table-cell">Description</th>');
   });
 });
