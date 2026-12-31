@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ListChecks, Pause, Play, RotateCcw } from 'lucide-react';
 import { BusyButton } from './BusyButton';
+import { adminDateTime } from '../admin-dates';
 
 interface Job {
   id: string;
@@ -84,7 +85,6 @@ interface JobStats {
 }
 
 interface FailureGroup { type: string; failed: number; dead: number; lastAt: string; lastError: string | null }
-interface Recurring { type: string; label: string; nextRunAt: string | null; lastCompletedAt: string | null; overdue: boolean }
 
 interface RetryPolicy {
   defaultMaxAttempts: number;
@@ -122,15 +122,19 @@ export function JobsCard() {
       fetch('/api/v1/tools/jobs/paused-types'),
     ]);
     const json = (await res.json().catch(() => null)) as { data?: { items: Job[] } } | null;
+    setLoadError(res.ok && json?.data ? null : 'The background jobs could not be loaded. Check your connection and reload this page.');
     setJobs(json?.data?.items ?? []);
     const statsJson = (await statsRes.json().catch(() => null)) as { data?: { stats: JobStats; retryPolicy?: RetryPolicy } } | null;
     setStats(statsJson?.data?.stats ?? null);
-    const [failRes, recRes, cronRes, historyRes] = await Promise.all([
+    const [failRes, recRes, cronRes, historyRes, scheduledRes] = await Promise.all([
       fetch('/api/v1/tools/jobs/failures?days=7').catch(() => null),
       fetch('/api/v1/tools/jobs/recurring').catch(() => null),
       fetch('/api/v1/tools/cron').catch(() => null),
       fetch('/api/v1/tools/jobs/history-retention').catch(() => null),
+      fetch('/api/v1/tools/jobs/scheduled').catch(() => null),
     ]);
+    const scheduledJson = (await scheduledRes?.json().catch(() => null)) as { data?: { items: ScheduledTask[] } } | null;
+    setScheduled(scheduledJson?.data?.items ?? []);
     const failJson = (await failRes?.json().catch(() => null)) as { data?: { items: FailureGroup[] } } | null;
     setFailures(failJson?.data?.items ?? []);
     const recJson = (await recRes?.json().catch(() => null)) as { data?: { items: RecurringJob[] } } | null;
@@ -307,7 +311,7 @@ export function JobsCard() {
         <p className="text-sm text-slate-400">Longest running job has run for {ageText(stats.oldestRunningAgeSeconds)}.</p>
       )}
       {stats?.byType && stats.byType.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Background jobs by type">
           <table className="w-full text-sm">
             <caption className="text-left text-slate-400 text-xs pb-2">Jobs by type</caption>
             <thead>
@@ -407,7 +411,7 @@ export function JobsCard() {
                   <span className="inline-flex gap-1.5">
                     <BusyButton
                       type="button"
-                      aria-label={`Run ${t.label} now`}
+                      aria-label={`Run now: ${t.label}`}
                       onClick={() =>
                         act(`/api/v1/tools/jobs/scheduled/${encodeURIComponent(t.id)}/run`, `${t.label} was queued.`)
                       }
@@ -451,7 +455,7 @@ export function JobsCard() {
                     {job.status === 'running'
                       ? '· running now'
                       : job.nextRunAt
-                        ? `· next run ${new Date(job.nextRunAt).toLocaleString()}`
+                        ? `· next run ${adminDateTime(job.nextRunAt)}`
                         : '· not scheduled (running it now restarts the schedule)'}
                   </span>
                   <span className="block text-slate-400 mt-0.5">{job.description}</span>
@@ -475,7 +479,7 @@ export function JobsCard() {
           <ul className="text-xs text-slate-400 space-y-1">
             {failures.map((f) => (
               <li key={f.type}>
-                <span className="font-semibold text-slate-200">{f.type}</span>: {f.failed} failed, {f.dead} gave up, last {new Date(f.lastAt).toLocaleString()}
+                <span className="font-semibold text-slate-200">{f.type}</span>: {f.failed} failed, {f.dead} gave up, last {adminDateTime(f.lastAt)}
                 {f.lastError ? <span className="font-mono text-red-300 break-all"> — {f.lastError}</span> : null}
               </li>
             ))}
@@ -488,8 +492,8 @@ export function JobsCard() {
           <ul className="text-xs text-slate-400 space-y-1">
             {recurring.map((r) => (
               <li key={r.type}>
-                {r.label}: next {r.nextRunAt ? new Date(r.nextRunAt).toLocaleString() : 'not queued'}, last finished{' '}
-                {r.lastCompletedAt ? new Date(r.lastCompletedAt).toLocaleString() : 'never'}
+                {r.label}: next {r.nextRunAt ? adminDateTime(r.nextRunAt) : 'not queued'}, last finished{' '}
+                {r.lastCompletedAt ? adminDateTime(r.lastCompletedAt) : 'never'}
                 {r.overdue ? <span className="text-amber-300 font-semibold"> — overdue</span> : null}
               </li>
             ))}

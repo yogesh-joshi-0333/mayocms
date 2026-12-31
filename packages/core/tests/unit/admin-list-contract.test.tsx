@@ -51,6 +51,8 @@ describe('shared admin list contract (task 54)', () => {
     expect(html).toContain('aria-sort="ascending"');
     expect(html.match(/aria-sort/g)).toHaveLength(1);
     expect(nextSort({ field: 'title', direction: 'asc' }, 'title')).toEqual({ field: 'title', direction: 'desc' });
+    // A third press goes back to the list's own order.
+    expect(nextSort({ field: 'title', direction: 'desc' }, 'title', { field: 'createdAt', direction: 'desc' })).toEqual({ field: 'createdAt', direction: 'desc' });
     expect(nextSort({ field: 'title', direction: 'desc' }, 'updatedAt')).toEqual({ field: 'updatedAt', direction: 'asc' });
   });
 

@@ -4,6 +4,7 @@ import { FileCode2, Hammer, History, Loader2, Save, X } from 'lucide-react';
 import { brandStyle, plainErrorMessage } from '../ui';
 import { BusyButton } from '../components/BusyButton';
 import { ModalKeys } from '../components/ModalKeys';
+import { adminDateTime } from '../admin-dates';
 
 /** The scanner is a heuristic (SECURITY.md, "The upload scanner is advisory"); do not promise more. */
 const SAVE_SCAN_NOTE =
@@ -141,7 +142,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
 
   const restore = async (backupId: string, createdAt: string) => {
     if (!current) return;
-    if (!(await confirmDialog({ title: 'Restore this older version?', message: `The version from before the save of ${new Date(createdAt).toLocaleString()} is put back. The current version is backed up first.`, confirmText: 'Restore' }))) return;
+    if (!(await confirmDialog({ title: 'Restore this older version?', message: `The version from before the save of ${adminDateTime(createdAt)} is put back. The current version is backed up first.`, confirmText: 'Restore' }))) return;
     try {
       const res = await fetch(`/api/v1/themes/${slug}/files/restore`, {
         method: 'POST',
@@ -168,7 +169,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex items-stretch justify-center p-4" role="dialog" aria-modal="true" aria-label={`Edit files of ${name}`}>
+    <div className="fixed inset-0 !m-0 z-50 bg-black/70 flex items-stretch justify-center p-4" role="dialog" aria-modal="true" aria-label={`Edit files of ${name}`}>
             <ModalKeys onClose={() => void close()} />
       <div className="flex flex-col w-full max-w-6xl rounded-md border border-slate-700 bg-slate-950 overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800">
@@ -251,7 +252,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
                     {backups.length === 0 && <li className="px-3 py-2 text-slate-500">No older versions of this file yet.</li>}
                     {backups.map((b) => (
                       <li key={b.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-slate-300">
-                        <span>Before the save of {new Date(b.createdAt).toLocaleString()}</span>
+                        <span>Before the save of {adminDateTime(b.createdAt)}</span>
                         {b.wasNew ? (
                           <span className="text-slate-500">file was created then</span>
                         ) : (

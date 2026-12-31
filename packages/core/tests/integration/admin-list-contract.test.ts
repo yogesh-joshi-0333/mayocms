@@ -88,6 +88,12 @@ describe('admin list contract server side (task 54)', () => {
     const pending = (await (await send('GET', '/api/v1/comments?status=pending')).json()) as { data: { total: number } };
     expect(pending.data.total).toBe(1);
 
+    // Both directions, ties broken by id.
+    const order = async (q: string) =>
+      ((await (await send('GET', `/api/v1/comments?status=all${q}`)).json()) as { data: { items: Array<{ id: string }> } }).data.items.map((i) => i.id);
+    expect(await order('')).toEqual(['c-two', 'c-three', 'c-one']);
+    expect(await order('&sort=oldest')).toEqual(['c-one', 'c-three', 'c-two']);
+
     // Invalid bulk requests are refused whole, before anything changes.
     expect((await send('POST', '/api/v1/comments/bulk', { action: 'explode', ids: ['c-three'] })).status).toBe(400);
     expect((await send('POST', '/api/v1/comments/bulk', { action: 'spam', ids: [] })).status).toBe(400);

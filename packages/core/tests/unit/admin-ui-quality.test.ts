@@ -1,8 +1,15 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { runOnce } from '../../src/admin/components/BusyButton.js';
+import { PasswordInput } from '../../src/admin/components/PasswordInput.js';
 import { matchesSearch } from '../../src/admin/components/AdminList.js';
 import { fetchMediaPage } from '../../src/admin/media-api.js';
 import { plainErrorMessage } from '../../src/admin/ui.js';
+import { adminDate, adminDateTime, setAdminDates } from '../../src/admin/admin-dates.js';
+import { OWN_ORDER, flattenTerms, termCompare } from '../../src/admin/taxonomy-tree.js';
+import { commentsListQuery } from '../../src/admin/views/CommentsView.js';
+import { usersListQuery } from '../../src/admin/views/UsersView.js';
 
 describe('admin UI quality', () => {
   it('a second click while an action runs does nothing, and a failure frees the button', async () => {
@@ -40,5 +47,41 @@ describe('admin UI quality', () => {
     const url = String((fetchFn.mock.calls as unknown[][])[0]![0]);
     expect(url).toContain('type=image');
     expect(url).toContain('sort=size');
+  });
+
+  it('the user list sends every filter it shows', () => {
+    const q = usersListQuery({ page: 2, perPage: 20, search: ' ann ', role: 'editor', sort: 'name:desc' });
+    expect(Object.fromEntries(q)).toEqual({ page: '2', perPage: '20', search: 'ann', role: 'editor', sort: 'name', order: 'desc' });
+  });
+
+  it('the comment list sends its search and order', () => {
+    const q = commentsListQuery({ status: 'all', page: 1, perPage: 50, search: 'hello', sort: 'oldest' });
+    expect(Object.fromEntries(q)).toEqual({ status: 'all', page: '1', perPage: '50', search: 'hello', sort: 'oldest' });
+  });
+
+  it('terms keep the chosen order when asked, with children under their parent', () => {
+    const terms = [
+      { id: 'z', name: 'Zebra', slug: 'z', parentId: null },
+      { id: 'a', name: 'Apple', slug: 'a', parentId: null, postCount: 5 },
+      { id: 'c', name: 'Child', slug: 'c', parentId: 'z' },
+    ];
+    const ids = (sort: Parameters<typeof termCompare>[0]) => flattenTerms(terms, termCompare(sort)).map((t) => t.term.id);
+    expect(ids(OWN_ORDER)).toEqual(['z', 'c', 'a']);
+    expect(ids({ field: 'name', direction: 'asc' })).toEqual(['a', 'z', 'c']);
+    expect(ids({ field: 'posts', direction: 'desc' })).toEqual(['a', 'z', 'c']);
+    expect(flattenTerms(terms).map((t) => t.term.id)).toEqual(['a', 'z', 'c']);
+  });
+
+  it('a password field hides its text and has a labelled show button', () => {
+    const html = renderToStaticMarkup(createElement(PasswordInput, { id: 'x', autoComplete: 'new-password' }));
+    expect(html).toContain('type="password"');
+    expect(html).toContain('aria-label="Show password"');
+  });
+
+  it('dates follow the time zone and format of the site', () => {
+    setAdminDates({ timezone: 'Asia/Kolkata', dateFormat: 'YYYY-MM-DD' });
+    expect(adminDateTime('2026-12-31T20:00:00.000Z')).toBe('2027-01-01 01:30');
+    expect(adminDate('2026-12-31T20:00:00.000Z')).toBe('2027-01-01');
+    setAdminDates({});
   });
 });

@@ -1,6 +1,7 @@
 /** Tools → Storage: disk used by each part of the site, plus where backups go. */
 import { useEffect, useState } from 'react';
 import { HardDrive } from 'lucide-react';
+import { adminDateTime } from '../admin-dates';
 
 interface Usage {
   sections: Array<{ id: string; label: string; files: number; bytes: number }>;
@@ -80,7 +81,7 @@ export function StorageCard() {
             : `scheduled every ${schedule.intervalHours} hour(s), keeping ${schedule.retentionCount}`}
           {schedule.overdue ? ' · the newest backup is overdue' : ''}
           {schedule.nextDueAt && !schedule.overdue
-            ? ` · next due ${new Date(schedule.nextDueAt).toLocaleString()}`
+            ? ` · next due ${adminDateTime(schedule.nextDueAt)}`
             : ''}
           .
         </p>

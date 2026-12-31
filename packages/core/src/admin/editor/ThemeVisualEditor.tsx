@@ -165,7 +165,7 @@ export function ThemeVisualEditor({ slug, name, adminColor, onClose }: ThemeVisu
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-950" role="dialog" aria-modal="true" aria-label={`Visual edit: ${name}`}>
+    <div className="fixed inset-0 !m-0 z-50 flex flex-col bg-slate-950" role="dialog" aria-modal="true" aria-label={`Visual edit: ${name}`}>
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-slate-800">
         <div className="flex items-center gap-3">
           <div>

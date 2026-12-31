@@ -430,7 +430,7 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
         </p>
         <div className="flex flex-wrap gap-x-4 gap-y-1.5">
           {roles.map((role) => (
-            <label key={role.id} className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+            <label key={role.id} className="flex min-h-6 items-center gap-2 text-xs text-slate-200 cursor-pointer">
               <input
                 type="checkbox"
                 checked={mfaRoles.includes(role.id)}
@@ -455,7 +455,7 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 !m-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
           <div className="max-w-lg w-full rounded-3xl glass-strong p-6 space-y-4 my-8">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h3 className="text-lg font-bold text-slate-100">

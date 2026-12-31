@@ -161,7 +161,9 @@
     backdrop-filter: blur(18px) saturate(140%);
     -webkit-backdrop-filter: blur(18px) saturate(140%);
   }
+  /* Dialogs sit on top of text, so nothing behind them may show through. */
   .glass-strong {
+    background: linear-gradient(150deg, #ffffff, #f6f6f8);
     box-shadow:
       0 0 0 1px rgb(0 0 0 / 0.06),
       0 28px 60px -20px rgb(0 0 0 / 0.38),
@@ -431,4 +433,12 @@
     width: 1.25rem;
     height: 1.25rem;
   }
+}
+
+/* Every required field shows a star by its label. Screen readers already hear "required", so the star has no spoken text. */
+#main-content label:not(:has(> .text-red-400)):has(+ :is(input, select, textarea):required)::after,
+#main-content label:not(:has(> .text-red-400)):has(+ span > input:required)::after {
+  content: ' *';
+  content: ' *' / '';
+  color: #b91c1c;
 }

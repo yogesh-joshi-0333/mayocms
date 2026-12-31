@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CalendarClock, Download, ScrollText } from 'lucide-react';
 import { confirmDialog } from './Dialog';
 import { BusyButton } from './BusyButton';
+import { adminDateTime } from '../admin-dates';
 
 interface MaintenanceState {
   active: boolean;
@@ -100,7 +101,7 @@ export function OpsCard() {
           Plan a window ahead: visitors see the holding page only inside it, and it ends by itself.
           {maintenance?.active && !maintenance.scheduled?.activeNow ? ' Maintenance is on now.' : ''}
           {maintenance?.scheduled
-            ? ` Planned: ${new Date(maintenance.scheduled.startsAt).toLocaleString()} to ${new Date(maintenance.scheduled.endsAt).toLocaleString()}${maintenance.scheduled.activeNow ? ' (running now)' : ''}.`
+            ? ` Planned: ${adminDateTime(maintenance.scheduled.startsAt)} to ${adminDateTime(maintenance.scheduled.endsAt)}${maintenance.scheduled.activeNow ? ' (running now)' : ''}.`
             : ' No window is planned.'}
         </p>
         <div className="flex flex-wrap items-end gap-3">

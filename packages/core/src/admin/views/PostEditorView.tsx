@@ -23,6 +23,7 @@ import type {
   SiteBrandingSettings,
 } from '../types';
 import { BusyButton } from '../components/BusyButton';
+import { adminDateTime } from '../admin-dates';
 
 interface TermOption {
   id: string;
@@ -697,7 +698,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       </div>
 
       {error && (
-        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm whitespace-pre-line">
+        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm whitespace-pre-line">
           {error}
           {signedOut && (
             <>
@@ -710,7 +711,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
 
       {keptDraft && (
         <div role="status" className="p-3.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm flex flex-wrap items-center gap-3">
-          <span>We kept text you had not saved ({new Date(keptDraft.savedAt).toLocaleString()}). Do you want it back?</span>
+          <span>We kept text you had not saved ({adminDateTime(keptDraft.savedAt)}). Do you want it back?</span>
           <button type="button" onClick={restoreKeptDraft} className="underline font-medium">Get my text back</button>
           <button type="button" onClick={discardKeptDraft} className="underline">No, throw it away</button>
         </div>
@@ -1009,7 +1010,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                     {flattenTerms(filterTerms(categories, termSearch).concat(
                       categories.filter((c) => selectedTermIds.includes(c.id) && !filterTerms(categories, termSearch).includes(c))
                     )).map(({ term: cat, depth }) => (
-                      <label key={cat.id} className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                      <label key={cat.id} className="min-h-6 flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={selectedTermIds.includes(cat.id)}

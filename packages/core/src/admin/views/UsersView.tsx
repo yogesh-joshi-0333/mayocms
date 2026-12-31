@@ -1,3 +1,4 @@
+import { PasswordInput } from '../components/PasswordInput';
 import { brandStyle, plainErrorMessage } from '../ui';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Download, Loader2, LockOpen, Mail, Pencil, Plus, Trash2, UserCog, Users, X, Upload, ShieldAlert } from 'lucide-react';
@@ -5,10 +6,20 @@ import { RolesSection } from '../components/RolesSection';
 import { confirmDialog, formDialog } from '../components/Dialog';
 import type { AdminUser, ManagedUser, RoleOption, SiteBrandingSettings } from '../types';
 import { searchParamFromUrl } from '../command-palette';
-import { PageSizeSelect, type AdminPageSize } from '../components/AdminList';
+import { PageSizeSelect, SortableHeader, nextSort, type AdminPageSize, type SortDirection } from '../components/AdminList';
 import { BusyButton } from '../components/BusyButton';
 import { LoadErrorState } from '../components/EmptyState';
 import { ModalKeys } from '../components/ModalKeys';
+import { adminDate } from '../admin-dates';
+
+/** The address query of the user list. `sort` is "column:direction". */
+export function usersListQuery(q: { page: number; perPage: number; search: string; role: string; sort: string }): URLSearchParams {
+  const [sort = 'created', order = 'asc'] = q.sort.split(':');
+  const params = new URLSearchParams({ page: String(q.page), perPage: String(q.perPage), sort, order });
+  if (q.search.trim()) params.set('search', q.search.trim());
+  if (q.role) params.set('role', q.role);
+  return params;
+}
 
 interface UsersViewProps {
   currentUser: AdminUser;
@@ -24,6 +35,13 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [search, setSearch] = useState(() => searchParamFromUrl(window.location.search));
   const [roleFilter, setRoleFilter] = useState('');
   const [sort, setSort] = useState('created:asc');
+  const [sortField, sortDirection] = sort.split(':') as [string, SortDirection];
+  const sortState = { field: sortField, direction: sortDirection };
+  const sortByHeader = (field: string) => {
+    const next = nextSort(sortState, field, { field: 'created', direction: 'asc' });
+    setSort(`${next.field}:${next.direction}`);
+    setPage(1);
+  };
   // While someone types a search, an older answer can arrive last; only the newest one is shown.
   const latestRequest = useRef(0);
   const [roles, setRoles] = useState<RoleOption[]>([]);
@@ -76,7 +94,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     const request = ++latestRequest.current;
     try {
       const [usersRes, rolesRes, statsRes] = await Promise.all([
-        fetch(`/api/v1/users?${new URLSearchParams({ page: String(page), search })}`),
+        fetch(`/api/v1/users?${usersListQuery({ page, perPage, search, role: roleFilter, sort })}`),
         fetch('/api/v1/users/roles'),
         fetch('/api/v1/users/stats'),
       ]);
@@ -114,7 +132,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     } finally {
       setLoading(false);
     }
-  }, [page, search, sort]);
+  }, [page, perPage, search, roleFilter, sort]);
 
   useEffect(() => {
     void loadData();
@@ -536,7 +554,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       )}
 
       {error && !(loadFailed && users.length === 0) && (
-        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -553,7 +571,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         }}
         aria-label="Search users"
         placeholder="Search by name, username or email"
-        className="w-full sm:max-w-sm px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+        className="w-full sm:w-96 px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
       />
         <select
           aria-label="Filter by role"
@@ -596,17 +614,6 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           </button>
         </div>
       )}
-      <label className="text-xs text-slate-400">Sort
-        <select aria-label="Sort users" value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }} className="ml-2 px-2.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm">
-          <option value="created:asc">Oldest first</option>
-          <option value="created:desc">Newest first</option>
-          <option value="name:asc">Name A-Z</option>
-          <option value="name:desc">Name Z-A</option>
-          <option value="email:asc">Email A-Z</option>
-          <option value="status:asc">Status</option>
-          <option value="role:asc">Role</option>
-        </select>
-      </label>
       {users.some((u) => u.status === 'pending') && (
         <BusyButton type="button" onClick={() => handleResendInvites(users.filter((u) => u.status === 'pending'))} className="px-3 py-2 rounded bg-slate-800 text-slate-100 text-sm">
           Send pending invitations again
@@ -635,10 +642,10 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                     }
                   />
                 </th>
-                <th className="px-5 py-3.5">User</th>
-                <th className="px-5 py-3.5">Email</th>
-                <th className="px-5 py-3.5">Role</th>
-                <th className="px-5 py-3.5">Status</th>
+                <SortableHeader field="name" label="User" sort={sortState} onSort={sortByHeader} className="!px-5" />
+                <SortableHeader field="email" label="Email" sort={sortState} onSort={sortByHeader} className="!px-5" />
+                <SortableHeader field="role" label="Role" sort={sortState} onSort={sortByHeader} className="!px-5" />
+                <SortableHeader field="status" label="Status" sort={sortState} onSort={sortByHeader} className="!px-5" />
                 <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
@@ -676,12 +683,12 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                       ))}
                     </select>
                   </td>
-                  <td className="px-5 py-3.5">
+                  <td className="px-5 py-3.5 min-w-60">
                     <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${u.status === 'active' ? 'bg-emerald-500/10 text-emerald-400' : u.status === 'pending' ? 'bg-amber-500/10 text-amber-400' : 'bg-red-500/10 text-red-400'}`}>
                       {u.status === 'active' ? 'Active' : u.status === 'pending' ? 'Invitation waiting' : 'Switched off'}
                     </span>
                     {u.status === 'pending' && (
-                      <span className="block text-xs text-slate-400 mt-1">{u.pendingLinkExpiresAt ? `Link works until ${new Date(u.pendingLinkExpiresAt).toLocaleDateString()}` : 'No working link'}</span>
+                      <span className="block text-xs text-slate-400 mt-1">{u.pendingLinkExpiresAt ? `Link works until ${adminDate(u.pendingLinkExpiresAt)}` : 'No working link'}</span>
                     )}
                     <p className="text-xs text-slate-400 mt-1">
                       {u.twoFactorEnabled ? 'Two-factor on' : 'Two-factor off'} · {u.passkeyCount ?? 0} passkey(s) · {u.appPasswordCount ?? 0} app password(s) · {u.sessionCount ?? 0} session(s)
@@ -717,11 +724,6 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                     >
                       <LockOpen className="w-4 h-4" />
                     </BusyButton>
-                    {u.status === 'pending' && (
-                      <BusyButton type="button" onClick={() => handleResendInvites([u])} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/40 transition" aria-label={`Send invitation again to ${u.username}`} title="Send invitation again">
-                        <Mail className="w-4 h-4" />
-                      </BusyButton>
-                    )}
                     {u.id !== currentUser.id && (
                       <BusyButton type="button" onClick={() => handleSecurity(u)} className="p-1.5 rounded text-slate-400 hover:text-amber-300 hover:bg-slate-700/40 transition" aria-label={`Sign-in help for ${u.username}`} title="Lost authenticator or stolen sign-in help">
                         <ShieldAlert className="w-4 h-4" />
@@ -750,10 +752,10 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           </table>
           {users.length === 0 && (
             <p className="px-5 py-8 text-center text-sm text-slate-400">
-              {search ? `No user matches "${search}".` : 'No users yet.'}
+              {search || roleFilter ? 'No user matches this search and role.' : 'No users yet.'}
             </p>
           )}
-          {total > 50 && (
+          {total > perPage && (
             <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-slate-800 text-xs text-slate-400">
               <span>
                 {total} users · page {page} of {Math.ceil(total / perPage)}
@@ -773,9 +775,9 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
 
 
       {showImport && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+        <div className="fixed inset-0 !m-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="import-title" className="max-w-lg w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 shadow-2xl">
-            <ModalKeys onClose={() => setShowImport(false)} />
+            <ModalKeys onClose={() => setShowImport(false)} error={error} />
             <div className="flex items-center justify-between mb-4">
               <h2 id="import-title" className="text-lg font-bold text-slate-100">Import users</h2>
               <button type="button" onClick={() => setShowImport(false)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
@@ -835,9 +837,9 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       )}
 
       {showInvite && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+        <div className="fixed inset-0 !m-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="invite-title" className="max-w-md w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 shadow-2xl">
-            <ModalKeys onClose={() => setShowInvite(false)} />
+            <ModalKeys onClose={() => setShowInvite(false)} error={error} />
             <div className="flex items-center justify-between mb-4">
               <h2 id="invite-title" className="text-lg font-bold text-slate-100">Invite a user</h2>
               <button type="button" onClick={() => setShowInvite(false)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
@@ -891,9 +893,9 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       )}
 
       {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+        <div className="fixed inset-0 !m-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="create-user-title" className="max-w-md w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 shadow-2xl">
-            <ModalKeys onClose={() => setShowModal(false)} />
+            <ModalKeys onClose={() => setShowModal(false)} error={error} />
             <div className="flex items-center justify-between mb-4">
               <h2 id="create-user-title" className="text-lg font-bold text-slate-100">Create New User</h2>
               <button
@@ -948,8 +950,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
 
               <div>
                 <label htmlFor="users-password" className="block text-xs font-medium text-slate-300 mb-1">Password</label>
-                <input id="users-password"
-                  type="password"
+                <PasswordInput id="users-password"
                   autoComplete="new-password"
                   required
                   value={password}

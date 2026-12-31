@@ -1,4 +1,5 @@
-import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
+import { PasswordInput } from '../components/PasswordInput';
+import { brandStyle, plainErrorMessage } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { passkeyErrorText } from '../passkey-error';
 import { Fingerprint, KeyRound, UserCog } from 'lucide-react';
@@ -8,6 +9,7 @@ import { LoginHistoryCard } from '../components/LoginHistoryCard';
 import { formDialog, promptDialog } from '../components/Dialog';
 import type { AdminUser, SiteBrandingSettings } from '../types';
 import { BusyButton } from '../components/BusyButton';
+import { adminDate, adminDateTime } from '../admin-dates';
 
 interface AppPasswordItem {
   id: string;
@@ -156,7 +158,7 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
         </p>
         {pendingEmail !== false && (
           <p role="status" className="text-xs text-amber-300 mt-1">
-            An email change is waiting{pendingEmail ? ` (link works until ${new Date(pendingEmail).toLocaleString()})` : ''}.{' '}
+            An email change is waiting{pendingEmail ? ` (link works until ${adminDateTime(pendingEmail)})` : ''}.{' '}
             <button type="button" className="underline" disabled={busy} onClick={() => { setBusy(true); void fetch('/api/v1/auth/email/pending', { method: 'DELETE' }).then(() => { setPendingEmail(false); setMessage({ ok: true, text: 'Email change cancelled. The link no longer works.' }); }).catch(() => setMessage({ ok: false, text: 'Could not cancel the email change.' })).finally(() => setBusy(false)); }}>
               Cancel it
             </button>
@@ -181,16 +183,16 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
         </label>
         <label className="block text-xs text-slate-300 sm:col-span-2">
           Current password
-          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className={`${input} mt-1`} />
+          <PasswordInput aria-label="Current password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className={`${input} mt-1`} />
         </label>
         <label className="block text-xs text-slate-300">
           New password
-          <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} className={`${input} mt-1`} />
+          <PasswordInput aria-label="New password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} className={`${input} mt-1`} />
           <span className="text-slate-500">At least 8 characters with a capital letter, a small letter and a number.</span>
         </label>
         <label className="block text-xs text-slate-300">
           Repeat new password
-          <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} className={`${input} mt-1`} />
+          <PasswordInput aria-label="Repeat new password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} className={`${input} mt-1`} />
         </label>
         <label className="flex items-start gap-2 text-xs text-slate-300 sm:col-span-2">
           <input type="checkbox" checked={endApps} onChange={(e) => setEndApps(e.target.checked)} className="mt-0.5" />
@@ -461,23 +463,23 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                 <div>
                   <p className="font-medium text-slate-200">{ap.name}</p>
                   <p className="text-xs text-slate-400">
-                    Created {new Date(ap.createdAt).toLocaleDateString()}
+                    Created {adminDate(ap.createdAt)}
                     {ap.lastUsedAt
-                      ? ` · Last used ${new Date(ap.lastUsedAt).toLocaleDateString()}${ap.lastUsedIp ? ` from ${ap.lastUsedIp}` : ''}`
+                      ? ` · Last used ${adminDate(ap.lastUsedAt)}${ap.lastUsedIp ? ` from ${ap.lastUsedIp}` : ''}`
                       : ' · Never used'}
-                    {ap.expiresAt ? ` · Expires ${new Date(ap.expiresAt).toLocaleDateString()}` : ''}
                     {ap.kind === 'bearer' ? ' · Bearer token' : ''}
                     {ap.scopes?.length ? ` · Scopes: ${ap.scopes.join(', ')}` : ' · Full access'}
                     {ap.expired
                       ? ' · Expired — revoke it or make a new one'
                       : ap.expiresAt
-                        ? ` · Expires ${new Date(ap.expiresAt).toLocaleDateString()}`
+                        ? ` · Expires ${adminDate(ap.expiresAt)}`
                         : ' · Never expires'}
-                    {ap.expiresAt ? (new Date(ap.expiresAt).getTime() <= Date.now() ? ' · Expired' : ` · Expires ${new Date(ap.expiresAt).toLocaleDateString()}`) : ''}
-                    {ap.expiresAt ? ` · Expires ${new Date(ap.expiresAt).toLocaleDateString()}` : ' · Never expires'}
                   </p>
                 </div>
                 <span className="flex items-center gap-1 shrink-0">
+                  <BusyButton onClick={() => handleRename('app-passwords', ap.id, ap.name)} className="px-2.5 py-1 rounded text-xs text-slate-300 hover:bg-slate-500/10">
+                    Rename
+                  </BusyButton>
                   {ap.expiresAt && (
                     <BusyButton
                       type="button"
@@ -630,28 +632,13 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                 <div>
                   <p className="font-medium text-slate-200">{pk.name}</p>
                   <p className="text-xs text-slate-400">
-                    Added {new Date(pk.createdAt).toLocaleDateString()}
+                    Added {adminDate(pk.createdAt)}
                   </p>
                 </div>
                 <span className="flex items-center gap-1">
                   <BusyButton
                     type="button"
-                    onClick={async () => {
-                      const name = (await promptDialog({ title: 'Rename passkey', label: 'Passkey name', defaultValue: pk.name, confirmText: 'Rename' }))?.trim();
-                      if (!name || name === pk.name) return;
-                      const res = await fetch(`/api/v1/auth/passkeys/${pk.id}`, {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ name }),
-                      });
-                      if (!res.ok) {
-                        const failure = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-                        setError(failure?.error?.message ?? 'Could not rename that passkey.');
-                        return;
-                      }
-                      setError(null);
-                      await loadData();
-                    }}
+                    onClick={() => handleRename('passkeys', pk.id, pk.name)}
                     className="px-2.5 py-1 rounded text-xs text-slate-300 hover:bg-slate-500/10"
                   >
                     Rename

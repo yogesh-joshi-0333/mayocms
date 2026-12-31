@@ -5,9 +5,13 @@ import { confirmDialog, nextDialogFocus } from './Dialog';
  * Put this first inside a `role="dialog"` element: it moves the focus into the dialog, keeps Tab inside it,
  * closes it on Escape and gives the focus back to the button that opened it. Escape is easy to hit by
  * accident, so it asks first once something was typed. `data-autofocus` marks the control to start on;
- * do not use autoFocus, it hides which button opened the dialog.
+ * do not use autoFocus, it hides which button opened the dialog. Pass the page's `error`, so a refused
+ * request is explained here and not behind the dialog.
  */
-export function ModalKeys({ onClose }: { onClose: () => void }) {
+export function ModalKeys({ onClose, error }: { onClose: () => void; error?: string | null | undefined }) {
+  // An error from before the dialog opened belongs to the page, not to this dialog.
+  const before = useRef(error);
+  if (!error) before.current = null;
   const marker = useRef<HTMLSpanElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -56,5 +60,12 @@ export function ModalKeys({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  return <span ref={marker} hidden />;
+  return (
+    <>
+      <span ref={marker} hidden />
+      {error && error !== before.current && (
+        <div role="alert" className="mb-3 p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>
+      )}
+    </>
+  );
 }

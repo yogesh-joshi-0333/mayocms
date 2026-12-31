@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { BusyButton } from './BusyButton';
+import { adminDateTime } from '../admin-dates';
 
 /**
  * The admin notification bell (tasks 79/80): unread count, the latest rows,
@@ -164,7 +165,7 @@ export function NotificationBell({ onNavigate }: { onNavigate: (path: string) =>
                     <span className="font-semibold block">{item.title}</span>
                     {item.body && <span className="block mt-1 text-slate-300">{item.body}</span>}
                     <span className="block mt-1 text-xs text-slate-500">
-                      {CATEGORY_LABELS[item.category] ?? item.category} · {new Date(item.createdAt).toLocaleString()}
+                      {CATEGORY_LABELS[item.category] ?? item.category} · {adminDateTime(item.createdAt)}
                       {!item.readAt && ' · unread'}
                     </span>
                   </BusyButton>

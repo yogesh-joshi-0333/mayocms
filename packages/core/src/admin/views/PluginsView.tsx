@@ -437,7 +437,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
       )}
 
       {consentPlugin && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+        <div className="fixed inset-0 !m-0 z-50 bg-black/70 flex items-center justify-center p-4">
           {/* A long list scrolls inside the dialog; the title and the buttons stay on the screen. */}
           <div
             role="dialog"
@@ -445,7 +445,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
             aria-labelledby="consent-title"
             className="max-w-md w-full max-h-full flex flex-col rounded-3xl glass-strong p-6 shadow-2xl gap-4"
           >
-            <ModalKeys onClose={() => setConsentPlugin(null)} />
+            <ModalKeys onClose={() => setConsentPlugin(null)} error={error} />
             <h2 id="consent-title" className="text-lg font-bold text-slate-100">
               Approve Permissions for {consentPlugin.name}
             </h2>
@@ -509,9 +509,9 @@ export function PluginsView({ settings }: PluginsViewProps) {
       )}
 
       {settingsPlugin && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 !m-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
           <div role="dialog" aria-modal="true" aria-labelledby="plugin-settings-title" className="max-w-lg w-full rounded-3xl glass-strong p-6 shadow-2xl space-y-4 my-8">
-            <ModalKeys onClose={() => setSettingsPlugin(null)} />
+            <ModalKeys onClose={() => setSettingsPlugin(null)} error={error} />
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <h2 id="plugin-settings-title" className="text-lg font-bold text-slate-100">{settingsPlugin.name} — Settings</h2>
               <button

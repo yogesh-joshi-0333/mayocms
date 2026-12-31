@@ -6,7 +6,7 @@ import { formatSiteDate } from '../../shared/site-date';
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
 import { BusyButton } from '../components/BusyButton';
-import { ListSearch, NoMatches, matchesSearch } from '../components/AdminList';
+import { ListSearch, NoMatches, SortButton, matchesSearch, nextSort, type SortDirection } from '../components/AdminList';
 
 type RedirectStatusCode = 301 | 302 | 307 | 308 | 410;
 
@@ -46,9 +46,12 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [code, setCode] = useState('');
-  const [sort, setSort] = useState<'newest' | 'from' | 'to'>('newest');
+  const [sort, setSort] = useState<{ field: 'newest' | 'from' | 'to'; direction: SortDirection }>({ field: 'newest', direction: 'desc' });
   const shown = items.filter((r) => (!code || String(r.statusCode) === code) && matchesSearch(search, r.fromPath, r.toUrl));
-  if (sort !== 'newest') shown.sort((a, b) => (sort === 'from' ? a.fromPath.localeCompare(b.fromPath) : (a.toUrl ?? '').localeCompare(b.toUrl ?? '')));
+  if (sort.field !== 'newest') {
+    const text = (r: RedirectItem) => (sort.field === 'from' ? r.fromPath : r.toUrl ?? '');
+    shown.sort((a, b) => text(a).localeCompare(text(b)) * (sort.direction === 'asc' ? 1 : -1));
+  }
 
   const [fromPath, setFromPath] = useState('');
   const [toUrl, setToUrl] = useState('');
@@ -158,7 +161,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
           <ArrowRightLeft className="w-6 h-6 text-blue-400" /> URL Redirects
@@ -311,14 +314,16 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
               <option value="">All codes</option>
               {[...new Set(items.map((r) => r.statusCode))].sort().map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
-            <select aria-label="Sort redirects" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm">
-              <option value="newest">Newest first</option>
-              <option value="from">From path, A to Z</option>
-              <option value="to">Target, A to Z</option>
-            </select>
           </div>
           {items.length >= 500 && <p className="text-xs text-slate-400">The newest 500 redirects are listed and searched here.</p>}
           {shown.length === 0 && <NoMatches onClear={() => { setSearch(''); setCode(''); }} />}
+          {shown.length > 0 && (
+            <div className="flex gap-4 text-xs text-slate-400">
+              {([['from', 'From'], ['to', 'To']] as const).map(([field, label]) => (
+                <SortButton key={field} field={field} label={label} sort={sort} onSort={(next) => setSort(nextSort(sort, next, { field: 'newest', direction: 'desc' }))} />
+              ))}
+            </div>
+          )}
           <div className="divide-y divide-slate-800">
             {shown.map((item) => (
               <div key={item.id} className="py-3 flex items-center justify-between gap-4">
@@ -365,7 +370,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
       </div>
 
       {editing && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+        <div className="fixed inset-0 !m-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <div className="max-w-md w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <h3 className="text-lg font-bold text-slate-100">Edit Redirect</h3>

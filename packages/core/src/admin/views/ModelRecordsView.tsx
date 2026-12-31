@@ -9,6 +9,7 @@ import type { SiteBrandingSettings } from '../types';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import type { AccessibleModel, ModelField } from './model-types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
+import { PageSizeSelect, type AdminPageSize } from '../components/AdminList';
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -21,7 +22,6 @@ interface ModelRecordsViewProps {
 }
 
 const inputCls = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
-const PAGE_SIZE = 20;
 
 async function call(method: string, url: string, body?: unknown) {
   const res = await fetch(url, {
@@ -81,6 +81,7 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
   const [items, setItems] = useState<Rec[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState<AdminPageSize>(20);
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -93,7 +94,7 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
-    const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
+    const params = new URLSearchParams({ page: String(page), limit: String(perPage) });
     if (search.trim()) params.set('search', search.trim());
     for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v);
     try {
@@ -108,7 +109,7 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
     } finally {
       setLoading(false);
     }
-  }, [model.slug, page, search, filters]);
+  }, [model.slug, page, perPage, search, filters]);
 
   useEffect(() => {
     void load();
@@ -120,7 +121,7 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
     if (ok) await load();
     else setError(json.error?.message ?? 'Unable to delete.');
   };
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(total / perPage));
 
   return (
     <div className="space-y-6">
@@ -173,6 +174,7 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
             </select>
           </div>
         ))}
+        <PageSizeSelect value={perPage} onChange={(size) => { setPerPage(size); setPage(1); }} label="Records per page" />
       </form>
 
       {error && (

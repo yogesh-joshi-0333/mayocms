@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Wrench } from 'lucide-react';
+import { adminDateTime } from '../admin-dates';
 
 interface MaintenanceState {
   enabled: boolean;
@@ -56,7 +57,7 @@ export function MaintenanceCard() {
       setNotice('Maintenance is on, but this server did not confirm an automatic end time. Turn it off here when you are done.');
     } else {
       setNotice(enabled
-        ? (json.data.endsAt ? `Maintenance is on until ${new Date(json.data.endsAt).toLocaleString()}.` : 'Maintenance is on.')
+        ? (json.data.endsAt ? `Maintenance is on until ${adminDateTime(json.data.endsAt)}.` : 'Maintenance is on.')
         : 'Maintenance is off. Visitors can see the site again.');
     }
   };
@@ -69,7 +70,7 @@ export function MaintenanceCard() {
       <p className="text-sm text-slate-400">
         While this is on, visitors see a holding page and signed-in admins keep working.
         {state ? (state.enabled
-          ? ` It is on now${state.endsAt ? ` until ${new Date(state.endsAt).toLocaleString()}` : ''}.`
+          ? ` It is on now${state.endsAt ? ` until ${adminDateTime(state.endsAt)}` : ''}.`
           : ' It is off now.') : ''}
       </p>
       <div>

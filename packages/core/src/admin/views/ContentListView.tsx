@@ -6,7 +6,7 @@ import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../t
 import { confirmDialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { ContentCalendar, type CalendarItem } from './ContentCalendar';
-import { BulkBar, BulkResultNotice, PageSizeSelect, SortableHeader, bulkResultSummary, canSelectAllMatching, nextSort, parsePageSize, type AdminPageSize } from '../components/AdminList';
+import { BulkBar, BulkResultNotice, PageSizeSelect, SortableHeader, SortButton, bulkResultSummary, canSelectAllMatching, nextSort, parsePageSize, type AdminPageSize } from '../components/AdminList';
 import { BusyButton } from '../components/BusyButton';
 import { statusLabel } from '../plain-labels';
 
@@ -24,16 +24,9 @@ interface ContentListViewProps {
 }
 
 
-export type ContentListSort = 'createdAt-desc' | 'createdAt-asc' | 'updatedAt-desc' | 'publishedAt-desc' | 'title-asc' | 'title-desc' | 'menuOrder-asc';
-export const CONTENT_LIST_SORTS: Array<{ value: ContentListSort; label: string }> = [
-  { value: 'createdAt-desc', label: 'Newest first' },
-  { value: 'createdAt-asc', label: 'Oldest first' },
-  { value: 'updatedAt-desc', label: 'Recently updated' },
-  { value: 'publishedAt-desc', label: 'Recently published' },
-  { value: 'title-asc', label: 'Title A-Z' },
-  { value: 'title-desc', label: 'Title Z-A' },
-  { value: 'menuOrder-asc', label: 'Manual order' },
-];
+export type ContentListSort = 'createdAt-desc' | 'createdAt-asc' | 'updatedAt-asc' | 'updatedAt-desc' | 'publishedAt-desc' | 'title-asc' | 'title-desc' | 'menuOrder-asc';
+/** Every order an address may ask for; the column titles offer the ones that have a column. */
+export const CONTENT_LIST_SORTS: ContentListSort[] = ['createdAt-desc', 'createdAt-asc', 'updatedAt-asc', 'updatedAt-desc', 'publishedAt-desc', 'title-asc', 'title-desc', 'menuOrder-asc'];
 export const CONTENT_LIST_STATUSES = ['all', 'published', 'draft', 'pending', 'private', 'scheduled', 'archived', 'trash'];
 
 export interface ContentListState { status: string; search: string; page: number; sort: ContentListSort; perPage: AdminPageSize }
@@ -49,7 +42,7 @@ export function parseContentListSearch(search: string): ContentListState {
     status: CONTENT_LIST_STATUSES.includes(status) ? status : DEFAULT_LIST_STATE.status,
     search: params.get('search') ?? '',
     page: Number.isInteger(page) && page >= 1 ? page : 1,
-    sort: CONTENT_LIST_SORTS.some((o) => o.value === sort) ? (sort as ContentListSort) : DEFAULT_LIST_STATE.sort,
+    sort: CONTENT_LIST_SORTS.includes(sort as ContentListSort) ? (sort as ContentListSort) : DEFAULT_LIST_STATE.sort,
     perPage: parsePageSize(params.get('perPage')),
   };
 }
@@ -296,7 +289,8 @@ export function ContentListView({
       if (res.ok && json?.data) setCounts(json.data);
     } catch { /* counts are a label nicety; the list itself still works */ }
   }, [postType.slug]);
-  useEffect(() => { void loadCounts(); }, [loadCounts, items]);
+  // Once per finished load of the list, not also before the first one.
+  useEffect(() => { if (!loading) void loadCounts(); }, [loadCounts, loading]);
 
   const actions = (item: ContentPostItem) => contentRowActions(item.status, { canEdit, canDelete });
   const state = contentListState({ loading, loadFailed, count: items.length });
@@ -403,9 +397,11 @@ export function ContentListView({
 
   const [sortField, sortDirection] = sort.split('-') as [string, 'asc' | 'desc'];
   const sortByHeader = (field: string) => {
-    const next = nextSort({ field: sortField, direction: sortDirection }, field);
+    const next = nextSort({ field: sortField, direction: sortDirection }, field, { field: 'createdAt', direction: 'desc' });
     const value = `${next.field}-${next.direction}` as ContentListSort;
-    if (CONTENT_LIST_SORTS.some((o) => o.value === value)) { setSort(value); resetList(); }
+    // Manual order has one direction, so pressing it again returns to newest first.
+    setSort(CONTENT_LIST_SORTS.includes(value) ? value : DEFAULT_LIST_STATE.sort);
+    resetList();
   };
   // Select every row matching the current filter, up to the bulk endpoint's
   // 200-id cap; the bar says so plainly when more than 200 match.
@@ -498,43 +494,19 @@ export function ContentListView({
             </button>
           ))}
         </div>
-        <select
-          aria-label="Sort content"
-          value={sort}
-          onChange={(e) => {
-            setSort(e.target.value as ContentListSort);
-            resetList();
-          }}
-          className="px-3.5 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 text-sm"
-        >
-          {CONTENT_LIST_SORTS.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
         <PageSizeSelect value={perPage} onChange={(size) => { setPerPage(size); resetList(); }} />
       </div>
 
-      {selected.length > 0 && bulkActions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-3 p-3.5 rounded border border-slate-800 bg-slate-900 text-sm text-slate-200">
-          <span>{selected.length} selected</span>
-          <select
-            aria-label="Bulk action"
-            value={bulkAction || bulkActions[0]!.value}
-            onChange={(e) => setBulkAction(e.target.value)}
-            className="px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-200 text-sm"
-          >
-            {bulkActions.map((a) => (
-              <option key={a.value} value={a.value}>{a.label}</option>
-            ))}
-          </select>
-          <BusyButton type="button" onClick={() => runBulk()} className="px-3 py-1.5 rounded bg-slate-100 text-slate-900 font-semibold">
-            Apply
-          </BusyButton>
-          <button type="button" onClick={() => setSelected([])} className="underline text-slate-400">
-            Clear selection
-          </button>
-        </div>
-      )}
+      <BulkBar
+        selectedCount={selected.length}
+        total={pagination.total}
+        actions={bulkActions}
+        action={bulkAction}
+        onAction={setBulkAction}
+        onApply={runBulk}
+        onClear={() => setSelected([])}
+        {...(canSelectAllMatching(selected, items.map((i) => i.id), pagination.total) ? { onSelectAllMatching: () => void selectAllMatching() } : {})}
+      />
       {statusFilter === 'trash' && canDelete && (counts?.trash ?? items.length) > 0 && (
         <div>
           <BusyButton type="button" onClick={() => emptyTrash()} className="inline-flex items-center gap-2 px-3.5 py-2 rounded bg-red-500/15 text-red-300 hover:bg-red-500/25 text-sm font-medium">
@@ -542,11 +514,7 @@ export function ContentListView({
           </BusyButton>
         </div>
       )}
-      {bulkResult && (
-        <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
-          {bulkResult}
-        </div>
-      )}
+      <BulkResultNotice result={bulkResult} />
 
       {undoItem && !error && (
         <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm flex items-center justify-between gap-3">
@@ -559,7 +527,7 @@ export function ContentListView({
       )}
 
       {error && (
-        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -618,7 +586,12 @@ export function ContentListView({
                 <th className="px-2.5 sm:px-5 py-3.5">Status</th>
                 <th className="px-2.5 sm:px-5 py-3.5 hidden md:table-cell">Author</th>
                 <SortableHeader field="updatedAt" label="Updated" sort={{ field: sortField, direction: sortDirection }} onSort={sortByHeader} className="hidden md:table-cell" />
-                <th className="px-2.5 sm:px-5 py-3.5 text-right">Actions</th>
+                <th className="px-2.5 sm:px-5 py-3.5 text-right">
+                  <span className="inline-flex items-center justify-end gap-3 whitespace-nowrap">
+                    <SortButton field="menuOrder" label="Order" sort={{ field: sortField, direction: sortDirection }} onSort={sortByHeader} />
+                    Actions
+                  </span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">

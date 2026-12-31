@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { brandStyle } from '../ui';
+import { adminDateTime } from '../admin-dates';
 
 interface TelemetryInfo {
   enabled: boolean;
@@ -57,7 +58,7 @@ export function TelemetryPanel({ adminColor }: { adminColor?: string }) {
           </label>
           {info.enabled && (
             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
-              <span>Last sent: {info.lastSentAt ? new Date(info.lastSentAt).toLocaleString() : 'not yet'}</span>
+              <span>Last sent: {info.lastSentAt ? adminDateTime(info.lastSentAt) : 'not yet'}</span>
               <button
                 type="button"
                 onClick={() => void save({ enabled: true, resetId: true })}
@@ -81,7 +82,7 @@ export function TelemetryPanel({ adminColor }: { adminColor?: string }) {
             {showPayload && (
               <div id="telemetry-payload" className="mt-3 space-y-2">
                 <p className="text-xs text-slate-400">Sent to <code>{info.endpoint}</code>:</p>
-                <pre className="p-3 rounded bg-slate-950 border border-slate-700 text-slate-200 text-xs overflow-x-auto">
+                <pre tabIndex={0} role="region" aria-label="Report preview" className="p-3 rounded bg-slate-950 border border-slate-700 text-slate-200 text-xs overflow-x-auto">
                   {JSON.stringify(info.payload, null, 2)}
                 </pre>
               </div>
