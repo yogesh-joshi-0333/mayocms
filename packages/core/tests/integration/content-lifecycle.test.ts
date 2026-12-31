@@ -357,7 +357,7 @@ describe('content lifecycle: full revisions, autosave, lock, scheduled change, e
     const { mediaAssets, posts } = schemaFor(db());
     const { eq } = await import('drizzle-orm');
     const mediaId = randomUUID();
-    await execRun(db().insert(mediaAssets).values({ id: mediaId, fileName: 'x.webp', originalName: 'x.png', mimeType: 'image/webp', fileSize: 1, uploadedBy: adminId }));
+    await execRun(db().insert(mediaAssets).values({ id: mediaId, fileName: 'x.webp', originalName: 'x.png', mimeType: 'image/webp', fileSize: 1, variantsJson: '{}', uploadedBy: adminId })); // variantsJson: NOT NULL on Postgres only
     const parent = await makePost('restore-parent');
     const post = await makePost('restore-child', { featuredImageId: mediaId, parentId: parent.id });
     // Editing archives a revision whose snapshot carries the image + parent.

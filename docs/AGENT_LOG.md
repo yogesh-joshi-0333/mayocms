@@ -5032,3 +5032,25 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   wired), offsite pending sidecar + hourly retry + destination health on
   `GET /tools/backups`, `docs/disaster-recovery.md` runbook. Clone/URL
   rewrite and the DR smoke test remain open.
+
+- 2026-12-31 QA fix (PR #570, local only): revision-restore featured-image/
+  parent checks moved inside the restore transaction; per-post serialise
+  map entry dropped on settle (no unbounded growth); GFS backup pruning
+  now honours the owner retention cap (newest/protected/young pre-* kept)
+  with a cap test; revision-restore test writes variantsJson (NOT NULL on
+  PostgreSQL). Build pass; backup-offsite + content-lifecycle 22/22 on
+  SQLite; typecheck 0, lint 0 errors. PostgreSQL/MySQL proof is CI.
+
+## 2026-12-31 — PR570 fix: pending offsite copies are capped
+- The pending-offsite list was uncapped and every entry protected its file
+  from pruning, so a long bucket outage kept every daily backup forever
+  and defeated GFS retention and the owner cap. Now at most
+  `MAX_OFFSITE_PENDING` (10) newest entries are kept, on record and on
+  read; `pruneBackupsGfs` drops oldest pending files once plain GFS keeps
+  are gone rather than exceeding the owner cap, `pruneOldBackups` prefers
+  pending files inside the cap but never past it, and pending entries for
+  pruned files are removed so destination health stays honest. Snapshot
+  backups still always kept (scan A8).
+- Tests: backup-offsite unit test gains pending-cap, GFS-cap-with-pending
+  and plain-prune-cap cases. Failed before, pass after;
+  backup-offsite + updater 40/40.

@@ -40,7 +40,10 @@ const postQueues = new Map<string, Promise<unknown>>();
 function serialisePost<T>(postId: string, work: () => Promise<T>): Promise<T> {
   const prev = postQueues.get(postId) ?? Promise.resolve();
   const run = prev.then(work, work);
-  postQueues.set(postId, run.then(() => undefined, () => undefined));
+  const settled = run.then(() => undefined, () => undefined);
+  postQueues.set(postId, settled);
+  // Do not keep one map entry per post forever.
+  void settled.then(() => { if (postQueues.get(postId) === settled) postQueues.delete(postId); });
   return run;
 }
 

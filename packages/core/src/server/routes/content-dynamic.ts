@@ -1884,23 +1884,25 @@ export function contentDynamicRouter(): Router {
       }
       const { postTerms, postCustomFields, terms, mediaAssets } = schemaFor(db);
       const cpt = await getPostTypeBySlug(db, postTypeSlug);
-      // A snapshot may point at a featured image since deleted/trashed (FK 500)
-      // or a parent since deleted, moved to another type, or now forming a cycle.
-      // Like terms/custom fields, a reference that no longer holds is dropped, not an error.
-      let restoreFeatured: string | null = null;
-      let restoreParent: string | null = null;
-      if (snap?.featuredImageId) {
-        const image = await execGet(
-          db.select({ id: mediaAssets.id }).from(mediaAssets)
-            .where(and(eq(mediaAssets.id, snap.featuredImageId), isNull(mediaAssets.deletedAt)))
-        );
-        restoreFeatured = image ? snap.featuredImageId : null;
-      }
-      if (snap?.parentId && snap.parentId !== id) {
-        const refusal = await checkPostReferences(db, postTypeSlug, { parentId: snap.parentId }, id);
-        restoreParent = refusal ? null : snap.parentId;
-      }
       await execTransaction(db, async (tx) => {
+        // A snapshot may point at a featured image since deleted/trashed (FK 500)
+        // or a parent since deleted, moved to another type, or now forming a cycle.
+        // Like terms/custom fields, a reference that no longer holds is dropped, not
+        // an error. Checked inside the transaction, so a delete racing the restore
+        // cannot turn the check stale before the write lands.
+        let restoreFeatured: string | null = null;
+        let restoreParent: string | null = null;
+        if (snap?.featuredImageId) {
+          const image = await execGet(
+            tx.select({ id: mediaAssets.id }).from(mediaAssets)
+              .where(and(eq(mediaAssets.id, snap.featuredImageId), isNull(mediaAssets.deletedAt)))
+          );
+          restoreFeatured = image ? snap.featuredImageId : null;
+        }
+        if (snap?.parentId && snap.parentId !== id) {
+          const refusal = await checkPostReferences(tx as unknown as typeof db, postTypeSlug, { parentId: snap.parentId }, id);
+          restoreParent = refusal ? null : snap.parentId;
+        }
         await archivePostRevision(tx as unknown as typeof db, {
           postId: id,
           authorId: req.userSession!.user.id,

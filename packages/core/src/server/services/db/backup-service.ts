@@ -167,6 +167,15 @@ export interface GfsRetentionPolicy {
 
 export const DEFAULT_GFS_POLICY: GfsRetentionPolicy = { daily: 7, weekly: 4, monthly: 6 };
 
+/**
+ * At most this many backups may wait for an offsite copy. A pending entry
+ * protects its file from pruning, so an uncapped list (a long bucket outage
+ * with daily backups) would keep every backup forever and defeat both GFS
+ * retention and the owner's cap. Past the cap the oldest entries drop off:
+ * their files become prunable again, and the health error stays visible.
+ */
+export const MAX_OFFSITE_PENDING = 10;
+
 /** The backup's own clock: the ISO stamp in its file name, else its mtime (which copies change). */
 function backupTimeMs(item: BackupInfo): number {
   const m = /(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})/.exec(item.fileName);
@@ -231,26 +240,51 @@ export function selectGfsKeep(
   return keep;
 }
 
-/** Prunes to the GFS keep set; update-snapshot and pending-offsite backups are always kept. */
+/**
+ * Prunes to the GFS keep set. Update-snapshot backups are always kept
+ * (rollback needs them); pending-offsite backups are kept within the
+ * owner's retention cap, never past it.
+ */
 export function pruneBackupsGfs(
   backupsDir: string,
   policy: GfsRetentionPolicy = DEFAULT_GFS_POLICY,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  maxRetained = 0
 ): number {
   const items = listDatabaseBackups(backupsDir);
   const keep = selectGfsKeep(items, policy, nowMs);
-  for (const name of backupsNeededByUpdateSnapshots(backupsDir)) keep.add(name);
-  for (const entry of readOffsiteState(backupsDir).pending) keep.add(entry.fileName);
+  const snapshotNames = backupsNeededByUpdateSnapshots(backupsDir);
+  const pendingNames = new Set(readOffsiteState(backupsDir).pending.map((e) => e.fileName));
+  for (const name of snapshotNames) keep.add(name);
+  for (const name of pendingNames) keep.add(name);
+  // The owner's retention cap wins over GFS depth and over pending-offsite
+  // protection: drop the oldest plain GFS keeps first, then the oldest
+  // pending files, never the newest, a snapshot backup, or a young pre-*.
+  if (maxRetained > 0 && keep.size > maxRetained) {
+    const newest = [...items].sort((a, b) => backupTimeMs(b) - backupTimeMs(a))[0]?.fileName;
+    const droppable = items
+      .filter((i) => keep.has(i.fileName) && i.fileName !== newest && !snapshotNames.has(i.fileName)
+        && !(i.fileName.startsWith('pre-') && nowMs - backupTimeMs(i) < 7 * 24 * 60 * 60 * 1000))
+      .sort((a, b) => Number(pendingNames.has(a.fileName)) - Number(pendingNames.has(b.fileName))
+        || backupTimeMs(a) - backupTimeMs(b));
+    for (const item of droppable) {
+      if (keep.size <= maxRetained) break;
+      keep.delete(item.fileName);
+    }
+  }
   let deleted = 0;
+  const deletedNames: string[] = [];
   for (const item of items) {
     if (keep.has(item.fileName)) continue;
     try {
       rmSync(resolveBackupFilePath(item.fileName, backupsDir), { force: true });
       deleted += 1;
+      deletedNames.push(item.fileName);
     } catch {
       // Best-effort pruning
     }
   }
+  if (deletedNames.length) dropPendingEntries(backupsDir, deletedNames);
   return deleted;
 }
 
@@ -289,11 +323,15 @@ function readOffsiteState(backupsDir: string): OffsiteState {
       bucket: typeof raw.bucket === 'string' ? raw.bucket : null,
       lastSuccessAt: typeof raw.lastSuccessAt === 'string' ? raw.lastSuccessAt : null,
       lastError: typeof raw.lastError === 'string' ? raw.lastError : null,
+      // Entries are appended oldest first; only the newest
+      // MAX_OFFSITE_PENDING still protect their files (see the cap above).
       pending: Array.isArray(raw.pending)
-        ? raw.pending.filter(
-            (e): e is OffsitePendingEntry =>
-              !!e && typeof e.fileName === 'string' && SAFE_BACKUP_FILENAME_RE.test(e.fileName)
-          )
+        ? raw.pending
+            .filter(
+              (e): e is OffsitePendingEntry =>
+                !!e && typeof e.fileName === 'string' && SAFE_BACKUP_FILENAME_RE.test(e.fileName)
+            )
+            .slice(-MAX_OFFSITE_PENDING)
         : [],
     };
   } catch {
@@ -312,6 +350,13 @@ function writeOffsiteState(backupsDir: string, state: OffsiteState): void {
   }
 }
 
+/** Removes pending entries whose local file was pruned, so health stays honest. */
+function dropPendingEntries(backupsDir: string, fileNames: string[]): void {
+  const state = readOffsiteState(backupsDir);
+  const pending = state.pending.filter((e) => !fileNames.includes(e.fileName));
+  if (pending.length !== state.pending.length) writeOffsiteState(backupsDir, { ...state, pending });
+}
+
 export function getBackupDestinationHealth(
   backupsDir: string = getBackupsDir(),
   env: EnvConfig = getEnvConfig()
@@ -326,23 +371,45 @@ export function getBackupDestinationHealth(
   };
 }
 
+/**
+ * Keeps the newest `maxRetained` backups, plus any snapshot backups (the
+ * way back from an update, scan A8). Pending-offsite backups are preferred
+ * inside the cap, but never past it, so a long offsite outage cannot fill
+ * the disk.
+ */
 export function pruneOldBackups(backupsDir: string, maxRetained: number): number {
   if (maxRetained <= 0) return 0;
-  const items = listDatabaseBackups(backupsDir);
+  const items = [...listDatabaseBackups(backupsDir)]
+    .sort((a, b) => backupTimeMs(b) - backupTimeMs(a) || b.fileName.localeCompare(a.fileName));
   if (items.length <= maxRetained) return 0;
 
-  const keep = backupsNeededByUpdateSnapshots(backupsDir);
-  for (const entry of readOffsiteState(backupsDir).pending) keep.add(entry.fileName);
+  const snapshotNames = backupsNeededByUpdateSnapshots(backupsDir);
+  const pendingNames = new Set(readOffsiteState(backupsDir).pending.map((e) => e.fileName));
+  const keep = new Set<string>();
+  for (const item of items) if (snapshotNames.has(item.fileName)) keep.add(item.fileName);
+  const target = maxRetained + keep.size;
+  // Newest pending first, then newest overall, until the cap is full.
+  for (const item of items) {
+    if (keep.size >= target) break;
+    if (pendingNames.has(item.fileName)) keep.add(item.fileName);
+  }
+  for (const item of items) {
+    if (keep.size >= target) break;
+    keep.add(item.fileName);
+  }
   let deleted = 0;
-  for (const old of items.slice(maxRetained)) {
-    if (keep.has(old.fileName)) continue;
+  const deletedNames: string[] = [];
+  for (const item of items) {
+    if (keep.has(item.fileName)) continue;
     try {
-      rmSync(resolveBackupFilePath(old.fileName, backupsDir), { force: true });
+      rmSync(resolveBackupFilePath(item.fileName, backupsDir), { force: true });
       deleted += 1;
+      deletedNames.push(item.fileName);
     } catch {
       // Best-effort pruning
     }
   }
+  if (deletedNames.length) dropPendingEntries(backupsDir, deletedNames);
   return deleted;
 }
 
@@ -491,7 +558,7 @@ export async function copyBackupOffsite(
       pending: [
         ...state.pending.filter((e) => e.fileName !== fileName),
         { fileName, attempts, lastError: message, nextTryAt: new Date(Date.now() + delay).toISOString() },
-      ],
+      ].slice(-MAX_OFFSITE_PENDING),
     });
     throw err;
   }
@@ -590,9 +657,8 @@ export function startBackupScheduler(
           const { createSiteBackup } = await import('./logical-backup.js');
           const { verifyLatestBackup } = await import('./logical-backup.js');
           const info = await createSiteBackup(conn, { backupsDir });
-          // GFS retention (daily/weekly/monthly depth), not just the newest few.
-          void maxRetained;
-          pruneBackupsGfs(backupsDir);
+          // GFS retention (daily/weekly/monthly depth), within the owner's cap.
+          pruneBackupsGfs(backupsDir, DEFAULT_GFS_POLICY, Date.now(), maxRetained);
           // a backup that cannot be restored is worse than none: check the new one and tell the admins
           await verifyLatestBackup(conn, { backupsDir });
           // The local copy is made; a failed upload is recorded pending and retried hourly.
