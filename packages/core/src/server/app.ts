@@ -1574,6 +1574,13 @@ export async function createApp(config: AppConfig): Promise<Express> {
           const cached = publicRouteCache.get(cacheKey);
           if (!cached) return false;
           const etag = etagOfHtml(cached.html);
+          res.setHeader('ETag', etag);
+          if (etagMatches(req.header('if-none-match'), etag)) {
+            res.setHeader('X-Cache', 'HIT');
+            res.setHeader('Cache-Control', `public, s-maxage=${sMaxAge}`);
+            res.status(304).end();
+            return true;
+          }
           res.setHeader('X-Cache', 'HIT');
           res.setHeader('Cache-Control', `public, s-maxage=${sMaxAge}`);
           res.setHeader('Cache-Tag', cacheTagsForPath(req.path).join(','));

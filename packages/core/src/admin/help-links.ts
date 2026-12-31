@@ -33,6 +33,7 @@ export const HELP_PAGES: Record<string, string> = {
   '/admin/updates': 'deploy',
   '/admin/schema': 'develop/models',
   '/admin/models': 'develop/models',
+  '/admin/widgets': 'basics/admin',
 };
 
 /**
