@@ -42,7 +42,7 @@ describe('Feature 9: PostgreSQL Adapter for Larger Installations', () => {
           return { rows: [{ ok: 1 }] };
         }
         return {
-          rows: [{ id: 'p-1', title: 'Postgres Scaling', slug: 'postgres-scaling' }],
+          rows: [{ id: 'p-1', title: 'Postgres Scaling', slug: 'postgres-scaling', excerpt: null, body_text: 'Scaling notes' }],
         };
       },
       end: async () => {
@@ -52,10 +52,17 @@ describe('Feature 9: PostgreSQL Adapter for Larger Installations', () => {
 
     expect(await conn.healthCheck()).toBe(true);
     const hits = await conn.searchPostsTsvector('postgres scaling', 10);
-    expect(hits).toEqual([{ id: 'p-1', title: 'Postgres Scaling', slug: 'postgres-scaling' }]);
+    expect(hits).toEqual([
+      { id: 'p-1', title: 'Postgres Scaling', slug: 'postgres-scaling', excerpt: null, bodyText: 'Scaling notes' },
+    ]);
     expect(queries[1]?.text).toContain('plainto_tsquery');
     expect(queries[1]?.text).toContain('mayo_post_search_doc(title, excerpt, content_blocks)'); // the body is searched too
-    expect(queries[1]?.params).toEqual(['postgres scaling', 10]);
+    // published_at is text: a text ISO stamp is compared, never now() (text <= timestamptz errors).
+    expect(queries[1]?.text).toContain('published_at <= $2');
+    expect(queries[1]?.text).not.toContain('now()');
+    expect(queries[1]?.params?.[0]).toBe('postgres scaling');
+    expect(queries[1]?.params?.[1]).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
+    expect(queries[1]?.params?.[2]).toBe(10);
     expect(await conn.searchPostsTsvector('   ')).toEqual([]);
 
     await conn.close();

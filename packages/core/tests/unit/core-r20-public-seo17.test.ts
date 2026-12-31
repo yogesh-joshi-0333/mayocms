@@ -94,10 +94,14 @@ describe('legacy WordPress addresses', () => {
       '/2026/feed.xml', '/2026/12/feed.atom', '/2026/12/31/feed.json', '/search/feed.xml',
       '/author/bea.vcf', '/wp-rss.php', '/wp-atom.php', '/wp-signup.php', '/wp-cron.php',
       '/wp-comments-post.php', '/index.php', '/wp-content/uploads/2024/01/a.jpg',
+      // `/search` is itself a core route (GET /search in the route table), so it is
+      // reserved exactly like /login: a redirect, plugin page or no-code route must
+      // never shadow it. Only the exact address is taken — see /search-tips below.
+      '/search',
     ]) {
       expect(isReservedPath(path), path).toBe(true);
     }
-    for (const path of ['/2026', '/2026/12', '/search', '/author/bea', '/wp-content', '/wp-content/themes', '/index-tips']) {
+    for (const path of ['/2026', '/2026/12', '/author/bea', '/wp-content', '/wp-content/themes', '/index-tips', '/search-tips']) {
       expect(isReservedPath(path), path).toBe(false);
     }
   });

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import Database from 'better-sqlite3';
+import { rawQuery } from '../helpers/dialect.js';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
@@ -18,11 +18,8 @@ describe('core r13 auth/users10', () => {
     return { status: res.status, headers: res.headers, json: (await res.json().catch(() => ({}))) as Record<string, any> };
   };
   const basic = (user: string, token: string) => ({ Authorization: `Basic ${Buffer.from(`${user}:${token}`).toString('base64')}` });
-  const sql = (text: string, ...args: unknown[]) => {
-    const db = new Database(join(siteDir, 'data', 'mayo.db'));
-    db.prepare(text).run(...(args as never[]));
-    db.close();
-  };
+  // rawQuery, not the SQLite file: this suite also runs on PostgreSQL/MySQL.
+  const sql = (text: string, ...args: unknown[]) => rawQuery(text, args);
 
   beforeAll(async () => {
     siteDir = mkdtempSync(join(tmpdir(), 'mayo-r13-'));
@@ -76,7 +73,7 @@ describe('core r13 auth/users10', () => {
   it('dormant accounts: active, old, no recent sign-in; junk days 400', async () => {
     const made = await req('POST', '/api/v1/users', { username: 'sleepy', email: 'sleepy@u.test', displayName: 'Sleepy', password: 'Password123', roleId: 'author' });
     const id = made.json.data.user.id;
-    sql("UPDATE users SET created_at = '2020-01-01T00:00:00.000Z' WHERE id = ?", id);
+    await sql("UPDATE users SET created_at = '2020-01-01T00:00:00.000Z' WHERE id = ?", id);
     const r = await req('GET', '/api/v1/users/dormant?days=90&perPage=200');
     expect(r.status).toBe(200);
     const row = r.json.data.items.find((x: any) => x.id === id);
@@ -118,7 +115,7 @@ describe('core r13 auth/users10', () => {
     expect((await req('POST', '/api/v1/auth/app-passwords/missing/extend', { password: 'Password123', days: 30 })).status).toBe(404);
     const forever = await req('POST', '/api/v1/auth/app-passwords', { name: 'forever', password: 'Password123' });
     expect((await req('POST', `/api/v1/auth/app-passwords/${forever.json.data.id}/extend`, { password: 'Password123', days: 30 })).status).toBe(409);
-    sql("UPDATE application_passwords SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", id);
+    await sql("UPDATE application_passwords SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", id);
     expect((await req('POST', `/api/v1/auth/app-passwords/${id}/extend`, { password: 'Password123', days: 30 })).status).toBe(409);
   });
 });

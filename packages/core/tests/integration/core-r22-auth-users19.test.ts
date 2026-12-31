@@ -8,7 +8,7 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
-import { rawQuery } from '../helpers/dialect.js';
+import { rawQuery, testDialect } from '../helpers/dialect.js';
 
 describe('auth/users round 22', () => {
   let siteDir: string;
@@ -17,6 +17,9 @@ describe('auth/users round 22', () => {
   let cookie = '';
   let ownerId = '';
   let annId = '';
+  // Whether the case-only duplicate rows below could be seeded (see beforeAll).
+  let usernameDup = true;
+  let emailDup = true;
   const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
   const call = (method: string, path: string, body?: unknown, auth = true) =>
     fetch(`${baseUrl}${path}`, {
@@ -48,16 +51,30 @@ describe('auth/users round 22', () => {
     expect(role.status).toBe(201);
     // Legacy/imported rows can clash only in letter case (base create checks
     // the username exactly), which is what the duplicates list must surface.
+    // MySQL/MariaDB unique indexes use a case-insensitive collation by
+    // default, so there the database itself refuses both rows: that state
+    // cannot exist, and the list must simply come back without the group.
+    // Only that duplicate-entry refusal is tolerated, and only on MySQL.
     const rows = await rawQuery('SELECT password_hash FROM users WHERE id = ?', [annId]);
     const hash = String(rows[0]?.password_hash);
     const now = new Date().toISOString();
-    await rawQuery(
+    const seedDup = async (sql: string, clash: string): Promise<boolean> => {
+      try {
+        await rawQuery(sql, [hash, now, now]);
+        return true;
+      } catch (err) {
+        const e = err as { code?: string; message?: string };
+        if (testDialect === 'mysql' && e.code === 'ER_DUP_ENTRY' && e.message?.includes(`'${clash}'`)) return false;
+        throw err;
+      }
+    };
+    usernameDup = await seedDup(
       "INSERT INTO users (id, username, email, password_hash, display_name, role_id, status, created_at, updated_at) VALUES ('r22-dup-name', 'ANN', 'ann2@r22.test', ?, 'Ann Two', 'subscriber', 'active', ?, ?)",
-      [hash, now, now],
+      'ANN',
     );
-    await rawQuery(
+    emailDup = await seedDup(
       "INSERT INTO users (id, username, email, password_hash, display_name, role_id, status, created_at, updated_at) VALUES ('r22-dup-mail', 'annclone', 'Ann@R22.Test', ?, 'Ann Clone', 'subscriber', 'suspended', ?, ?)",
-      [hash, now, now],
+      'Ann@R22.Test',
     );
   });
 
@@ -77,14 +94,22 @@ describe('auth/users round 22', () => {
     expect(res.headers.get('cache-control')).toContain('no-store');
     const body = await json(res);
     expect(JSON.stringify(body)).not.toContain('passwordHash');
-    expect(body.data.groupCount).toBe(2);
-    expect(body.data.accountCount).toBe(3);
-    expect(body.data.totalUsers).toBe(4);
+    expect(body.data.groupCount).toBe(Number(usernameDup) + Number(emailDup));
+    expect(body.data.accountCount).toBe(usernameDup || emailDup ? 1 + Number(usernameDup) + Number(emailDup) : 0);
+    expect(body.data.totalUsers).toBe(2 + Number(usernameDup) + Number(emailDup));
     const byField = Object.fromEntries(body.data.items.map((g: { field: string }) => [g.field, g]));
-    expect(byField.username).toMatchObject({ value: 'ann' });
-    expect(byField.username.users.map((u: { username: string }) => u.username).sort()).toEqual(['ANN', 'ann']);
-    expect(byField.email).toMatchObject({ value: 'ann@r22.test' });
-    expect(byField.email.users).toHaveLength(2);
+    if (usernameDup) {
+      expect(byField.username).toMatchObject({ value: 'ann' });
+      expect(byField.username.users.map((u: { username: string }) => u.username).sort()).toEqual(['ANN', 'ann']);
+    } else {
+      expect(byField.username).toBeUndefined();
+    }
+    if (emailDup) {
+      expect(byField.email).toMatchObject({ value: 'ann@r22.test' });
+      expect(byField.email.users).toHaveLength(2);
+    } else {
+      expect(byField.email).toBeUndefined();
+    }
     expect((await call('GET', '/api/v1/users/duplicates?extra=1')).status).toBe(400);
     expect((await call('GET', '/api/v1/users/duplicates', undefined, false)).status).toBe(401);
   });

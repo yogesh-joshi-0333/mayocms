@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import Database from 'better-sqlite3';
+import { rawQuery } from '../helpers/dialect.js';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
@@ -57,9 +57,8 @@ describe('core r12 auth/users9', () => {
     expect((await req('GET', '/api/v1/auth/me', undefined, '', basic('admin', oldToken))).status).toBe(401);
     expect((await req('GET', '/api/v1/auth/me', undefined, '', basic('admin', rotated.json.data.token))).status).toBe(200);
     expect((await req('POST', '/api/v1/auth/app-passwords/missing/rotate', { password: 'Password123' })).status).toBe(404);
-    const db = new Database(join(siteDir, 'data', 'mayo.db'));
-    db.prepare("UPDATE application_passwords SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(id);
-    db.close();
+    // rawQuery, not the SQLite file: this suite also runs on PostgreSQL/MySQL.
+    await rawQuery("UPDATE application_passwords SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", [id]);
     expect((await req('POST', `/api/v1/auth/app-passwords/${id}/rotate`, { password: 'Password123' })).status).toBe(409);
   });
 

@@ -52,7 +52,8 @@ function expectMarkers(path: string): void {
 /** The measuring child: tiny warm-up, one full unmeasured pass, one measured pass. Prints one JSON line. */
 function childScript(): string {
   return `
-
+import { closeSync, mkdirSync, openSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 const [bundleUrl, root, passphrase] = process.argv.slice(2);
 const { createBackupBundle, checkBackupBundle, restoreBackupBundle } = await import(bundleUrl);
 const SIZE = ${SIZE};

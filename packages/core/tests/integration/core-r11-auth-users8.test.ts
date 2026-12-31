@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import Database from 'better-sqlite3';
+import { rawQuery } from '../helpers/dialect.js';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
@@ -106,9 +106,8 @@ describe('core r11 auth/users8', () => {
     expect(created.status).toBe(201);
     const live = await req('POST', '/api/v1/auth/app-passwords', { name: 'live', password: 'Password123' });
     expect(live.status).toBe(201);
-    const db = new Database(join(siteDir, 'data', 'mayo.db'));
-    db.prepare("UPDATE application_passwords SET expires_at = '2000-01-01T00:00:00.000Z' WHERE name = 'old'").run();
-    db.close();
+    // rawQuery, not the SQLite file: this suite also runs on PostgreSQL/MySQL.
+    await rawQuery("UPDATE application_passwords SET expires_at = '2000-01-01T00:00:00.000Z' WHERE name = 'old'");
     const cleared = await req('DELETE', '/api/v1/auth/app-passwords/expired');
     expect(cleared.status).toBe(200);
     expect(cleared.json.data.deleted).toBe(1);

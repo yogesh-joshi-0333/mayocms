@@ -24,6 +24,11 @@ describe('r15 public seo12 helpers', () => {
     expect(textDirection('he')).toBe('rtl');
     expect(textDirection('fa')).toBe('rtl');
     expect(textDirection('ur')).toBe('rtl');
+    expect(textDirection('ps')).toBe('rtl');
+    expect(textDirection('dv')).toBe('rtl');
+    // An explicit script decides, even for a language usually written the other way.
+    expect(textDirection('az-Arab')).toBe('rtl');
+    expect(textDirection('ar-Latn')).toBe('ltr');
     expect(textDirection('en')).toBe('ltr');
     expect(textDirection('gu')).toBe('ltr');
     expect(textDirection('pt-BR')).toBe('ltr');

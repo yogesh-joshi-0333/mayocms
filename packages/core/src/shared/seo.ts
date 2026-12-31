@@ -1022,13 +1022,39 @@ export function speculationRules(): Record<string, unknown> {
  * `<html dir>`. Anything that is not a valid language tag reads left to right, like the
  * default, so no bad attribute is printed.
  */
+// Scripts written right to left (ISO 15924). An explicit script in the tag decides the
+// direction on its own: `az-Arab` reads right to left, `az-Latn` left to right.
+const RTL_SCRIPTS = new Set([
+  'Adlm', 'Arab', 'Armi', 'Avst', 'Cprt', 'Hatr', 'Hebr', 'Hung', 'Lydi', 'Mand', 'Mani',
+  'Mend', 'Merc', 'Mero', 'Narb', 'Nbat', 'Nkoo', 'Palm', 'Phlp', 'Phnx', 'Prti', 'Rohg',
+  'Samr', 'Sarb', 'Sogd', 'Syrc', 'Thaa', 'Xpeo', 'Yezi',
+]);
+// Languages whose usual script is right to left, for tags with no script subtag. This is
+// the fallback when the runtime's Intl data cannot answer: `textInfo` is missing on some
+// Node/ICU builds (small-icu, older data), and a page in Arabic must still get dir="rtl".
+const RTL_LANGUAGES = new Set([
+  'acm', 'afb', 'aii', 'ajp', 'apc', 'apd', 'ar', 'arc', 'arq', 'ary', 'arz', 'avl', 'ayh',
+  'azb', 'bbz', 'bgn', 'bqi', 'ckb', 'dv', 'fa', 'glk', 'he', 'hno', 'iw', 'ji', 'khw', 'ks',
+  'lrc', 'mzn', 'nqo', 'ota', 'pga', 'prs', 'ps', 'rhg', 'sd', 'shu', 'skr', 'syr', 'ug',
+  'ur', 'yi',
+]);
+
 export function textDirection(lang: string | null | undefined): 'ltr' | 'rtl' {
   if (!lang || !lang.trim()) return 'ltr';
   try {
     const locale = new Intl.Locale(lang.trim().replace(/_/g, '-')) as Intl.Locale & {
       textInfo?: { direction?: string };
+      getTextInfo?: () => { direction?: string };
     };
-    return locale.textInfo?.direction === 'rtl' ? 'rtl' : 'ltr';
+    if (locale.script) return RTL_SCRIPTS.has(locale.script) ? 'rtl' : 'ltr';
+    if (RTL_LANGUAGES.has(locale.language)) return 'rtl';
+    let direction: string | undefined;
+    try {
+      direction = locale.getTextInfo?.().direction ?? locale.textInfo?.direction;
+    } catch {
+      direction = locale.textInfo?.direction;
+    }
+    return direction === 'rtl' ? 'rtl' : 'ltr';
   } catch {
     return 'ltr';
   }

@@ -111,6 +111,10 @@ describe('schemaFor dialect table mapping', () => {
       if (!TABLE_KEYS.includes(key as never)) mismatches.push(`${key} missing from TABLE_KEYS`);
     }
     expect(mismatches).toEqual([]);
+    // Regression: mayo_model_snapshots was created by migrations/runtime but
+    // missing from the schemas, so db:switch and logical backups dropped it.
+    expect(TABLE_KEYS).toContain('modelSnapshots');
+    expect(getTableName(sqliteSchema.modelSnapshots as never)).toBe('mayo_model_snapshots');
     expect(migrationSql).toContain('CREATE FULLTEXT INDEX `ft_posts_title_excerpt` ON `posts` (`title`,`excerpt`)');
   });
 });

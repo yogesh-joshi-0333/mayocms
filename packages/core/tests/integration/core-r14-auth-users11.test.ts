@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import Database from 'better-sqlite3';
+import { rawQuery } from '../helpers/dialect.js';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
@@ -23,11 +23,8 @@ describe('core r14 auth/users11', () => {
     return (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
   };
   const basic = (user: string, token: string) => ({ Authorization: `Basic ${Buffer.from(`${user}:${token}`).toString('base64')}` });
-  const sql = (text: string, ...args: unknown[]) => {
-    const db = new Database(join(siteDir, 'data', 'mayo.db'));
-    db.prepare(text).run(...(args as never[]));
-    db.close();
-  };
+  // rawQuery, not the SQLite file: this suite also runs on PostgreSQL/MySQL.
+  const sql = (text: string, ...args: unknown[]) => rawQuery(text, args);
 
   beforeAll(async () => {
     siteDir = mkdtempSync(join(tmpdir(), 'mayo-r14-'));
@@ -80,7 +77,7 @@ describe('core r14 auth/users11', () => {
     const live = await req('POST', '/api/v1/auth/app-passwords', { name: 'r14-live', password: 'Password123', expiresInDays: 10 });
     const old = await req('POST', '/api/v1/auth/app-passwords', { name: 'r14-old', password: 'Password123', expiresInDays: 10 });
     const forever = await req('POST', '/api/v1/auth/app-passwords', { name: 'r14-forever', password: 'Password123' });
-    sql("UPDATE application_passwords SET expires_at = '2000-01-01T00:00:00.000Z', last_used_at = '2020-01-01T00:00:00.000Z' WHERE id = ?", old.json.data.id);
+    await sql("UPDATE application_passwords SET expires_at = '2000-01-01T00:00:00.000Z', last_used_at = '2020-01-01T00:00:00.000Z' WHERE id = ?", old.json.data.id);
     const all = await req('GET', '/api/v1/auth/app-passwords');
     const byName = Object.fromEntries(all.json.data.map((x: any) => [x.name, x]));
     expect(byName['r14-live']).toMatchObject({ state: 'live' });
@@ -107,7 +104,7 @@ describe('core r14 auth/users11', () => {
     expect(one.json.data).toMatchObject({ id: created.json.data.id, name: 'r14-single', state: 'live' });
     expect(JSON.stringify(one.json)).not.toContain(created.json.data.token);
     expect((await req('GET', '/api/v1/auth/app-passwords/missing')).status).toBe(404);
-    sql("INSERT INTO passkeys (id, user_id, name, credential_id, public_key_spki, algorithm, counter, created_at) VALUES ('pk-r14', ?, 'My key', 'cred-secret-id', 'pub', -7, 3, '2026-01-01T00:00:00.000Z')", adminId);
+    await sql("INSERT INTO passkeys (id, user_id, name, credential_id, public_key_spki, algorithm, counter, created_at) VALUES ('pk-r14', ?, 'My key', 'cred-secret-id', 'pub', -7, 3, '2026-01-01T00:00:00.000Z')", adminId);
     const pk = await req('GET', '/api/v1/auth/passkeys/pk-r14');
     expect(pk.status).toBe(200);
     expect(pk.json.data).toMatchObject({ id: 'pk-r14', name: 'My key' });

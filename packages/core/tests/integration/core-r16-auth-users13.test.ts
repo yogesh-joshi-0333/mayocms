@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import Database from 'better-sqlite3';
+import { onSqlite, rawQuery } from '../helpers/dialect.js';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
@@ -22,11 +22,8 @@ describe('core r16 auth/users13', () => {
     await res.json();
     return { status: res.status, cookie: (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '' };
   };
-  const sql = (text: string, ...args: unknown[]) => {
-    const db = new Database(join(siteDir, 'data', 'mayo.db'));
-    db.prepare(text).run(...(args as never[]));
-    db.close();
-  };
+  // rawQuery, not the SQLite file: this suite also runs on PostgreSQL/MySQL.
+  const sql = (text: string, ...args: unknown[]) => rawQuery(text, args);
 
   beforeAll(async () => {
     siteDir = mkdtempSync(join(tmpdir(), 'mayo-r16-'));
@@ -112,13 +109,13 @@ describe('core r16 auth/users13', () => {
     const pending = await req('GET', '/api/v1/auth/totp');
     expect(pending.json.data).toMatchObject({ enabled: false, pendingSetup: true, recoveryCodesLow: false });
     const adminId = (await req('GET', '/api/v1/auth/me')).json.data.user.id;
-    sql("UPDATE user_totp SET enabled = 1, recovery_codes = '[\"a\",\"b\"]' WHERE user_id = ?", adminId);
+    await sql("UPDATE user_totp SET enabled = ?, recovery_codes = '[\"a\",\"b\"]' WHERE user_id = ?", onSqlite ? 1 : true, adminId);
     const low = await req('GET', '/api/v1/auth/totp');
     expect(low.json.data).toMatchObject({ enabled: true, pendingSetup: false, recoveryCodesRemaining: 2, recoveryCodesLow: true });
-    sql("UPDATE user_totp SET recovery_codes = '[\"a\",\"b\",\"c\",\"d\",\"e\"]' WHERE user_id = ?", adminId);
+    await sql("UPDATE user_totp SET recovery_codes = '[\"a\",\"b\",\"c\",\"d\",\"e\"]' WHERE user_id = ?", adminId);
     const fine = await req('GET', '/api/v1/auth/totp');
     expect(fine.json.data.recoveryCodesLow).toBe(false);
-    sql('DELETE FROM user_totp WHERE user_id = ?', adminId);
+    await sql('DELETE FROM user_totp WHERE user_id = ?', adminId);
   });
 
   it('role list can be searched by id, name or description', async () => {

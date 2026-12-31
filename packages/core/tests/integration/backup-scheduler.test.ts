@@ -70,6 +70,21 @@ describe('scheduled backups survive restarts (scan C1)', () => {
     expect(listDatabaseBackups(getBackupsDir(tempBaseDir))).toHaveLength(1);
   });
 
+  it('two schedulers checking at once make one backup, not two', async () => {
+    // The in-process guard must be taken before the settings read: on
+    // PostgreSQL/MariaDB that read is a network round trip, and a second
+    // check starting inside it used to see no recent backup and back up too.
+    const stopSecond = startBackupScheduler(24 * HOUR, 10, 50);
+    stop = startBackupScheduler(24 * HOUR, 10, 50);
+    try {
+      await vi.waitFor(() => expect(listDatabaseBackups(getBackupsDir(tempBaseDir)).length).toBe(1), { timeout: 5000, interval: 50 });
+      await new Promise((r) => setTimeout(r, 500));
+      expect(listDatabaseBackups(getBackupsDir(tempBaseDir))).toHaveLength(1);
+    } finally {
+      stopSecond();
+    }
+  });
+
   it('backs up when the newest backup is older than the interval (server restarted yesterday)', async () => {
     const dir = getBackupsDir(tempBaseDir);
     mkdirSync(dir, { recursive: true });

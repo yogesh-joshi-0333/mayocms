@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import Database from 'better-sqlite3';
+import { onSqlite, rawQuery } from '../helpers/dialect.js';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
@@ -22,11 +22,8 @@ describe('core r15 auth/users12', () => {
     await res.json();
     return { status: res.status, cookie: (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '' };
   };
-  const sql = (text: string, ...args: unknown[]) => {
-    const db = new Database(join(siteDir, 'data', 'mayo.db'));
-    db.prepare(text).run(...(args as never[]));
-    db.close();
-  };
+  // rawQuery, not the SQLite file: this suite also runs on PostgreSQL/MySQL.
+  const sql = (text: string, ...args: unknown[]) => rawQuery(text, args);
   const makeUser = async (username: string, roleId = 'author') =>
     (await req('POST', '/api/v1/users', { username, email: `${username}@u.test`, displayName: username, password: 'Password123', roleId })).json.data.user.id as string;
 
@@ -54,7 +51,7 @@ describe('core r15 auth/users12', () => {
   it('lists active accounts without two-factor, filterable by role, paged', async () => {
     const plain = await makeUser('plain15');
     const guarded = await makeUser('guarded15');
-    sql("INSERT INTO user_totp (user_id, secret, enabled, last_used_step, recovery_codes, created_at) VALUES (?, 's', 1, 0, '[]', '2026-01-01T00:00:00.000Z')", guarded);
+    await sql("INSERT INTO user_totp (user_id, secret, enabled, last_used_step, recovery_codes, created_at) VALUES (?, 's', ?, 0, '[]', '2026-01-01T00:00:00.000Z')", guarded, onSqlite ? 1 : true);
     const suspended = await makeUser('sleepy15', 'subscriber');
     await req('PATCH', `/api/v1/users/${suspended}`, { status: 'suspended' });
     const r = await req('GET', '/api/v1/users/without-two-factor');
@@ -104,7 +101,7 @@ describe('core r15 auth/users12', () => {
     const own = (await loginAs('creds15')).cookie;
     const made = await req('POST', '/api/v1/auth/app-passwords', { name: 'phone15', password: 'Password123', expiresInDays: 5 }, own);
     expect(made.status).toBe(201);
-    sql("INSERT INTO passkeys (id, user_id, name, credential_id, public_key_spki, algorithm, counter, created_at) VALUES ('pk-r15', ?, 'Key15', 'cred-secret-15', 'pub', -7, 9, '2026-01-01T00:00:00.000Z')", id);
+    await sql("INSERT INTO passkeys (id, user_id, name, credential_id, public_key_spki, algorithm, counter, created_at) VALUES ('pk-r15', ?, 'Key15', 'cred-secret-15', 'pub', -7, 9, '2026-01-01T00:00:00.000Z')", id);
     const r = await req('GET', `/api/v1/users/${id}/credentials`);
     expect(r.status).toBe(200);
     expect(r.headers.get('cache-control')).toContain('no-store');
