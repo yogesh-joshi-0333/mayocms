@@ -225,6 +225,13 @@
       "when": 1799280000000,
       "tag": "0031_media_trash",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1799366400000,
+      "tag": "0032_posts_parent_fk",
+      "breakpoints": true
     }
   ]
 }

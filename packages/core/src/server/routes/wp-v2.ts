@@ -44,6 +44,7 @@ import { SchemaError } from '../services/schema/schema-service.js';
 import { can } from '../services/auth/policy.js';
 import { slugifyText } from '../services/slugify.js';
 import { ensureTermsPermission } from '../services/content/term-service.js';
+import { checkPostReferences } from './content-dynamic.js';
 
 /** A URL-safe name for an author made from the display name only. */
 export function publicAuthorSlug(displayName: string): string {
@@ -958,11 +959,20 @@ export function wpJsonRouter(): Router {
       }
     };
 
-    const parentIdOf = async (db: Db, value: unknown): Promise<string | null> => {
+    /**
+     * `parent`: 0/absent clears it, undefined means the id is unknown or not a
+     * sound parent for this post type (cross-type, self or cycle — the same
+     * check the content API runs), so the caller refuses it with 400 instead
+     * of storing a link the hierarchy rules forbid.
+     */
+    const parentIdOf = async (db: Db, value: unknown, selfId?: string): Promise<string | null | undefined> => {
       const text = String(value ?? '').trim();
       if (!text || text === '0') return null;
       const where = /^\d+$/.test(text) ? eq(posts.wpId, Number(text)) : eq(posts.id, text);
-      return (await execGet(db.select({ id: posts.id }).from(posts).where(where)))?.id ?? null;
+      const parentId = (await execGet(db.select({ id: posts.id }).from(posts).where(where)))?.id;
+      if (!parentId) return undefined;
+      const refusal = await checkPostReferences(db, postTypeSlug, { parentId }, selfId);
+      return refusal ? undefined : parentId;
     };
 
     /** `featured_media`: null clears it, undefined means the id is unknown. */
@@ -1032,6 +1042,11 @@ export function wpJsonRouter(): Router {
         wpError(res, 400, 'rest_invalid_param', 'Unknown featured_media.');
         return;
       }
+      const parentId = await parentIdOf(db, body.parent);
+      if (parentId === undefined) {
+        wpError(res, 400, 'rest_invalid_param', 'Invalid parent.');
+        return;
+      }
       const id = randomUUID();
       const nowIso = new Date().toISOString();
 
@@ -1045,7 +1060,7 @@ export function wpJsonRouter(): Router {
           excerpt: wpText(body.excerpt) ?? null,
           contentBlocks,
           featuredImageId,
-          parentId: await parentIdOf(tx, body.parent),
+          parentId,
           isSticky: Boolean(body.sticky),
           authorId: user.id,
           status,
@@ -1106,6 +1121,11 @@ export function wpJsonRouter(): Router {
         wpError(res, 400, 'rest_invalid_param', 'Unknown featured_media.');
         return;
       }
+      const parentId = body.parent === undefined ? existing.parentId : await parentIdOf(db, body.parent, id);
+      if (parentId === undefined) {
+        wpError(res, 400, 'rest_invalid_param', 'Invalid parent.');
+        return;
+      }
       const nextTitle = (wpText(body.title) ?? '').trim() || existing.title;
       const wantedSlug = slugify(wpText(body.slug) ?? '');
       const nowIso = new Date().toISOString();
@@ -1125,7 +1145,7 @@ export function wpJsonRouter(): Router {
             slug: wantedSlug && wantedSlug !== existing.slug ? await freeSlug(tx, wantedSlug, id) : existing.slug,
             excerpt: wpText(body.excerpt) ?? existing.excerpt,
             featuredImageId,
-            parentId: body.parent === undefined ? existing.parentId : await parentIdOf(tx, body.parent),
+            parentId,
             status: nextStatus,
             isSticky: body.sticky !== undefined ? Boolean(body.sticky) : existing.isSticky,
             publishedAt: (await wpDate(body)) ?? (nextStatus === 'published' && !existing.publishedAt ? nowIso : existing.publishedAt),

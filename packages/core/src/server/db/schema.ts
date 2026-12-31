@@ -8,7 +8,7 @@
  */
 
 import { sql } from 'drizzle-orm';
-import { sqliteTable, text, integer, primaryKey, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, primaryKey, index, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
 // -----------------------------------------------------------------------------
 // Roles & Permissions (RBAC)
@@ -238,7 +238,8 @@ export const posts = sqliteTable(
     seoTitle: text('seo_title'),
     seoDescription: text('seo_description'),
     ogImage: text('og_image'),
-    parentId: text('parent_id'),
+    /** Parent post (same type, checked in the app); FK SET NULL is the delete backstop (migrations/0032). */
+    parentId: text('parent_id').references((): AnySQLiteColumn => posts.id, { onDelete: 'set null' }),
     locale: text('locale').notNull().default('en'),
     translationGroupId: text('translation_group_id'),
     createdAt: text('created_at')
@@ -261,6 +262,7 @@ export const posts = sqliteTable(
     index('idx_posts_published_at').on(table.publishedAt),
     index('idx_posts_locale').on(table.locale),
     index('idx_posts_translation_group').on(table.translationGroupId),
+    index('idx_posts_parent').on(table.parentId),
   ]
 );
 
