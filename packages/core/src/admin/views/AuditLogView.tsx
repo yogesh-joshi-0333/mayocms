@@ -93,7 +93,7 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
         </p>
       </div>
 
-      {error && <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
+      {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
 
       <div className="flex flex-wrap items-center gap-3">
         <button
@@ -140,7 +140,7 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
             type="text"
             value={action}
             onChange={(e) => setAction(e.target.value)}
-            placeholder="for example auth.login_failed"
+            placeholder="for example sign-in, user, backup"
             className="px-3 py-2 rounded bg-slate-900 border border-slate-600 text-slate-100"
           />
         </label>
@@ -155,11 +155,29 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
         <button type="submit" disabled={loading} className="px-4 py-2 rounded text-sm font-semibold text-slate-100 border border-slate-600 disabled:opacity-50">
           Filter
         </button>
+        {(applied.action || applied.from || applied.to) && (
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => {
+              setAction('');
+              setFrom('');
+              setTo('');
+              setApplied({ action: '', from: '', to: '' });
+            }}
+            className="px-4 py-2 rounded text-sm font-semibold text-slate-100 border border-slate-600 disabled:opacity-50"
+          >
+            Clear filters
+          </button>
+        )}
       </form>
 
       <div className="rounded-3xl glass p-6 space-y-4">
         {items.length === 0 && !loading ? (
-          <EmptyState title="No audit entries yet." purpose="Sign-ins, changes to users and settings are recorded here." />
+          <EmptyState
+            title={applied.action || applied.from || applied.to ? 'No entries match these filters.' : 'No audit entries yet.'}
+            purpose="Sign-ins, changes to users and settings are recorded here."
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
@@ -181,7 +199,10 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
                     <td className="py-2 pr-4 whitespace-nowrap" title={e.at}>{new Date(e.at).toLocaleString()}</td>
                     <td className="py-2 pr-4" title={e.actorId ?? undefined}>{who(e)}</td>
                     <td className="py-2 pr-4" title={e.action}>{auditAction(e.action)}</td>
-                    <td className="py-2 pr-4 break-all">{(e.targetId && names[e.targetId]) || e.targetId || '-'}</td>
+                    <td className="py-2 pr-4 break-all">
+                    {(e.targetId && names[e.targetId]) || e.targetId || '-'}
+                    {e.targetType ? <span className="block text-xs text-slate-400">{e.targetType.replace(/[-_]+/g, ' ')}</span> : null}
+                  </td>
                     <td className="py-2 text-xs break-words">{auditDetails(e.details)}</td>
                   </tr>
                 ))}
@@ -189,7 +210,7 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
             </table>
           </div>
         )}
-        {loading && <p className="text-sm text-slate-400">Loading...</p>}
+        {loading && <p role="status" className="text-sm text-slate-400">Loading…</p>}
         {more && !loading && (
           <button
             type="button"

@@ -40,7 +40,7 @@ export function SiteKindCard({ onNavigate }: { onNavigate: (path: string) => voi
       const res = await fetch(url);
       const json = (await res.json()) as {
         success: boolean;
-        data?: { available: boolean; plan: { addPages: number; addPosts: number; addTerms: number } | null };
+        data?: { available: boolean; plan: { addPages: number; addPosts: number; addTerms: number; addMedia?: number } | null };
       };
       const plan = json.data?.plan;
       if (!res.ok || !json.success || !json.data?.available || !plan) {
@@ -49,7 +49,7 @@ export function SiteKindCard({ onNavigate }: { onNavigate: (path: string) => voi
       }
       const ok = await confirmDialog({
         title: 'Add sample content?',
-        message: `This adds ${plan.addPosts} posts, ${plan.addPages} pages and ${plan.addTerms} categories and tags as a published example site, so visitors can see it. Nothing you have is changed, and you can remove it again in Themes.`,
+        message: `This adds ${plan.addPosts} posts, ${plan.addPages} pages, ${plan.addTerms} categories and tags and ${plan.addMedia ?? 0} pictures as a published example site, so visitors can see it. Nothing you have is changed, and you can remove it again in Themes.`,
         confirmText: 'Add sample content',
       });
       if (!ok) return;

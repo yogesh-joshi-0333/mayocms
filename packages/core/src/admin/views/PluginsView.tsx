@@ -18,6 +18,9 @@ interface PluginSettingField {
   type: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'password';
   options?: string[];
   default?: string | number | boolean;
+  min?: number;
+  max?: number;
+  maxLength?: number;
 }
 
 interface PluginItem {
@@ -91,7 +94,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
     void loadPlugins();
   }, [loadPlugins]);
 
-  const handleToggle = async (plugin: PluginItem, approvedPermissions?: string[], confirmDataChanges = false) => {
+  const handleToggle = async (plugin: PluginItem, approvedPermissions?: string[], confirmDataChanges = false, confirmMigrations = false) => {
     if (!plugin.isActive && !plugin.isBuiltin && approvedPermissions === undefined) {
       setConsentPlugin(plugin);
       return;
@@ -103,6 +106,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
       body: JSON.stringify({
         grantedPermissions: approvedPermissions ?? plugin.permissions ?? [],
         ...(confirmDataChanges ? { confirmDataChanges: true } : {}),
+        ...(confirmMigrations ? { confirmMigrations: true } : {}),
       }),
     }).catch(() => null);
     if (!res) {
@@ -119,7 +123,18 @@ export function PluginsView({ settings }: PluginsViewProps) {
           confirmText: 'Apply and activate',
           danger: true,
         });
-        if (ok) await handleToggle(plugin, approvedPermissions, true);
+        if (ok) await handleToggle(plugin, approvedPermissions, true, confirmMigrations);
+        return;
+      }
+      // A declared data-migration step can delete or rewrite data: ask, then retry.
+      if (json.error?.code === 'PLUGIN_MIGRATION_CONFIRM_REQUIRED' && !confirmMigrations) {
+        const ok = await confirmDialog({
+          title: 'This update runs a data migration',
+          message: `${json.error.message ?? ''}\n\nRun it and activate?`,
+          confirmText: 'Run migration and activate',
+          danger: true,
+        });
+        if (ok) await handleToggle(plugin, approvedPermissions, confirmDataChanges, true);
         return;
       }
       setError(json.error?.message ?? 'Failed to toggle plugin.');
@@ -508,6 +523,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
                         id={inputId}
                         type="text"
                         value={String(val ?? '')}
+                        maxLength={field.maxLength}
                         onChange={(e) => setSettingsValues({ ...settingsValues, [field.key]: e.target.value })}
                         className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                       />
@@ -519,6 +535,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
                         autoComplete="new-password"
                         placeholder={passwordsSet.includes(field.key) ? 'Saved. Type to replace it.' : ''}
                         value={String(val ?? '')}
+                        maxLength={field.maxLength}
                         onChange={(e) => setSettingsValues({ ...settingsValues, [field.key]: e.target.value })}
                         className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                       />
@@ -528,6 +545,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
                         id={inputId}
                         rows={3}
                         value={String(val ?? '')}
+                        maxLength={field.maxLength}
                         onChange={(e) => setSettingsValues({ ...settingsValues, [field.key]: e.target.value })}
                         className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                       />
@@ -537,6 +555,8 @@ export function PluginsView({ settings }: PluginsViewProps) {
                         id={inputId}
                         type="number"
                         value={Number(val ?? 0)}
+                        min={field.min}
+                        max={field.max}
                         onChange={(e) => setSettingsValues({ ...settingsValues, [field.key]: Number(e.target.value) })}
                         className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                       />

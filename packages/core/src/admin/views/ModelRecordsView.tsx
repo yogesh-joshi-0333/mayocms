@@ -2,11 +2,13 @@ import { isoToLocalInput } from '../../shared/local-datetime';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { confirmDialog } from '../components/Dialog';
 import { ArrowLeft, Loader2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage, plainStatusLabel } from '../ui';
+import { formatSiteDateTime, SiteDateSettings } from '../../shared/site-date';
+
 import type { SiteBrandingSettings } from '../types';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import type { AccessibleModel, ModelField } from './model-types';
-import { EmptyState } from '../components/EmptyState';
+import { EmptyState, LoadErrorState } from '../components/EmptyState';
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -41,10 +43,10 @@ function recordLabel(rec: Rec): string {
   return hit ? String(hit[1]) : rec.id;
 }
 
-function cellText(f: ModelField, v: unknown): string {
+function cellText(f: ModelField, v: unknown, settings: SiteDateSettings = {}): string {
   if (v === null || v === undefined) return '';
   if (f.type === 'boolean') return v ? 'Yes' : 'No';
-  if (f.type === 'datetime') return new Date(String(v)).toLocaleString();
+  if (f.type === 'datetime') return formatSiteDateTime(String(v), settings);
   if (Array.isArray(v)) return f.type === 'multiselect' ? v.join(', ') : `${v.length} linked`;
   if (typeof v === 'object') return JSON.stringify(v);
   const s = String(v).replace(/<[^>]*>/g, '');
@@ -83,23 +85,29 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const columns = model.fields.filter((f) => !['richtext', 'json', 'manyToMany'].includes(f.type)).slice(0, 4);
   if (model.publishable) columns.push(STATUS_FIELD);
   const filterable = model.fields.filter((f) => f.type === 'select' || f.type === 'boolean');
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
     if (search.trim()) params.set('search', search.trim());
     for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v);
-    const { ok, json } = await call('GET', `/api/v1/models/${model.slug}?${params}`);
-    if (ok) {
-      const data = json.data as { items: Rec[]; pagination: { total: number } };
-      setItems(data.items);
-      setTotal(data.pagination.total);
-      setError(null);
-    } else setError(json.error?.message ?? 'Unable to load records.');
-    setLoading(false);
+    try {
+      const { ok, json } = await call('GET', `/api/v1/models/${model.slug}?${params}`);
+      if (ok) {
+        const data = json.data as { items: Rec[]; pagination: { total: number } };
+        setItems(data.items);
+        setTotal(data.pagination.total);
+      } else setLoadError(json.error?.message ?? 'Unable to load records.');
+    } catch (err) {
+      setLoadError(plainErrorMessage(err, 'Unable to load records.'));
+    } finally {
+      setLoading(false);
+    }
   }, [model.slug, page, search, filters]);
 
   useEffect(() => {
@@ -174,8 +182,13 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
       <div className="rounded-3xl glass p-4 overflow-x-auto">
         {loading ? (
           <p className="text-sm text-slate-400 p-2">Loading...</p>
+        ) : loadError && items.length === 0 ? (
+          <LoadErrorState what="records" detail={loadError} onRetry={() => void load()} />
         ) : items.length === 0 ? (
-          <EmptyState title="No records yet." purpose="Records you add to this model are listed here." />
+          <EmptyState
+            title={search.trim() || Object.values(filters).some(Boolean) ? 'No records match.' : 'No records yet.'}
+            purpose={search.trim() || Object.values(filters).some(Boolean) ? 'Try a different search, or clear the filters above.' : 'Records you add to this model are listed here.'}
+          />
         ) : (
           <table className="w-full text-sm">
             <thead>
@@ -191,9 +204,9 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
               {items.map((rec) => (
                 <tr key={rec.id}>
                   {columns.map((c) => (
-                    <td key={c.name} className="px-2 py-2 text-slate-100">{cellText(c, rec[c.name])}</td>
+                    <td key={c.name} className="px-2 py-2 text-slate-100">{c.name === 'status' ? plainStatusLabel(String(rec[c.name] ?? '')) : cellText(c, rec[c.name], settings)}</td>
                   ))}
-                  <td className="px-2 py-2 text-slate-400">{new Date(String(rec.updated_at)).toLocaleString()}</td>
+                  <td className="px-2 py-2 text-slate-400 whitespace-nowrap">{formatSiteDateTime(String(rec.updated_at), settings)}</td>
                   <td className="px-2 py-2 text-right whitespace-nowrap">
                     {model.can.update && (
                       <button type="button" onClick={() => onNavigate(`${base}/edit/${rec.id}`)} aria-label={`Edit ${recordLabel(rec)}`} className="p-1.5 rounded text-slate-300 hover:bg-slate-800">

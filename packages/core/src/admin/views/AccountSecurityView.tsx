@@ -1,4 +1,4 @@
-import { brandStyle } from '../ui';
+import { brandStyle, failureMessage } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { passkeyErrorText } from '../passkey-error';
 import { Fingerprint, KeyRound, UserCog } from 'lucide-react';
@@ -11,14 +11,18 @@ import type { AdminUser, SiteBrandingSettings } from '../types';
 interface AppPasswordItem {
   id: string;
   name: string;
+  kind?: string;
+  scopes?: string[] | null;
+  expiresAt?: string | null;
+  expired: boolean;
   lastUsedAt: string | null;
+  lastUsedIp?: string | null;
   createdAt: string;
 }
 
 interface PasskeyItem {
   id: string;
   name: string;
-  credentialId: string;
   createdAt: string;
 }
 
@@ -51,12 +55,15 @@ function askCurrentPassword(): Promise<string | null> {
 /** Own name and password. Needs the current password to set a new one; other browsers are signed out. */
 function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandingSettings }) {
   const [name, setName] = useState(user.displayName || '');
+  const [avatar, setAvatar] = useState(user.avatarUrl || '');
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [again, setAgain] = useState('');
   const [endApps, setEndApps] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pendingEmail, setPendingEmail] = useState<string | null | false>(false);
+  useEffect(() => { void fetch('/api/v1/auth/email/pending').then(async (r) => { const j = (await r.json().catch(() => ({}))) as { data?: { pending: boolean; expiresAt: string | null } }; if (j.data?.pending) setPendingEmail(j.data.expiresAt); }).catch(() => undefined); }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,8 +73,9 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
       if (!current) return setMessage({ ok: false, text: 'Enter your current password.' });
       if (next !== again) return setMessage({ ok: false, text: 'The new password and the repeat do not match.' });
     }
-    const body: Record<string, string | boolean> = {};
+    const body: Record<string, string | boolean | null> = {};
     if (name.trim() && name.trim() !== user.displayName) body.displayName = name.trim();
+    if (avatar.trim() !== (user.avatarUrl || '')) body.avatarUrl = avatar.trim() || null;
     if (wantsPassword) {
       body.currentPassword = current;
       body.newPassword = next;
@@ -122,6 +130,8 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
       const json = (await res.json().catch(() => ({}))) as { data?: { message: string }; error?: { message?: string } };
       if (!res.ok) throw new Error(json.error?.message ?? 'Could not change your email.');
       setMessage({ ok: true, text: json.data?.message ?? 'Saved.' });
+      const pending = await fetch('/api/v1/auth/email/pending').then(async (r) => (await r.json().catch(() => ({}))) as { data?: { pending: boolean; expiresAt: string | null } }).catch(() => null);
+      setPendingEmail(pending?.data?.pending ? pending.data.expiresAt : false);
     } catch (err) {
       setMessage({ ok: false, text: err instanceof Error ? err.message : 'Could not change your email.' });
     } finally {
@@ -143,11 +153,30 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
           </button>
           {' '}Leave the password boxes empty to keep your password.
         </p>
+        {pendingEmail !== false && (
+          <p role="status" className="text-xs text-amber-300 mt-1">
+            An email change is waiting{pendingEmail ? ` (link works until ${new Date(pendingEmail).toLocaleString()})` : ''}.{' '}
+            <button type="button" className="underline" disabled={busy} onClick={() => { setBusy(true); void fetch('/api/v1/auth/email/pending', { method: 'DELETE' }).then(() => { setPendingEmail(false); setMessage({ ok: true, text: 'Email change cancelled. The link no longer works.' }); }).catch(() => setMessage({ ok: false, text: 'Could not cancel the email change.' })).finally(() => setBusy(false)); }}>
+              Cancel it
+            </button>
+          </p>
+        )}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-xs text-slate-300 sm:col-span-2">
           Name
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} className={`${input} mt-1`} />
+        </label>
+        <label className="block text-xs text-slate-300 sm:col-span-2">
+          Your picture address (leave empty for no picture)
+          <input
+            value={avatar}
+            onChange={(e) => setAvatar(e.target.value)}
+            maxLength={500}
+            placeholder="https://example.com/me.png"
+            className={`${input} mt-1`}
+          />
+          <span className="text-slate-500">An https picture, or one on this site starting with /. It shows next to your name.</span>
         </label>
         <label className="block text-xs text-slate-300 sm:col-span-2">
           Current password
@@ -192,18 +221,38 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
   const [error, setError] = useState<string | null>(null);
   const [appPasswords, setAppPasswords] = useState<AppPasswordItem[]>([]);
   const [appPassName, setAppPassName] = useState('');
+  const [appPassExpiry, setAppPassExpiry] = useState('');
   const [generatedToken, setGeneratedToken] = useState<string | null>(null);
+  const [appPassWarning, setAppPassWarning] = useState<string | null>(null);
   const [creatingAppPass, setCreatingAppPass] = useState(false);
+  const [appPassScopes, setAppPassScopes] = useState<string[]>([]);
+  const [appPassExpiryDays, setAppPassExpiryDays] = useState('90');
+  const [appPassBearer, setAppPassBearer] = useState(false);
   const [passkeysList, setPasskeysList] = useState<PasskeyItem[]>([]);
   const [passkeyName, setPasskeyName] = useState('');
   const [creatingPasskey, setCreatingPasskey] = useState(false);
+  const [summary, setSummary] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     try {
-      const [appPassRes, passkeysRes] = await Promise.all([
+      const [appPassRes, passkeysRes, summaryRes] = await Promise.all([
         fetch('/api/v1/auth/app-passwords'),
         fetch('/api/v1/auth/passkeys'),
+        fetch('/api/v1/auth/security-summary'),
       ]);
+      if (summaryRes.ok) {
+        const summaryJson = (await summaryRes.json()) as {
+          data?: { twoFactorEnabled: boolean; passkeys: number; applicationPasswords: { live: number }; sessions: number };
+        };
+        const d = summaryJson.data;
+        if (d) {
+          setSummary(
+            `Two-factor ${d.twoFactorEnabled ? 'on' : 'off'} · ${d.passkeys} passkey${d.passkeys === 1 ? '' : 's'} · ` +
+              `${d.applicationPasswords.live} live application password${d.applicationPasswords.live === 1 ? '' : 's'} · ` +
+              `${d.sessions} signed-in session${d.sessions === 1 ? '' : 's'}`
+          );
+        }
+      }
       if (!appPassRes.ok || !passkeysRes.ok) throw new Error('Could not load your sign-in methods.');
       const appPassJson = (await appPassRes.json()) as { success: boolean; data?: AppPasswordItem[] };
       const passkeysJson = (await passkeysRes.json()) as { success: boolean; data?: PasskeyItem[] };
@@ -217,6 +266,30 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+
+  const handleRename = async (kind: 'app-passwords' | 'passkeys', id: string, current: string) => {
+    const next = await promptDialog({
+      title: kind === 'passkeys' ? 'Rename this passkey' : 'Rename this application password',
+      message: 'Only the name changes; it keeps working.',
+      label: 'New name',
+      defaultValue: current,
+      confirmText: 'Rename',
+    });
+    if (!next?.trim() || next.trim() === current) return;
+    const res = await fetch(`/api/v1/auth/${kind}/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: next.trim() }),
+    });
+    const json = (await res.json()) as { success: boolean; data?: { warning?: string }; error?: { message?: string } };
+    if (!res.ok || !json.success) {
+      setError(json.error?.message ?? 'Could not rename it.');
+      return;
+    }
+    setError(json.data?.warning ?? null);
+    await loadData();
+  };
 
   return (
     <div className="space-y-6">
@@ -235,7 +308,28 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
         </div>
       )}
 
+      {summary && (
+        <p role="status" className="text-sm text-slate-300">
+          {summary}
+        </p>
+      )}
+
       <ProfileCard user={user} settings={settings} />
+
+      <div className="rounded-3xl glass p-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold text-slate-100">Your data</h2>
+          <p className="text-xs text-slate-400 mt-0.5">Download everything this site holds about you, as a JSON file.</p>
+        </div>
+        <a
+          href="/api/v1/auth/export"
+          download="personal-data.json"
+          className="px-4 py-2 rounded text-sm font-semibold text-white"
+          style={brandStyle(settings.adminColor)}
+        >
+          Download my data
+        </a>
+      </div>
 
       {/* Application Passwords (Basic Auth REST API Tokens) */}
       <div className="rounded-3xl glass p-6 space-y-4">
@@ -260,18 +354,23 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
             setCreatingAppPass(true);
             setGeneratedToken(null);
             try {
-              const res = await fetch('/api/v1/auth/app-passwords', {
+              const res = await fetch(appPassBearer ? '/api/v1/auth/api-tokens' : '/api/v1/auth/app-passwords', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: appPassName.trim(), password }),
+                body: JSON.stringify({
+                  name: appPassName.trim(),
+                  password,
+                  ...(appPassExpiry ? { expiresInDays: Number(appPassExpiry) } : {}),
+                }),
               });
               const json = (await res.json()) as {
                 success: boolean;
-                data?: { token: string };
+                data?: { token: string; warning?: string };
                 error?: { message?: string };
               };
               if (res.ok && json.success && json.data) {
                 setGeneratedToken(json.data.token);
+                setAppPassWarning(json.data.warning ?? null);
                 setAppPassName('');
                 setError(null);
                 await loadData();
@@ -292,6 +391,17 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
             placeholder="New application password name (e.g. Zapier Sync)"
             className="flex-1 min-w-[220px] px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
           />
+          <select
+            value={appPassExpiry}
+            onChange={(e) => setAppPassExpiry(e.target.value)}
+            aria-label="Application password expiry"
+            className="px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+          >
+            <option value="">Never expires</option>
+            <option value="30">Expires in 30 days</option>
+            <option value="90">Expires in 90 days</option>
+            <option value="365">Expires in a year</option>
+          </select>
           <button
             type="submit"
             disabled={creatingAppPass || !appPassName.trim()}
@@ -302,15 +412,47 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
           </button>
         </form>
 
+        <div className="space-y-2">
+          <label className="flex min-h-6 items-center gap-2 text-xs text-slate-300">
+            <input type="checkbox" checked={appPassBearer} onChange={(e) => setAppPassBearer(e.target.checked)} className="h-4 w-4 shrink-0" />
+            Bearer API token (mayo_pat_…) instead of an application password — scopes required, expires in at most 365 days
+          </label>
+          <label className="flex items-center gap-2 text-xs text-slate-300">
+            Expires after
+            <input type="number" min={1} max={appPassBearer ? 365 : 3650} value={appPassExpiryDays}
+              onChange={(e) => setAppPassExpiryDays(e.target.value)} aria-label="Expiry in days"
+              className="w-20 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100" />
+            days (blank = never, application passwords only)
+          </label>
+          <fieldset>
+            <legend className="text-xs text-slate-400">Scopes — leave all unchecked for full access (application passwords only). A scoped credential can never do more than you can, and loses access if your role is reduced.</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1.5 mt-1">
+              {user.permissions.map((perm) => (
+                <label key={perm} className="flex min-h-6 items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                  <input type="checkbox" checked={appPassScopes.includes(perm)} className="h-4 w-4 shrink-0"
+                    onChange={(e) => setAppPassScopes((prev) => e.target.checked ? [...prev, perm] : prev.filter((s) => s !== perm))} />
+                  {perm}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+
         {generatedToken && (
           <div className="p-3.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-sm text-emerald-200 space-y-1">
             <p className="font-semibold">New Application Password (copy now — shown once):</p>
             <code className="block px-3 py-2 rounded bg-slate-950 text-emerald-300 font-mono text-xs select-all">
               {generatedToken}
             </code>
+            {appPassWarning && <p className="text-amber-200">{appPassWarning}</p>}
           </div>
         )}
 
+        {appPasswords.some((ap) => ap.expiresAt && new Date(ap.expiresAt).getTime() <= Date.now()) && (
+          <button type="button" className="px-3 py-1.5 rounded text-xs bg-slate-800 text-slate-100" onClick={async () => { await fetch('/api/v1/auth/app-passwords/expired', { method: 'DELETE' }); await loadData(); }}>
+            Clear expired application passwords
+          </button>
+        )}
         {appPasswords.length > 0 && (
           <div className="divide-y divide-slate-800 border-t border-slate-800 pt-2">
             {appPasswords.map((ap) => (
@@ -320,20 +462,56 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                   <p className="text-xs text-slate-400">
                     Created {new Date(ap.createdAt).toLocaleDateString()}
                     {ap.lastUsedAt
-                      ? ` · Last used ${new Date(ap.lastUsedAt).toLocaleDateString()}`
+                      ? ` · Last used ${new Date(ap.lastUsedAt).toLocaleDateString()}${ap.lastUsedIp ? ` from ${ap.lastUsedIp}` : ''}`
                       : ' · Never used'}
+                    {ap.expiresAt ? ` · Expires ${new Date(ap.expiresAt).toLocaleDateString()}` : ''}
+                    {ap.kind === 'bearer' ? ' · Bearer token' : ''}
+                    {ap.scopes?.length ? ` · Scopes: ${ap.scopes.join(', ')}` : ' · Full access'}
+                    {ap.expired
+                      ? ' · Expired — revoke it or make a new one'
+                      : ap.expiresAt
+                        ? ` · Expires ${new Date(ap.expiresAt).toLocaleDateString()}`
+                        : ' · Never expires'}
+                    {ap.expiresAt ? (new Date(ap.expiresAt).getTime() <= Date.now() ? ' · Expired' : ` · Expires ${new Date(ap.expiresAt).toLocaleDateString()}`) : ''}
+                    {ap.expiresAt ? ` · Expires ${new Date(ap.expiresAt).toLocaleDateString()}` : ' · Never expires'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await fetch(`/api/v1/auth/app-passwords/${ap.id}`, { method: 'DELETE' });
-                    await loadData();
-                  }}
-                  className="px-2.5 py-1 rounded text-xs text-red-400 hover:bg-red-500/10"
-                >
-                  Revoke
-                </button>
+                <span className="flex items-center gap-1 shrink-0">
+                  {ap.expiresAt && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const password = await askCurrentPassword();
+                        if (!password) return;
+                        const res = await fetch(`/api/v1/auth/app-passwords/${ap.id}/extend`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ password, days: 30 }),
+                        });
+                        if (!res.ok) {
+                          const failure = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+                          setError(failure.error?.message ?? 'Could not extend this application password.');
+                          return;
+                        }
+                        setError(null);
+                        await loadData();
+                      }}
+                      className="px-2.5 py-1 rounded text-xs text-slate-300 hover:bg-slate-500/10"
+                    >
+                      Extend 30 days
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch(`/api/v1/auth/app-passwords/${ap.id}`, { method: 'DELETE' });
+                      await loadData();
+                    }}
+                    className="px-2.5 py-1 rounded text-xs text-red-400 hover:bg-red-500/10"
+                  >
+                    Revoke
+                  </button>
+                </span>
               </div>
             ))}
           </div>
@@ -450,21 +628,44 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
               <div key={pk.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
                 <div>
                   <p className="font-medium text-slate-200">{pk.name}</p>
-                  <p className="text-xs text-slate-400 font-mono">
-                    ID: {pk.credentialId.slice(0, 18)}... · Added{' '}
-                    {new Date(pk.createdAt).toLocaleDateString()}
+                  <p className="text-xs text-slate-400">
+                    Added {new Date(pk.createdAt).toLocaleDateString()}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await fetch(`/api/v1/auth/passkeys/${pk.id}`, { method: 'DELETE' });
-                    await loadData();
-                  }}
-                  className="px-2.5 py-1 rounded text-xs text-red-400 hover:bg-red-500/10"
-                >
-                  Remove
-                </button>
+                <span className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const name = (await promptDialog({ title: 'Rename passkey', label: 'Passkey name', defaultValue: pk.name, confirmText: 'Rename' }))?.trim();
+                      if (!name || name === pk.name) return;
+                      const res = await fetch(`/api/v1/auth/passkeys/${pk.id}`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name }),
+                      });
+                      if (!res.ok) {
+                        const failure = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+                        setError(failure?.error?.message ?? 'Could not rename that passkey.');
+                        return;
+                      }
+                      setError(null);
+                      await loadData();
+                    }}
+                    className="px-2.5 py-1 rounded text-xs text-slate-300 hover:bg-slate-500/10"
+                  >
+                    Rename
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch(`/api/v1/auth/passkeys/${pk.id}`, { method: 'DELETE' });
+                      await loadData();
+                    }}
+                    className="px-2.5 py-1 rounded text-xs text-red-400 hover:bg-red-500/10"
+                  >
+                    Remove
+                  </button>
+                </span>
               </div>
             ))}
           </div>

@@ -1,12 +1,12 @@
-import { brandStyle, failureMessage } from '../ui';
+import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
 import { formatSiteDateTime } from '../../shared/site-date';
 import { confirmDialog } from '../components/Dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, ClipboardList, Download, GripVertical, Inbox, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
-import { EmptyState } from '../components/EmptyState';
+import { EmptyState, LoadErrorState } from '../components/EmptyState';
 
-type FieldType = 'text' | 'email' | 'textarea' | 'select';
+type FieldType = 'text' | 'email' | 'textarea' | 'select' | 'phone' | 'date' | 'number' | 'checkbox' | 'radio' | 'consent';
 
 interface FormFieldItem {
   key: string;
@@ -42,6 +42,12 @@ const FIELD_TYPES: Array<{ value: FieldType; label: string }> = [
   { value: 'email', label: 'Email' },
   { value: 'textarea', label: 'Long text' },
   { value: 'select', label: 'Dropdown' },
+  { value: 'phone', label: 'Phone' },
+  { value: 'date', label: 'Date' },
+  { value: 'number', label: 'Number' },
+  { value: 'checkbox', label: 'Tick box' },
+  { value: 'radio', label: 'Choice (radio)' },
+  { value: 'consent', label: 'Consent tick box' },
 ];
 
 const DEFAULT_FIELDS: FormFieldItem[] = [
@@ -80,6 +86,7 @@ export function FormsView({ settings }: FormsViewProps) {
   const [forms, setForms] = useState<FormRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -88,17 +95,18 @@ export function FormsView({ settings }: FormsViewProps) {
   const [activeForm, setActiveForm] = useState<FormRecord | null>(null);
   const [submissions, setSubmissions] = useState<SubmissionRecord[]>([]);
   const [loadingSubs, setLoadingSubs] = useState(false);
+  const [subsError, setSubsError] = useState<string | null>(null);
 
   const loadForms = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const res = await fetch('/api/v1/forms');
       const json = (await res.json()) as { success: boolean; data?: { items: FormRecord[] }; error?: { message: string } };
       if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Failed to load forms.');
       setForms(json.data.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load forms.');
+      setLoadError(plainErrorMessage(err, 'Unable to load forms.'));
     } finally {
       setLoading(false);
     }
@@ -131,7 +139,7 @@ export function FormsView({ settings }: FormsViewProps) {
         name: draft.name,
         notifyEmail: draft.notifyEmail.trim(),
         successMessage: draft.successMessage,
-        fields: draft.fields.map((f) => ({ ...f, options: f.type === 'select' ? f.options ?? [] : undefined })),
+        fields: draft.fields.map((f) => ({ ...f, options: f.type === 'select' || f.type === 'radio' ? f.options ?? [] : undefined })),
       };
       const res = draft.id
         ? await fetch(`/api/v1/forms/${draft.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -156,10 +164,15 @@ export function FormsView({ settings }: FormsViewProps) {
   const handleViewSubmissions = async (form: FormRecord) => {
     setActiveForm(form);
     setLoadingSubs(true);
+    setSubsError(null);
     try {
       const res = await fetch(`/api/v1/forms/${form.id}/submissions`);
-      const json = (await res.json()) as { success: boolean; data?: { items: SubmissionRecord[] } };
+      const json = (await res.json()) as { success: boolean; data?: { items: SubmissionRecord[] }; error?: { message: string } };
       if (res.ok && json.success && json.data) setSubmissions(json.data.items);
+      else throw new Error(json.error?.message ?? 'Could not load the submissions.');
+    } catch (err) {
+      setSubmissions([]);
+      setSubsError(plainErrorMessage(err, 'Could not load the submissions.'));
     } finally {
       setLoadingSubs(false);
     }
@@ -199,6 +212,8 @@ export function FormsView({ settings }: FormsViewProps) {
         <div className="flex items-center justify-center py-12 text-slate-400">
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading forms...
         </div>
+      ) : loadError && forms.length === 0 ? (
+        <LoadErrorState what="forms" detail={loadError} onRetry={() => void loadForms()} />
       ) : forms.length === 0 ? (
         <EmptyState title="No forms created yet." purpose="Forms collect messages and leads from your visitors. Click “New Form” to build your first one." />
       ) : (
@@ -209,7 +224,7 @@ export function FormsView({ settings }: FormsViewProps) {
                 <div>
                   <h2 className="text-base font-bold text-slate-100">{form.name}</h2>
                   <p className="text-xs text-slate-400 font-mono mt-0.5">
-                    slug: {form.slug} • {form.fields.length} fields{form.notifyEmail ? ` • emails ${form.notifyEmail}` : ''}
+                    address name: {form.slug} • {form.fields.length} fields{form.notifyEmail ? ` • emails ${form.notifyEmail}` : ''}
                   </p>
                 </div>
                 <div className="flex gap-1">
@@ -271,6 +286,12 @@ export function FormsView({ settings }: FormsViewProps) {
           </div>
           {loadingSubs ? (
             <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
+          ) : subsError ? (
+            <div role="alert" className="text-sm text-red-300">
+              <p>Mayo could not load the submissions. They are safe — this screen just could not reach the server.</p>
+              <p className="text-xs mt-1">{subsError}</p>
+              <button type="button" onClick={() => void handleViewSubmissions(activeForm)} className="mt-3 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-900 text-sm font-semibold">Try again</button>
+            </div>
           ) : submissions.length === 0 ? (
             <p className="text-sm text-slate-400">No submissions received yet.</p>
           ) : (
@@ -394,7 +415,7 @@ export function FormsView({ settings }: FormsViewProps) {
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       </div>
-                      {f.type === 'select' && (
+                      {(f.type === 'select' || f.type === 'radio') && (
                         <input
                           type="text"
                           required

@@ -232,6 +232,76 @@
       "when": 1799366400000,
       "tag": "0032_posts_parent_fk",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1799452800000,
+      "tag": "0033_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1799539200000,
+      "tag": "0034_scoped_api_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1799625600000,
+      "tag": "0035_redirect_is_regex",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1799712000000,
+      "tag": "0036_jobs_priority_seo_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1799798400000,
+      "tag": "0037_webhook_dual_signature",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1799884800000,
+      "tag": "0038_plugin_migrations",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1799971200000,
+      "tag": "0039_model_snapshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1800057600000,
+      "tag": "0040_plugin_health",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1800144000000,
+      "tag": "0041_media_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1800230400000,
+      "tag": "0042_menu_order",
+      "breakpoints": true
     }
   ]
 }

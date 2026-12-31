@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { confirmDialog } from '../components/Dialog';
 import { ArrowRightLeft, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { brandStyle, failureMessage } from '../ui';
+import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
+import { formatSiteDate } from '../../shared/site-date';
 import type { SiteBrandingSettings } from '../types';
-import { EmptyState } from '../components/EmptyState';
+import { EmptyState, LoadErrorState } from '../components/EmptyState';
 
 type RedirectStatusCode = 301 | 302 | 307 | 308 | 410;
 
@@ -12,6 +13,7 @@ interface RedirectItem {
   fromPath: string;
   toUrl: string;
   statusCode: RedirectStatusCode;
+  isRegex: boolean;
   hits: number;
   createdAt: string;
 }
@@ -39,10 +41,12 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
   const [items, setItems] = useState<RedirectItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [fromPath, setFromPath] = useState('');
   const [toUrl, setToUrl] = useState('');
   const [statusCode, setStatusCode] = useState<RedirectStatusCode>(301);
+  const [isRegex, setIsRegex] = useState(false);
   const [missing, setMissing] = useState<NotFoundItem[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -50,10 +54,11 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
   const [editFrom, setEditFrom] = useState('');
   const [editTo, setEditTo] = useState('');
   const [editCode, setEditCode] = useState<RedirectStatusCode>(301);
+  const [editIsRegex, setEditIsRegex] = useState(false);
 
   const loadRedirects = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const res = await fetch('/api/v1/redirects?limit=500');
       const json = (await res.json()) as {
@@ -69,7 +74,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
       const missingJson = (await missingRes.json()) as { success: boolean; data?: { items: NotFoundItem[] } };
       if (missingRes.ok && missingJson.success && missingJson.data) setMissing(missingJson.data.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load redirects.');
+      setLoadError(plainErrorMessage(err, 'Unable to load redirects.'));
     } finally {
       setLoading(false);
     }
@@ -87,7 +92,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
       const res = await fetch('/api/v1/redirects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fromPath, toUrl: statusCode === 410 ? '' : toUrl, statusCode }),
+        body: JSON.stringify({ fromPath, toUrl: statusCode === 410 ? '' : toUrl, statusCode, isRegex }),
       });
       const json = (await res.json()) as { success: boolean; error?: { message: string } };
       if (!res.ok || !json.success) {
@@ -96,6 +101,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
       setFromPath('');
       setToUrl('');
       setStatusCode(301);
+      setIsRegex(false);
       await loadRedirects();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create redirect.');
@@ -113,7 +119,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
       const res = await fetch(`/api/v1/redirects/${editing.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fromPath: editFrom, toUrl: editCode === 410 ? '' : editTo, statusCode: editCode }),
+        body: JSON.stringify({ fromPath: editFrom, toUrl: editCode === 410 ? '' : editTo, statusCode: editCode, isRegex: editIsRegex }),
       });
       const json = (await res.json()) as { success: boolean; error?: { message: string } };
       if (!res.ok || !json.success) {
@@ -151,12 +157,12 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
           <ArrowRightLeft className="w-6 h-6 text-blue-400" /> URL Redirects
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Manage permanent (301, 308) and temporary (302, 307) redirects, or answer 410 Gone for a page removed for good. Trailing slashes are matched automatically.
+          Manage permanent (301, 308) and temporary (302, 307) redirects, or answer 410 Gone for a page removed for good. Trailing slashes are matched automatically. A regular-expression rule matches a whole family of addresses, like <span className="font-mono">^/old/(.*)$</span> to <span className="font-mono">/new/$1</span>; an exact rule always wins over a pattern.
         </p>
       </div>
 
       {error && (
-        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -209,6 +215,19 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
             </select>
           </div>
         </div>
+        <label htmlFor="redirect-regex" className="flex items-start gap-2 text-sm text-slate-200">
+          <input
+            id="redirect-regex"
+            type="checkbox"
+            checked={isRegex}
+            onChange={(e) => setIsRegex(e.target.checked)}
+            className="mt-0.5"
+          />
+          <span>
+            Regular expression
+            <span className="block text-xs text-slate-400">From is an anchored pattern like <span className="font-mono">^/old/(.*)$</span>; reuse captures in the target as <span className="font-mono">$1</span>.</span>
+          </span>
+        </label>
         <div className="flex justify-end">
           <button
             type="submit"
@@ -239,7 +258,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
                 <div className="min-w-0 space-y-0.5">
                   <span className="font-mono text-sm text-slate-100 break-all">{item.path}</span>
                   <p className="text-xs text-slate-400">
-                    {item.hits} {item.hits === 1 ? 'visit' : 'visits'} · last {new Date(item.lastSeenAt).toLocaleDateString()}
+                    {item.hits} {item.hits === 1 ? 'visit' : 'visits'} · last {formatSiteDate(item.lastSeenAt, settings)}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -273,6 +292,8 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
         <h2 className="text-base font-bold text-slate-100">Configured Redirects</h2>
         {loading ? (
           <p className="text-sm text-slate-400">Loading redirects...</p>
+        ) : loadError && items.length === 0 ? (
+          <LoadErrorState what="redirects" detail={loadError} onRetry={() => void loadRedirects()} />
         ) : items.length === 0 ? (
           <EmptyState title="No redirects yet." purpose="Send an old address to a new one so visitors and search engines do not land on an error page." />
         ) : (
@@ -282,6 +303,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-mono text-sm text-slate-100">{item.fromPath}</span>
+                    {item.isRegex && <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-300 border border-amber-500/40 rounded px-1.5 py-0.5">regex</span>}
                     <span className="text-slate-500">→</span>
                     <span className="font-mono text-sm text-blue-400 break-all">{item.toUrl || '— gone'}</span>
                   </div>
@@ -297,6 +319,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
                       setEditFrom(item.fromPath);
                       setEditTo(item.toUrl);
                       setEditCode(item.statusCode);
+                      setEditIsRegex(item.isRegex);
                     }}
                     aria-label={`Edit redirect ${item.fromPath}`}
                     className="p-1.5 rounded text-slate-300 hover:text-slate-100 hover:bg-slate-800"
@@ -375,6 +398,19 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
                   ))}
                 </select>
               </div>
+              <label htmlFor="edit-redirect-regex" className="flex items-start gap-2 text-sm text-slate-200">
+                <input
+                  id="edit-redirect-regex"
+                  type="checkbox"
+                  checked={editIsRegex}
+                  onChange={(e) => setEditIsRegex(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  Regular expression
+                  <span className="block text-xs text-slate-400">From is an anchored pattern like <span className="font-mono">^/old/(.*)$</span>; reuse captures in the target as <span className="font-mono">$1</span>.</span>
+                </span>
+              </label>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"

@@ -185,7 +185,12 @@ const PG_SCHEMA_MAP = {
   redirects: pgSchema.pgRedirects,
   notFoundLog: pgSchema.pgNotFoundLog,
   idempotencyKeys: pgSchema.pgIdempotencyKeys,
+  pluginMigrations: pgSchema.pgPluginMigrations,
   sharedState: pgSchema.pgSharedState,
+  notifications: pgSchema.pgNotifications,
+  notificationPreferences: pgSchema.pgNotificationPreferences,
+  pluginHealth: pgSchema.pgPluginHealth,
+  mediaUsage: pgSchema.pgMediaUsage,
 } as unknown as typeof schema;
 
 const MYSQL_SCHEMA_MAP = {
@@ -224,7 +229,12 @@ const MYSQL_SCHEMA_MAP = {
   redirects: mysqlSchema.myRedirects,
   notFoundLog: mysqlSchema.myNotFoundLog,
   idempotencyKeys: mysqlSchema.myIdempotencyKeys,
+  pluginMigrations: mysqlSchema.myPluginMigrations,
   sharedState: mysqlSchema.mySharedState,
+  notifications: mysqlSchema.myNotifications,
+  notificationPreferences: mysqlSchema.myNotificationPreferences,
+  pluginHealth: mysqlSchema.myPluginHealth,
+  mediaUsage: mysqlSchema.myMediaUsage,
 } as unknown as typeof schema;
 
 /** Table keys in foreign-key order (parents first), for copying between databases. */

@@ -206,12 +206,12 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
     setError(null);
     try {
       const url = `/api/v1/themes/${theme.slug}/sample-content`;
-      type Plan = { addPages: number; addPosts: number; addTerms: number; skipped: string[] };
+      type Plan = { addPages: number; addPosts: number; addTerms: number; addMedia?: number; skipped: string[] };
       const res = await fetch(url);
       const json = (await res.json()) as {
         success: boolean;
         error?: { message: string };
-        data?: { available: boolean; plan: Plan | null; added: { posts: number; terms: number } };
+        data?: { available: boolean; plan: Plan | null; added: { posts: number; terms: number; media?: number } };
       };
       if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Could not read the sample content.');
       const { available, plan, added } = json.data;
@@ -219,10 +219,10 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
         setError(`"${theme.name}" has no sample content.`);
         return;
       }
-      if (added.posts + added.terms > 0 && plan.addPages + plan.addPosts + plan.addTerms === 0) {
+      if (added.posts + added.terms + (added.media ?? 0) > 0 && plan.addPages + plan.addPosts + plan.addTerms + (plan.addMedia ?? 0) === 0) {
         const remove = await confirmDialog({
           title: `Remove the sample content of "${theme.name}"?`,
-          message: `${added.posts} sample posts and pages and ${added.terms} categories and tags were added. Only those you have not edited are removed.`,
+          message: `${added.posts} sample posts and pages, ${added.terms} categories and tags and ${added.media ?? 0} pictures were added. Only those you have not edited are removed.`,
           confirmText: 'Remove sample content',
           danger: true,
         });
@@ -234,7 +234,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
       }
       const ok = await confirmDialog({
         title: `Add sample content of "${theme.name}"?`,
-        message: `This adds ${plan.addPosts} posts, ${plan.addPages} pages and ${plan.addTerms} categories and tags as a published example site, so visitors can see it. Nothing you have is changed${plan.skipped.length ? `; ${plan.skipped.length} items you already have are left as they are` : ''}. You can remove it again here.`,
+        message: `This adds ${plan.addPosts} posts, ${plan.addPages} pages, ${plan.addTerms} categories and tags and ${plan.addMedia ?? 0} pictures as a published example site, so visitors can see it. Nothing you have is changed${plan.skipped.length ? `; ${plan.skipped.length} items you already have are left as they are` : ''}. You can remove it again here.`,
         confirmText: 'Add sample content',
       });
       if (!ok) return;

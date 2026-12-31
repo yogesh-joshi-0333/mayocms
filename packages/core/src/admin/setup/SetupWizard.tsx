@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { BetaNotice } from '../BetaNotice';
 import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Rocket } from 'lucide-react';
 import { StepHealth } from './StepHealth';
+import { StepImportSite } from './StepImportSite';
 import { StepDatabase } from './StepDatabase';
 import { StepSiteInfo } from './StepSiteInfo';
 import { StepAdminUser } from './StepAdminUser';
@@ -9,6 +10,7 @@ import { StepBranding } from './StepBranding';
 import { InstallComplete } from './InstallComplete';
 import type { SetupFormData, SystemHealthReport } from './types';
 import { isValidTimeZone } from '../../shared/site-date';
+import { SETUP_DRAFT_KEY, parseSetupDraft, serializeSetupDraft } from './setup-draft';
 
 const STEPS = [
   { id: 1, label: 'Health' },
@@ -46,8 +48,13 @@ const INITIAL_FORM: SetupFormData = {
 };
 
 export function SetupWizard() {
-  const [step, setStep] = useState<number>(1);
-  const [formData, setFormData] = useState<SetupFormData>(INITIAL_FORM);
+  // A reload keeps the safe fields (U25); passwords, the setup code and the
+  // database address are never stored and are typed again.
+  const [restored] = useState(() => {
+    try { return parseSetupDraft(sessionStorage.getItem(SETUP_DRAFT_KEY), INITIAL_FORM); } catch { return null; }
+  });
+  const [step, setStep] = useState<number>(restored?.step ?? 1);
+  const [formData, setFormData] = useState<SetupFormData>(restored?.form ?? INITIAL_FORM);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -81,6 +88,10 @@ export function SetupWizard() {
   useEffect(() => {
     void loadHealth();
   }, [loadHealth]);
+
+  useEffect(() => {
+    try { sessionStorage.setItem(SETUP_DRAFT_KEY, serializeSetupDraft(step, formData)); } catch { /* storage may be blocked */ }
+  }, [step, formData]);
 
   const updateForm = (patch: Partial<SetupFormData>) => {
     setFormData((prev) => ({ ...prev, ...patch }));
@@ -231,6 +242,7 @@ export function SetupWizard() {
         throw new Error(json.error?.message ?? 'Installation failed.');
       }
 
+      try { sessionStorage.removeItem(SETUP_DRAFT_KEY); } catch { /* storage may be blocked */ }
       setInstalledRedirect(json.data?.redirectUrl ?? '/admin/login');
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Unexpected installation error.');
@@ -324,6 +336,7 @@ export function SetupWizard() {
           )}
 
           {step === 1 && (
+            <>
             <StepHealth
               health={health}
               loading={healthLoading}
@@ -333,6 +346,8 @@ export function SetupWizard() {
               onSetupCodeChange={(setupCode) => updateForm({ setupCode })}
               setupCodeError={errors.setupCode}
             />
+            <StepImportSite setupCode={formData.setupCode} onImported={setInstalledRedirect} />
+            </>
           )}
           {step === 2 && (
             <StepDatabase

@@ -4,9 +4,15 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Bot, Database, Download, Loader2, RotateCcw, Search, Trash2, Upload, Wrench } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 import { JobsCard } from '../components/JobsCard';
+import { CacheCard } from '../components/CacheCard';
+import { StorageCard } from '../components/StorageCard';
+import { OpsCard } from '../components/OpsCard';
 import { BrokenLinksCard } from '../components/BrokenLinksCard';
+import { FindReplaceCard } from '../components/FindReplaceCard';
 import { SiteHealthCard } from '../components/SiteHealthCard';
 import { DatabaseDiagnosticsCard } from '../components/DatabaseDiagnosticsCard';
+import { SupportBundleCard } from '../components/SupportBundleCard';
+import { MaintenanceCard } from '../components/MaintenanceCard';
 import { GenericImportCard } from '../components/GenericImportCard';
 import { CapabilityNote, useHosting } from '../hooks-hosting';
 
@@ -27,6 +33,7 @@ interface ImportReport {
   renamed?: number;
   skippedTypes?: Record<string, number>;
   pictures?: number;
+  attachments?: number;
   picturesFailed?: Array<{ url: string; error: string }>;
   oldLinks?: number;
   shortcodes?: Record<string, number>;
@@ -38,6 +45,8 @@ interface ImportState {
   total: number;
   report?: ImportReport;
   error?: string;
+  interrupted?: boolean;
+  finishedAt?: string;
 }
 
 const readImportState = async (): Promise<ImportState | null> => {
@@ -52,6 +61,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
   const [keepLinks, setKeepLinks] = useState(true);
   const [copyPictures, setCopyPictures] = useState(true);
   const [progress, setProgress] = useState<ImportState | null>(null);
+  const [lastImport, setLastImport] = useState<ImportState | null>(null);
   const [importReport, setImportReport] = useState<ImportReport | null>(null);
 
   // MCP Test state
@@ -67,27 +77,39 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
 
   // Database Backup & Restore state
   const [backups, setBackups] = useState<Array<{ fileName: string; sizeBytes: number; createdAt: string }>>([]);
+  const [backupSummary, setBackupSummary] = useState<{ count: number; totalBytes: number; newestAt: string | null } | null>(null);
+  const [prunePlan, setPrunePlan] = useState<{ candidates: Array<{ fileName: string }>; candidateBytes: number; protected: unknown[] } | null>(null);
   const { capabilities: hosting } = useHosting();
   const [backupsLoading, setBackupsLoading] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
 
+  const [backupsLoaded, setBackupsLoaded] = useState(false);
   const loadBackups = async () => {
     try {
       const res = await fetch('/api/v1/tools/backups');
       const json = (await res.json()) as {
         success: boolean;
-        data?: { items: Array<{ fileName: string; sizeBytes: number; createdAt: string }> };
+        data?: {
+          items: Array<{ fileName: string; sizeBytes: number; createdAt: string }>;
+          summary?: { count: number; totalBytes: number; newestAt: string | null };
+        };
       };
       if (res.ok && json.success && json.data) {
         setBackups(json.data.items);
+        setBackupSummary(json.data.summary ?? null);
+      } else {
+        setBackupError('The backup list could not be loaded. Reload the page to try again.');
       }
     } catch {
-      // Ignore initial load error
+      setBackupError('The backup list could not be loaded. Check your connection and reload the page.');
+    } finally {
+      setBackupsLoaded(true);
     }
   };
 
   useEffect(() => {
+    void readImportState().then(setLastImport);
     void loadBackups();
   }, []);
 
@@ -105,6 +127,52 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
       setBackupError(err instanceof Error ? err.message : 'Backup failed.');
     } finally {
       setBackupsLoading(false);
+    }
+  };
+
+  const handlePrunePreview = async () => {
+    setBackupError(null);
+    const res = await fetch('/api/v1/tools/backups/prune', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keepCount: 10, olderThanDays: 30, dryRun: true }),
+    }).catch(() => null);
+    const json = (await res?.json().catch(() => null)) as {
+      data?: { candidates: Array<{ fileName: string }>; candidateBytes: number; protected: unknown[] };
+      error?: { message: string };
+    } | null;
+    if (res?.ok && json?.data) setPrunePlan(json.data);
+    else setBackupError(json?.error?.message ?? 'Cleanup preview failed.');
+  };
+
+  const handlePruneApply = async () => {
+    if (!prunePlan || prunePlan.candidates.length === 0) return;
+    if (
+      !(await confirmDialog({
+        title: 'Delete old backups?',
+        message: `${prunePlan.candidates.length} backup(s) older than 30 days (keeping the newest 10 and all safety backups) will be deleted. This cannot be undone.`,
+        confirmText: 'Delete',
+        danger: true,
+      }))
+    )
+      return;
+    setBackupsLoading(true);
+    const res = await fetch('/api/v1/tools/backups/prune', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keepCount: 10, olderThanDays: 30, dryRun: false }),
+    }).catch(() => null);
+    const json = (await res?.json().catch(() => null)) as {
+      data?: { deleted: string[]; bytesFreed: number };
+      error?: { message: string };
+    } | null;
+    setBackupsLoading(false);
+    if (res?.ok && json?.data) {
+      setBackupMessage(`Deleted ${json.data.deleted.length} old backup(s), freed ${(json.data.bytesFreed / 1024).toFixed(1)} KB.`);
+      setPrunePlan(null);
+      await loadBackups();
+    } else {
+      setBackupError(json?.error?.message ?? 'Cleanup failed.');
     }
   };
 
@@ -126,15 +194,47 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
     }
   };
 
-  const handleDeleteBackup = async (fileName: string) => {
+  const handleVerifyBackup = async (fileName: string) => {
     setBackupsLoading(true);
     setBackupError(null);
+    setBackupMessage(null);
+    try {
+      const res = await fetch(`/api/v1/tools/backups/${encodeURIComponent(fileName)}/verify`, { method: 'POST' });
+      const json = (await res.json()) as {
+        success: boolean;
+        data?: { report: { format: string; tables: Record<string, number> } };
+        error?: { message: string };
+      };
+      if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'This backup cannot be restored.');
+      const tables = Object.keys(json.data.report.tables).length;
+      setBackupMessage(`Restore drill passed: ${fileName} can be restored (${json.data.report.format}${tables ? `, ${tables} tables` : ''}). Nothing was changed.`);
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : 'This backup cannot be restored.');
+    } finally {
+      setBackupsLoading(false);
+    }
+  };
+
+  const handleDeleteBackup = async (fileName: string) => {
+    if (
+      !(await confirmDialog({
+        title: 'Delete this backup?',
+        message: `${fileName} is deleted for good. The site itself is not changed, but you can no longer restore from this copy.`,
+        confirmText: 'Delete backup',
+        danger: true,
+      }))
+    )
+      return;
+    setBackupsLoading(true);
+    setBackupError(null);
+    setBackupMessage(null);
     try {
       const res = await fetch(`/api/v1/tools/backups/${encodeURIComponent(fileName)}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Delete failed.');
+      if (!res.ok) throw new Error('The backup could not be deleted. Try again.');
+      setBackupMessage(`Deleted backup: ${fileName}`);
       await loadBackups();
     } catch (err) {
-      setBackupError(err instanceof Error ? err.message : 'Delete failed.');
+      setBackupError(err instanceof Error ? err.message : 'The backup could not be deleted. Try again.');
     } finally {
       setBackupsLoading(false);
     }
@@ -162,7 +262,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
       if (res.status === 502 || res.status === 504 || res.status === 524) {
         // A proxy stopped waiting, but the import goes on: follow it until it is finished.
         let state = await readImportState();
-        while (state?.running) {
+        while (state?.running && !state.interrupted) {
           await new Promise((r) => setTimeout(r, 2000));
           state = await readImportState();
         }
@@ -202,7 +302,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
       <div className="rounded-3xl glass p-6 space-y-4">
         <h2 className="text-base font-bold text-slate-100">Export Site Content</h2>
         <p className="text-sm text-slate-400">
-          Download your content as a JSON file or as a WordPress-compatible WXR 1.2 XML file, to move it to another site.
+          Download your content as a JSON file, as a WordPress-compatible WXR 1.2 XML file, or as Markdown (one document per post, with frontmatter), to move it to another site.
           The JSON file holds the posts and pages, terms, post types, menus, forms and public settings. It does <strong>not</strong> hold
           media files, comments, authors, custom field values, the links between posts and terms, or the passwords of protected posts
           (those come back as members-only). It is not a backup: for that use <em>Database Backups &amp; Restore</em> below.
@@ -223,6 +323,13 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
           >
             <Download className="w-4 h-4" /> Download WXR (.xml)
           </a>
+          <a
+            href="/api/v1/tools/export?format=markdown"
+            download="mayo-export.md"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700"
+          >
+            <Download className="w-4 h-4" /> Download Markdown (.md)
+          </a>
         </div>
       </div>
 
@@ -233,7 +340,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
               <Database className="w-4 h-4 text-blue-400" /> Database Backups &amp; Restore
             </h2>
             <p className="text-sm text-slate-400 mt-1">
-              Create online SQLite backups with integrity verification, download snapshots, or restore safely.
+              Make a copy of the whole site database, download it, or put an earlier copy back. A safety copy is made before every restore.
             </p>
           </div>
           {hosting && !hosting.localBackups.available ? (
@@ -252,13 +359,49 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
         </div>
 
         {backupMessage && (
-          <div className="p-3 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
+          <div role="status" className="p-3 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
             {backupMessage}
           </div>
         )}
         {backupError && (
-          <div className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+          <div role="alert" className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
             {backupError}
+          </div>
+        )}
+
+        {backupSummary && backupSummary.count > 0 && (
+          <p className="text-xs text-slate-400">
+            {backupSummary.count} backup(s), {(backupSummary.totalBytes / 1024 / 1024).toFixed(1)} MB in total
+            {backupSummary.newestAt ? ` · newest ${new Date(backupSummary.newestAt).toLocaleString()}` : ''}.
+          </p>
+        )}
+        {isSuperAdmin && backups.length > 10 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="button"
+              disabled={backupsLoading}
+              onClick={() => void handlePrunePreview()}
+              className="px-3 py-1.5 rounded-full bg-slate-800 text-slate-100 font-semibold disabled:opacity-50"
+            >
+              Preview old-backup cleanup
+            </button>
+            {prunePlan && (
+              <span className="text-slate-300">
+                {prunePlan.candidates.length === 0
+                  ? 'Nothing to delete: everything is recent, among the newest 10, or protected.'
+                  : `${prunePlan.candidates.length} backup(s) older than 30 days can go (${(prunePlan.candidateBytes / 1024).toFixed(1)} KB); ${prunePlan.protected.length} safety backup(s) stay.`}
+              </span>
+            )}
+            {prunePlan && prunePlan.candidates.length > 0 && (
+              <button
+                type="button"
+                disabled={backupsLoading}
+                onClick={() => void handlePruneApply()}
+                className="px-3 py-1.5 rounded-full bg-red-600/20 text-red-300 font-semibold disabled:opacity-50"
+              >
+                Delete those backups
+              </button>
+            )}
           </div>
         )}
 
@@ -286,6 +429,15 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
                   <button
                     type="button"
                     disabled={backupsLoading}
+                    onClick={() => void handleVerifyBackup(b.fileName)}
+                    className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1"
+                    title="Check this backup can be restored, without changing anything"
+                  >
+                    Verify
+                  </button>
+                  <button
+                    type="button"
+                    disabled={backupsLoading}
                     onClick={() => void handleRestoreBackup(b.fileName)}
                     className="px-2.5 py-1.5 rounded bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 inline-flex items-center gap-1"
                   >
@@ -298,7 +450,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
                     disabled={backupsLoading}
                     onClick={() => void handleDeleteBackup(b.fileName)}
                     className="px-2 py-1.5 rounded bg-red-600/20 hover:bg-red-600/30 text-red-300"
-                    title="Delete backup"
+                    aria-label={`Delete backup ${b.fileName}`}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -343,6 +495,13 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
           />
         </label>
 
+        {!importing && lastImport?.interrupted && (
+          <div className="p-3 rounded border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm">
+            The last import stopped before it finished ({lastImport.done} of {lastImport.total || '?'} items).
+            Check your posts, then choose the same file again to run it again.
+          </div>
+        )}
+
         {importError && (
           <div className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
             {importError}
@@ -363,7 +522,8 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
                 Not imported: {Object.entries(importReport.skippedTypes).map(([type, n]) => `${n} ${type}`).join(', ')}
               </p>
             )}
-            {importReport.pictures ? <p>Pictures copied: {importReport.pictures}</p> : null}
+            {importReport.attachments ? <p>Attachments in the file: {importReport.attachments} (only the ones a post uses are copied)</p> : null}
+            {importReport.pictures ? <p>{importReport.preview ? `Pictures an import would copy: ${importReport.pictures}` : `Pictures copied: ${importReport.pictures}`}</p> : null}
             {(importReport.picturesFailed?.length ?? 0) > 0 && (
               <details className="text-xs text-amber-300">
                 <summary>{importReport.picturesFailed!.length} pictures could not be copied and still load from the old site</summary>
@@ -517,10 +677,16 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
         )}
       </div>
       <BrokenLinksCard />
+      <FindReplaceCard />
       <GenericImportCard />
       <SiteHealthCard />
       <DatabaseDiagnosticsCard />
       <JobsCard />
+      <SupportBundleCard />
+      <MaintenanceCard />
+      <CacheCard />
+      <StorageCard />
+      <OpsCard />
     </div>
   );
 }

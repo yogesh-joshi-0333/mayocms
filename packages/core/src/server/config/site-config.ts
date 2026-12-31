@@ -12,11 +12,25 @@ import dotenv from 'dotenv';
 import { z } from 'zod';
 import { ConfigError } from './env.js';
 
+const httpUrl = (value: string): URL | null => {
+  try {
+    const parsed = new URL(value);
+    return ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password ? parsed : null;
+  } catch { return null; }
+};
+/** A full http(s) address without a password in it (z.url() alone would accept any scheme). */
+const webAddress = z.string().trim().refine((v) => httpUrl(v) !== null, 'a full address that starts with https:// (or http://), without a password in it');
+/** The site address itself: scheme and host only, like the admin setting. */
+const originAddress = webAddress.refine(
+  (v) => httpUrl(v)?.origin === v.replace(/\/$/, '').toLowerCase(),
+  'only the site address, like https://example.com, without a path'
+);
+
 const SiteConfigSchema = z
   .object({
     port: z.number().int().min(1).max(65535).optional(),
     host: z.string().trim().min(1).optional(),
-    siteUrl: z.url().optional(),
+    siteUrl: originAddress.optional(),
     database: z
       .object({
         client: z.enum(['sqlite', 'postgres', 'mysql']).optional(),
@@ -24,6 +38,14 @@ const SiteConfigSchema = z
         path: z.string().trim().min(1).optional(),
       })
       .strict()
+      .refine((v) => !v.client || v.client === 'sqlite' || Boolean(v.url), {
+        message: 'url is required when client is postgres or mysql',
+        path: ['url'],
+      })
+      .refine((v) => !v.url || !v.client || v.client === 'sqlite' || (v.client === 'postgres' ? /^postgres(ql)?:\/\//.test(v.url) : /^(mysql|mariadb):\/\//.test(v.url)), {
+        message: 'url must match the client (postgres:// for postgres, mysql:// for mysql)',
+        path: ['url'],
+      })
       .optional(),
     uploadsDir: z.string().trim().min(1).optional(),
     logLevel: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
@@ -41,13 +63,15 @@ const SiteConfigSchema = z
     storage: z
       .object({
         provider: z.enum(['local', 's3', 'vercel-blob']).optional(),
-        endpoint: z.url().optional(),
+        endpoint: webAddress.optional(),
         region: z.string().trim().min(1).optional(),
         bucket: z.string().trim().min(1).optional(),
         accessKeyId: z.string().trim().min(1).optional(),
-        publicUrl: z.url().optional(),
+        publicUrl: webAddress.optional(),
         backupBucket: z.string().trim().min(1).optional(),
-        backupPrefix: z.string().trim().min(1).optional(),
+        backupPrefix: z.string().trim().min(1)
+          .refine((v) => !v.startsWith('/') && !v.includes('\\') && !v.split('/').includes('..'), 'a folder inside the bucket, like mayo-backups/, without a leading / or ..')
+          .optional(),
       })
       .strict()
       .refine((v) => !v.backupBucket || v.backupBucket !== v.bucket, {

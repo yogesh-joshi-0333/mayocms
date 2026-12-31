@@ -7,6 +7,8 @@ import { getSessionCookieName, resolveSession } from '../../server/services/auth
 import { getPublicSiteSettings } from '../../server/services/content/public-content-service';
 
 Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+Astro.locals.mayoRobots = 'noindex, nofollow';
 const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
 const { db } = getDatabase(dbPath);
 const token = Astro.cookies.get(getSessionCookieName())?.value ?? '';

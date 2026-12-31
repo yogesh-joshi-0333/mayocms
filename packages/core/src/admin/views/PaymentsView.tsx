@@ -7,10 +7,10 @@ import { formatSiteDateTime } from '../../shared/site-date';
 import { useCallback, useEffect, useState } from 'react';
 import { CreditCard, Loader2 } from 'lucide-react';
 import { alertDialog, confirmDialog, promptDialog } from '../components/Dialog';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage, plainStatusLabel } from '../ui';
 import { paidVia } from '../payment-labels';
 import type { SiteBrandingSettings } from '../types';
-import { EmptyState } from '../components/EmptyState';
+import { EmptyState, LoadErrorState } from '../components/EmptyState';
 
 interface Order {
   id: string;
@@ -76,11 +76,11 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
   const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const [s, list] = await Promise.all([
         api<Status>('/status'),
@@ -90,7 +90,7 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
       setOrders(list.items);
       setTotal(list.total);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load payments.');
+      setLoadError(plainErrorMessage(err, 'Could not load payments.'));
     } finally {
       setLoading(false);
     }
@@ -106,7 +106,7 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
       await run();
       await load();
     } catch (err) {
-      await alertDialog({ title: 'That did not work', message: err instanceof Error ? err.message : 'Something went wrong.' });
+      await alertDialog({ title: 'That did not work', message: plainErrorMessage(err, 'Something went wrong.') });
     } finally {
       setBusy(null);
     }
@@ -161,7 +161,6 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
       {status?.configured && status.mode === 'test' && (
         <div role="status" className="p-3.5 rounded border border-sky-500/40 bg-sky-500/10 text-sm text-slate-100">Test mode: no real money is charged.</div>
       )}
-      {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-sm text-red-300">{error}</div>}
 
       <div className="rounded-3xl glass p-6 space-y-4">
         <label className="inline-flex items-center gap-2 text-sm text-slate-200">
@@ -176,7 +175,7 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
           >
             <option value="">All</option>
             {STATUSES.map((s) => (
-              <option key={s} value={s}>{s.replace('_', ' ')}</option>
+              <option key={s} value={s}>{plainStatusLabel(s)}</option>
             ))}
           </select>
         </label>
@@ -185,8 +184,13 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
           <div className="flex items-center gap-2 text-sm text-slate-400">
             <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Loading…
           </div>
+        ) : loadError && orders.length === 0 ? (
+          <LoadErrorState what="orders" detail={loadError} onRetry={() => void load()} />
         ) : orders.length === 0 ? (
-          <EmptyState title="No orders yet." purpose="Paid orders and their status appear here once a visitor pays." />
+          <EmptyState
+            title={filter ? `No ${plainStatusLabel(filter).toLowerCase()} orders yet.` : 'No orders yet.'}
+            purpose={filter ? 'No order has this status. Choose “All” above to see every order.' : 'Paid orders and their status appear here once a visitor pays.'}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
@@ -213,8 +217,8 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
                       {o.refundedAmount > 0 && <span className="block text-xs text-slate-400">refunded {money(o.refundedAmount, o.currency)}</span>}
                     </td>
                     <td className="py-2 pr-4">
-                      {o.status.replace('_', ' ')}
-                      {o.kind === 'subscription' && <span className="block text-xs text-slate-400">subscription {o.subscriptionStatus ?? ''}{o.cancelAtPeriodEnd && ', cancels at period end'}</span>}
+                      {plainStatusLabel(o.status)}
+                      {o.kind === 'subscription' && <span className="block text-xs text-slate-400">subscription: {o.subscriptionStatus ? plainStatusLabel(o.subscriptionStatus) : ''}{o.cancelAtPeriodEnd && ', cancels at period end'}</span>}
                       {!o.livemode && <span className="block text-xs text-slate-400">test</span>}
                     </td>
                     <td className="py-2 text-right whitespace-nowrap space-x-2">

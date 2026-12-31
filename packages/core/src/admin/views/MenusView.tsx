@@ -1,10 +1,10 @@
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import { dropBefore, moveItem, setParent, treeOrder } from '../../shared/menu-tree';
 import { useCallback, useEffect, useState } from 'react';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
-import { ArrowDown, ArrowUp, GripVertical, Loader2, Menu as MenuIcon, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, GripVertical, Loader2, Menu as MenuIcon, Plus, Save, Trash2 } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
-import { EmptyState } from '../components/EmptyState';
+import { EmptyState, LoadErrorState } from '../components/EmptyState';
 
 type LinkType = 'custom' | 'page' | 'post';
 
@@ -22,6 +22,8 @@ interface MenuRecord {
   name: string;
   location: 'header' | 'footer' | 'none';
   items: NavLinkItem[];
+  description?: string;
+  autoAdd?: boolean;
 }
 
 interface ContentOption {
@@ -48,6 +50,7 @@ export function MenusView({ settings }: MenusViewProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [content, setContent] = useState<Record<'page' | 'post', ContentOption[]>>({ page: [], post: [] });
   const [dragId, setDragId] = useState<string | null>(null);
 
@@ -61,6 +64,7 @@ export function MenusView({ settings }: MenusViewProps) {
 
   const loadMenus = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await fetch('/api/v1/menus');
       const json = (await res.json()) as { success: boolean; data?: { items: MenuRecord[] } };
@@ -69,10 +73,10 @@ export function MenusView({ settings }: MenusViewProps) {
         setMenus(json.data.items.map((m) => ({ ...m, items: treeOrder(m.items) })));
         setSelectedId((cur) => cur || json.data!.items[0]?.id || '');
       } else {
-        setNotice({ ok: false, text: 'Could not load the menus.' });
+        setLoadError('Could not load the menus.');
       }
-    } catch {
-      setNotice({ ok: false, text: 'Could not load the menus. Check your connection and try again.' });
+    } catch (err) {
+      setLoadError(plainErrorMessage(err, 'Could not load the menus.'));
     } finally {
       setLoading(false);
     }
@@ -124,6 +128,7 @@ export function MenusView({ settings }: MenusViewProps) {
   };
 
   const handleCreateMenu = async () => {
+    try {
     const res = await fetch('/api/v1/menus', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -136,6 +141,22 @@ export function MenusView({ settings }: MenusViewProps) {
     } else {
       setNotice({ ok: false, text: 'Could not create the menu.' });
     }
+    } catch (err) {
+      setNotice({ ok: false, text: plainErrorMessage(err, 'Could not create the menu.') });
+    }
+  };
+
+  const handleDuplicateMenu = async () => {
+    if (!activeMenu) return;
+    const res = await fetch(`/api/v1/menus/${activeMenu.id}/duplicate`, { method: 'POST' });
+    const json = (await res.json().catch(() => null)) as { data?: { id: string; name: string } } | null;
+    if (res.ok && json?.data) {
+      setSelectedId(json.data.id);
+      await loadMenus();
+      setNotice({ ok: true, text: `Duplicated as "${json.data.name}" (not assigned to a location).` });
+    } else {
+      setNotice({ ok: false, text: 'Could not duplicate the menu.' });
+    }
   };
 
   const handleSave = async () => {
@@ -146,7 +167,7 @@ export function MenusView({ settings }: MenusViewProps) {
       const res = await fetch(`/api/v1/menus/${activeMenu.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: activeMenu.name, location: activeMenu.location, items }),
+        body: JSON.stringify({ name: activeMenu.name, location: activeMenu.location, items, description: activeMenu.description ?? '', autoAdd: activeMenu.autoAdd ?? false }),
       });
       if (res.ok) guard.markSaved();
       setNotice(
@@ -154,6 +175,8 @@ export function MenusView({ settings }: MenusViewProps) {
           ? { ok: true, text: 'Menu saved and live navigation updated.' }
           : { ok: false, text: 'Could not save: check every item has a label and a URL or selected page/post.' }
       );
+    } catch (err) {
+      setNotice({ ok: false, text: plainErrorMessage(err, 'Could not save the menu. Your changes are still on this screen.') });
     } finally {
       setSaving(false);
     }
@@ -180,6 +203,11 @@ export function MenusView({ settings }: MenusViewProps) {
               ))}
             </select>
           )}
+          {activeMenu && (
+            <button type="button" onClick={() => void handleDuplicateMenu()} className="inline-flex items-center gap-1 px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-100 whitespace-nowrap">
+              <Copy className="w-3.5 h-3.5" aria-hidden="true" /> Duplicate
+            </button>
+          )}
           <button type="button" onClick={() => void handleCreateMenu()} className="inline-flex items-center gap-1 px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-100 whitespace-nowrap">
             <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New menu
           </button>
@@ -187,7 +215,7 @@ export function MenusView({ settings }: MenusViewProps) {
       </div>
 
       {notice && (
-        <div role="status" className={`p-3.5 rounded border text-sm ${notice.ok ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-red-500/40 bg-red-500/10 text-red-300'}`}>
+        <div role={notice.ok ? 'status' : 'alert'} className={`p-3.5 rounded border text-sm ${notice.ok ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-red-500/40 bg-red-500/10 text-red-300'}`}>
           {notice.text}
         </div>
       )}
@@ -202,6 +230,10 @@ export function MenusView({ settings }: MenusViewProps) {
               <input id="menus-menu-name" type="text" value={activeMenu.name} onChange={(e) => updateActiveMenu({ name: e.target.value })} className={field} />
             </div>
             <div>
+              <label htmlFor="menus-menu-description" className="block text-xs font-medium text-slate-300 mb-1">Description</label>
+              <input id="menus-menu-description" type="text" maxLength={500} value={activeMenu.description ?? ''} onChange={(e) => updateActiveMenu({ description: e.target.value })} placeholder="What this menu is for (not shown on the site)" className={field} />
+            </div>
+            <div>
               <label htmlFor="menus-display-location" className="block text-xs font-medium text-slate-300 mb-1">Display Location</label>
               <select id="menus-display-location" value={activeMenu.location} onChange={(e) => updateActiveMenu({ location: e.target.value as MenuRecord['location'] })} className={field}>
                 <option value="header">Primary Header</option>
@@ -210,6 +242,11 @@ export function MenusView({ settings }: MenusViewProps) {
               </select>
             </div>
           </div>
+
+          <label className="flex items-start gap-2 text-sm text-slate-300">
+            <input type="checkbox" checked={activeMenu.autoAdd ?? false} onChange={(e) => updateActiveMenu({ autoAdd: e.target.checked })} className="mt-0.5" />
+            <span>Automatically add new top-level pages to this menu when they are published.</span>
+          </label>
 
           <div className="space-y-2 border-t border-slate-800 pt-4">
             <h2 className="text-xs font-semibold text-slate-400">Menu Items</h2>
@@ -320,6 +357,8 @@ export function MenusView({ settings }: MenusViewProps) {
             </button>
           </div>
         </div>
+      ) : loadError ? (
+        <LoadErrorState what="menus" detail={loadError} onRetry={() => void loadMenus()} />
       ) : (
         <EmptyState title="No menus yet." purpose="A menu is a list of links shown in your theme. Use “New menu” to create the first one." />
       )}

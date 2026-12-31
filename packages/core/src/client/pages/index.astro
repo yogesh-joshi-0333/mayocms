@@ -5,13 +5,26 @@ import {
   getHomeFeedPage,
   getDefaultLocale,
 } from '../../server/services/content/public-content-service';
-import { getRouteSeo } from 'mayocms/theme';
+import { getRouteSeo, resolveRoute } from 'mayocms/theme';
 
 const settings = await getPublicSiteSettings();
 const locale = await getDefaultLocale();
+// A shortlink (/?p=<id>) names a post, not the home page: move to its real address.
+if (Astro.url.searchParams.has('p') || Astro.url.searchParams.has('page_id')) {
+  const route = await resolveRoute(Astro.url, { cookie: Astro.request.headers.get('cookie') });
+  if (route.redirect) return Astro.redirect(route.redirect, route.redirectStatus ?? 302);
+}
 const { posts: recentPosts, page, hasNextPage } = await getHomeFeedPage(Astro.url.searchParams.get('page'), locale);
-// rel=prev/next for the paged home page (SEO.astro).
-Object.assign(Astro.locals, await getRouteSeo({ kind: 'index', status: 200, locale, page, hasNextPage }, Astro.url));
+Astro.locals.mayoLang = locale;
+Astro.response.headers.set('Content-Language', locale);
+// rel=prev/next, CollectionPage data and hreflang alternates for the head (SEO.astro).
+Object.assign(Astro.locals, await getRouteSeo({ kind: 'index', status: 200, locale, page, hasNextPage, posts: recentPosts }, Astro.url));
+if (Astro.locals.mayoAlternates) {
+  Astro.response.headers.set(
+    'Link',
+    Astro.locals.mayoAlternates.map((h) => `<${h.href}>; rel="alternate"; hreflang="${h.locale}"`).join(', ')
+  );
+}
 ---
 
 <HomeTemplate settings={settings} recentPosts={recentPosts} page={page} hasNextPage={hasNextPage} />

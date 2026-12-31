@@ -8,7 +8,7 @@ import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatSiteDate } from '../../shared/site-date';
 
-export interface CalendarItem { id: string; title: string; status: string; publishedAt?: string | null }
+export interface CalendarItem { id: string; title: string; status: string; publishedAt?: string | null; /** Assignment due date entry (task 70), shown amber with the assignee. */ kind?: 'scheduled' | 'due'; assigneeName?: string; dueAt?: string | null }
 export interface CalendarDay { date: string; inMonth: boolean; items: CalendarItem[] }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -19,8 +19,9 @@ export function calendarDays(year: number, month: number, items: CalendarItem[],
   const start = new Date(Date.UTC(year, month, 1 - first.getUTCDay()));
   const byDate = new Map<string, CalendarItem[]>();
   for (const item of items) {
-    if (!item.publishedAt) continue;
-    const date = formatSiteDate(item.publishedAt, { timezone, dateFormat: 'YYYY-MM-DD' });
+    const when = item.dueAt ?? item.publishedAt;
+    if (!when) continue;
+    const date = formatSiteDate(when, { timezone, dateFormat: 'YYYY-MM-DD' });
     if (!date) continue;
     byDate.set(date, [...(byDate.get(date) ?? []), item]);
   }
@@ -63,7 +64,7 @@ export function ContentCalendar({ items, timezone, initialMonth, onEditItem }: {
         </div>
       </div>
       <p className="text-xs text-slate-400">
-        Scheduled items, by day in the site time zone{timezone ? ` (${timezone})` : ''}. Click one to open it.
+        Scheduled items and assignment due dates, by day in the site time zone{timezone ? ` (${timezone})` : ''}. Click one to open it.
       </p>
       <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-slate-400" aria-hidden="true">
         {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d} className="py-1">{d}</div>)}
@@ -75,9 +76,9 @@ export function ContentCalendar({ items, timezone, initialMonth, onEditItem }: {
             <div className="space-y-1 mt-1">
               {day.items.map((item) => (
                 <button key={item.id} type="button" onClick={() => onEditItem(item.id)}
-                  className="block w-full text-left truncate rounded bg-blue-500/15 hover:bg-blue-500/25 px-1.5 py-1 text-[11px] text-blue-200"
-                  title={`${item.title} — scheduled ${formatSiteDate(item.publishedAt, { timezone, dateFormat: 'YYYY-MM-DD HH:mm' })}`}>
-                  {item.title}
+                  className={`block w-full text-left truncate rounded px-1.5 py-1 text-[11px] ${item.kind === 'due' ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200' : 'bg-blue-500/15 hover:bg-blue-500/25 text-blue-200'}`}
+                  title={item.kind === 'due' ? `${item.title} — due ${formatSiteDate(item.publishedAt, { timezone, dateFormat: 'YYYY-MM-DD HH:mm' })}${item.assigneeName ? `, assigned to ${item.assigneeName}` : ''}` : `${item.title} — scheduled ${formatSiteDate(item.publishedAt, { timezone, dateFormat: 'YYYY-MM-DD HH:mm' })}`}>
+                  {item.kind === 'due' ? `Due: ${item.title}` : item.title}
                 </button>
               ))}
             </div>

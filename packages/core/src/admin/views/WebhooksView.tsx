@@ -1,9 +1,10 @@
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
+import { formatSiteDateTime } from '../../shared/site-date';
 import { confirmDialog } from '../components/Dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { KeyRound, Loader2, Plus, RotateCcw, Send, Trash2, Webhook, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
-import { EmptyState } from '../components/EmptyState';
+import { EmptyState, LoadErrorState } from '../components/EmptyState';
 
 interface WebhookRecord {
   id: string;
@@ -55,6 +56,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
   const [events, setEvents] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
@@ -63,17 +65,22 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
   const [secret, setSecret] = useState<string | null>(null);
   const [logFor, setLogFor] = useState<WebhookRecord | null>(null);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [logPage, setLogPage] = useState(1);
+  const [logTotalPages, setLogTotalPages] = useState(1);
+  const [logTotal, setLogTotal] = useState(0);
   const [logError, setLogError] = useState<string | null>(null);
+  const [logStats, setLogStats] = useState<{ total: number; byStatus: { pending: number; success: number; failed: number }; successRate: number | null } | null>(null);
   const [rotatedSecret, setRotatedSecret] = useState<{ name: string; secret: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await api<{ items: WebhookRecord[]; supportedEvents: string[] }>('/api/v1/webhooks?limit=500');
       setHooks(data.items);
       setEvents(data.supportedEvents);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load webhooks.');
+      setLoadError(plainErrorMessage(err, 'Unable to load webhooks.'));
     } finally {
       setLoading(false);
     }
@@ -91,7 +98,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
       if (done) setNotice(done);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong.');
+      setError(plainErrorMessage(err, 'Something went wrong.'));
     }
   };
 
@@ -112,11 +119,13 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
     });
   };
 
-  const showLog = async (hook: WebhookRecord) => {
+  const LOG_PAGE_SIZE = 20;
+  const showLog = async (hook: WebhookRecord, page = 1) => {
     setLogFor(hook);
     setLogError(null);
     try {
       setDeliveries((await api<{ items: Delivery[] }>(`/api/v1/webhooks/${hook.id}/deliveries`)).items);
+      setLogStats((await api<{ stats: typeof logStats }>(`/api/v1/webhooks/${hook.id}/stats`)).stats);
     } catch {
       setDeliveries([]);
       setLogError('Could not load the delivery log.');
@@ -159,6 +168,8 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
 
       {loading ? (
         <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
+      ) : loadError && hooks.length === 0 ? (
+        <LoadErrorState what="webhooks" detail={loadError} onRetry={() => void load()} />
       ) : hooks.length === 0 ? (
         <EmptyState title="No webhooks yet." purpose="A webhook tells another service when posts are saved, users sign up, and more. Create the first one." />
       ) : (
@@ -222,10 +233,46 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
         <section aria-labelledby="delivery-log" className="rounded-3xl glass p-6 space-y-3">
           <div className="flex items-center justify-between">
             <h2 id="delivery-log" className="text-lg font-bold text-slate-100">Delivery log — {logFor.name}</h2>
-            <button type="button" onClick={() => setLogFor(null)} className="text-slate-400 hover:text-slate-50" aria-label="Close delivery log">
-              <X className="w-5 h-5" aria-hidden="true" />
-            </button>
+            <span className="flex items-center gap-2">
+              <button
+                type="button"
+                className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
+                onClick={() =>
+                  void run(async () => {
+                    await api(`/api/v1/webhooks/${logFor.id}/deliveries/purge`, json('POST', { olderThanDays: 30 }));
+                    await showLog(logFor);
+                  }, 'Old finished deliveries removed.')
+                }
+              >
+                Remove finished older than 30 days
+              </button>
+              <button type="button" onClick={() => setLogFor(null)} className="text-slate-400 hover:text-slate-50" aria-label="Close delivery log">
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </span>
           </div>
+          {logStats && logStats.total > 0 && (
+            <div className="flex flex-wrap items-center gap-3 text-sm text-slate-300">
+              <span>
+                {logStats.byStatus.success} delivered, {logStats.byStatus.failed} failed, {logStats.byStatus.pending} waiting
+                {logStats.successRate !== null ? ` (${Math.round(logStats.successRate * 100)}% success)` : ''}
+              </span>
+              {logStats.byStatus.failed > 0 && logFor.isActive && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void run(async () => {
+                      await api(`/api/v1/webhooks/${logFor.id}/deliveries/redeliver-failed`, json('POST', { limit: 25 }));
+                      await showLog(logFor);
+                    }, 'Failed deliveries queued again.')
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" /> Resend failed
+                </button>
+              )}
+            </div>
+          )}
           {logError ? (
             <p role="alert" className="text-sm text-red-400">{logError}</p>
           ) : deliveries.length === 0 ? (
@@ -246,7 +293,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
               <tbody>
                 {deliveries.map((d) => (
                   <tr key={d.id} className="border-t border-slate-800">
-                    <td className="py-2 text-slate-300">{new Date(d.createdAt).toLocaleString()}</td>
+                    <td className="py-2 text-slate-300 whitespace-nowrap">{formatSiteDateTime(d.createdAt, settings)}</td>
                     <td className="text-slate-200">{EVENT_LABELS[d.event] ?? d.event}</td>
                     <td className={d.status === 'success' ? 'text-emerald-300' : d.status === 'failed' ? 'text-red-300' : 'text-slate-300'}>
                       {d.status === 'pending' ? 'Waiting' : d.status === 'success' ? 'Delivered' : 'Failed'}
@@ -267,7 +314,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                         onClick={() =>
                           void run(async () => {
                             await api(`/api/v1/webhooks/${logFor.id}/deliveries/${d.id}/redeliver`, { method: 'POST' });
-                            await showLog(logFor);
+                            await showLog(logFor, logPage);
                           }, 'Delivery queued again.')
                         }
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
@@ -280,6 +327,29 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
               </tbody>
             </table>
             </div>
+          )}
+          {logTotalPages > 1 && (
+            <nav aria-label="Delivery log pages" className="flex items-center gap-3 text-sm text-slate-300">
+              <button
+                type="button"
+                disabled={logPage <= 1}
+                onClick={() => logFor && void showLog(logFor, logPage - 1)}
+                className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100 disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span>
+                Page {logPage} of {logTotalPages} ({logTotal} deliveries)
+              </span>
+              <button
+                type="button"
+                disabled={logPage >= logTotalPages}
+                onClick={() => logFor && void showLog(logFor, logPage + 1)}
+                className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </nav>
           )}
         </section>
       )}

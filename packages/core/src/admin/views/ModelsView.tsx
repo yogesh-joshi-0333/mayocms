@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AlertTriangle, Database, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { brandStyle } from '../ui';
+import { brandStyle, plainErrorMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 import { FIELD_TYPE_GROUPS, type ModelDefinition, type ModelField, type ModelFieldType } from './model-types';
-import { EmptyState } from '../components/EmptyState';
+import { EmptyState, LoadErrorState } from '../components/EmptyState';
 
 interface ModelsViewProps {
   settings: SiteBrandingSettings;
@@ -70,16 +70,23 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
   const [models, setModels] = useState<ListedModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<PendingConfirm | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { ok, json } = await call('GET', '/api/v1/schema/models');
-    if (ok) setModels((json.data as { items: ListedModel[] }).items);
-    else setError(errorText(json.error));
-    setLoading(false);
+    setLoadError(null);
+    try {
+      const { ok, json } = await call('GET', '/api/v1/schema/models');
+      if (ok) setModels((json.data as { items: ListedModel[] }).items);
+      else setLoadError(errorText(json.error));
+    } catch (err) {
+      setLoadError(plainErrorMessage(err, 'Unable to load models.'));
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -196,6 +203,8 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
       <div className="rounded-3xl glass p-6">
         {loading ? (
           <p className="text-sm text-slate-400">Loading models...</p>
+        ) : loadError && models.length === 0 ? (
+          <LoadErrorState what="models" detail={loadError} onRetry={() => void load()} />
         ) : models.length === 0 ? (
           <EmptyState title="No models yet." purpose="A model is a custom table of your own data, such as events or products. Create the first one." />
         ) : (

@@ -38,6 +38,29 @@ export const SITE_PRESETS: Array<{ label: string; value: string }> = [
  * A readable message for a failed API call: the API's own message when the body is JSON with
  * `error.message`, otherwise the fallback (never a raw body or a JSON parse error).
  */
+/** Plain words for a thrown error: a dead connection never reads "Failed to fetch" (QA U7/U41). */
+export function plainErrorMessage(err: unknown, fallback: string): string {
+  const message = err instanceof Error ? err.message.trim() : '';
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(message)) {
+    return 'Mayo could not be reached. Check your connection and try again.';
+  }
+  if (!message) return fallback;
+  return message;
+}
+
+/** A stored status in plain words: `partially_refunded` reads "Partly refunded" (QA U27). */
+export function plainStatusLabel(status: string): string {
+  const known: Record<string, string> = {
+    partially_refunded: 'Partly refunded',
+    past_due: 'Payment overdue',
+    canceled: 'Cancelled',
+    cancelled: 'Cancelled',
+  };
+  if (known[status]) return known[status];
+  const words = status.replace(/[_-]+/g, ' ').trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : status;
+}
+
 export async function failureMessage(res: Response, fallback: string): Promise<string> {
   try {
     const json = (await res.json()) as { error?: { message?: unknown } } | null;

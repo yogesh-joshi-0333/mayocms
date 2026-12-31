@@ -1,10 +1,11 @@
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Loader2, Mail, Pencil, Plus, Trash2, UserCog, Users, X } from 'lucide-react';
+import { Download, Loader2, LockOpen, Mail, Pencil, Plus, Trash2, UserCog, Users, X, Upload, ShieldAlert } from 'lucide-react';
 import { RolesSection } from '../components/RolesSection';
 import { confirmDialog, formDialog } from '../components/Dialog';
 import type { AdminUser, ManagedUser, RoleOption, SiteBrandingSettings } from '../types';
 import { searchParamFromUrl } from '../command-palette';
+import { PageSizeSelect, type AdminPageSize } from '../components/AdminList';
 
 interface UsersViewProps {
   currentUser: AdminUser;
@@ -15,8 +16,11 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState<AdminPageSize>(50);
   // A command palette link lands here with ?search=<username>.
   const [search, setSearch] = useState(() => searchParamFromUrl(window.location.search));
+  const [roleFilter, setRoleFilter] = useState('');
+  const [sort, setSort] = useState('created:asc');
   // While someone types a search, an older answer can arrive last; only the newest one is shown.
   const latestRequest = useRef(0);
   const [roles, setRoles] = useState<RoleOption[]>([]);
@@ -24,6 +28,10 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkRole, setBulkRole] = useState('author');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [stats, setStats] = useState<{ total: number; byStatus: Record<string, number>; twoFactor: { enabled: number; activeUsers: number } } | null>(null);
 
   // Create form state
   const [username, setUsername] = useState('');
@@ -41,6 +49,19 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [inviting, setInviting] = useState(false);
   const [inviteResult, setInviteResult] = useState<{ email: string; emailed: boolean; link?: string } | null>(null);
 
+  // Bulk import: one person per line, "email" or "email, name" or "email, name, role-id".
+  const [showImport, setShowImport] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importRole, setImportRole] = useState('subscriber');
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<{
+    dryRun: boolean;
+    created: number;
+    skipped: number;
+    errors: number;
+    rows: { email: string; status: string; code?: string; message?: string; username?: string; inviteLink?: string }[];
+  } | null>(null);
+
   // Application Passwords state
 
 
@@ -49,9 +70,10 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     setError(null);
     const request = ++latestRequest.current;
     try {
-      const [usersRes, rolesRes] = await Promise.all([
+      const [usersRes, rolesRes, statsRes] = await Promise.all([
         fetch(`/api/v1/users?${new URLSearchParams({ page: String(page), search })}`),
         fetch('/api/v1/users/roles'),
+        fetch('/api/v1/users/stats'),
       ]);
 
       const usersJson = (await usersRes.json()) as {
@@ -78,12 +100,14 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       // Deleting the last user of the last page leaves it empty: go back one.
       if (usersJson.data.items.length === 0 && page > 1) setPage(page - 1);
       setRoles(rolesJson.data.items);
+      const statsJson = (await statsRes.json().catch(() => null)) as { success: boolean; data?: typeof stats } | null;
+      if (statsRes.ok && statsJson?.success && statsJson.data) setStats(statsJson.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load user directory.');
     } finally {
       setLoading(false);
     }
-  }, [page, search]);
+  }, [page, search, sort]);
 
   useEffect(() => {
     void loadData();
@@ -146,6 +170,35 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     }
   };
 
+  const handleImport = async (dryRun: boolean) => {
+    const rows = importText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [email, displayName, roleId] = line.split(',').map((part) => part.trim());
+        return { email, ...(displayName ? { displayName } : {}), roleId: roleId || importRole };
+      });
+    if (rows.length === 0) return;
+    setImporting(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/v1/users/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ users: rows, dryRun }),
+      });
+      const json = (await res.json()) as { success: boolean; data?: typeof importResult; error?: { message: string } };
+      if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Import failed.');
+      setImportResult(json.data);
+      if (!dryRun) await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error importing users.');
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const handleRoleChange = async (userId: string, nextRoleId: string) => {
     const user = users.find((x) => x.id === userId);
     const nextName = roles.find((r) => r.id === nextRoleId)?.name ?? 'this role';
@@ -172,6 +225,25 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       setNotice(`Role changed to ${nextName}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update role.');
+      await loadData();
+    }
+  };
+
+  /** Pending accounts: send a fresh invitation link (the old one stops working). */
+  const handleResendInvite = async (u: ManagedUser) => {
+    try {
+      const res = await fetch(`/api/v1/users/${u.id}/resend-invite`, { method: 'POST' });
+      const json = (await res.json()) as { success: boolean; data?: { emailed: boolean; inviteLink?: string }; error?: { message: string } };
+      if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Failed to send the invitation again.');
+      setError(null);
+      if (json.data.emailed) {
+        setNotice(`Invitation sent again to ${u.email}. The link works for 7 days.`);
+      } else {
+        setInviteResult({ email: u.email, emailed: false, link: json.data.inviteLink });
+        setShowInvite(true);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send the invitation again.');
     }
   };
 
@@ -224,6 +296,67 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     }
   };
 
+  /** Clears sign-in throttling for a locked-out person (no server access needed). */
+  const handleUnlock = async (u: ManagedUser) => {
+    const sure = await confirmDialog({
+      title: `Unlock sign-in for ${u.displayName || u.username}?`,
+      message: 'Too many wrong passwords or two-factor codes paused their sign-in. Unlocking lets them try again straight away; their password does not change.',
+      confirmText: 'Unlock sign-in',
+    });
+    if (!sure) return;
+    try {
+      const res = await fetch(`/api/v1/users/${u.id}/unlock`, { method: 'POST' });
+      const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      if (!res.ok) throw new Error(json.error?.message ?? 'Could not unlock this account.');
+      setError(null);
+      setNotice(`${u.displayName || u.username} can sign in again.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not unlock this account.');
+    }
+  };
+
+
+  const handleResendInvites = async (targets: ManagedUser[]) => {
+    if (targets.length === 0) return;
+    const sure = await confirmDialog({ title: `Send ${targets.length === 1 ? 'the invitation' : `${targets.length} invitations`} again?`, message: 'Each person gets a fresh 7-day link and the old link stops working.', confirmText: 'Send again' });
+    if (!sure) return;
+    try {
+      const res = await fetch('/api/v1/users/bulk-resend-invite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: targets.map((u) => u.id) }) });
+      const json = (await res.json()) as { data?: { resent: number; results: { inviteLink?: string }[] }; error?: { message: string } };
+      if (!res.ok || !json.data) throw new Error(json.error?.message ?? 'Could not send the invitations again.');
+      const links = json.data.results.map((r) => r.inviteLink).filter(Boolean);
+      setNotice(links.length > 0 ? `Email is not set up. Share these links: ${links.join(' ')}` : `Sent ${json.data.resent} invitation${json.data.resent === 1 ? '' : 's'} again.`);
+      await loadData();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not send the invitations again.'); }
+  };
+
+  /** Lost authenticator / stolen sign-in help for another account. */
+  const handleSecurity = async (u: ManagedUser) => {
+    const values = await formDialog({
+      title: `Sign-in help for ${u.displayName || u.username}`,
+      message: 'Use this when they lost their authenticator or a sign-in may be stolen. They are emailed about a two-factor reset.',
+      fields: [{ name: 'action', label: 'What should happen?', required: true, defaultValue: 'reset-two-factor', options: [
+        { value: 'reset-two-factor', label: 'Turn off two-factor (lost authenticator) and sign them out everywhere' },
+        { value: 'sessions', label: 'Sign them out everywhere' },
+        { value: 'applicationPasswords', label: 'End all application passwords' },
+        { value: 'passkeys', label: 'Remove all passkeys' },
+        { value: 'all', label: 'End sessions, application passwords and passkeys' },
+      ] }],
+      confirmText: 'Continue',
+    });
+    if (!values?.action) return;
+    if (!(await confirmDialog({ title: 'Are you sure?', message: 'This takes effect at once and cannot be undone.', confirmText: 'Yes, do it', danger: true }))) return;
+    try {
+      const res = values.action === 'reset-two-factor'
+        ? await fetch(`/api/v1/users/${u.id}/reset-two-factor`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        : await fetch(`/api/v1/users/${u.id}/revoke-credentials`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values.action === 'all' ? { sessions: true, applicationPasswords: true, passkeys: true } : { [values.action]: true }) });
+      const json = (await res.json()) as { error?: { message: string } };
+      if (!res.ok) throw new Error(json.error?.message ?? 'Could not do that.');
+      setNotice(`Done for ${u.displayName || u.username}.`);
+      await loadData();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not do that.'); }
+  };
+
   const handleDelete = async (userId: string) => {
     const target = users.find((x) => x.id === userId);
     const sure = await confirmDialog({
@@ -242,7 +375,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         const answer = await formDialog({
           title: 'Who gets their content?',
           message: `This user has ${owned?.posts ?? 0} post(s) and ${owned?.media ?? 0} media file(s). Nothing is deleted: choose the new owner.`,
-          fields: [{ name: 'owner', label: 'New owner', required: true, options: users.filter((u) => u.id !== userId).map((u) => ({ value: u.id, label: u.displayName || u.username })) }],
+          fields: [{ name: 'owner', label: 'New owner', required: true, options: users.filter((u) => u.id !== userId && u.status === 'active').map((u) => ({ value: u.id, label: u.displayName || u.username })) }],
           confirmText: 'Move and delete user',
         });
         if (!answer?.owner) return;
@@ -256,6 +389,72 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete user.');
     }
+  };
+
+
+  const handleBulk = async (action: 'suspend' | 'activate' | 'set-role') => {
+    if (selected.length === 0) return;
+    const roleName = roles.find((r) => r.id === bulkRole)?.name ?? bulkRole;
+    const sure = await confirmDialog({
+      title:
+        action === 'suspend'
+          ? `Switch off ${selected.length} account${selected.length === 1 ? '' : 's'}?`
+          : action === 'activate'
+            ? `Switch on ${selected.length} account${selected.length === 1 ? '' : 's'}?`
+            : `Make ${selected.length} account${selected.length === 1 ? '' : 's'} ${roleName}?`,
+      message:
+        action === 'suspend'
+          ? 'They are signed out at once and cannot sign in until switched back on. Your own account is never changed.'
+          : 'Your own account is never changed by a bulk action.',
+      confirmText: action === 'suspend' ? 'Switch off' : action === 'activate' ? 'Switch on' : `Make ${roleName}`,
+      danger: action === 'suspend',
+    });
+    if (!sure) return;
+    setBulkBusy(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/v1/users/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: selected, action, ...(action === 'set-role' ? { roleId: bulkRole } : {}) }),
+      });
+      const json = (await res.json()) as {
+        success: boolean;
+        data?: { updated: number; skipped: number; errors: number };
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Bulk action failed.');
+      setNotice(
+        `Done: ${json.data.updated} changed` +
+          (json.data.skipped ? `, ${json.data.skipped} skipped` : '') +
+          (json.data.errors ? `, ${json.data.errors} could not be changed` : '') +
+          '.'
+      );
+      setSelected([]);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Bulk action failed.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleSignInHelp = async (u: ManagedUser, kind: 'cancel-invite' | 'send-password-reset') => {
+    const sure = await confirmDialog({
+      title: kind === 'cancel-invite' ? `Cancel the invitation for ${u.email}?` : `Email a password-reset link to ${u.email}?`,
+      message: kind === 'cancel-invite' ? 'Their invitation link stops working. The account stays, and you can invite them again later.' : 'They get a link that works for 1 hour to choose a new password. Their current password keeps working until they use it.',
+      confirmText: kind === 'cancel-invite' ? 'Cancel invitation' : 'Send reset link',
+      danger: kind === 'cancel-invite',
+    });
+    if (!sure) return;
+    try {
+      const res = await fetch(`/api/v1/users/${u.id}/${kind}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const json = (await res.json()) as { success: boolean; data?: { emailed?: boolean }; error?: { message?: string } };
+      if (!res.ok || !json.success) throw new Error(json.error?.message ?? 'That did not work.');
+      setError(null);
+      setNotice(kind === 'cancel-invite' ? `Invitation for ${u.email} cancelled.` : json.data?.emailed ? `Password-reset link emailed to ${u.email}.` : 'A reset link was made, but email is not set up on this site, so nothing was sent.');
+      await loadData();
+    } catch (err) { setError(err instanceof Error ? err.message : 'That did not work.'); }
   };
 
   return (
@@ -294,8 +493,33 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         >
           <Mail className="w-4 h-4" aria-hidden="true" /> Invite user
         </button>
+        <a
+          href="/api/v1/users/export"
+          download="users.csv"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-semibold text-slate-100 bg-slate-800 shrink-0"
+          title="Download the user list as a CSV file (no passwords or secrets)"
+        >
+          <Download className="w-4 h-4" aria-hidden="true" /> Export users
+        </a>
+        <button
+          type="button"
+          onClick={() => {
+            setImportResult(null);
+            setShowImport(true);
+          }}
+        >
+          <Upload className="w-4 h-4" aria-hidden="true" /> Import users
+        </button>
         </div>
       </div>
+
+      {stats && (
+        <p className="text-sm text-slate-300" role="status">
+          {stats.total} account{stats.total === 1 ? '' : 's'} · {stats.byStatus.active ?? 0} active ·{' '}
+          {stats.byStatus.pending ?? 0} pending · {stats.byStatus.suspended ?? 0} suspended · two-factor on{' '}
+          {stats.twoFactor.enabled} of {stats.twoFactor.activeUsers} active
+        </p>
+      )}
 
       {notice && !error && (
         <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
@@ -309,6 +533,9 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         </div>
       )}
 
+      <div className="flex flex-col sm:flex-row gap-3">
+      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
       <input
         type="search"
         value={search}
@@ -320,6 +547,81 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         placeholder="Search by name, username or email"
         className="w-full sm:max-w-sm px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
       />
+        <select
+          aria-label="Filter by role"
+          value={roleFilter}
+          onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}
+          className="px-3.5 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 text-sm"
+        >
+          <option value="">All roles</option>
+          {roles.map((r) => (
+            <option key={r.id} value={r.id}>{r.name}</option>
+          ))}
+        </select>
+        <PageSizeSelect value={perPage} onChange={(size) => { setPerPage(size); setPage(1); }} />
+      </div>
+      <label className="sr-only" htmlFor="users-role-filter">Show only this role</label>
+      <select
+        id="users-role-filter"
+        value={roleFilter}
+        onChange={(e) => {
+          setRoleFilter(e.target.value);
+          setPage(1);
+        }}
+        className="px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+      >
+        <option value="">All roles</option>
+        {roles.map((r) => (
+          <option key={r.id} value={r.id}>
+            {r.name}
+          </option>
+        ))}
+      </select>
+      </div>
+
+
+      {selected.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 p-3 rounded border border-slate-700 bg-slate-900 text-sm text-slate-200">
+          <span>{selected.length} selected</span>
+          <button type="button" disabled={bulkBusy} onClick={() => void handleBulk('activate')} className="px-3 py-1.5 rounded bg-slate-800 text-slate-100 disabled:opacity-50">
+            Switch on
+          </button>
+          <button type="button" disabled={bulkBusy} onClick={() => void handleBulk('suspend')} className="px-3 py-1.5 rounded bg-slate-800 text-red-300 disabled:opacity-50">
+            Switch off
+          </button>
+          <label className="flex items-center gap-1.5 text-xs text-slate-400">
+            Role
+            <select aria-label="Bulk role" value={bulkRole} onChange={(e) => setBulkRole(e.target.value)} className="px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs">
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+            </select>
+          </label>
+          <button type="button" disabled={bulkBusy} onClick={() => void handleBulk('set-role')} className="px-3 py-1.5 rounded bg-slate-800 text-slate-100 disabled:opacity-50">
+            Set role
+          </button>
+          <button type="button" disabled={bulkBusy} onClick={() => setSelected([])} className="px-3 py-1.5 rounded text-slate-400 hover:text-slate-100">
+            Clear
+          </button>
+        </div>
+      )}
+      <label className="text-xs text-slate-400">Sort
+        <select aria-label="Sort users" value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }} className="ml-2 px-2.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm">
+          <option value="created:asc">Oldest first</option>
+          <option value="created:desc">Newest first</option>
+          <option value="name:asc">Name A-Z</option>
+          <option value="name:desc">Name Z-A</option>
+          <option value="email:asc">Email A-Z</option>
+          <option value="status:asc">Status</option>
+          <option value="role:asc">Role</option>
+        </select>
+      </label>
+      {users.some((u) => u.status === 'pending') && (
+        <button type="button" onClick={() => void handleResendInvites(users.filter((u) => u.status === 'pending'))} className="px-3 py-2 rounded bg-slate-800 text-slate-100 text-sm">
+          Send pending invitations again
+        </button>
+      )}
+      </div>
 
       {loading && users.length === 0 ? (
         <div className="flex items-center justify-center py-12 text-slate-400">
@@ -330,6 +632,16 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-800 text-xs text-slate-400 bg-slate-900">
               <tr>
+                <th className="px-5 py-3.5">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all users on this page"
+                    checked={users.some((u) => u.id !== currentUser.id) && users.filter((u) => u.id !== currentUser.id).every((u) => selected.includes(u.id))}
+                    onChange={(e) =>
+                      setSelected(e.target.checked ? users.filter((u) => u.id !== currentUser.id).map((u) => u.id) : [])
+                    }
+                  />
+                </th>
                 <th className="px-5 py-3.5">User</th>
                 <th className="px-5 py-3.5">Email</th>
                 <th className="px-5 py-3.5">Role</th>
@@ -340,6 +652,17 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
             <tbody className="divide-y divide-slate-800/70">
               {users.map((u) => (
                 <tr key={u.id} className="hover:bg-slate-800/30">
+                  <td className="px-5 py-3.5">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${u.username}`}
+                      disabled={u.id === currentUser.id}
+                      checked={selected.includes(u.id)}
+                      onChange={(e) =>
+                        setSelected((prev) => (e.target.checked ? [...prev, u.id] : prev.filter((id) => id !== u.id)))
+                      }
+                    />
+                  </td>
                   <td className="px-5 py-3.5">
                     <p className="font-medium text-slate-100">{u.displayName}</p>
                     <p className="text-xs text-slate-400">@{u.username}</p>
@@ -361,11 +684,28 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                     </select>
                   </td>
                   <td className="px-5 py-3.5">
-                    <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400">
-                      {u.status}
+                    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${u.status === 'active' ? 'bg-emerald-500/10 text-emerald-400' : u.status === 'pending' ? 'bg-amber-500/10 text-amber-400' : 'bg-red-500/10 text-red-400'}`}>
+                      {u.status === 'active' ? 'Active' : u.status === 'pending' ? 'Invitation waiting' : 'Switched off'}
                     </span>
+                    {u.status === 'pending' && (
+                      <span className="block text-xs text-slate-400 mt-1">{u.pendingLinkExpiresAt ? `Link works until ${new Date(u.pendingLinkExpiresAt).toLocaleDateString()}` : 'No working link'}</span>
+                    )}
+                    <p className="text-xs text-slate-400 mt-1">
+                      {u.twoFactorEnabled ? 'Two-factor on' : 'Two-factor off'} · {u.passkeyCount ?? 0} passkey(s) · {u.appPasswordCount ?? 0} app password(s) · {u.sessionCount ?? 0} session(s)
+                    </p>
                   </td>
                   <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                    {u.status === 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleResendInvite(u)}
+                        className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/40 transition"
+                        aria-label={`Send the invitation again to ${u.username}`}
+                        title="Send the invitation again"
+                      >
+                        <Mail className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void handleEdit(u)}
@@ -375,6 +715,31 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                     >
                       <Pencil className="w-4 h-4" />
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleUnlock(u)}
+                      className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/40 transition"
+                      aria-label={`Unlock sign-in for ${u.username}`}
+                      title="Unlock sign-in (clear too-many-wrong-passwords pause)"
+                    >
+                      <LockOpen className="w-4 h-4" />
+                    </button>
+                    {u.status === 'pending' && (
+                      <button type="button" onClick={() => void handleResendInvites([u])} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/40 transition" aria-label={`Send invitation again to ${u.username}`} title="Send invitation again">
+                        <Mail className="w-4 h-4" />
+                      </button>
+                    )}
+                    {u.id !== currentUser.id && (
+                      <button type="button" onClick={() => void handleSecurity(u)} className="p-1.5 rounded text-slate-400 hover:text-amber-300 hover:bg-slate-700/40 transition" aria-label={`Sign-in help for ${u.username}`} title="Lost authenticator or stolen sign-in help">
+                        <ShieldAlert className="w-4 h-4" />
+                      </button>
+                    )}
+                    {u.status === 'pending' && (
+                      <button type="button" onClick={() => void handleSignInHelp(u, 'cancel-invite')} className="px-2 py-1 rounded text-xs text-slate-300 hover:bg-slate-700/40">Cancel invitation</button>
+                    )}
+                    {u.status === 'active' && u.id !== currentUser.id && (
+                      <button type="button" onClick={() => void handleSignInHelp(u, 'send-password-reset')} className="px-2 py-1 rounded text-xs text-slate-300 hover:bg-slate-700/40">Send reset link</button>
+                    )}
                     {u.id !== currentUser.id && (
                       <button
                         type="button"
@@ -390,21 +755,88 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               ))}
             </tbody>
           </table>
+          {users.length === 0 && (
+            <p className="px-5 py-8 text-center text-sm text-slate-400">
+              {search ? `No user matches "${search}".` : 'No users yet.'}
+            </p>
+          )}
           {total > 50 && (
             <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-slate-800 text-xs text-slate-400">
               <span>
-                {total} users · page {page} of {Math.ceil(total / 50)}
+                {total} users · page {page} of {Math.ceil(total / perPage)}
               </span>
               <span className="flex gap-2">
                 <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)} className="px-3 py-1.5 rounded bg-slate-800 text-slate-100 disabled:opacity-40">
                   Previous
                 </button>
-                <button type="button" disabled={page * 50 >= total} onClick={() => setPage(page + 1)} className="px-3 py-1.5 rounded bg-slate-800 text-slate-100 disabled:opacity-40">
+                <button type="button" disabled={page * perPage >= total} onClick={() => setPage(page + 1)} className="px-3 py-1.5 rounded bg-slate-800 text-slate-100 disabled:opacity-40">
                   Next
                 </button>
               </span>
             </div>
           )}
+        </div>
+      )}
+
+
+      {showImport && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="import-title" className="max-w-lg w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 shadow-2xl">
+            <div className="flex items-center justify-between mb-4">
+              <h2 id="import-title" className="text-lg font-bold text-slate-100">Import users</h2>
+              <button type="button" onClick={() => setShowImport(false)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-400 mb-3">
+              One person per line: <code>email</code>, <code>email, name</code> or <code>email, name, role-id</code> (at most 100).
+              Each person is invited and chooses their own password; existing accounts are skipped, never changed.
+              Check first to see what would happen without inviting anyone.
+            </p>
+            <label htmlFor="import-role" className="block text-xs font-medium text-slate-300 mb-1">Role when a line has none</label>
+            <select id="import-role" value={importRole} onChange={(e) => setImportRole(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm mb-3">
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+            </select>
+            <label htmlFor="import-rows" className="block text-xs font-medium text-slate-300 mb-1">People to import</label>
+            <textarea
+              id="import-rows"
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              rows={8}
+              placeholder={'ada@example.com, Ada Lovelace, author\ngrace@example.com'}
+              className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm font-mono"
+            />
+            {importResult && (
+              <div role="status" className="mt-3 space-y-2 text-sm text-slate-200">
+                <p>
+                  {importResult.dryRun ? 'Check only — nobody was invited. ' : ''}
+                  {importResult.created} {importResult.dryRun ? 'would be invited' : 'invited'}, {importResult.skipped} skipped, {importResult.errors} with errors.
+                </p>
+                <ul className="space-y-1 text-xs max-h-48 overflow-y-auto">
+                  {importResult.rows.map((row, i) => (
+                    <li key={`${row.email}-${i}`} className="text-slate-300">
+                      {row.email || '(no email)'} — {row.status}
+                      {row.username ? ` as @${row.username}` : ''}
+                      {row.message ? `: ${row.message}` : ''}
+                      {row.inviteLink ? (
+                        <input readOnly aria-label={`Invitation link for ${row.email}`} value={row.inviteLink} onFocus={(e) => e.currentTarget.select()} className="mt-1 w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs" />
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="flex justify-end gap-2 mt-4">
+              <button type="button" disabled={importing || !importText.trim()} onClick={() => void handleImport(true)} className="px-4 py-2 rounded-full text-sm font-semibold text-slate-100 bg-slate-800 disabled:opacity-50">
+                Check first
+              </button>
+              <button type="button" disabled={importing || !importText.trim()} onClick={() => void handleImport(false)} className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.adminColor)}>
+                {importing ? 'Working…' : 'Import and invite'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -437,11 +869,11 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                 <p className="text-sm text-slate-300">They get an email with a link to choose their own password.</p>
                 <div>
                   <label htmlFor="invite-email" className="block text-xs font-medium text-slate-300 mb-1">Email</label>
-                  <input id="invite-email" type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm" />
+                  <input id="invite-email" type="email" autoComplete="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm" />
                 </div>
                 <div>
                   <label htmlFor="invite-name" className="block text-xs font-medium text-slate-300 mb-1">Name (optional)</label>
-                  <input id="invite-name" type="text" value={inviteName} onChange={(e) => setInviteName(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm" />
+                  <input id="invite-name" type="text" autoComplete="name" value={inviteName} onChange={(e) => setInviteName(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm" />
                 </div>
                 <div>
                   <label htmlFor="invite-role" className="block text-xs font-medium text-slate-300 mb-1">Role</label>
@@ -465,9 +897,9 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
 
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="max-w-md w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="create-user-title" className="max-w-md w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-slate-100">Create New User</h2>
+              <h2 id="create-user-title" className="text-lg font-bold text-slate-100">Create New User</h2>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
@@ -483,6 +915,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                 <label htmlFor="users-username" className="block text-xs font-medium text-slate-300 mb-1">Username</label>
                 <input id="users-username"
                   type="text"
+                  autoComplete="username"
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -495,6 +928,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                 <label htmlFor="users-display-name" className="block text-xs font-medium text-slate-300 mb-1">Display Name</label>
                 <input id="users-display-name"
                   type="text"
+                  autoComplete="name"
                   required
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
@@ -507,6 +941,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                 <label htmlFor="users-email" className="block text-xs font-medium text-slate-300 mb-1">Email</label>
                 <input id="users-email"
                   type="email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -519,6 +954,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                 <label htmlFor="users-password" className="block text-xs font-medium text-slate-300 mb-1">Password</label>
                 <input id="users-password"
                   type="password"
+                  autoComplete="new-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
