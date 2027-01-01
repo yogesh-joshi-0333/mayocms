@@ -26,6 +26,7 @@ The slash command `/next-task` does steps 1–5 for you.
 - **#1 priority: it must work on Windows, macOS and Linux with no special steps.** CI on a pull request is quick on purpose: Linux lint, build and typecheck, the unit and integration suite on Linux in 4 shards (job `suite`), plus the database suites, browser tests and dependency audit when their files change. The per-system test, install and installer runs (Windows, macOS, Linux) are slow, so they run every night, by hand and on a pull request labelled `full-ci`; a push to `main` runs only lint, build, typecheck and the 4 shards. The check `pr-gate` waits for all others and is the one that decides (`.github/workflows/ci.yml`). **So run the full test suite locally before you push, and add the `full-ci` label before a release.** Never use OS-specific paths, shell commands or hardcoded `/` in filesystem paths; use `node:path` (`join`, `resolve`, `sep`).
 - **Security matters a lot** (no external security audit yet; see `SECURITY.md` and `docs/BETA-RELEASE-GATE.md`). Never weaken the CSP, the plugin sandbox, permission consent, input validation or sanitization to make something work.
 - Correctness and stability before new features.
+- **English only.** The admin, the texts and the docs are in English. Do not start work made for one other language (texts, slugs, fonts, search, tests); what is already in `main` stays.
 
 ## How it works (architecture)
 
