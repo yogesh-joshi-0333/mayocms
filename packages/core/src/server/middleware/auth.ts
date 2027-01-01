@@ -259,7 +259,8 @@ export function requirePermission(permission: string): RequestHandler {
   const authGuard = requireAuth();
 
   return (req: Request, res: Response, next: NextFunction): void => {
-    authGuard(req, res, () => {
+    authGuard(req, res, (err?: unknown) => {
+      if (err) return next(err);
       const session = req.userSession;
       if (!session) return;
 
@@ -288,7 +289,8 @@ export function requirePermission(permission: string): RequestHandler {
 export function requireAnyPermission(permissions: readonly string[]): RequestHandler {
   const authGuard = requireAuth();
   return (req: Request, res: Response, next: NextFunction): void => {
-    authGuard(req, res, () => {
+    authGuard(req, res, (err?: unknown) => {
+      if (err) return next(err);
       const session = req.userSession;
       if (!session) return;
       if (!permissions.some((permission) => can(session.user, permission))) {

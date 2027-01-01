@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LayoutTemplate, Loader2, Palette } from 'lucide-react';
 import { confirmDialog } from '../components/Dialog';
-import { brandStyle, plainErrorMessage } from '../ui';
+import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
 import { LoadErrorState } from '../components/EmptyState';
 import type { CustomPostType, SiteBrandingSettings } from '../types';
 
@@ -98,7 +98,7 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...data.template, enabled }),
       });
-      if (!res.ok) throw new Error('Could not change the template.');
+      if (!res.ok) throw new Error(await failureMessage(res, 'Could not change the template.'));
       await load();
     } catch (err) {
       setError(plainErrorMessage(err, 'Could not change the template.'));

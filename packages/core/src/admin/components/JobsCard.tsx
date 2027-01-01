@@ -1,5 +1,5 @@
 /** Tools → Background jobs: queue health, failed jobs with their error, retry and "run now". */
-import { counted } from '../ui';
+import { counted, failureMessage } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { ListChecks, Pause, Play, RotateCcw } from 'lucide-react';
 import { BusyButton } from './BusyButton';
@@ -180,7 +180,9 @@ export function JobsCard() {
         ? `${job.label}: queued to run now.`
         : res?.status === 409
           ? `${job.label} is already running.`
-          : 'That did not work. Try again.'
+          : res
+            ? await failureMessage(res, 'That did not work. Try again.')
+            : 'That did not work. Check your connection and try again.'
     );
     await load();
   };
@@ -193,21 +195,21 @@ export function JobsCard() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ type }),
     });
-    setMessage(res.ok ? `Paused ${type}. Other kinds of job keep running.` : 'That kind of job could not be paused. Check the name.');
+    setMessage(res.ok ? `Paused ${type}. Other kinds of job keep running.` : await failureMessage(res, 'That kind of job could not be paused. Check the name.'));
     if (res.ok) setPauseType('');
     await load();
   };
 
   const resumeOne = async (type: string) => {
     const res = await fetch(`/api/v1/tools/jobs/paused-types/${encodeURIComponent(type)}`, { method: 'DELETE' });
-    setMessage(res.ok ? `Resumed ${type}.` : 'That did not work. Try again.');
+    setMessage(res.ok ? `Resumed ${type}.` : await failureMessage(res, 'That did not work. Try again.'));
     await load();
   };
 
   const act = async (url: string, done: string, body?: unknown) => {
     try {
       const res = await fetch(url, body === undefined ? { method: 'POST' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      setMessage(res.ok ? done : 'That did not work. Nothing was changed. Try again.');
+      setMessage(res.ok ? done : await failureMessage(res, 'That did not work. Nothing was changed. Try again.'));
     } catch {
       setMessage('That did not work. Check your connection and try again.');
     }
@@ -236,13 +238,14 @@ export function JobsCard() {
     });
     const json = (await res.json().catch(() => null)) as {
       data?: { retried: string[]; skipped: unknown[]; notFound: string[] };
+      error?: { message?: string };
     } | null;
     if (res.ok && json?.data) {
       const left = json.data.skipped.length + json.data.notFound.length;
       setMessage(`${counted(json.data.retried.length, 'job')} queued again.${left ? ` ${left} could not be retried (already running, finished, or gone).` : ''}`);
       setSelected(new Set());
     } else {
-      setMessage('That did not work. Try again.');
+      setMessage(json?.error?.message ?? 'That did not work. Try again.');
     }
     await load();
   };
@@ -258,7 +261,7 @@ export function JobsCard() {
       ? paused
         ? 'Automatic jobs are paused. “Run waiting jobs now” still runs them by hand.'
         : 'Automatic jobs are running again.'
-      : 'That did not work. Try again.');
+      : await failureMessage(res, 'That did not work. Try again.'));
     await load();
   };
 

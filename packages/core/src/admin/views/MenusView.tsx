@@ -1,4 +1,4 @@
-import { brandStyle, plainErrorMessage } from '../ui';
+import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
 import { fetchAllItems } from '../fetch-all';
 import { dropBefore, moveItem, setParent, treeOrder } from '../../shared/menu-tree';
 import { useCallback, useEffect, useState } from 'react';
@@ -133,12 +133,12 @@ export function MenusView({ settings }: MenusViewProps) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: `Menu ${menus.length + 1}`, location: 'none', items: [] }),
     });
-    const json = (await res.json().catch(() => null)) as { data?: { id: string } } | null;
+    const json = (await res.json().catch(() => null)) as { data?: { id: string }; error?: { message?: string } } | null;
     if (res.ok && json?.data) {
       setSelectedId(json.data.id);
       await loadMenus();
     } else {
-      setNotice({ ok: false, text: 'Could not create the menu.' });
+      setNotice({ ok: false, text: json?.error?.message ?? 'Could not create the menu.' });
     }
     } catch (err) {
       setNotice({ ok: false, text: plainErrorMessage(err, 'Could not create the menu.') });
@@ -148,13 +148,13 @@ export function MenusView({ settings }: MenusViewProps) {
   const handleDuplicateMenu = async () => {
     if (!activeMenu) return;
     const res = await fetch(`/api/v1/menus/${activeMenu.id}/duplicate`, { method: 'POST' });
-    const json = (await res.json().catch(() => null)) as { data?: { id: string; name: string } } | null;
+    const json = (await res.json().catch(() => null)) as { data?: { id: string; name: string }; error?: { message?: string } } | null;
     if (res.ok && json?.data) {
       setSelectedId(json.data.id);
       await loadMenus();
       setNotice({ ok: true, text: `Duplicated as "${json.data.name}" (not assigned to a location).` });
     } else {
-      setNotice({ ok: false, text: 'Could not duplicate the menu.' });
+      setNotice({ ok: false, text: json?.error?.message ?? 'Could not duplicate the menu.' });
     }
   };
 
@@ -172,7 +172,7 @@ export function MenusView({ settings }: MenusViewProps) {
       setNotice(
         res.ok
           ? { ok: true, text: 'Menu saved and live navigation updated.' }
-          : { ok: false, text: 'Could not save: check every item has a label and a URL or selected page/post.' }
+          : { ok: false, text: await failureMessage(res, 'Could not save: check every item has a label and a URL or selected page/post.') }
       );
     } catch (err) {
       setNotice({ ok: false, text: plainErrorMessage(err, 'Could not save the menu. Your changes are still on this screen.') });

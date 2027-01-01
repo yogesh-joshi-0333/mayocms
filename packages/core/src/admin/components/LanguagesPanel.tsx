@@ -1,7 +1,7 @@
 /** Settings → Languages: which languages the site publishes in, and which one is the default. */
 import { useEffect, useState } from 'react';
 import { Plus, Save, X } from 'lucide-react';
-import { brandStyle } from '../ui';
+import { brandStyle, failureMessage } from '../ui';
 import { BusyButton } from './BusyButton';
 
 const CODE = /^[a-z]{2}(?:-[A-Za-z]{2,4})?$/;
@@ -42,7 +42,7 @@ export function LanguagesPanel({ adminColor }: { adminColor?: string }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ defaultLocale, supportedLocales: supported }),
     });
-    setStatus(res.ok ? { ok: true, text: 'Languages saved.' } : { ok: false, text: 'Could not save the languages.' });
+    setStatus(res.ok ? { ok: true, text: 'Languages saved.' } : { ok: false, text: await failureMessage(res, 'Could not save the languages.') });
   };
 
   return (

@@ -397,3 +397,37 @@ test('a model form opens in view, says by the Save button why it failed, and ask
   await expect(label).toHaveCount(0);
   await expect(page.getByText('This name is taken.')).toHaveCount(0);
 });
+
+test('when the server refuses a change, the admin shows the reason it gave', async ({ page }) => {
+  await page.route('**/api/v1/**', (r) =>
+    r.request().method() === 'GET'
+      ? r.continue()
+      : r.fulfill({ status: 400, json: { success: false, error: { code: 'X', message: 'Refused because of 4711.' } } }));
+  const reason = page.getByText('Refused because of 4711.').first();
+  const press = (name: string) => page.getByRole('main').getByRole('button', { name, exact: true }).first().click();
+
+  for (const [address, button] of [
+    ['/admin/menus', 'New menu'],
+    ['/admin/menus', 'Save Menu'],
+    ['/admin/settings?tab=languages', 'Save languages'],
+  ] as const) {
+    await page.goto(address);
+    await waitForAdmin(page);
+    await press(button);
+    await expect(reason, `${address} ${button}`).toBeVisible();
+  }
+
+  await page.goto('/admin');
+  await waitForAdmin(page);
+  await page.getByRole('main').getByRole('textbox', { name: /title/i }).first().fill('Quick');
+  await press('Save Draft');
+  await expect(reason).toBeVisible();
+
+  // Said "cancelled" before, also when the server refused.
+  await page.route('**/api/v1/auth/email/pending', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { success: true, data: { pending: true, expiresAt: null } } }) : r.fallback()));
+  await page.goto('/admin/account');
+  await waitForAdmin(page);
+  await page.getByRole('button', { name: /^Cancel/ }).first().click();
+  await expect(reason).toBeVisible();
+  await expect(page.getByText('Email change cancelled.')).toHaveCount(0);
+});

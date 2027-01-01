@@ -130,7 +130,9 @@ describe('C19: two-factor login (TOTP)', () => {
   });
 
   it('disabling needs the current password; the CLI can reset a lost phone', async () => {
-    expect((await post('/api/v1/auth/totp/disable', { password: 'wrong-password' })).status).toBe(401);
+    const refused = await post('/api/v1/auth/totp/disable', { password: 'wrong-password' });
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toBe('That password is not correct.');
     expect((await post('/api/v1/auth/totp/disable', { password: 'SuperSecret123!' })).status).toBe(200);
     expect((await json(await login())).data?.mfaRequired).toBeUndefined();
 
