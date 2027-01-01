@@ -11,6 +11,27 @@ describe('editor toolbar (U12)', () => {
     expect(editor).toContain('.undo()');
     expect(editor).toContain('.redo()');
   });
+  it('lets visible text name toolbar buttons, keeping longer wording only as a tooltip', () => {
+    // A mismatched aria-label breaks label-in-name (axe serious): the accessible
+    // name must contain the visible text, so these buttons carry no aria-label.
+    for (const name of [
+      'Insert Image from Media Library',
+      'Insert Hero Block',
+      'Insert Callout Block',
+      'Insert Gallery Block',
+      'Embed Form Block',
+      'Insert Columns Block',
+      'Insert Button Block',
+      'Insert Table (3 x 3 with header row)',
+      'Insert a block from an active plugin',
+      'Browse all blocks by category',
+      'See every block in order and move them',
+      'Find and replace words in this post',
+    ]) {
+      expect(editor).toContain(`title="${name}"`);
+      expect(editor).not.toContain(`aria-label="${name}"`);
+    }
+  });
   it('opens the link window with Ctrl+K', () => {
     expect(editor).toMatch(/key\.toLowerCase\(\) === 'k'/);
   });

@@ -11,6 +11,7 @@ import multer from 'multer';
 import { getDatabase } from '../db/client.js';
 import { API_VERSION } from '../http/api-version.js';
 import { requirePermission } from '../middleware/auth.js';
+import { fixUploadFileName } from '../services/media/upload-name.js';
 import {
   detectGenericFormat,
   importCsvIntoModel,
@@ -43,7 +44,8 @@ export function importGenericRouter(): Router {
     const filesMap = (req.files ?? {}) as Record<string, Express.Multer.File[]>;
     const uploaded: Express.Multer.File[] = [...(filesMap.file ?? []), ...(filesMap.files ?? [])];
     if (!req.file && uploaded[0]) req.file = uploaded[0];
-    const filename = req.file?.originalname ?? (typeof req.body?.filename === 'string' ? req.body.filename : undefined);
+    // Upload names can arrive as Latin-1 mojibake (U38): fix once, as the media library does.
+    const filename = fixUploadFileName(req.file?.originalname ?? (typeof req.body?.filename === 'string' ? req.body.filename : '')) || undefined;
     const isZip = Boolean(req.file && (/\.zip$/i.test(filename ?? '') || req.file.buffer.subarray(0, 2).toString('latin1') === 'PK'));
     const content = isZip ? '' : req.file ? req.file.buffer.toString('utf8') : typeof req.body?.content === 'string' ? req.body.content : '';
     if (!isZip && !content.trim()) return bad('Please provide a CSV, JSON, Markdown, RSS, Ghost or zip file/content.');
@@ -81,7 +83,7 @@ export function importGenericRouter(): Router {
       const allPosts = [];
       const parseErrors: Array<{ item: string; error: string }> = [];
       const inputs = uploaded.length > 1
-        ? uploaded.map((f) => ({ text: f.buffer.toString('utf8'), name: f.originalname }))
+        ? uploaded.map((f) => ({ text: f.buffer.toString('utf8'), name: fixUploadFileName(f.originalname) }))
         : [{ text: content, name: filename }];
       for (const input of inputs) {
         try {
