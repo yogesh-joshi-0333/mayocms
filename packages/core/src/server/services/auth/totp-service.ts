@@ -139,6 +139,15 @@ export async function hasPendingTotpSetup(db: MayoDB, userId: string): Promise<b
   return Boolean(row) && !row?.enabled;
 }
 
+/**
+ * Wrong codes against a pending setup are counted per account, not per
+ * address: a stolen session guessing from many addresses must not get a
+ * fresh budget each time. At this many, the pending secret is dropped and
+ * setup starts again (which needs the current password).
+ */
+export const MAX_TOTP_SETUP_FAILURES = 5;
+const TOTP_SETUP_FAILURE_SPACE = 'totp-setup-fail';
+
 /** Creates (or replaces) a pending secret. Refuses while 2FA is already enabled. */
 export async function beginTotpSetup(
   db: MayoDB,
@@ -160,6 +169,8 @@ export async function beginTotpSetup(
         set: { secret: seal(secret), enabled: false, lastUsedStep: 0, recoveryCodes: null, createdAt: startedAt },
       })
   );
+  // A fresh secret (setup needed the current password) starts with a fresh budget.
+  await getSharedState().take(TOTP_SETUP_FAILURE_SPACE, user.id);
   const label = encodeURIComponent(`${issuer}:${user.username}`);
   const otpauthUrl = `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
   return { secret, otpauthUrl, expiresAt: new Date(nowMs + TOTP_SETUP_TTL_MS).toISOString() };
@@ -203,8 +214,16 @@ export async function enableTotp(db: MayoDB, userId: string, code: string, nowMs
     }
   }
   if (!(await consumeCode(db, userId, code, false, nowMs))) {
+    const { count } = await getSharedState().hit(TOTP_SETUP_FAILURE_SPACE, userId, TOTP_SETUP_TTL_MS, nowMs);
+    if (count >= MAX_TOTP_SETUP_FAILURES) {
+      // Only the pending row: a parallel successful enable must not be undone.
+      await execRun(db.delete(userTotp).where(and(eq(userTotp.userId, userId), eq(userTotp.enabled, false))));
+      await getSharedState().take(TOTP_SETUP_FAILURE_SPACE, userId);
+      throw new AuthError('INVALID_TOTP_CODE', 'That code is not valid, and this setup has been cancelled after too many wrong codes. Start setup again.', 400);
+    }
     throw new AuthError('INVALID_TOTP_CODE', 'That code is not valid. Check the time on your phone and try again.', 400);
   }
+  await getSharedState().take(TOTP_SETUP_FAILURE_SPACE, userId);
 }
 
 // -----------------------------------------------------------------------------

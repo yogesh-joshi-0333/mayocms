@@ -128,11 +128,12 @@ Every group under `/api/v1`, with the permission it asks for. Plugin routes are 
 | `/api/v1/design` | Page-design templates and previews | `settings:manage` |
 | `/api/v1/plugins` | List, upload, activate, settings, consent | `plugins:manage` |
 | `/api/v1/marketplace` | Catalogue, updates, install, licences | `plugins:manage` |
-| `/api/v1/forms` | Form builder definitions and public submit | Public submit, `settings:manage` to edit |
+| `/api/v1/forms` | Form builder definitions and public submit. A `file` field (at most 5 per form) accepts a multipart upload of at most 5 MB in an allowed document/image/zip type whose content matches its name; the file is stored privately, never under `/uploads`, and a manager downloads it from `/api/v1/forms/:id/submissions/:submissionId/files/:fieldKey` as an attachment | Public submit, `forms:manage` to edit, read submissions and download uploads |
 | `/api/v1/notifications` | Own notification bell, read state, preferences and signed one-click unsubscribe | Signed in (unsubscribe by signed token) |
 | `/api/v1/widgets` | Sidebar/footer widget areas: read, replace whole (no raw-HTML widget) | `posts:read` to read, `settings:manage` to replace |
 | `/api/v1/embed` | oEmbed lookup for a pasted YouTube, Vimeo, Spotify, Google Maps or OpenStreetMap link (`?url=`); other links refused | `posts:create` or `posts:update` |
-| `/api/v1/editor-patterns` | Reusable block patterns: list, save, delete | `posts:create` or `posts:update` to list, `posts:update` to save/delete |
+| `/api/v1/editor-patterns` | Reusable block patterns: list, save, update, delete | `posts:create` or `posts:update` to list, `posts:update` to save/update/delete |
+| `/api/v1/content-views` | My saved content-list views: list, save, update, delete (per user, per post type) | `posts:create` or `posts:update` |
 
 ### Outgoing webhooks
 

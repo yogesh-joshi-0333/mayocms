@@ -75,13 +75,24 @@ function keepDays(v) {
   return Math.min(730, Math.max(7, n));
 }
 
-const SEARCH_HOSTS = ['google.', 'bing.com', 'duckduckgo.com', 'yahoo.', 'ecosia.org', 'brave.com', 'yandex.', 'baidu.com', 'startpage.com', 'qwant.com'];
+/** Search engines at one address (subdomains included: cn.bing.com, html.duckduckgo.com). */
+const SEARCH_DOMAINS = ['bing.com', 'duckduckgo.com', 'ecosia.org', 'brave.com', 'baidu.com', 'startpage.com', 'qwant.com'];
+/**
+ * Search engines with a country address each (google.co.uk, google.de, yahoo.co.uk,
+ * yandex.com.tr): the brand must be the registered name, so the ending is only
+ * `.com`, `.cat`, a two-letter country ending, or a known two-part country ending.
+ * A lookalike such as google.com.example.org, google.evil.com or evilgoogle.com
+ * does not match and stays another site.
+ */
+const SEARCH_BRAND_HOST =
+  /^(?:[a-z0-9-]+\.)*(?:google|yahoo|yandex)\.(?:com|cat|[a-z]{2}|co\.(?:uk|jp|in|nz|za|kr|il|id|th|ke|ug|tz|ve)|com\.(?:au|br|mx|ar|co|pe|sg|hk|tw|tr|kh|my|ph|vn|pk|bd|np|eg|ng|ua|do|gt|uy|py|bo|ec))$/;
 const SOCIAL_HOSTS = ['facebook.com', 'instagram.com', 'twitter.com', 'x.com', 'linkedin.com', 'youtube.com', 'tiktok.com', 'pinterest.', 'reddit.com', 'whatsapp.com', 'telegram.org', 't.me', 'threads.net'];
 
 /** Group a linking host: search engine, social site, another site, or direct (no link). @param {string | null} host */
 function sourceOf(host) {
   if (!host) return 'direct';
-  if (SEARCH_HOSTS.some((h) => host === h || host.startsWith(h) || host.includes(`.${h}`))) return 'search';
+  const name = host.replace(/:\d+$/, '').replace(/\.$/, '');
+  if (SEARCH_BRAND_HOST.test(name) || SEARCH_DOMAINS.some((d) => name === d || name.endsWith(`.${d}`))) return 'search';
   if (SOCIAL_HOSTS.some((h) => host === h || host.endsWith(`.${h}`) || host.startsWith(h))) return 'social';
   return 'other site';
 }

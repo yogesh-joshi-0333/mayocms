@@ -225,6 +225,8 @@ export interface OpsCheckInput {
 export const OLDEST_PENDING_WARN_SECONDS = 60 * 60;
 /** Same limit Site Health uses for the last backup. */
 export const BACKUP_MAX_AGE_DAYS = 7;
+/** A backup stamped further than this ahead of now means a moved clock, not a fresh backup. */
+export const BACKUP_FUTURE_TOLERANCE_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Operation checks for `mayo doctor` / `mayo diagnostics` (tasks 163/164):
@@ -263,9 +265,15 @@ export function getOpsChecks(input: OpsCheckInput): SecurityCheck[] {
   } else if (!input.lastBackupAt) {
     add('backup', 'warn', 'No database backup has been made yet. Run mayo backup:create.');
   } else {
-    const ageMs = (input.nowMs ?? Date.now()) - Date.parse(input.lastBackupAt);
-    const ageDays = Number.isFinite(ageMs) ? Math.max(0, ageMs / 86_400_000) : Number.POSITIVE_INFINITY;
-    if (ageDays > BACKUP_MAX_AGE_DAYS) {
+    const nowMs = input.nowMs ?? Date.now();
+    const backupMs = Date.parse(input.lastBackupAt);
+    const ageMs = nowMs - backupMs;
+    const ageDays = Math.max(0, ageMs / 86_400_000);
+    if (!Number.isFinite(backupMs)) {
+      add('backup', 'warn', 'The date of the last database backup cannot be read, so its age is unknown. Run mayo backup:create.');
+    } else if (ageMs < -BACKUP_FUTURE_TOLERANCE_MS) {
+      add('backup', 'warn', `The last database backup is dated in the future (${input.lastBackupAt}), so its age cannot be trusted. Check the server clock, then run mayo backup:create.`);
+    } else if (ageDays > BACKUP_MAX_AGE_DAYS) {
       add('backup', 'warn', `The last database backup is ${Math.floor(ageDays)} days old (limit ${BACKUP_MAX_AGE_DAYS}). Run mayo backup:create and check the daily backup.`);
     } else {
       add('backup', 'ok', `Last database backup ${input.lastBackupAt}.`);

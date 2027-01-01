@@ -43,6 +43,7 @@ import {
 } from '../services/schema/model-service.js';
 import { sendSchemaError } from './models.js';
 import { API_VERSION } from '../http/api-version.js';
+import { answerNotModified, ifMatchFailed } from '../http/etag.js';
 import { sendPagedItems, setPaginationLinks } from '../http/respond.js';
 
 const CreatePostTypeSchema = z.object({
@@ -385,6 +386,17 @@ export function schemaRouter(): Router {
   const ok = (res: Response, data: unknown, status = 200) =>
     res.status(status).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   const actorOf = (req: Request) => req.userSession?.user.username;
+  /** True when If-Match names a version the stored definition no longer is (task 141). A missing model is not stale: the write answers its own 404. */
+  const staleModel = async (req: Request): Promise<boolean> => {
+    if (!req.header('if-match')) return false;
+    const current = await getModel(getDatabase(), String(req.params.slug));
+    return current !== null && ifMatchFailed(req, current);
+  };
+  const staleModelBody = () => ({
+    success: false,
+    error: { code: 'PRECONDITION_FAILED', message: 'This model definition changed since you read it. Read it again and retry.', httpStatus: 412 },
+    meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+  });
 
   /** GET /api/v1/schema/models: definitions with record counts. */
   router.get(
@@ -406,6 +418,9 @@ export function schemaRouter(): Router {
         sendSchemaError(new SchemaError('MODEL_NOT_FOUND', 'Model not found.', 404), res, () => undefined);
         return;
       }
+      // Strong ETag of the definition (task 141): revalidation here, and the
+      // version an If-Match write below is checked against.
+      if (answerNotModified(req, res, model)) return;
       ok(res, model);
     })
   );
@@ -427,6 +442,7 @@ export function schemaRouter(): Router {
     '/models/:slug',
     requirePermission('schema:manage'),
     modelRoute(async (req, res) => {
+      if (await staleModel(req)) { res.status(412).json(staleModelBody()); return; }
       const { confirm, ...definition } = (req.body ?? {}) as Record<string, unknown>;
       ok(res, await updateModel(getDatabase(), String(req.params.slug), definition, { confirm: confirm === true, actor: actorOf(req) }));
     })
@@ -451,6 +467,7 @@ export function schemaRouter(): Router {
     '/models/:slug',
     requirePermission('schema:manage'),
     modelRoute(async (req, res) => {
+      if (await staleModel(req)) { res.status(412).json(staleModelBody()); return; }
       ok(res, await deleteModel(getDatabase(), String(req.params.slug), { confirm: req.query.confirm === 'true', actor: actorOf(req) }));
     })
   );

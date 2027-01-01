@@ -2928,6 +2928,24 @@ export function usersRouter(): Router {
       });
       return;
     }
+    // The same rank rule as editing a role: a manager must not switch the
+    // two-factor requirement off (or on) for a role stronger than their own,
+    // or `users:manage` alone could strip a super-admin's second factor rule.
+    const current = await getMfaRequiredRoles(db);
+    const changed = [...new Set([...current, ...requiredRoles])].filter(
+      (roleId) => current.includes(roleId) !== requiredRoles.includes(roleId)
+    );
+    for (const roleId of changed) {
+      const check = await canEditRole(db, req.userSession!.user, roleId);
+      if (!check.ok) {
+        res.status(check.status ?? 403).json({
+          success: false,
+          error: { code: check.code ?? 'PRIVILEGE_ESCALATION', message: `You cannot change the two-factor rule for the '${roleId}' role.`, httpStatus: check.status ?? 403 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+    }
     const nowIso = new Date().toISOString();
     await execRun(
       db.insert(siteSettings)

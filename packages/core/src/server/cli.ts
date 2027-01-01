@@ -1850,7 +1850,11 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     const status = await cronStatus(process.env.CRON_SECRET);
     if (args.includes('--json')) return JSON.stringify(status, null, 2);
     const line = (label: string, h: typeof status.cron) =>
-      h.status === 'never' ? `${label}: never ran` : `${label}: last ran ${h.lastRunAt} (${h.ageSeconds}s ago, ${h.ok ? 'finished' : 'did not finish cleanly'})${h.status === 'stale' ? ' — STALE' : ''}`;
+      h.status === 'never'
+        ? `${label}: never ran`
+        : h.ageSeconds === null
+          ? `${label}: last run is dated in the future (${h.lastRunAt}) — check the server clock — STALE`
+          : `${label}: last ran ${h.lastRunAt} (${h.ageSeconds}s ago, ${h.ok ? 'finished' : 'did not finish cleanly'})${h.status === 'stale' ? ' — STALE' : ''}`;
     const { getDbSharedState } = await import('./services/shared/shared-state.js');
     if (status.cron.status === 'never' && status.worker.status === 'never' && !getDbSharedState()) {
       // Not "never ran": on a normal host the running server keeps these times in its own memory.
