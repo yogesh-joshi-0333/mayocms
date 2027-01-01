@@ -97,6 +97,9 @@ describe('wave2 media backend', () => {
     }) as never, f);
     await expect(blob.putObject('../outside.webp', Buffer.from('x'), 'image/webp')).rejects.toThrow(/storage key/i);
     expect(blob.getPublicUrl('2027/01/pic #1.webp')).toContain('/2027/01/pic%20%231.webp');
+    // An older/imported key that already carries an escape is encoded once.
+    expect(s3.getPublicUrl('2026/01/a%20b.jpg')).toBe('https://s3.test/b/site-a/2026/01/a%20b.jpg');
+    expect(blob.getPublicUrl('2026/01/a%20b.jpg')).toContain('/2026/01/a%20b.jpg');
   });
 
   it('task 72: an unlisted Vimeo link keeps its hash in the embed and the oEmbed lookup', () => {

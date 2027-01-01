@@ -84,9 +84,19 @@ function cleanStorageKey(key: string): string {
   return segments.join('/');
 }
 
-/** The key as URL path segments (`#`, `?`, spaces etc. cannot cut the address short). */
+/**
+ * The key as URL path segments (`#`, `?`, spaces etc. cannot cut the address
+ * short). A segment that already carries a `%XX` escape (an imported or older
+ * key) is decoded first, so it is encoded once, not twice; a decoded `.`/`..`
+ * stays encoded so it cannot climb in the address either.
+ */
 function encodeStorageKey(key: string): string {
-  return cleanStorageKey(key).split('/').map(encodeURIComponent).join('/');
+  return cleanStorageKey(key).split('/').map((seg) => {
+    let decoded = seg;
+    try { decoded = decodeURIComponent(seg); } catch { /* a bare % stays literal */ }
+    if (decoded === '.' || decoded === '..') return decoded.replace(/\./g, '%2E');
+    return encodeURIComponent(decoded);
+  }).join('/');
 }
 
 export class LocalStorageProvider implements StorageProvider {
