@@ -46,6 +46,7 @@ import { isFontFamilyKey } from '../../shared/fonts.js';
 import { isValidTimeZone } from '../../shared/site-date.js';
 import { isValidLogoUrl } from '../../shared/logo-url.js';
 import { plainValidationMessage } from '../http/validation-message.js';
+import { parseHiddenAdminMenus, parseLayoutLockedRoles } from '../../shared/white-label.js';
 import { API_VERSION } from '../http/api-version.js';
 
 function getDbPath(): string {
@@ -120,6 +121,11 @@ export function settingsRouter(): Router {
       sitemapExcludedPostTypes: map.sitemap_excluded_post_types ?? '',
       timezone: (() => { try { new Intl.DateTimeFormat('en', { timeZone: map.timezone ?? 'UTC' }); return map.timezone ?? 'UTC'; } catch { return 'UTC'; } })(),
       dateFormat: map.date_format ?? 'YYYY-MM-DD',
+      // White-label (170): the admin menu reads this for every signed-in user;
+      // without it here, hidden menus never hid and a full save wiped the list.
+      hiddenAdminMenus: parseHiddenAdminMenus(map.hidden_admin_menus).join(','),
+      // Client limits (171): non-public, so only settings managers see the list.
+      layoutLockedRoles: canManage ? parseLayoutLockedRoles(map.layout_locked_roles).join(',') : '',
       // Non-public: signed-out readers see the default, never the saved value.
       auditRetentionDays: canManage ? parseAuditRetentionDays(map.audit_retention_days) : 365,
     };

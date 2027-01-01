@@ -45,6 +45,7 @@ import { erasePersonalData, exportPersonalData, PrivacyError } from '../services
 import { isReservedUsername, RESERVED_USERNAME_MESSAGE } from '../services/auth/reserved-usernames.js';
 import { clearLoginLockout, pausedSignIns } from '../services/auth/login-lockout.js';
 import { importUsers, MAX_IMPORT_USERS } from '../services/auth/user-import.js';
+import { getBrandName } from '../services/system/brand.js';
 
 const InviteUserSchema = z.object({
   email: z.string().trim().max(254).email(),
@@ -2614,7 +2615,7 @@ export function usersRouter(): Router {
     const targetCheck = await canModifyTargetUser(db, req.userSession!.user, existing.roleId);
     if (!targetCheck.ok) { res.status(targetCheck.status ?? 403).json({ success: false, error: { code: targetCheck.code ?? 'PRIVILEGE_ESCALATION', message: targetCheck.message ?? 'Cannot modify this account.', httpStatus: targetCheck.status ?? 403 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } }); return; }
     if (existing.status !== 'active') { res.status(409).json({ success: false, error: { code: 'NOT_ACTIVE', message: 'Only an active account can be sent a password-reset link. Resend the invitation instead.', httpStatus: 409 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } }); return; }
-    const siteName = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_title'))))?.value;
+    const siteName = await getBrandName(db);
     const { emailed } = await requestPasswordReset(db, existing.email, { siteUrl: getEnvConfig().SITE_URL, siteName });
     await recordAudit(db, { actorId: req.userSession!.user.id, action: 'user.password_reset_sent', targetType: 'user', targetId: userId, details: { emailed } });
     res.status(200).json({ success: true, data: { sent: true, emailed }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
@@ -2996,7 +2997,7 @@ export function usersRouter(): Router {
       });
       return;
     }
-    const siteName = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_title'))))?.value;
+    const siteName = await getBrandName(db);
     const { emailed, link } = await createInvite(db, { id: existing.id, email: existing.email, displayName: existing.displayName }, {
       siteUrl: getEnvConfig().SITE_URL,
       siteName,
@@ -3212,7 +3213,7 @@ export function usersRouter(): Router {
       return;
     }
     const { db } = getDatabase(getDbPath());
-    const siteName = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_title'))))?.value;
+    const siteName = await getBrandName(db);
     const results: Record<string, unknown>[] = [];
     let resent = 0, skipped = 0, errors = 0;
     for (const id of [...new Set(parsed.data.ids)]) {
@@ -3302,7 +3303,7 @@ export function usersRouter(): Router {
       updatedAt: nowIso,
     }));
     void pluginEngine.hooks.emit('user_register', { userId: id, username, email, roleId: parsed.data.roleId });
-    const siteName = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_title'))))?.value;
+    const siteName = await getBrandName(db);
     const { emailed, link } = await createInvite(db, { id, email, displayName }, {
       siteUrl: getEnvConfig().SITE_URL,
       siteName,

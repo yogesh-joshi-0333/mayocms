@@ -136,7 +136,12 @@ export class RouteCache {
   set(key: string, value: Omit<CacheEntry, 'expiresAt' | 'bytes'> & { bytes?: number }): void {
     if (this.maxEntries === 0) return;
     const bytes = value.bytes ?? Buffer.byteLength(value.html, 'utf8');
-    if (this.maxBytes > 0 && bytes > this.maxBytes) return;
+    if (this.maxBytes > 0 && bytes > this.maxBytes) {
+      // Too large to keep: the older, smaller copy of this page is stale now,
+      // so it goes too instead of being served until it expires.
+      this.drop(key);
+      return;
+    }
     if (this.store.has(key)) this.drop(key);
     while (this.store.size >= this.maxEntries || (this.maxBytes > 0 && this.totalBytes + bytes > this.maxBytes)) {
       const oldestKey = this.store.keys().next().value;
@@ -170,6 +175,7 @@ export class RouteCache {
         dropped += 1;
       }
     }
+    this.invalidated += dropped;
     this.bumpSharedVersion();
     return dropped;
   }
@@ -283,6 +289,7 @@ export class RouteCache {
     const dropped = this.store.size;
     this.invalidated += dropped;
     this.store.clear();
+    this.totalBytes = 0;
     this.bumpSharedVersion();
     return dropped;
   }

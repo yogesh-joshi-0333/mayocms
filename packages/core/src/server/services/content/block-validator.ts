@@ -8,38 +8,8 @@ export { checkJsonSize, MAX_JSON_DEPTH, type JsonSizeCheck } from '../shared/jso
 const MAX_DEPTH = 32;
 const MAX_NODES = 5000;
 
-const ALLOWED_BLOCK_TYPES = new Set([
-  'paragraph',
-  'heading',
-  'blockquote',
-  'codeBlock',
-  'bulletList',
-  'orderedList',
-  'listItem',
-  'hardBreak',
-  'horizontalRule',
-  'image',
-  'hero',
-  'callout',
-  'gallery',
-  'form',
-  'embed',
-  'columns',
-  'button',
-  'rawHtml',
-  'design',
-  'text',
-  'table',
-  'tableRow',
-  'tableHeader',
-  'tableCell',
-  'footnote',
-  'toc',
-  'details',
-  'beforeAfter',
-  'video',
-  'audio',
-]);
+// One definition (task 59): the registry names every block type there is.
+const ALLOWED_BLOCK_TYPES: ReadonlySet<string> = new Set(BLOCK_TYPES);
 
 // Table nodes may only appear in this structure (TipTap's table schema); anything else is rejected.
 const TABLE_CHILDREN: Record<string, ReadonlySet<string>> = Object.fromEntries(

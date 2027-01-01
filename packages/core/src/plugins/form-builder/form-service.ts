@@ -22,6 +22,7 @@ import {
   resolvePluginFile,
 } from '../../server/services/plugins/plugin-files.js';
 import { scanBuffer } from '../../server/services/media/av-scan.js';
+import { deleteFormWebhook, enqueueFormWebhook } from './form-webhook.js';
 
 export const FORM_FIELD_TYPES = [
   'text', 'email', 'textarea', 'select', 'phone', 'date', 'number', 'checkbox', 'radio', 'consent', 'file',
@@ -359,6 +360,8 @@ export async function deleteForm(db: MayoDB, id: string, siteDir?: string): Prom
     }
   }
   await execRun(db.delete(forms).where(eq(forms.id, id)));
+  // The form's own webhook address/secret go with it.
+  await deleteFormWebhook(db, id);
 }
 
 export async function countFormSubmissions(db: MayoDB, formId: string): Promise<number> {
@@ -638,6 +641,11 @@ export async function submitForm(
       text: [`A new response was submitted to "${form.name}".`, '', ...lines, '', `Received: ${formatSiteDateTime(nowIso, site)}`].join('\n'),
     }).catch(() => undefined);
   }
+
+  // The form's own signed webhook (task 130), queued for retrying delivery.
+  // The submission is already stored, so a queue fault must not fail the
+  // visitor; spam returned earlier and never reaches here.
+  await enqueueFormWebhook(db, form.id, submissionId).catch(() => undefined);
 
   await pluginEngine.hooks.emit('afterFormSubmit', {
     formId: form.id,

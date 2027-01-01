@@ -263,22 +263,6 @@ export function webhooksRouter(): Router {
     }
   );
 
-  // One webhook (never its secret), with ETag/304 (task 141).
-  router.get('/:id', requirePermission('settings:manage'), async (req: Request, res: Response) => {
-    const { db } = getDatabase(getDbPath());
-    const webhook = await getWebhook(db, String(req.params.id ?? ''));
-    if (!webhook) {
-      res.status(404).json({
-        success: false,
-        error: { code: 'WEBHOOK_NOT_FOUND', message: 'Webhook not found.', httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
-      });
-      return;
-    }
-    if (answerNotModified(req, res, webhook)) return;
-    res.status(200).json({ success: true, data: { webhook }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
-  });
-
   router.get('/:id/deliveries', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const webhookId = String(req.params.id ?? '');

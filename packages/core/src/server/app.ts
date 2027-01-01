@@ -564,11 +564,14 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Canonical host (task 119): the www/bare twin of the configured SITE_URL host, and plain http
   // on that host, 301 to the canonical address. Only that twin moves (staging/preview hosts are
   // left alone), and the admin, API, setup and uploads are exempt so a wrong SITE_URL can never
-  // lock the owner out; feeds, sitemap and robots.txt are public addresses and do move.
+  // lock the owner out. Reserved is not exempt by itself: search, sign-in and the discovery
+  // documents are public addresses and move like any page; per-visitor (/account, preview) and
+  // operator (health, metrics, well-known discovery) addresses stay exempt.
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
-    const seoAddress = /^\/(?:robots\.txt|sitemap(?:-[^/]+)?\.xml|feed\.(?:xml|atom|json)|(?:category|tag|author)\/[^/]+\/feed\.(?:xml|atom|json))$/i.test(req.path);
-    if (isReservedPath(req.path) && !seoAddress) return next();
+    const publicReserved =
+      /^\/(?:search|login|register|robots\.txt|llms(?:-full)?\.txt|ai\.txt|humans\.txt|opensearch\.xml|manifest\.webmanifest|offline|sitemap(?:-[^/]+)?\.(?:xml(?:\.gz)?|txt)|feed\.(?:xml|atom|json)|(?:category|tag|author|search|\d{4}(?:\/\d{2}(?:\/\d{2})?)?|page|[^/]+(?:\/[^/]+)?\/comments|comments|[^/]+)\/feed\.(?:xml|atom|json)|author\/[^/]+\.vcf|(?:[^/]+\/)?[^/]+\.md)$/i.test(req.path);
+    if (isReservedPath(req.path) && !publicReserved) return next();
     const queryAt = req.originalUrl.indexOf('?');
     const target = canonicalHostRedirect(getEnvConfig().SITE_URL, {
       protocol: req.protocol,
@@ -1315,9 +1318,12 @@ export async function createApp(config: AppConfig): Promise<Express> {
           res
             .status(410)
             .set('X-Robots-Tag', 'noindex, follow')
+            // Never cached: the owner may remove the rule, and then the page
+            // (or its replacement) has to answer instead of a stored 410.
+            .set('Cache-Control', 'no-store')
             .type('text/html')
             .send(
-              '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>410 Gone</title></head><body>' +
+              '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>410 Gone</title></head><body>' +
                 '<h1>410 Gone</h1><p>This page has been removed.</p>' +
                 (links ? `<p>You may be looking for:</p><ul>${links}</ul>` : '') +
                 '<p><a href="/">Home</a> · <a href="/search">Search</a></p></body></html>'

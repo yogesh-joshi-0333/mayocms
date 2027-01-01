@@ -34,6 +34,7 @@ import {
   type FormUpload,
 } from './form-service.js';
 import { fixUploadFileName } from '../../server/services/media/upload-name.js';
+import { FormWebhookError, getFormWebhook, setFormWebhook } from './form-webhook.js';
 import { eq } from 'drizzle-orm';
 import { execGet } from '../../server/db/async-adapter.js';
 import { plugins } from '../../server/db/schema.js';
@@ -51,13 +52,30 @@ const FormFieldSchema = z
     required: z.boolean().default(false),
     placeholder: z.string().max(120).optional(),
     options: z.array(z.string().trim().min(1).max(120)).max(100).optional(),
+    // Advanced field settings (task 130), honoured by the submission service:
+    // help text under the label, the multi-step page, a show-only-when
+    // condition, and a number field's smallest/largest answer.
+    helpText: z.string().trim().min(1).max(300).optional(),
+    step: z.number().int().min(1).max(20).optional(),
+    showIf: z
+      .object({
+        field: z.string().trim().min(1).max(64),
+        equals: z.string().trim().min(1).max(120),
+      })
+      .strict()
+      .optional(),
+    min: z.number().finite().optional(),
+    max: z.number().finite().optional(),
   })
   .strict();
 
 // Duplicate keys would overwrite each other in a submission; a dropdown or choice with no
 // (or repeated) options can never be answered; options on other types are
-// silently meaningless. Refuse all three with a named field.
-const FieldsSchema = z
+// silently meaningless. Refuse all three with a named field. The same goes
+// for the advanced settings: a condition on a missing/own/cyclic field, or a
+// value the controlling field can never hold, would hide the field for ever,
+// and min/max only mean something on a number field.
+export const FieldsSchema = z
   .array(FormFieldSchema)
   .min(1, 'At least one field is required')
   .max(100)
@@ -82,6 +100,45 @@ const FieldsSchema = z
     if (fields.filter((f) => f.type === 'file').length > FORM_FILE_MAX_FIELDS) {
       ctx.addIssue({ code: 'custom', path: [], message: `A form can have at most ${FORM_FILE_MAX_FIELDS} file fields.` });
     }
+    const byKey = new Map(fields.map((f) => [f.key, f]));
+    fields.forEach((field, i) => {
+      if (field.type !== 'number' && (field.min !== undefined || field.max !== undefined)) {
+        ctx.addIssue({ code: 'custom', path: [i, 'min'], message: `Field '${field.label}' cannot have a smallest/largest answer: only a number field can.` });
+      }
+      if (field.min !== undefined && field.max !== undefined && field.min > field.max) {
+        ctx.addIssue({ code: 'custom', path: [i, 'min'], message: `Field '${field.label}' has a smallest answer above its largest.` });
+      }
+      if (!field.showIf) return;
+      const controller = byKey.get(field.showIf.field);
+      if (!controller) {
+        ctx.addIssue({ code: 'custom', path: [i, 'showIf', 'field'], message: `Field '${field.label}' is shown by a field this form does not have ('${field.showIf.field}').` });
+        return;
+      }
+      if (controller.key === field.key) {
+        ctx.addIssue({ code: 'custom', path: [i, 'showIf', 'field'], message: `Field '${field.label}' cannot be shown by itself.` });
+        return;
+      }
+      // A cycle of conditions hides every field in it for ever.
+      const chain = new Set([field.key]);
+      let next: typeof controller | undefined = controller;
+      while (next?.showIf) {
+        if (chain.has(next.key)) {
+          ctx.addIssue({ code: 'custom', path: [i, 'showIf', 'field'], message: `Field '${field.label}' is part of a circle of show-only-when conditions, so it could never be shown.` });
+          break;
+        }
+        chain.add(next.key);
+        next = byKey.get(next.showIf.field);
+      }
+      // The named value must be one the controlling field can actually hold.
+      const equals = field.showIf.equals;
+      const impossible =
+        ((controller.type === 'select' || controller.type === 'radio') && !(controller.options ?? []).includes(equals)) ||
+        ((controller.type === 'checkbox' || controller.type === 'consent' || controller.type === 'file') && equals !== 'yes') ||
+        (controller.type === 'number' && !Number.isFinite(Number(equals)));
+      if (impossible) {
+        ctx.addIssue({ code: 'custom', path: [i, 'showIf', 'equals'], message: `Field '${field.label}' would never be shown: '${controller.label}' can never be '${equals}'.` });
+      }
+    });
   });
 
 // A slug is looked up beside the form id, so it must not look like one (UUID),
@@ -151,14 +208,33 @@ function getDbPath(): string {
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
+const FormWebhookSchema = z
+  .object({
+    // Empty removes the webhook. The secret is write-only: omit it to keep
+    // the current one (or have one generated and shown once).
+    url: z.string().trim().max(2000),
+    secret: z.string().trim().min(16).max(200).optional(),
+  })
+  .strict();
+
 function handleFormError(err: unknown, res: Response, next: NextFunction): void {
-  if (err instanceof FormError) {
-    res.status(err.httpStatus).json({
+  // Webhook address checks raise their own typed error with the same shape.
+  const typed =
+    err instanceof Error &&
+    'code' in err &&
+    typeof (err as { code: unknown }).code === 'string' &&
+    'httpStatus' in err &&
+    typeof (err as { httpStatus: unknown }).httpStatus === 'number'
+      ? (err as Error & { code: string; httpStatus: number })
+      : null;
+  if (err instanceof FormError || err instanceof FormWebhookError || typed) {
+    const shown = err instanceof FormError || err instanceof FormWebhookError ? err : typed!;
+    res.status(shown.httpStatus).json({
       success: false,
       error: {
-        code: err.code,
-        message: err.message,
-        httpStatus: err.httpStatus,
+        code: shown.code,
+        message: shown.message,
+        httpStatus: shown.httpStatus,
       },
       meta: meta(),
     });
@@ -294,6 +370,57 @@ export function createFormsRouter(): Router {
       publicRouteCache.invalidateAll();
       privateAnswer(res);
       res.status(200).json({ success: true, data: { form }, meta: meta() });
+    } catch (err) {
+      handleFormError(err, res, next);
+    }
+  });
+
+  // A form's own signed webhook (task 130): managers only, the secret is
+  // write-only (a generated one is shown once in the PUT answer), and the
+  // address never appears on the public/author form reads.
+  router.get('/:id/webhook', requirePermission('forms:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    if (refuseQuery(req, res)) return;
+    try {
+      const { db } = getDatabase(getDbPath());
+      const form = await getFormByIdOrSlug(db, String(req.params.id));
+      if (!form || form.id !== String(req.params.id)) {
+        throw new FormError('FORM_NOT_FOUND', 'Form not found.', 404);
+      }
+      privateAnswer(res);
+      res.status(200).json({ success: true, data: await getFormWebhook(db, form.id), meta: meta() });
+    } catch (err) {
+      handleFormError(err, res, next);
+    }
+  });
+
+  router.put('/:id/webhook', requirePermission('forms:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    if (refuseQuery(req, res)) return;
+    const parsed = FormWebhookSchema.safeParse(req.body);
+    if (!parsed.success) {
+      validationError(res, parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+      return;
+    }
+    try {
+      const { db } = getDatabase(getDbPath());
+      const saved = await setFormWebhook(db, String(req.params.id), parsed.data);
+      privateAnswer(res);
+      res.status(200).json({ success: true, data: saved, meta: meta() });
+    } catch (err) {
+      handleFormError(err, res, next);
+    }
+  });
+
+  router.delete('/:id/webhook', requirePermission('forms:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    if (refuseQuery(req, res)) return;
+    if (Number(req.headers['content-length'] ?? 0) > 0 || req.headers['transfer-encoding']) {
+      validationError(res, [{ path: 'body', message: 'Removing a form webhook takes no body.' }], 'Invalid request.');
+      return;
+    }
+    try {
+      const { db } = getDatabase(getDbPath());
+      const saved = await setFormWebhook(db, String(req.params.id), { url: '' });
+      privateAnswer(res);
+      res.status(200).json({ success: true, data: saved, meta: meta() });
     } catch (err) {
       handleFormError(err, res, next);
     }

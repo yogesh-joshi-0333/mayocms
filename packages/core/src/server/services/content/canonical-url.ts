@@ -9,9 +9,26 @@
 
 /** `siteUrl` + the page's path. Tracking and filter parameters are dropped; only a page number past 1 is kept. */
 export function canonicalUrl(siteUrl: string, pathname: string, search = ''): string {
-  const base = siteUrl.trim().replace(/\/+$/, '');
-  const path = pathname.startsWith('/') ? pathname : `/${pathname}`;
-  const page = Number.parseInt(new URLSearchParams(search).get('page') ?? '', 10);
+  // The plain spelling, like the host redirect's target: a SITE_URL written
+  // `https://EXAMPLE.com.:443/` must not make the canonical link name the
+  // spelling that redirects away. A path prefix on SITE_URL is kept.
+  let base = siteUrl.trim().replace(/\/+$/, '');
+  try {
+    const site = new URL(siteUrl.trim());
+    if (site.protocol === 'http:' || site.protocol === 'https:') {
+      const host = site.hostname.toLowerCase().replace(/\.$/, '');
+      const shown = host.includes(':') ? `[${host}]` : host;
+      base = `${site.protocol}//${shown}${site.port ? `:${site.port}` : ''}${site.pathname.replace(/\/+$/, '')}`;
+    }
+  } catch {
+    // Not an address at all: keep the configured text, as before.
+  }
+  const rawPath = pathname.startsWith('/') ? pathname : `/${pathname}`;
+  // No trailing slash past the home page: that spelling 301s to this one
+  // (canonicalPathRedirect), so it is never the canonical address itself.
+  const path = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
+  const pageText = new URLSearchParams(search).get('page') ?? '';
+  const page = /^\d+$/.test(pageText) ? Number(pageText) : NaN;
   return `${base}${path}${Number.isInteger(page) && page > 1 ? `?page=${page}` : ''}`;
 }
 

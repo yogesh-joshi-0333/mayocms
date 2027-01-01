@@ -597,8 +597,7 @@ const createTerm = defineTool({
   description: 'Create a category, tag or other taxonomy term (requires posts:create).',
   kind: 'write',
   permission: 'posts:create',
-  // A new term is invisible until content uses it, so it may be written at once.
-  lowRisk: true,
+  // No lowRisk: only draft posts write directly; every other write waits for approval.
   input: createTermInput,
   inputSchema: {
     type: 'object',
@@ -753,8 +752,7 @@ const updateSeoFields = defineTool({
   description: 'Set the SEO title and meta description of a post (requires posts:update).',
   kind: 'write',
   permission: 'posts:update',
-  // Search-snippet text only; the page body and visibility are untouched.
-  lowRisk: true,
+  // No lowRisk: SEO fields of a published post are live content, so this waits for approval.
   input: z.object({
     id: z.coerce.string().default(''),
     seoTitle: z.string().trim().max(70).optional(),

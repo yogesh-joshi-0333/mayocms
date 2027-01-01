@@ -20,9 +20,14 @@ export function encodeCursor(parts: readonly (string | number)[]): string {
  */
 export function decodeCursor(raw: unknown, arity: number): (string | number)[] | null {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_CURSOR_LENGTH) return null;
+  // Buffer's decoder silently ignores junk characters and padding; only the
+  // exact canonical encoding encodeCursor issues may position a read.
+  if (!/^[A-Za-z0-9_-]+$/.test(raw)) return null;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    const bytes = Buffer.from(raw, 'base64url');
+    if (bytes.toString('base64url') !== raw) return null;
+    parsed = JSON.parse(bytes.toString('utf8'));
   } catch {
     return null;
   }

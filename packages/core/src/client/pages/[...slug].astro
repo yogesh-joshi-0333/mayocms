@@ -49,6 +49,9 @@ if (route.preview) {
 if (route.redirect) return Astro.redirect(route.redirect, route.redirectStatus ?? 302);
 if (route.status === 404 || route.status === 410) {
   Astro.response.status = route.status;
+  // A missing page must never be shared-cached: the page may be created (or
+  // the 410 rule removed) a moment later, and then it has to answer.
+  Astro.response.headers.set('Cache-Control', 'no-store');
 }
 // Search results and missing pages are not for search engines' indexes (links on them are still followed).
 if ((isSearch || route.status === 404 || route.status === 410) && !Astro.response.headers.has('X-Robots-Tag')) {

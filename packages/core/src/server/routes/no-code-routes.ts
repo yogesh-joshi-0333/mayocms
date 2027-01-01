@@ -26,7 +26,7 @@ import { sendSchemaError } from './models.js';
 import { listRouteActions } from '../services/plugins/route-actions.js';
 import { routePluginFiles, zipFolder } from '../services/starters/starter-files.js';
 import { API_VERSION } from '../http/api-version.js';
-import { answerNotModified, etagMatches, etagOf } from '../http/etag.js';
+import { answerNotModified, etagOf, etagStrongMatches } from '../http/etag.js';
 
 import { refuseUnexpectedInput, sendError } from '../http/respond.js';
 import { SchemaError } from '../services/schema/schema-service.js';
@@ -137,7 +137,7 @@ export function noCodeRoutesRouter(): Router {
       res.status(404).json({ success: false, error: { code: 'ROUTE_NOT_FOUND', message: 'Route not found.', httpStatus: 404 }, meta: meta() });
       return false;
     }
-    if (!etagMatches(header, etagOf(route))) {
+    if (!etagStrongMatches(header, etagOf(route))) {
       res.status(412).json({
         success: false,
         error: { code: 'PRECONDITION_FAILED', message: 'This route changed since you read it. Read it again and retry.', httpStatus: 412 },

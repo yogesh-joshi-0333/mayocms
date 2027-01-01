@@ -41,6 +41,10 @@ export function parseFields(
   allowed: readonly string[],
   idField = 'id'
 ): string[] | null | undefined {
+  if (raw !== undefined && typeof raw !== 'string') {
+    sendListQueryError(res, [{ path: 'fields', message: 'fields must be given once, as a comma-separated list.' }]);
+    return null;
+  }
   const text = asString(raw);
   if (text === undefined) return undefined;
   const fields = [...new Set(text.split(',').map((f) => f.trim()).filter(Boolean))];
@@ -82,6 +86,10 @@ export function parseSort(
   raw: unknown,
   allowed: readonly string[]
 ): ParsedSort | null | undefined {
+  if (raw !== undefined && typeof raw !== 'string') {
+    sendListQueryError(res, [{ path: 'sort', message: 'sort must be given once.' }]);
+    return null;
+  }
   const text = asString(raw);
   if (text === undefined) return undefined;
   const direction = text.startsWith('-') ? 'desc' : 'asc';
@@ -101,6 +109,10 @@ export function parseBooleanFilter(
   raw: unknown,
   name: string
 ): boolean | null | undefined {
+  if (raw !== undefined && typeof raw !== 'string') {
+    sendListQueryError(res, [{ path: name, message: `${name} must be given once, as true or false.` }]);
+    return null;
+  }
   const text = asString(raw);
   if (text === undefined) return undefined;
   if (text === 'true') return true;

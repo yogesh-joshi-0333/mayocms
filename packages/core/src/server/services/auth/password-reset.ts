@@ -83,7 +83,7 @@ export async function requestPasswordReset(
 
   const base = options.siteUrl.replace(/\/+$/, '');
   const link = `${base}/admin/reset-password?token=${encodeURIComponent(token)}`;
-  const site = options.siteName ?? 'Mayo';
+  const site = options.siteName?.trim() || 'Mayo';
   const result = await sendMail({
     to: user.email,
     subject: `Reset your ${site} password`,
@@ -144,7 +144,7 @@ export async function createInvite(
     );
   });
   const link = `${options.siteUrl.replace(/\/+$/, '')}/admin/reset-password?token=${encodeURIComponent(token)}&invite=1`;
-  const site = options.siteName ?? 'Mayo';
+  const site = options.siteName?.trim() || 'Mayo';
   const mail = sendMail({
     to: user.email,
     subject: options.signup ? `Finish your sign-up on ${site}` : `You're invited to ${site}`,
@@ -268,7 +268,7 @@ export async function sendEmailVerification(
   });
 
   const link = `${options.siteUrl.replace(/\/+$/, '')}/login?verify=1&token=${encodeURIComponent(token)}`;
-  const site = options.siteName ?? 'Mayo';
+  const site = options.siteName?.trim() || 'Mayo';
   const mail = sendMail({
     to: user.email,
     subject: `Verify your email for ${site}`,
