@@ -1973,7 +1973,13 @@ export function wpJsonRouter(): Router {
       const wanted = WP_COMMENT_STATUSES[statusParam]!;
       conditions.push(eq(comments.status, wanted as 'approved' | 'pending' | 'spam' | 'trash'));
     }
-    if (!moderator) conditions.push(eq(posts.status, 'published'));
+    // Non-moderators see comments only on public, published posts — never members-only or
+    // password-protected ones (matches /api/v1/comments/public). Without the visibility filter
+    // the WP API leaked comment content on restricted posts to anonymous callers.
+    if (!moderator) {
+      conditions.push(eq(posts.status, 'published'));
+      conditions.push(eq(posts.visibility, 'public'));
+    }
     const postParam = queryText(req.query.post);
     if (postParam !== undefined) {
       if (!/^\d+$/.test(postParam)) return invalidParam(res, 'post');
@@ -2028,12 +2034,12 @@ export function wpJsonRouter(): Router {
     const moderator = mayModerate(req);
     const { db } = getDatabase(getDbPath());
     const row = await execGet(
-      db.select({ comment: comments, postWpId: posts.wpId, postStatus: posts.status, authorWpId: users.wpId }).from(comments)
+      db.select({ comment: comments, postWpId: posts.wpId, postStatus: posts.status, postVisibility: posts.visibility, authorWpId: users.wpId }).from(comments)
         .innerJoin(posts, eq(comments.postId, posts.id))
         .leftJoin(users, eq(comments.userId, users.id))
         .where(eq(comments.id, String(req.params.id)))
     );
-    if (!row || (!moderator && (row.comment.status !== 'approved' || row.postStatus !== 'published'))) {
+    if (!row || (!moderator && (row.comment.status !== 'approved' || row.postStatus !== 'published' || row.postVisibility !== 'public'))) {
       wpError(res, 404, 'rest_comment_invalid_id', 'Invalid comment ID.');
       return;
     }
