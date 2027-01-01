@@ -40,7 +40,7 @@ import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
 import { pageParams, paginate, sendError, setPaginationLinks } from '../http/respond.js';
 import { applyFields, parseListQuery, sendListQueryError } from '../http/list-query.js';
-import { answerNotModified } from '../http/etag.js';
+import { answerNotModified, ifMatchOk } from '../http/etag.js';
 
 const FolderSchema = z.object({
   name: z.string().min(1).max(200),
@@ -475,6 +475,8 @@ export function mediaRouter(): Router {
 
       try {
         const { db } = getDatabase(getDbPath());
+        // If-Match (task 141): the ETag from GET /media/:id guards the write.
+        if (req.header('if-match') && !ifMatchOk(req, res, await getMediaAsset(db, String(req.params.id)), 'media file')) return;
         const asset = await updateMediaMetadata(db, String(req.params.id), parsed.data, editableOwnerId(req));
         res.status(200).json({
           success: true,
@@ -743,6 +745,7 @@ export function mediaRouter(): Router {
       try {
         const { db } = getDatabase(getDbPath());
         const id = String(req.params.id);
+        if (req.header('if-match') && !ifMatchOk(req, res, await getMediaAsset(db, id), 'media file')) return;
         const force = req.query.force === '1';
         if (req.query.permanent === '1') {
           await deleteMediaAsset(db, id, getUploadsDir(), undefined, { force, requireTrashed: true });

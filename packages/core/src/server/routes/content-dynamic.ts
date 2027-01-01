@@ -425,21 +425,22 @@ export function contentDynamicRouter(): Router {
       });
       return;
     }
-    const badFilter =
-      !LIST_STATUSES.includes(requestedStatus) ? 'Unknown status filter.'
-      : !LIST_SORTS.includes(sortField) ? 'Unknown sort field. Use createdAt, updatedAt, publishedAt, title or menuOrder.'
-      : !['asc', 'desc'].includes(sortOrder) ? 'Unknown sort order. Use asc or desc.'
-      : requestedLocale && !LOCALE_CODE_RE.test(requestedLocale) ? 'Invalid locale code.'
-      : stickyRaw && !['1', '0', 'true', 'false'].includes(stickyRaw) ? 'sticky must be 1 or 0.'
-      : visibilityRaw && !['public', 'members', 'password'].includes(visibilityRaw) ? 'Unknown visibility filter. Use public, members or password.'
-      : fromRaw && !fromBound ? 'from must be a date or date-time.'
-      : toRaw && !toBound ? 'to must be a date or date-time.'
-      : fromBound && toBound && fromBound > toBound ? 'from must not be after to.'
+    // Refusals name the offending filter in error.details (task 140), like fields= above.
+    const badFilter: { path: string; message: string } | null =
+      !LIST_STATUSES.includes(requestedStatus) ? { path: 'status', message: 'Unknown status filter.' }
+      : !LIST_SORTS.includes(sortField) ? { path: 'sort', message: 'Unknown sort field. Use createdAt, updatedAt, publishedAt, title or menuOrder.' }
+      : !['asc', 'desc'].includes(sortOrder) ? { path: 'order', message: 'Unknown sort order. Use asc or desc.' }
+      : requestedLocale && !LOCALE_CODE_RE.test(requestedLocale) ? { path: 'locale', message: 'Invalid locale code.' }
+      : stickyRaw && !['1', '0', 'true', 'false'].includes(stickyRaw) ? { path: 'sticky', message: 'sticky must be 1 or 0.' }
+      : visibilityRaw && !['public', 'members', 'password'].includes(visibilityRaw) ? { path: 'visibility', message: 'Unknown visibility filter. Use public, members or password.' }
+      : fromRaw && !fromBound ? { path: 'from', message: 'from must be a date or date-time.' }
+      : toRaw && !toBound ? { path: 'to', message: 'to must be a date or date-time.' }
+      : fromBound && toBound && fromBound > toBound ? { path: 'from', message: 'from must not be after to.' }
       : null;
     if (badFilter) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: badFilter, httpStatus: 400 },
+        error: { code: 'VALIDATION_ERROR', message: badFilter.message, httpStatus: 400, details: [badFilter] },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
