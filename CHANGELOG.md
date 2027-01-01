@@ -5,6 +5,9 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Security
+- The Visual Design CSS sanitizer no longer overflows the stack on deeply nested `@media`/`@supports`/`@container` rules (a shadowed counter disabled the nesting limit) — a saved design block could crash the page render
+- A site export no longer carries a webhook's previous (rotated) signing secret
+- Only a super-admin may set how many backups are kept when creating one, so a `settings:manage` user can no longer prune older backups
 - The request log no longer stores passwords, session cookies, `Authorization`/`Cookie` headers or request bodies. The access-log serializer kept the whole request object, so a real sign-in wrote the password and the live `mayo_session` cookie into the log on every request (and made each line tens of KB). It now keeps only method, redacted URL, redacted query and the status code. If you ran an earlier build, treat its logs as sensitive: rotate any exposed passwords and sign sessions out
 
 ### Breaking

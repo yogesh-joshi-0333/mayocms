@@ -899,6 +899,10 @@ export function toolsRouter(): Router {
           res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'maxRetained must be a whole number from 3 to 1000.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
           return;
         }
+        if (rawMax !== undefined && req.userSession?.user.roleId !== 'super-admin') {
+          res.status(403).json({ success: false, error: { code: 'AUTH_FORBIDDEN', message: 'Only a super-admin may set how many backups are kept.', httpStatus: 403 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+          return;
+        }
         const maxRetained = typeof rawMax === 'number' ? rawMax : (ops?.backupRetentionCount ?? 10);
         const backup = await createSiteBackup(conn, {
           backupsDir: getBackupsDir(getBaseDir()),

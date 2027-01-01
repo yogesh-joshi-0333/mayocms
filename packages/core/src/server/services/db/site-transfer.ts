@@ -113,7 +113,7 @@ function stripRow(section: 'core' | 'runtime', table: string, row: Row): Row | n
   if (section === 'core' && table === 'webhooks' && typeof row.secret === 'string') {
     // The signing secret belongs to the old host's receivers; a fresh one is made here and the
     // owner copies it to the receiver again. Never travel with the old value.
-    return { ...row, secret: randomBytes(24).toString('hex') };
+    return { ...row, secret: randomBytes(24).toString('hex'), previousSecret: null, previousSecretExpiresAt: null };
   }
   return row;
 }
