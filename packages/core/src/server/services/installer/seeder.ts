@@ -285,13 +285,13 @@ export async function seedInitialDatabase(
         postTypeSlug: 'post',
         title: 'Hello World! Welcome to Your New Site',
         slug: 'hello-world',
-        excerpt: 'Your first sample blog post powered by Astro SSR and TipTap blocks.',
+        excerpt: 'This is a sample post. Edit it or delete it, then write your own.',
         contentBlocks: JSON.stringify([
           {
             type: 'hero',
             attrs: {
               title: `Welcome to ${options.siteTitle}`,
-              subtitle: options.tagline || 'Fast, modern publishing with zero client-side JavaScript by default.',
+              subtitle: options.tagline || 'This is your new website.',
               ctaLabel: 'Open Admin Dashboard',
               ctaUrl: '/admin',
             },

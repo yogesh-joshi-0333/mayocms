@@ -195,6 +195,10 @@ export function pluginViewOf(post: PublicPostDTO): { type: string; view: unknown
 
 export async function resolveRoute(url: URL, viewer: ThemeViewer = {}): Promise<ThemeRoute> {
   let route = await resolveRouteData(url, viewer);
+  // A list has no page 99: "not found", not an empty page that search engines keep.
+  if ((route.page ?? 1) > 1 && route.posts?.length === 0 && route.kind !== 'search') {
+    route = { kind: '404', status: 404, locale: route.locale };
+  }
   // A page from Admin → Routes answers this address: the theme only draws the frame around it.
   const routed = currentRoutedPage();
   if (routed) {

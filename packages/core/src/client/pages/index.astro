@@ -15,6 +15,7 @@ if (Astro.url.searchParams.has('p') || Astro.url.searchParams.has('page_id')) {
   if (route.redirect) return Astro.redirect(route.redirect, route.redirectStatus ?? 302);
 }
 const { posts: recentPosts, page, hasNextPage } = await getHomeFeedPage(Astro.url.searchParams.get('page'), locale);
+if (page > 1 && recentPosts.length === 0) Astro.response.status = 404;
 Astro.locals.mayoLang = locale;
 Astro.response.headers.set('Content-Language', locale);
 // rel=prev/next, CollectionPage data and hreflang alternates for the head (SEO.astro).

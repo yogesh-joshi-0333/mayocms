@@ -76,7 +76,7 @@ describe('shared admin list contract (task 54)', () => {
       action: 'trash', onAction: noop, onApply: noop, onClear: noop,
       onSelectAllMatching: noop,
     }));
-    expect(html).toContain('Select all 200 matching (first 200; bulk limit)');
+    expect(html).toContain('Select the first 200 of 250 matching (most at a time)');
     expect(html).toContain('50 selected');
     // Nothing is chosen for the person: Apply waits for an action.
     const bar = (action: string) => renderToStaticMarkup(createElement(BulkBar, {

@@ -127,16 +127,35 @@ export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_
   let extra = await pluginUrls();
   // Archives first (home, categories, tags, authors), then posts, then plugin addresses: one
   // ordered list, sliced per file, so no file ever passes the size limit and no address moves between files while a crawler reads.
-  const termRows = await execAll(
+  const usedTerms = await execAll(
     db
-      .select({ taxonomy: terms.taxonomySlug, slug: terms.slug, newest: sql<string>`max(${posts.updatedAt})` })
+      .select({ id: terms.id, newest: sql<string>`max(${posts.updatedAt})` })
       .from(terms)
       .innerJoin(postTerms, eq(postTerms.termId, terms.id))
       .innerJoin(posts, eq(postTerms.postId, posts.id))
-      .where(and(listed, inArray(terms.taxonomySlug, ['category', 'post_tag']), or(isNull(terms.seoRobots), notLike(terms.seoRobots, 'noindex%'))))
-      .groupBy(terms.id, terms.taxonomySlug, terms.slug)
+      .where(and(listed, inArray(terms.taxonomySlug, ['category', 'post_tag'])))
+      .groupBy(terms.id)
+  );
+  const allTerms = await execAll(
+    db
+      .select({ id: terms.id, parentId: terms.parentId, taxonomy: terms.taxonomySlug, slug: terms.slug, robots: terms.seoRobots })
+      .from(terms)
+      .where(inArray(terms.taxonomySlug, ['category', 'post_tag']))
       .orderBy(asc(terms.taxonomySlug), asc(terms.slug))
   );
+  // A parent category page shows the posts of its sub-categories, so it is listed even without posts of its own.
+  const termById = new Map(allTerms.map((t) => [t.id, t]));
+  const termNewest = new Map<string, string>();
+  for (const used of usedTerms) {
+    const seen = new Set<string>();
+    for (let id: string | null | undefined = used.id; id && !seen.has(id); id = termById.get(id)?.parentId) {
+      seen.add(id);
+      if (used.newest > (termNewest.get(id) ?? '')) termNewest.set(id, used.newest);
+    }
+  }
+  const termRows = allTerms
+    .filter((t) => termNewest.has(t.id) && !t.robots?.startsWith('noindex'))
+    .map((t) => ({ taxonomy: t.taxonomy, slug: t.slug, newest: termNewest.get(t.id)! }));
   const authorRows = await execAll(
     db
       .select({ username: users.username, newest: sql<string>`max(${posts.updatedAt})` })

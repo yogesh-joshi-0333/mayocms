@@ -155,7 +155,7 @@ export function BulkBar({ selectedCount, total, actions, action, onAction, onApp
       <span>{selectedCount} selected</span>
       {onSelectAllMatching && selectedCount < matching && (
         <button type="button" onClick={onSelectAllMatching} className="underline text-slate-300">
-          Select all {matching} matching{total > BULK_ID_CAP ? ` (first ${BULK_ID_CAP}; bulk limit)` : ''}
+          {total > BULK_ID_CAP ? `Select the first ${BULK_ID_CAP} of ${total} matching (most at a time)` : `Select all ${total} matching`}
         </button>
       )}
       <select

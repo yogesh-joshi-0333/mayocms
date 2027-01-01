@@ -72,7 +72,7 @@ const empty =
   )}
   {(page > 1 || hasNextPage) && (
     <nav aria-label="Pages" style="display: flex; justify-content: space-between; margin-top: 2rem;">
-      <span>{page > 1 && <a href={`?page=${page - 1}`} rel="prev">Newer</a>}</span>
+      <span>{page > 1 && <a href={page === 2 ? Astro.url.pathname : `?page=${page - 1}`} rel="prev">Newer</a>}</span>
       <span>{hasNextPage && <a href={`?page=${page + 1}`} rel="next">Older</a>}</span>
     </nav>
   )}

@@ -1379,7 +1379,7 @@ export function usersRouter(): Router {
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Invalid role payload.',
+          message: plainValidationMessage(parsed.error.issues, 'Invalid role payload.'),
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
@@ -1544,7 +1544,7 @@ export function usersRouter(): Router {
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Invalid role update payload.',
+          message: plainValidationMessage(parsed.error.issues, 'Invalid role update payload.'),
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },

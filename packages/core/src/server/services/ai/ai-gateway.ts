@@ -7,6 +7,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { DatabaseConnection } from '../../db/client.js';
+import { recordAudit as recordGlobalAudit } from '../audit/audit-log-service.js';
 import { aiTables, createProposal, type Proposal } from './proposals.js';
 import { prepareTool, ToolError, toolRisk, type ToolContext } from './tool-registry.js';
 
@@ -176,6 +177,24 @@ export async function recordAudit(
       e.proposalId === undefined ? null : auditText(e.proposalId, 64),
     ]
   );
+  // #174: fold into the global tamper-evident audit log (actorType `ai`), so
+  // one log shows human and AI actions. Best-effort like other global audit
+  // writes; the AI row above stays the detailed record. Input is the same
+  // secret-redacted summary, never the raw tool input.
+  await recordGlobalAudit(conn.db, {
+    actorId: auditText(e.user?.id, 64) || null,
+    action: 'ai.tool',
+    targetType: 'ai_tool',
+    targetId: auditText(e.tool, 100) || null,
+    details: {
+      actorType: 'ai',
+      via: auditText(e.via, 20),
+      outcome: AUDIT_OUTCOMES.includes(e.outcome) ? e.outcome : 'error',
+      ...(input === null ? {} : { inputSummary: input }),
+      ...(e.detail === undefined ? {} : { detail: auditText(e.detail, 1000) }),
+      ...(e.proposalId === undefined ? {} : { proposalId: auditText(e.proposalId, 64) }),
+    },
+  });
 }
 
 export async function listAudit(

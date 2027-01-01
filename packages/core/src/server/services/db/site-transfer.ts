@@ -27,6 +27,8 @@ import { getTableName } from 'drizzle-orm';
 import { TABLE_KEYS, type DatabaseConnection } from '../../db/client.js';
 import * as sqliteSchema from '../../db/schema.js';
 import { isSecretSettingKey } from '../shared/secret-settings.js';
+import { isPlainPluginSetting } from '../system/settings-transfer.js';
+import { runDialectMigrations } from '../../db/migrate.js';
 import { listBundleFiles } from './backup-manifest.js';
 import { decryptBackupFile, encryptBackupFile, isEncryptedBackupFile } from './backup-crypto.js';
 import { createLogicalBackup, restoreLogicalBackup } from './logical-backup.js';
@@ -52,6 +54,9 @@ export const TRANSFER_STRIPPED_RUNTIME_TABLES = new Set([
 ]);
 /** Secret settings that are safety state, not secrets: a withdrawn package stays withdrawn. */
 const KEPT_SECRET_SETTINGS = new Set(['marketplace_revocations', 'marketplace_revocations_issued_at']);
+/** Private, not secret: work on posts (planned changes, assignments, reviews, unsaved text) and ordinary plugin settings belong to the site. */
+const travels = (key: string): boolean =>
+  KEPT_SECRET_SETTINGS.has(key.toLowerCase()) || /^post_(autosave|scheduled_change|assignment|review):/.test(key) || isPlainPluginSetting(key);
 
 export class SiteTransferError extends Error {
   constructor(public readonly code: string, message: string) {
@@ -103,7 +108,7 @@ function rewriteRow(row: Row, from: string, to: string): Row {
 function stripRow(section: 'core' | 'runtime', table: string, row: Row): Row | null {
   if (section === 'core' && table === 'siteSettings') {
     const key = String(row.key ?? '');
-    if (isSecretSettingKey(key) && !KEPT_SECRET_SETTINGS.has(key.toLowerCase())) return null;
+    if (isSecretSettingKey(key) && !travels(key)) return null;
   }
   if (section === 'core' && table === 'webhooks' && typeof row.secret === 'string') {
     // The signing secret belongs to the old host's receivers; a fresh one is made here and the
@@ -324,6 +329,8 @@ export async function importSiteTransfer(options: {
   targetUrl?: string | null;
 }): Promise<{ manifest: SiteTransferManifest; files: number; safetyBackup: string; stripped: Record<string, number> }> {
   const { manifest, entries } = await openSiteTransfer(options.file, options.passphrase);
+  // A new host's database may still be empty: the tables come first.
+  await runDialectMigrations(options.conn);
   mkdirSync(options.backupsDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const rawName = `site-import-${stamp}-${randomBytes(3).toString('hex')}.json.gz`;

@@ -774,12 +774,17 @@ export async function recoverStaleJobs(
       .from(backgroundJobs)
       .where(stale)
   );
-  await execRun(db.update(backgroundJobs)
-    .set({ status: 'dead', attempts: sql`${backgroundJobs.attempts} + 1`, leaseToken: null, lockedAt: null, lastError: INTERRUPTED_ERROR, updatedAt: nowIso })
-    .where(and(stale, gte(sql`${backgroundJobs.attempts} + 1`, backgroundJobs.maxAttempts))));
-  await execRun(db.update(backgroundJobs)
-    .set({ status: 'failed', attempts: sql`${backgroundJobs.attempts} + 1`, runAt: nowIso, leaseToken: null, lockedAt: null, lastError: INTERRUPTED_ERROR, updatedAt: nowIso })
-    .where(stale));
+  // This runs before every job: with nothing to recover it must not write, or workers side by side lock each other out on MySQL.
+  if (staleRows.length === 0) return { recovered: 0, dead: 0 };
+  // In a transaction because execTransaction tries again after a deadlock.
+  await execTransaction(db, async (tx) => {
+    await execRun(tx.update(backgroundJobs)
+      .set({ status: 'dead', attempts: sql`${backgroundJobs.attempts} + 1`, leaseToken: null, lockedAt: null, lastError: INTERRUPTED_ERROR, updatedAt: nowIso })
+      .where(and(stale, gte(sql`${backgroundJobs.attempts} + 1`, backgroundJobs.maxAttempts))));
+    await execRun(tx.update(backgroundJobs)
+      .set({ status: 'failed', attempts: sql`${backgroundJobs.attempts} + 1`, runAt: nowIso, leaseToken: null, lockedAt: null, lastError: INTERRUPTED_ERROR, updatedAt: nowIso })
+      .where(stale));
+  });
   const dead = staleRows.filter((r) => r.attempts + 1 >= r.maxAttempts).length;
   return { recovered: staleRows.length, dead };
 }

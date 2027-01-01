@@ -1,0 +1,24 @@
+---
+// The custom fields of a post (Post Types & Fields), under its text. `skip`: fields the theme shows in its own way.
+import { getShownFields, type ThemePost } from 'mayocms/theme';
+
+interface Props {
+  post: Pick<ThemePost, 'type' | 'fields' | 'locked'>;
+  skip?: string[];
+}
+const { post, skip = [] } = Astro.props;
+const fields = (await getShownFields(post)).filter((f) => !skip.includes(f.key));
+---
+
+{fields.length > 0 && (
+  <section class="mayo-fields" aria-label="Details">
+    <dl>
+      {fields.map((f) => (
+        <div class={['image', 'media', 'repeater', 'textarea'].includes(f.type) ? 'mayo-field-wide' : undefined}>
+          <dt>{f.label}</dt>
+          <dd set:html={f.html} />
+        </div>
+      ))}
+    </dl>
+  </section>
+)}

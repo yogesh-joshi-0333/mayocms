@@ -1,5 +1,5 @@
 import { confirmDialog } from '../components/Dialog';
-import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
+import { brandStyle, failureMessage, plainErrorMessage, showOpenedForm } from '../ui';
 import { OWN_ORDER, filterTerms, flattenTerms, termCompare, termDescendants, type TermSort } from '../taxonomy-tree';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { FolderTree, Loader2, Pencil, Plus, Tag, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
@@ -58,19 +58,16 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
     setLoading(true);
     setError(null);
     try {
-      const [res, taxRes] = await Promise.all([
-        fetch(`/api/v1/taxonomies/${taxonomySlug}/terms?limit=500&includeCount=true`),
-        fetch('/api/v1/taxonomies').catch(() => null),
-      ]);
-      const json = (await res.json()) as {
-        success: boolean;
-        data?: { items: TermItem[] };
-        error?: { message: string };
-      };
-      if (!res.ok || !json.success || !json.data) {
-        throw new Error(json.error?.message ?? 'Failed to load terms.');
+      const taxRes = await fetch('/api/v1/taxonomies').catch(() => null);
+      const items: TermItem[] = [];
+      for (let page = 1, pages = 1; page <= pages; page++) {
+        const res = await fetch(`/api/v1/taxonomies/${taxonomySlug}/terms?limit=500&includeCount=true&page=${page}`);
+        if (!res.ok) throw new Error(await failureMessage(res, 'Failed to load terms.'));
+        const json = (await res.json()) as { data: { items: TermItem[] }; meta?: { pagination?: { totalPages?: number } } };
+        items.push(...json.data.items);
+        pages = json.meta?.pagination?.totalPages ?? 1;
       }
-      setTerms(json.data.items);
+      setTerms(items);
       setLoadFailed(false);
       if (taxRes?.ok) {
         const taxJson = (await taxRes.json()) as { data?: { items: Array<{ slug: string; hierarchical: boolean }> } };
@@ -158,7 +155,9 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
     setDragId(null);
     if (!dragged || dragged.id === target.id || (dragged.parentId ?? null) !== (target.parentId ?? null)) return;
     const group = siblingsOf(target).filter((x) => x.id !== dragged.id);
-    group.splice(group.findIndex((x) => x.id === target.id), 0, dragged);
+    // Dropped on a row further down it goes under that row, or it could never become the last one.
+    const down = siblingsOf(target).findIndex((x) => x.id === dragged.id) < siblingsOf(target).findIndex((x) => x.id === target.id);
+    group.splice(group.findIndex((x) => x.id === target.id) + (down ? 1 : 0), 0, dragged);
     await applyOrder(group);
   };
 
@@ -177,6 +176,7 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
     if (res.ok) {
       setError(null);
       if (editing?.id === term.id) setEditing(null);
+      setNotice(`Deleted "${term.name}".`);
       await loadTerms();
     } else setError(await failureMessage(res, 'Failed to delete the term.'));
   };
@@ -202,7 +202,7 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
     const sure = await confirmDialog({ title: `Merge "${editing.name}" into "${target?.name ?? 'the chosen term'}"?`, message: 'Posts move to the other term and this one is deleted. This cannot be undone.', confirmText: 'Merge', danger: true });
     if (!sure) return;
     const res = await fetch(`/api/v1/taxonomies/terms/${editing.id}/merge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ targetId: mergeTargetId }) });
-    if (res.ok) { setEditing(null); setMergeTargetId(''); await loadTerms(); }
+    if (res.ok) { setEditing(null); setMergeTargetId(''); setNotice(`Merged "${editing.name}" into "${target?.name}".`); await loadTerms(); }
     else setError(await failureMessage(res, 'Failed to merge terms.'));
   };
 
@@ -224,7 +224,7 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
     if (!preview.ok) { setError(await failureMessage(preview, 'Failed to check unused terms.')); return; }
     const json = (await preview.json()) as { data: { terms: Array<{ name: string }> } };
     const unused = json.data.terms;
-    if (unused.length === 0) { setError(null); return; }
+    if (unused.length === 0) { setError(null); setNotice(`Nothing to delete: every ${singular.toLowerCase()} is used by a post.`); return; }
     const sure = await confirmDialog({
       title: `Delete ${unused.length} unused ${unused.length === 1 ? 'term' : 'terms'}?`,
       message: `Attached to no post: ${unused.map((t) => t.name).join(', ')}. Child terms move up one level. This cannot be undone.`,
@@ -237,7 +237,7 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ apply: true }),
     });
-    if (res.ok) { setError(null); await loadTerms(); }
+    if (res.ok) { setError(null); setNotice(`Deleted ${unused.length} unused.`); await loadTerms(); }
     else setError(await failureMessage(res, 'Failed to delete unused terms.'));
   };
 
@@ -275,7 +275,7 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="space-y-6 h-fit">
-          <form onSubmit={(e) => void handleCreate(e)} className="rounded-3xl glass p-5 space-y-4">
+          {!editing && <form onSubmit={(e) => void handleCreate(e)} className="rounded-3xl glass p-5 space-y-4">
             <h2 className="text-base font-bold text-slate-100">Add New {singular}</h2>
             <div>
               <label htmlFor="taxonomies-name" className={labelCls}>Name</label>
@@ -304,10 +304,10 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
               <Plus className="w-4 h-4" />
               <span>{saving ? 'Adding...' : `Add ${singular}`}</span>
             </button>
-          </form>
+          </form>}
 
           {editing && (
-            <form onSubmit={(e) => void handleSaveEdit(e)} className="rounded-3xl glass p-5 space-y-4">
+            <form key={editing.id} ref={showOpenedForm} onSubmit={(e) => void handleSaveEdit(e)} className="rounded-3xl glass p-5 space-y-4 scroll-mt-24">
               <h2 className="text-base font-bold text-slate-100">Edit {singular}</h2>
               <div>
                 <label htmlFor="taxonomies-edit-name" className={labelCls}>Name</label>
@@ -363,7 +363,7 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
               placeholder="Name or slug" className={inputCls} />
           </div>
           <div className="rounded-3xl glass overflow-x-auto">
-            {loading ? (
+            {loading && terms.length === 0 ? (
               <div className="flex items-center justify-center py-12 text-slate-400">
                 <Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading...
               </div>
@@ -371,6 +371,8 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
               <LoadErrorState what={title.toLowerCase()} detail={error} onRetry={() => void loadTerms()} />
             ) : visible.length === 0 && search ? (
               <NoMatches onClear={() => setSearch('')} />
+            ) : visible.length === 0 ? (
+              <p className="p-6 text-sm text-slate-400">No {title.toLowerCase()} yet. Add the first one with the form.</p>
             ) : (
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-800 text-xs text-slate-400 bg-slate-900">

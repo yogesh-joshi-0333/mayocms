@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -126,8 +126,12 @@ describe('registration does not reveal which emails or usernames exist', () => {
       expect(await register('erin2', 'admin@example.com')).toEqual(fresh);
 
       const signIn = () => send('POST', '/api/v1/auth/login', { email: 'erin@example.com', password: 'MemberPass123!' }, false);
-      const waiting = await signIn();
-      expect(waiting.status).toBe(403);
+      // The account is written after the answer.
+      const waiting = await vi.waitFor(async () => {
+        const res = await signIn();
+        expect(res.status).toBe(403);
+        return res;
+      }, { timeout: 5000, interval: 100 });
       expect(((await waiting.json()) as { error: { message: string } }).error.message).toContain('not confirmed yet');
 
       const list = (await (await send('GET', '/api/v1/users?search=erin')).json()) as { data: { items: { id: string; selfSignUp: boolean }[] } };

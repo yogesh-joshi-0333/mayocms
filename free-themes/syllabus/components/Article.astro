@@ -8,6 +8,7 @@
 // A visual-editor layout (Theme Builder, or the post's own design) replaces the body.
 import Base from '../layouts/Base.astro';
 import Blocks from './shared/Blocks.astro';
+import Fields from './shared/Fields.astro';
 import Comments from './shared/Comments.astro';
 import MembersLock from './shared/MembersLock.astro';
 import CourseBox from './CourseBox.astro';
@@ -65,6 +66,7 @@ const body = (info ? withoutCourseParts(plain, info.course) : plain) as TipTapNo
       <div class="wrap narrow">
         {!post.locked && <Outline outline={info.outline} />}
         {!post.locked && body.length > 0 && <div class="prose"><Blocks blocks={body} anchors /></div>}
+        <Fields post={post} />
         {tags.length > 0 && <p class="course-tags">Topics: {tags.map((t, i) => <>{i > 0 && ', '}<a href={`/tag/${t.slug}`}>{t.name}</a></>)}</p>}
         {after && <div class="slot-after-content" set:html={after} />}
         <Comments postId={post.id} />
@@ -92,6 +94,7 @@ const body = (info ? withoutCourseParts(plain, info.course) : plain) as TipTapNo
       <div class="wrap narrow">
         <div class="prose">
           {post.locked ? <MembersLock /> : <Blocks blocks={body} />}
+          <Fields post={post} />
         </div>
         {after && <div class="slot-after-content" set:html={after} />}
         {isPost && <Comments postId={post.id} />}
