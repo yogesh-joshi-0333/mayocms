@@ -5,6 +5,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Breaking
+- `GET /api/v1/content/:type?status=all` and the `all` count leave out items in the trash; ask for them with `status=trash`
+- Find and replace changes only the text readers see, no longer other values inside a block, and keeps a revision of each changed post
 - Reading the media library through the API now needs `media:read` or `posts:create`; `posts:read` alone is refused (403). Built-in writing roles keep their access
 - Resetting every setting now needs an explicit confirm: `POST /api/v1/settings/reset` with `{ confirm: true }`; an empty body answers 400 `CONFIRM_REQUIRED` and changes nothing, instead of wiping every setting
 - Wrong list input now answers 400 instead of being silently fixed: a non-positive or non-integer `page`/`limit`, an unknown `GET /api/v1/users?status=`, an unknown audit `order`/`format` or bad audit dates/sequence numbers, and a bad search `limit` (search results are also capped at 100). Deleting a menu, application password or passkey that does not exist now answers 404 instead of 200, on the native API and on `/wp-json/wp/v2/users/me/application-passwords/:uuid`
@@ -76,6 +78,10 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - API: a known `/api/v1` address called with the wrong method answers 405 `METHOD_NOT_ALLOWED` with an `Allow` header (unknown addresses stay 404), and the OpenAPI description now documents the status codes handlers actually send (202/204/400/401/403/404/409/412/413/422/429), not only 200/201
 
 ### Fixed
+- Search for a part of a word finds older posts and shows every page; it only looked at the 200 newest posts that might match. The page after the last result is empty instead of starting another kind of search. The search feed has the same fix
+- Post types: opening another type asks before settings that are not saved are lost
+- Accessibility check: a picture marked as decorative is no longer reported as missing a description
+- A new installation gets one version of the editor packages instead of two, which also stopped the list of parts (SBOM) of a release
 - Import of Markdown files: lists inside lists, pictures with a title or inside a sentence, plain web addresses, line breaks, backslash characters and bold inside italic come through as written; the first heading is no longer repeated under the same title; a file name like `2024-05-06-my-post.md` gives the date and address; very long broken files no longer hold up the site
 - Import of CSV files: dates written day first (15/03/2024) are read, a date that is not understood is reported and the post stays a draft, and blank lines inside a cell keep separate paragraphs. The report says how many posts arrived as drafts
 - Import of Ghost exports: links and pictures that use Ghost's own address are kept, the report says which posts need their picture files, and highlighted notes stay one line; feed titles that were encoded twice are read as words

@@ -30,6 +30,15 @@ describe('accessibility audit rules (AI2)', () => {
     ).toEqual(['image-alt', 'image-alt', 'image-alt', 'image-alt-quality', 'image-alt-quality']);
   });
 
+  it('accepts a picture the author marked as decorative', async () => {
+    expect(
+      await rules([
+        { type: 'image', attrs: { src: '/uploads/line.webp', alt: '', decorative: true } },
+        { type: 'gallery', attrs: { images: [{ url: '/c.webp', alt: '', decorative: true }, { url: '/d.webp', alt: '' }] } },
+      ])
+    ).toEqual(['image-alt']);
+  });
+
   it('flags heading skips, h1 in content and empty headings', async () => {
     const issues = await auditBlocks(
       JSON.stringify([
