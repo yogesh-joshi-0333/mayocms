@@ -97,6 +97,15 @@ function git(...args) {
   return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
 }
 
+/**
+ * Puts the release files back exactly as HEAD has them, index included.
+ * Plain `git checkout -- <files>` restores from the index, which after
+ * `git add` already holds the new content, so it would restore nothing.
+ */
+export function restoreReleaseFiles(files, cwd = ROOT) {
+  execFileSync('git', ['checkout', 'HEAD', '--', ...files], { cwd, encoding: 'utf8' });
+}
+
 function setVersion(file, version) {
   const path = join(ROOT, file);
   const pkg = JSON.parse(readFileSync(path, 'utf8'));
@@ -147,7 +156,7 @@ function main() {
     if (!committed) {
       // No half-cut release: put the edited files back exactly as they were.
       try {
-        git('checkout', '--', ...files);
+        restoreReleaseFiles(files);
       } catch {
         console.error(`Could not restore ${files.join(', ')}; check git status before retrying.`);
       }

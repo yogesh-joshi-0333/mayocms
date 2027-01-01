@@ -116,8 +116,9 @@ const patternOf = (path: string): RegExp =>
   new RegExp(`^${path.replace(/:[a-z]+/g, '[^/]+').replace(/\//g, '\\/')}/?$`);
 
 /**
- * The unsupported row a request matches, or null. Also covers a method Mayo does not offer on a
- * supported path (for example `DELETE /wp-json/wp/v2/posts`), which is a known WordPress shape.
+ * The unsupported row a request matches, or null. A method Mayo does not offer on a supported
+ * path (for example `DELETE /wp-json/wp/v2/posts`) is not a row here: it falls through to the
+ * 405 `rest_no_route` handler with an `Allow` header, as WordPress answers it.
  * HEAD and OPTIONS are never 501: Express and the CORS preflight answer them.
  */
 export function unsupportedWpRoute(method: string, path: string): WpRoute | null {
@@ -126,16 +127,6 @@ export function unsupportedWpRoute(method: string, path: string): WpRoute | null
   const clean = path.length > 1 ? path.replace(/\/+$/, '') : path;
   for (const route of WP_UNSUPPORTED_ROUTES) {
     if (route.method === verb && patternOf(route.path).test(clean)) return route;
-  }
-  // A known WordPress path with a method Mayo does not offer on it (for
-  // example `DELETE /wp-json/wp/v2/posts`) is the same not-implemented shape,
-  // not a typo. This only runs in the fallback handler, after every real
-  // route (including dynamic post types and models) has had its chance.
-  const samePath = WP_SUPPORTED_ROUTES.filter((route) => patternOf(route.path).test(clean)).sort(
-    (a, b) => Number(b.path === clean) - Number(a.path === clean)
-  );
-  if (samePath.length > 0 && !samePath.some((route) => route.method === verb)) {
-    return { method: verb, path: samePath[0]!.path, auth: 'not implemented' };
   }
   return null;
 }

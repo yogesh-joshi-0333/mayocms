@@ -418,8 +418,13 @@ describe('content lifecycle: full revisions, autosave, lock, scheduled change, e
       at: replacementAt, title: 'Replacement title', requestedBy: adminId,
       createdAt: new Date().toISOString(),
     });
-    expect(await applying).toBe(1);
-    expect((await getPost(post.id)).title).toBe('First plan title');
+    // Either ordering is correct: if the replacement landed before the
+    // scheduler read the due plan it supersedes it (0 applied, old title);
+    // if the scheduler had already read it, the old plan applies (1) and
+    // the replacement must still be kept, never wiped by the clear.
+    const applied = await applying;
+    expect([0, 1]).toContain(applied);
+    expect((await getPost(post.id)).title).toBe(applied === 1 ? 'First plan title' : post.title);
     const kept = await getScheduledChange(db(), post.id);
     expect(kept?.title).toBe('Replacement title');
     expect(kept?.at).toBe(replacementAt);

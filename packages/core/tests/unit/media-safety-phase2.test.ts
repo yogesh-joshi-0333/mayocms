@@ -156,6 +156,36 @@ describe('compressed PDF streams: dictionary-aware scanning', () => {
     expect(pdfUnscannableReason(chained)).toMatch(/cannot open/);
   });
 
+  it('reports object streams whose filter is an indirect reference instead of waving them through', () => {
+    // /Filter 6 0 R: the filter name lives in another object, so the stream
+    // dictionary alone does not say how the bytes are packed. Treating an
+    // unparsed filter as "stored plain" would let the hidden actions pass.
+    const indirect = pdfWithStream('/Type /ObjStm /N 1 /First 4 /Filter 6 0 R', hidden, '6 0 obj /FlateDecode endobj\n');
+    expect(pdfUnscannableReason(indirect)).toMatch(/cannot open/);
+    const inArray = pdfWithStream('/Type /ObjStm /N 1 /First 4 /Filter [6 0 R]', hidden, '6 0 obj /FlateDecode endobj\n');
+    expect(pdfUnscannableReason(inArray)).toMatch(/cannot open/);
+    const mixed = pdfWithStream('/Type /ObjStm /N 1 /First 4 /Filter [/FlateDecode 6 0 R]', hidden, '6 0 obj /LZWDecode endobj\n');
+    expect(pdfUnscannableReason(mixed)).toMatch(/cannot open/);
+    const empty = pdfWithStream('/Type /ObjStm /N 1 /First 4 /Filter []', hidden);
+    expect(pdfUnscannableReason(empty)).toMatch(/cannot open/);
+    // A plain object stream (no /Filter at all) is still read by the raw scan.
+    const plain = pdfWithStream('/Type /ObjStm /N 1 /First 4', Buffer.from('6 0 << /Type /Catalog >>'));
+    expect(scanPdfActiveContent(plain)).toEqual({ actions: [], unscannable: null });
+  });
+
+  it('reports object streams whose decode parameters are an indirect reference', () => {
+    // An indirect /DecodeParms can carry a predictor the dictionary does not
+    // show, so the inflated bytes cannot be trusted as plain text.
+    const indirect = pdfWithStream('/Type /ObjStm /Filter /FlateDecode /DecodeParms 6 0 R', hidden, '6 0 obj << /Predictor 12 /Columns 20 >> endobj\n');
+    expect(pdfUnscannableReason(indirect)).toMatch(/cannot check/);
+    const indirectPredictor = pdfWithStream('/Type /ObjStm /Filter /FlateDecode /DecodeParms << /Predictor 1 0 R /Columns 20 >>', hidden);
+    expect(pdfUnscannableReason(indirectPredictor)).toMatch(/predictor/i);
+    // Direct null parameters are ordinary and stay readable.
+    const nullParms = pdfWithStream('/Type /ObjStm /Filter /FlateDecode /DecodeParms null', hidden);
+    expect(findPdfActions(nullParms)).toEqual(expect.arrayContaining(['JavaScript', 'OpenAction']));
+    expect(pdfUnscannableReason(nullParms)).toBeNull();
+  });
+
   it('does not flag action words that are only drawn text in a content stream', () => {
     const content = pdfWithStream('/Filter /FlateDecode', deflateSync(Buffer.from('BT (/JavaScript /OpenAction) Tj ET')));
     expect(scanPdfActiveContent(content)).toEqual({ actions: [], unscannable: null });

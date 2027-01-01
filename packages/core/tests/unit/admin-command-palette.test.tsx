@@ -40,7 +40,13 @@ describe('command palette screens (ADM-SEARCH-001)', () => {
     expect(screensFor(superAdmin).map((i) => i.path)).toContain('/admin/users');
   });
 
-  it('hides content screens and new-item commands without posts:create', () => {
+  it('an update-only role sees content lists but no new-item commands', () => {
+    const paths = screensFor({ role: 'custom', permissions: ['posts:read', 'posts:update'] }).map((i) => i.path);
+    expect(paths).toContain('/admin/content/post');
+    expect(paths).not.toContain('/admin/content/post/new');
+  });
+
+  it('hides content screens and new-item commands without a writing permission', () => {
     const paths = screensFor({ role: 'subscriber', permissions: ['posts:read'] }).map((i) => i.path);
     expect(paths).not.toContain('/admin/content/post');
     expect(paths).not.toContain('/admin/content/post/new');

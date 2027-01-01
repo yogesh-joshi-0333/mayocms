@@ -1,4 +1,5 @@
 import { SYSTEM_NAV_ITEMS, isNavItemVisible } from './components/AdminLayout';
+import { canWriteContent } from './types';
 
 export type RouteAccess = 'ok' | 'not-found' | 'forbidden';
 
@@ -26,7 +27,7 @@ export function resolveAdminRoute(path: string, ctx: AccessContext): RouteAccess
   if (fixed) return isNavItemVisible(fixed, ctx.user) ? 'ok' : 'forbidden';
   // Content screens manage writing: a read-only member (subscriber) gets Access denied,
   // matching the sidebar, which only lists content types for writers.
-  const canWrite = ctx.user.role === 'super-admin' || ctx.user.permissions.includes('posts:create') || ctx.user.permissions.includes('posts:update');
+  const canWrite = canWriteContent(ctx.user);
   const content = clean.match(/^\/admin\/content\/([^/]+)(?:\/new|\/edit\/[^/]+)?$/);
   if (content) {
     if (!canWrite) return 'forbidden';

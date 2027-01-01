@@ -132,6 +132,29 @@ describe('generic import (tasks 76/77): CSV, Markdown, Ghost, model CSV', () => 
     expect([401, 403]).toContain(anon.status);
   });
 
+  it('a single upload honours the format field (posts.txt as CSV)', async () => {
+    const form = new FormData();
+    form.append('file', new Blob(['title,content,status\nTxt Csv Post,Body,draft\n'], { type: 'text/plain' }), 'posts.txt');
+    form.append('format', 'csv');
+    const res = await fetch(`${base}/api/v1/tools/import-generic`, {
+      method: 'POST',
+      headers: { Origin: base, Cookie: cookie },
+      body: form,
+    });
+    const json = (await res.json()) as Json;
+    expect(res.status).toBe(200);
+    expect(json.data).toMatchObject({ format: 'csv', imported: 1 });
+    // Without the format field the same file is not recognised.
+    const bare = new FormData();
+    bare.append('file', new Blob(['title,content,status\nTxt Csv Two,Body,draft\n'], { type: 'text/plain' }), 'posts.txt');
+    const bareRes = await fetch(`${base}/api/v1/tools/import-generic`, {
+      method: 'POST',
+      headers: { Origin: base, Cookie: cookie },
+      body: bare,
+    });
+    expect(bareRes.status).toBe(400);
+  });
+
   it('imports CSV rows into a model with typed coercion and per-row errors', async () => {
     const made = await send('/api/v1/schema/models', {
       slug: 'book', label: 'Book',

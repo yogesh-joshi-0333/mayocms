@@ -11,7 +11,7 @@ clients can talk to it. This page is the exact surface: it is checked against th
   'not implemented' apart from a wrong address.
 - An **unknown** address keeps the WordPress `404` `rest_no_route` envelope.
 - A method Mayo does not offer on a supported path (for example `DELETE /wp-json/wp/v2/posts`)
-  also answers the 501 envelope.
+  answers `405` `rest_no_route` with an `Allow` header listing the methods it does answer.
 - Dynamic routes are not rows below: a custom post type gets the posts endpoints under its own
   slug, and a public model is readable at `GET /wp-json/wp/v2/<model>` and
   `GET /wp-json/wp/v2/<model>/<id>` (read-only).

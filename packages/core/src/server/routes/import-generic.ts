@@ -64,6 +64,21 @@ export function importGenericRouter(): Router {
         return res.status(200).json({ success: true, data: { format: 'csv', model, ...report }, meta });
       }
       if (uploaded.length > 0) {
+        // A single non-zip upload with an explicit format is parsed as that
+        // format, as before multi-file uploads: posts.txt + format=csv is CSV
+        // even though the name and content do not say so on their own.
+        const askedUpload = typeof req.body?.format === 'string' ? req.body.format.toLowerCase() : '';
+        const isZip = /\.zip$/i.test(filename ?? '') || uploaded[0]!.buffer.subarray(0, 2).toString('latin1') === 'PK';
+        if (uploaded.length === 1 && !isZip && (FORMATS as string[]).includes(askedUpload)) {
+          const format = askedUpload as GenericImportFormat;
+          const parsed = parseGenericImport(content, format, filename);
+          const report = await importGenericPosts(conn.db, parsed.posts, actor.id, { preview, sqlite: conn.sqlite });
+          return res.status(200).json({
+            success: true,
+            data: { format, files: 1, ...report, errors: [...parsed.errors, ...report.errors] },
+            meta,
+          });
+        }
         // Every chosen file is read (a zip is opened wherever it stands); one
         // bad file is reported and never blocks the rest. The shared write
         // path skips posts already here, so a re-run resumes.

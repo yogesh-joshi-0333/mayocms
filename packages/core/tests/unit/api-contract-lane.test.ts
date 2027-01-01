@@ -100,10 +100,14 @@ describe('task 141: If-Match uses strong comparison', () => {
 });
 
 describe('task 144: WP-compat matrix and MCP origin fail closed', () => {
-  it('a method Mayo does not offer on a supported WP path is the documented 501 shape', () => {
-    expect(unsupportedWpRoute('DELETE', '/wp-json/wp/v2/posts')?.path).toBe('/wp-json/wp/v2/posts');
-    expect(unsupportedWpRoute('POST', '/wp-json/wp/v2/types')?.path).toBe('/wp-json/wp/v2/types');
-    expect(unsupportedWpRoute('PUT', '/wp-json/wp/v2/users/me')?.path).toBe('/wp-json/wp/v2/users/me');
+  it('a method Mayo does not offer on a supported WP path falls through to the 405 handler', () => {
+    // Known address + wrong method is 405 rest_no_route with an Allow header
+    // (docs/extension-api.md), answered after this check; only a known but
+    // unsupported WordPress route is the 501 shape.
+    expect(unsupportedWpRoute('DELETE', '/wp-json/wp/v2/posts')).toBeNull();
+    expect(unsupportedWpRoute('POST', '/wp-json/wp/v2/types')).toBeNull();
+    expect(unsupportedWpRoute('PUT', '/wp-json/wp/v2/users/me')).toBeNull();
+    expect(unsupportedWpRoute('POST', '/wp-json/wp/v2/users')?.path).toBe('/wp-json/wp/v2/users');
     // Supported combinations and unknown addresses stay untouched.
     expect(unsupportedWpRoute('GET', '/wp-json/wp/v2/posts')).toBeNull();
     expect(unsupportedWpRoute('DELETE', '/wp-json/wp/v2/posts/12')).toBeNull();

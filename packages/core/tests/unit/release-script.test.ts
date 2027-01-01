@@ -1,10 +1,15 @@
 import { describe, it, expect } from 'vitest';
 // @ts-expect-error -- plain JS release script at the repo root, no type declarations
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   assertNewerVersion,
   compareVersions,
   nextChangelog,
   releasePreflight,
+  restoreReleaseFiles,
 } from '../../../../scripts/release.mjs';
 
 describe('item 18: release script', () => {
@@ -70,5 +75,25 @@ describe('item 18: release script', () => {
     expect(() => nextChangelog(after, '0.2.0', '2026-12-02')).toThrow(/already has a section/);
     expect(() => nextChangelog('# Changelog\n\n## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n- old\n', '0.2.0', '2026-12-01')).toThrow(/no entries/);
     expect(() => nextChangelog('# Changelog\n', '0.2.0', '2026-12-01')).toThrow(/Unreleased/);
+  });
+
+  it('rollback restores staged release files from HEAD, index included', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-release-rollback-'));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+    try {
+      git('init', '-q');
+      git('config', 'user.email', 'test@example.com');
+      git('config', 'user.name', 'Test');
+      writeFileSync(join(dir, 'CHANGELOG.md'), 'old\n');
+      git('add', 'CHANGELOG.md');
+      git('commit', '-qm', 'init');
+      writeFileSync(join(dir, 'CHANGELOG.md'), 'new\n');
+      git('add', 'CHANGELOG.md');
+      restoreReleaseFiles(['CHANGELOG.md'], dir);
+      expect(readFileSync(join(dir, 'CHANGELOG.md'), 'utf8')).toBe('old\n');
+      expect(git('status', '--porcelain')).toBe('');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
