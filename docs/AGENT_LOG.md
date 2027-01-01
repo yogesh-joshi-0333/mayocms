@@ -8377,6 +8377,11 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Verified by: admin unit tests (57 files, 294 tests), 165 related unit and integration files, browser suites flows, accessibility, editor-phone, editor-text-styles and setup-wizard, typecheck, lint 0 errors. Two plugin test files need the right to create symlinks and fail on a Windows account without it.
 - Still open: server errors are shown at the top of a form, not beside the field; Tools asks for some data twice (support bundle card). Not checked: Firefox, Safari, a real screen reader, memory over a long session.
 
+## 2027-01-01 — version hard-codes fixed ahead of the 0.2.0 bump
+- Plugin `init` hook now carries `getMayoVersion()` (from `package.json`) instead of the literal `0.1.0`; the canonical error answer now carries `API_VERSION` like the other error answers instead of `0.1.0`. No version bump, tag or publish in this change.
+- Verified: new/updated tests failed before the fix (2 failures), then targeted error-handler + version-hardcodes tests pass (3 files, 8 tests); server typecheck clean; lint on changed files 0 errors (2 pre-existing warnings in app.ts). Full suite is CI proof.
+- Still open: the 0.2.0 bump itself (both package.json files, lockfile, changelog dating) and any tag/npm/Docker publish each need the owner's explicit YES; the live demo still runs an old build (`/author/demo` 404) and needs a rebuild/redeploy decision.
+
 ## 2027-01-01 — core flows, end to end
 - Walked the main jobs in a real browser as owner, editor, author and member (writing, scheduling, media, comments, forms, menus, themes, designs, people, sign-up, backups and restore, redirects, webhooks, maintenance) and repaired what was wrong.
 - Forms: all ten field types can be saved, are drawn by the default and free themes, and forms print in HTML template themes. Answers show the question, not the field key.
@@ -8385,5 +8390,7 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Lists: bulk actions start at "Choose an action…" and offer only what changes a selected row. `NumberInput` never turns an emptied box into 0.
 - Dates in model records and planned maintenance are typed in the site's time zone, as the lists show them. The record form warns about unsaved text and says when the connection is lost.
 - People: the list says whose sign-in is paused. Media library reads need `media:read` or `posts:create`.
-- Verified by: see the pull request for the local suite, browser suites, typecheck and lint.
+- `ConnectionNotice` (one place, in `main.tsx`) tells about a lost connection for every admin action that has no message of its own. `stripTags` keeps words apart and punctuation attached in automatic excerpts and descriptions.
+- Models, Routes and Forms: the form opens in view with the cursor in it, a failed save is told beside the Save button, and `useDraftGuard` asks before typed work is lost.
+- Verified by: full local suite (710 files, 3840 tests; 7 failed: 2 need the right to create symlinks on Windows, 5 were tests that described older rules and now pass), browser suites flows, accessibility, editor-phone, editor-text-styles and setup-wizard (59 passed), typecheck, build, lint 0 errors.
 - Still open: the design editor library logs one error in the console when a design is swapped (no effect seen); server errors are shown at the top of a form, not beside the field. Not checked: Firefox, Safari, a real screen reader.

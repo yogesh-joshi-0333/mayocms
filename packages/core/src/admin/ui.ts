@@ -47,7 +47,8 @@ export function plainErrorMessage(err: unknown, fallback: string): string {
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(message)) {
     return 'Mayo could not be reached. Check your connection and try again.';
   }
-  if (!message || /is not valid json|unexpected (token|end of)|json\.parse|execute 'json'/i.test(message)) return fallback;
+  // Only the parser's own wording: the server's plain "… is not valid JSON." sentence is kept.
+  if (!message || /unexpected token .* (is not valid json|in json\b)|unexpected end of json input|json\.parse|json parse error|failed to execute 'json'/i.test(message)) return fallback;
   return message;
 }
 

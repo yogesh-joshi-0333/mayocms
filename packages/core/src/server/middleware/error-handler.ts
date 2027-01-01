@@ -145,7 +145,7 @@ export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
       },
       meta: {
         timestamp: new Date().toISOString(),
-        version: '0.1.0',
+        version: API_VERSION,
       },
     });
   };
