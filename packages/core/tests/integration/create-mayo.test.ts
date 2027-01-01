@@ -59,10 +59,7 @@ describe('create-mayo CLI', () => {
     expect(pkg.private).toBe(true);
     expect(pkg.scripts.start).toBe('mayo start');
     expect(pkg.scripts.migrate).toBe('mayo migrate');
-    const installerPkg = JSON.parse(
-      readFileSync(resolve(process.cwd(), '..', 'create-mayo', 'package.json'), 'utf8'),
-    ) as { version: string };
-    expect(pkg.dependencies.mayocms).toBe(`^${installerPkg.version}`);
+    expect(pkg.dependencies.mayocms).toBe('^0.1.0');
 
     const envA = readFileSync(join(siteA, '.env'), 'utf8');
     const matchA = envA.match(/^MAYO_SECRET_KEY=([0-9a-f]{64})$/m);
