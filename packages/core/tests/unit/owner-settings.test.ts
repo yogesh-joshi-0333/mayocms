@@ -61,7 +61,7 @@ describe('embeds click-to-load', () => {
     expect(normalizeEmbedUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ')?.url)
       .toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
     expect(normalizeEmbedUrl('https://youtu.be/dQw4w9WgXcQ?t=3')?.url)
-      .toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+      .toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=3');
     expect(normalizeEmbedUrl('https://vimeo.com/123456789')?.url)
       .toBe('https://player.vimeo.com/video/123456789');
     expect(normalizeEmbedUrl('https://www.google.com/maps/embed?pb=abc')?.host).toBe('www.google.com');

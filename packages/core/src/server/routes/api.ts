@@ -36,6 +36,7 @@ import { toolsRouter } from './tools.js';
 import { importGenericRouter } from './import-generic.js';
 import { embedRouter } from './embed.js';
 import { editorPatternsRouter } from './editor-patterns.js';
+import { contentViewsRouter } from './content-views.js';
 import { usersRouter } from './users.js';
 import { notificationsRouter } from './notifications.js';
 import { auditRouter } from './audit.js';
@@ -102,6 +103,7 @@ export function apiRouter(): Router {
   router.use('/tools', importGenericRouter());
   router.use('/embed', embedRouter());
   router.use('/editor-patterns', editorPatternsRouter());
+  router.use('/content-views', contentViewsRouter());
   router.use('/tools', toolsRouter());
   router.use('/webhooks', webhooksRouter());
   router.use('/payments', paymentsRouter());

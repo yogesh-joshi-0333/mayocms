@@ -45,9 +45,18 @@ export function parseHeartbeat(raw: string | null | undefined): Heartbeat | null
   }
 }
 
+/** A heartbeat further than this ahead of now means a moved clock; a small skew is normal. */
+export const HEARTBEAT_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
+
 export function evaluateCronHeartbeat(beat: Heartbeat | null, nowMs: number = Date.now()): HeartbeatStatus {
   if (!beat) return { status: 'never', lastRunAt: null, ageSeconds: null, ok: null };
-  const ageMs = Math.max(0, nowMs - Date.parse(beat.at));
+  const rawAgeMs = nowMs - Date.parse(beat.at);
+  // A far-future stamp would read fresh until that date arrives, hiding a
+  // scheduler that stopped. It is stale, with no honest age to show.
+  if (!Number.isFinite(rawAgeMs) || rawAgeMs < -HEARTBEAT_FUTURE_TOLERANCE_MS) {
+    return { status: 'stale', lastRunAt: beat.at, ageSeconds: null, ok: beat.ok };
+  }
+  const ageMs = Math.max(0, rawAgeMs);
   return {
     status: ageMs > CRON_STALE_AFTER_MS ? 'stale' : 'fresh',
     lastRunAt: beat.at,

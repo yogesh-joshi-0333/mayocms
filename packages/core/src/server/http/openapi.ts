@@ -39,6 +39,7 @@ export const ROUTE_MOUNTS: Record<string, string> = {
   'routes/import-generic.ts': '/tools',
   'routes/embed.ts': '/embed',
   'routes/editor-patterns.ts': '/editor-patterns',
+  'routes/content-views.ts': '/content-views',
   'routes/webhooks.ts': '/webhooks',
   'routes/payments.ts': '/payments',
   'routes/downloads.ts': '/downloads',
@@ -279,9 +280,11 @@ export function buildOpenApi(serverDir: string = join(HERE, '..')): OpenApiDoc {
       const answersOk = !creates || /\bstatus\(200\)/.test(own);
       // Status codes the handler actually sends (QA5): a generated client must
       // see 202/204/409/412/422/429 where they occur, not only 200/201.
-      const sentCodes = new Set(
-        [...own.matchAll(/\bstatus\((\d{3})\)/g)].map((x) => x[1] as string)
-      );
+      const sentCodes = new Set([
+        ...[...own.matchAll(/\bstatus\((\d{3})\)/g)].map((x) => x[1] as string),
+        // Tuple error tables (`[403, 'COMMENTS_CLOSED', ...]`) send their code too.
+        ...[...own.matchAll(/\[\s*(\d{3})\s*,\s*'/g)].map((x) => x[1] as string),
+      ]);
       const codeDescriptions: Record<string, string> = {
         '202': 'Accepted. Work is queued; body is `{ success: true, data, meta }`.',
         '204': 'No content.',

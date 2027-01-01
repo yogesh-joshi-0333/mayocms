@@ -1376,16 +1376,25 @@ export async function getRecord(
   return stripPrivate(model, projectFields(model, record!, opts.fields), opts);
 }
 
-/** hasMany: ids of records in other models whose belongsTo field points at this record. */
+/**
+ * hasMany: ids of records in other models whose belongsTo field points at this record.
+ * The same limits as reading those records apply (tasks 150/151): a model the caller
+ * cannot read is not named at all, a private belongsTo field stays hidden, and a
+ * publishable model contributes only its published records to readers without update.
+ * Site-internal calls (no `actor` key) see everything, as before.
+ */
 async function hasMany(conn: DatabaseConnection, slug: string, id: string, opts: { actor?: ModelActor | null }): Promise<Record<string, Record<string, string[]>>> {
   const { quote } = dialectDdl(conn.dialect);
   const out: Record<string, Record<string, string[]>> = {};
   for (const m of await listModels(conn)) {
+    if ('actor' in opts && !canAccessModel(m, opts.actor, 'read')) continue;
     for (const f of m.fields) {
       if (f.type !== 'belongsTo' || f.target !== slug) continue;
+      if (!canSeePrivateFields(m, opts) && privateFieldNames(m).has(f.name)) continue;
       const scope = ownerScope(m, opts);
+      const publishedOnly = 'actor' in opts && publishedOnlyFor(m, opts.actor);
       const rows = await sqlFor(conn).all(
-        `SELECT id FROM ${quote(tableName(m.slug))} WHERE ${quote(f.name)} = ?${scope === undefined ? '' : ` AND ${quote('owner_id')} = ?`} ORDER BY id`,
+        `SELECT id FROM ${quote(tableName(m.slug))} WHERE ${quote(f.name)} = ?${scope === undefined ? '' : ` AND ${quote('owner_id')} = ?`}${publishedOnly ? ` AND ${quote('status')} = 'published'` : ''} ORDER BY id`,
         scope === undefined ? [id] : [id, scope]
       );
       (out[m.slug] ??= {})[f.name] = rows.map((r) => String(r.id));

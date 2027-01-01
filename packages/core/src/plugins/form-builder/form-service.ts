@@ -15,10 +15,38 @@ import { pluginEngine } from '../../server/services/plugins/plugin-engine.js';
 import { getPublicSiteSettings } from '../../server/services/content/public-content-service.js';
 import { formatSiteDateTime } from '../../shared/site-date.js';
 import { sendMail } from '../../server/services/email/mailer.js';
+import {
+  deletePluginFile,
+  isValidPluginFileName,
+  putPluginFile,
+  resolvePluginFile,
+} from '../../server/services/plugins/plugin-files.js';
+import { scanBuffer } from '../../server/services/media/av-scan.js';
 
 export const FORM_FIELD_TYPES = [
-  'text', 'email', 'textarea', 'select', 'phone', 'date', 'number', 'checkbox', 'radio', 'consent',
+  'text', 'email', 'textarea', 'select', 'phone', 'date', 'number', 'checkbox', 'radio', 'consent', 'file',
 ] as const;
+
+/** Private form uploads (task 130): at most this many bytes per file field. */
+export const FORM_FILE_MAX_BYTES = 5 * 1024 * 1024;
+/** At most this many file fields on one form, so one submission stays bounded. */
+export const FORM_FILE_MAX_FIELDS = 5;
+
+/**
+ * File types a visitor may attach. Anything that can run or render as a page
+ * (programs, scripts, HTML, SVG) is absent on purpose: uploads are private,
+ * but a manager still downloads and opens them.
+ */
+export const FORM_FILE_EXTENSIONS = [
+  'pdf', 'txt', 'csv', 'rtf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
+  'odt', 'ods', 'odp', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'zip',
+] as const;
+
+/** One uploaded file for a `file` field, as received (never a path on disk). */
+export interface FormUpload {
+  originalName: string;
+  bytes: Buffer;
+}
 export type FormFieldType = (typeof FORM_FIELD_TYPES)[number];
 
 export interface FormFieldConfig {
@@ -131,6 +159,79 @@ export class FormError extends Error {
   }
 }
 
+/** The private folder form uploads share, outside the public uploads folder. */
+const FORM_FILES_SLUG = 'form-builder';
+
+/**
+ * The content must match the claimed type for the formats with a signature:
+ * a program renamed to `.pdf` is refused, not stored for a manager to open.
+ */
+function contentMatchesExtension(ext: string, bytes: Buffer): boolean {
+  const starts = (...prefix: number[]) => prefix.every((b, i) => bytes[i] === b);
+  const text = (from: number, to: number) => bytes.subarray(from, to).toString('ascii');
+  switch (ext) {
+    case 'pdf': return text(0, 4) === '%PDF';
+    case 'png': return starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+    case 'jpg':
+    case 'jpeg': return starts(0xff, 0xd8, 0xff);
+    case 'gif': return text(0, 4) === 'GIF8';
+    case 'webp': return text(0, 4) === 'RIFF' && text(8, 12) === 'WEBP';
+    // Office/OpenDocument files and zip archives are zip containers.
+    case 'zip':
+    case 'docx':
+    case 'xlsx':
+    case 'pptx':
+    case 'odt':
+    case 'ods':
+    case 'odp': return starts(0x50, 0x4b, 0x03, 0x04) || starts(0x50, 0x4b, 0x05, 0x06);
+    // Legacy Office files are OLE compound files.
+    case 'doc':
+    case 'xls':
+    case 'ppt': return starts(0xd0, 0xcf, 0x11, 0xe0);
+    case 'rtf': return text(0, 5) === '{\\rtf';
+    // Plain text: no NUL bytes and no program signature at the front.
+    case 'txt':
+    case 'csv': return !bytes.includes(0) && text(0, 2) !== 'MZ' && !starts(0x7f, 0x45, 0x4c, 0x46);
+    default: return false;
+  }
+}
+
+/**
+ * Checks one upload and returns the generated private name it will be stored
+ * under: `<submission>-<field>-<safe original base>.<ext>`. The visitor's name
+ * is only ever a hint for the base and extension; no part of it is a path.
+ */
+function checkedUploadName(field: FormFieldConfig, upload: FormUpload, submissionId: string): string {
+  const refuse = (why: string): never => {
+    throw new FormError('VALIDATION_ERROR', `Field '${field.label}' ${why}`, 400);
+  };
+  if (!upload || typeof upload.originalName !== 'string' || !Buffer.isBuffer(upload.bytes)) {
+    refuse('must be an uploaded file.');
+  }
+  if (upload.bytes.length === 0) refuse('must not be an empty file.');
+  if (upload.bytes.length > FORM_FILE_MAX_BYTES) {
+    refuse(`must be at most ${Math.round(FORM_FILE_MAX_BYTES / (1024 * 1024))} MB (the file is too large).`);
+  }
+  const baseName = upload.originalName.split(/[\\/]/).pop() ?? '';
+  const dot = baseName.lastIndexOf('.');
+  const ext = dot > 0 ? baseName.slice(dot + 1).toLowerCase() : '';
+  if (!(FORM_FILE_EXTENSIONS as readonly string[]).includes(ext)) {
+    refuse(`must be one of these file types: ${FORM_FILE_EXTENSIONS.join(', ')}.`);
+  }
+  if (!contentMatchesExtension(ext, upload.bytes)) {
+    refuse('does not look like the file type its name claims.');
+  }
+  const safeBase =
+    baseName
+      .slice(0, dot)
+      .replace(/[^A-Za-z0-9._-]+/g, '-')
+      .replace(/^[.-]+|[.-]+$/g, '')
+      .slice(0, 40) || 'file';
+  const name = `${submissionId}-${field.key}-${safeBase}.${ext}`;
+  if (!isValidPluginFileName(name)) refuse('has a file name that cannot be stored safely.');
+  return name;
+}
+
 function toFormDTO(row: typeof forms.$inferSelect): FormDTO {
   return {
     id: row.id,
@@ -234,10 +335,28 @@ export function submissionsToCsv(form: FormDTO, submissions: FormSubmissionDTO[]
   return [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 
-export async function deleteForm(db: MayoDB, id: string): Promise<void> {
+export async function deleteForm(db: MayoDB, id: string, siteDir?: string): Promise<void> {
   const existing = await execGet(db.select({ id: forms.id }).from(forms).where(eq(forms.id, id)));
   if (!existing) {
     throw new FormError('FORM_NOT_FOUND', 'Form not found.', 404);
+  }
+  // Stored uploads go with the form: a value naming its own submission is one
+  // of ours (even if the field was removed from the form since), anything
+  // else in the data is never treated as a file name.
+  for (let offset = 0; ; offset += 1000) {
+    const page = await listFormSubmissions(db, id, { limit: 1000, offset });
+    if (!page.length) break;
+    for (const submission of page) {
+      for (const value of Object.values(submission.data)) {
+        if (value.startsWith(`${submission.id}-`) && isValidPluginFileName(value)) {
+          try {
+            deletePluginFile(FORM_FILES_SLUG, value, siteDir);
+          } catch {
+            // Already gone or not ours to remove; the form still deletes.
+          }
+        }
+      }
+    }
   }
   await execRun(db.delete(forms).where(eq(forms.id, id)));
 }
@@ -269,11 +388,53 @@ export async function listFormSubmissions(
   }));
 }
 
+/**
+ * The stored upload behind one submission field, for a forms manager to
+ * download. Null unless the submission belongs to the form, the field is a
+ * file field, and the stored value is the generated name for exactly this
+ * submission and field — a tampered value can never point at another file.
+ */
+export async function resolveFormSubmissionFile(
+  db: MayoDB,
+  formId: string,
+  submissionId: string,
+  fieldKey: string,
+  siteDir?: string
+): Promise<{ path: string; filename: string } | null> {
+  const form = await getFormByIdOrSlug(db, formId);
+  if (!form || form.id !== formId) return null;
+  if (!form.fields.some((f) => f.key === fieldKey && f.type === 'file')) return null;
+  const row = await execGet(
+    db.select().from(formSubmissions).where(eq(formSubmissions.id, submissionId))
+  );
+  if (!row || row.formId !== form.id) return null;
+  let data: Record<string, string>;
+  try {
+    data = JSON.parse(row.dataJson) as Record<string, string>;
+  } catch {
+    return null;
+  }
+  const filename = data[fieldKey];
+  if (
+    typeof filename !== 'string' ||
+    !filename.startsWith(`${submissionId}-${fieldKey}-`) ||
+    !isValidPluginFileName(filename)
+  ) {
+    return null;
+  }
+  const path = resolvePluginFile(FORM_FILES_SLUG, filename, siteDir);
+  return path ? { path, filename } : null;
+}
+
 export async function submitForm(
   db: MayoDB,
   params: {
     formIdOrSlug: string;
     payload: Record<string, unknown>;
+    /** Uploads for `file` fields, by field key. Stored privately, never under /uploads. */
+    files?: Record<string, FormUpload | undefined>;
+    /** Site folder override (tests); defaults to the running site. */
+    siteDir?: string;
     ipAddress?: string;
   }
 ): Promise<{ submissionId: string; message: string; isSpam: boolean; data: Record<string, string> }> {
@@ -303,17 +464,62 @@ export async function submitForm(
     }
   }
 
-  const visible = visibleFormFields(form.fields, params.payload);
+  // An upload only ever belongs to a file field of this form. One sent for a
+  // text field or a field the form does not have is refused, never stored.
+  const uploads = params.files ?? {};
+  for (const key of Object.keys(uploads)) {
+    if (uploads[key] === undefined) continue;
+    const field = form.fields.find((f) => f.key === key);
+    if (!field || field.type !== 'file') {
+      throw new FormError(
+        'VALIDATION_ERROR',
+        field ? `Field '${field.label}' is not a file field.` : `Field '${key}' is not a file field of this form.`,
+        400
+      );
+    }
+  }
+
+  // A file field used as a condition counts as answered ("yes") when a file
+  // was sent for it, so another field can depend on an upload being present.
+  const conditionPayload: Record<string, unknown> = { ...params.payload };
+  for (const field of form.fields) {
+    if (field.type === 'file' && uploads[field.key]) conditionPayload[field.key] = 'yes';
+  }
+  const visible = visibleFormFields(form.fields, conditionPayload);
+  const submissionId = randomUUID();
+  const pendingFiles: Array<{ name: string; bytes: Buffer }> = [];
   const sanitizedData: Record<string, string> = {};
   for (const field of form.fields) {
     // A field hidden by its condition is neither required nor stored: the
     // visitor never saw it, so a value sent for it is not theirs to give.
+    // The same holds for an uploaded file: it is dropped, never written.
     if (!visible.has(field.key)) {
       sanitizedData[field.key] = '';
       continue;
     }
     const raw = params.payload[field.key];
     let str = raw === undefined || raw === null ? '' : String(raw).trim();
+    if (field.type === 'file') {
+      // A typed value is not an upload: only the file itself counts.
+      if (str) {
+        throw new FormError('VALIDATION_ERROR', `Field '${field.label}' must be an uploaded file, not typed text.`, 400);
+      }
+      const upload = uploads[field.key];
+      if (!upload) {
+        if (field.required) {
+          throw new FormError('VALIDATION_ERROR', `Field '${field.label}' is required.`, 400);
+        }
+        sanitizedData[field.key] = '';
+        continue;
+      }
+      const name = checkedUploadName(field, upload, submissionId);
+      if ((await scanBuffer(upload.bytes)) === 'infected') {
+        throw new FormError('VALIDATION_ERROR', `Field '${field.label}' was refused by the virus scanner.`, 400);
+      }
+      pendingFiles.push({ name, bytes: upload.bytes });
+      sanitizedData[field.key] = name;
+      continue;
+    }
     if (field.type === 'checkbox' || field.type === 'consent') {
       str = TRUTHY.has(str.toLowerCase()) || raw === true ? 'yes' : '';
     }
@@ -379,17 +585,46 @@ export async function submitForm(
     sanitizedData[field.key] = str;
   }
 
-  const submissionId = randomUUID();
   const nowIso = new Date().toISOString();
 
-  await execRun(db.insert(formSubmissions)
-    .values({
-      id: submissionId,
-      formId: form.id,
-      dataJson: JSON.stringify(sanitizedData),
-      ipAddress: params.ipAddress ?? null,
-      createdAt: nowIso,
-    }));
+  // Files are written only after every field validated, into the private
+  // folder (never /uploads, so no public address reaches them), and removed
+  // again if a later file or the submission row cannot be stored.
+  const storedNames: string[] = [];
+  let storingFiles = true;
+  try {
+    for (const file of pendingFiles) {
+      // Recorded before writing, so a half-written file is cleaned up too.
+      // The name carries this submission's fresh id, so it cannot be an
+      // earlier submission's file.
+      storedNames.push(file.name);
+      putPluginFile(FORM_FILES_SLUG, file.name, file.bytes.toString('base64'), params.siteDir);
+    }
+    storingFiles = false;
+    await execRun(db.insert(formSubmissions)
+      .values({
+        id: submissionId,
+        formId: form.id,
+        dataJson: JSON.stringify(sanitizedData),
+        ipAddress: params.ipAddress ?? null,
+        createdAt: nowIso,
+      }));
+  } catch (err) {
+    for (const name of storedNames) {
+      try {
+        deletePluginFile(FORM_FILES_SLUG, name, params.siteDir);
+      } catch {
+        // Best effort: the original error is the one to report.
+      }
+    }
+    if (err instanceof FormError) throw err;
+    if (storingFiles) {
+      // The private store refused (its count/size caps, a symlinked folder):
+      // a plain refusal for the visitor, with no server detail beyond it.
+      throw new FormError('VALIDATION_ERROR', 'The uploaded file could not be stored. Please try a smaller file or contact the site owner.', 400);
+    }
+    throw err;
+  }
 
   if (form.notifyEmail) {
     // Never let mail delay or fail the visitor's submission.

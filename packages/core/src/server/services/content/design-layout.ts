@@ -23,7 +23,7 @@ import { decodeEntities, renderDesignBlock } from './design-sanitizer.js';
 import { MAX_SHORTCODES_PER_POST, renderShortcodeText } from '../plugins/shortcodes.js';
 import { sanitizePluginHtml } from './html-sanitizer.js';
 import { currentPublicPath } from './i18n-service.js';
-import { getFormByIdOrSlug, type FormDTO } from '../../../plugins/form-builder/form-service.js';
+import { FORM_FILE_EXTENSIONS, getFormByIdOrSlug, type FormDTO } from '../../../plugins/form-builder/form-service.js';
 import { blocksToHtml, serverRenderedBlock, type TipTapNode } from './tiptap-html.js';
 import { formatSiteDate } from '../../../shared/site-date.js';
 import {
@@ -223,6 +223,12 @@ export function formHtml(form: FormDTO): string {
     if (f.type === 'checkbox' || f.type === 'consent') {
       return `<p${cond}><label><input type="checkbox" id="${id(f.key)}" name="${esc(f.key)}" value="yes"${req}${described}> ${esc(f.label)}${f.required ? ' *' : ''}</label>${help}</p>`;
     }
+    if (f.type === 'file') {
+      // The accept list is a hint for the file picker; the server checks the
+      // type and content again and stores the upload privately.
+      const accept = FORM_FILE_EXTENSIONS.map((ext) => `.${ext}`).join(',');
+      return `<p${cond}>${label}${help}<input id="${id(f.key)}" type="file" name="${esc(f.key)}" accept="${accept}"${req}${described}></p>`;
+    }
     const inputType = f.type === 'email' ? 'email' : f.type === 'phone' ? 'tel' : f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text';
     const bounds = f.type === 'number' ? ` step="any"${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}` : '';
     return `<p${cond}>${label}${help}<input id="${id(f.key)}" type="${inputType}" name="${esc(f.key)}"${req}${ph}${bounds}${described}></p>`;
@@ -237,7 +243,8 @@ export function formHtml(form: FormDTO): string {
           .map((step) => `<fieldset class="mayo-form-step" data-mayo-step="${step}"><legend>Step ${step} of ${steps.length}</legend>${form.fields.filter((f) => (f.step ?? 1) === step).map(fieldHtml).join('')}</fieldset>`)
           .join('')
       : form.fields.map(fieldHtml).join('');
-  return `<form class="mayo-form" method="post" action="/api/v1/forms/${esc(form.id)}/submit"><p class="mayo-form-hp" aria-hidden="true" style="position:absolute;left:-9999px"><label>Leave this empty<input type="text" name="_hp" tabindex="-1" autocomplete="off"></label></p>${fields}<p><button type="submit" class="m-btn">Send</button></p></form>`;
+  const enctype = form.fields.some((f) => f.type === 'file') ? ' enctype="multipart/form-data"' : '';
+  return `<form class="mayo-form" method="post"${enctype} action="/api/v1/forms/${esc(form.id)}/submit"><p class="mayo-form-hp" aria-hidden="true" style="position:absolute;left:-9999px"><label>Leave this empty<input type="text" name="_hp" tabindex="-1" autocomplete="off"></label></p>${fields}<p><button type="submit" class="m-btn">Send</button></p></form>`;
 }
 
 /**

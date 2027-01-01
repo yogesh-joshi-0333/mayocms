@@ -19,6 +19,7 @@ import { pluginEngine } from '../plugins/plugin-engine.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { postPublicPath } from './redirect-service.js';
 import { lockedPostIds } from './post-access.js';
+import { getCommentsOpen } from './content-lifecycle.js';
 import { sendMail } from '../email/mailer.js';
 import { getEnvConfig } from '../../config/env.js';
 
@@ -52,6 +53,11 @@ async function getBoolSetting(db: MayoDB, key: string, fallback: boolean): Promi
 /** The public addresses a comment shows on: the post's own path, plus the language-suffix-free form a translation is served under. */
 function commentCachePaths(post: { slug: string; postTypeSlug: string; locale: string }): string[] {
   const paths = [postPublicPath(post.postTypeSlug, post.slug)];
+  // The comments feeds list this comment too: the site feed and the post's own, in every format.
+  for (const ext of ['xml', 'atom', 'json']) {
+    paths.push(`xml:feed:/comments/feed.${ext}`);
+    paths.push(`xml:feed:${postPublicPath(post.postTypeSlug, post.slug)}/comments/feed.${ext}`);
+  }
   const suffix = `-${post.locale}`;
   if (post.locale && post.slug.toLowerCase().endsWith(suffix.toLowerCase()) && post.slug.length > suffix.length) {
     paths.push(postPublicPath(post.postTypeSlug, post.slug.slice(0, -suffix.length)));
@@ -76,7 +82,7 @@ async function invalidateCommentPost(db: MayoDB, postId: string): Promise<void> 
 
 export type CreateCommentResult =
   | { ok: true; comment: CommentRow; postWpId: number | null }
-  | { ok: false; reason: 'disabled' | 'post-not-found' | 'parent-invalid' };
+  | { ok: false; reason: 'disabled' | 'closed' | 'post-not-found' | 'parent-invalid' };
 
 export async function createComment(
   db: MayoDB,
@@ -106,6 +112,10 @@ export async function createComment(
   // existence of a draft is not revealed.
   const readable = post && (isPrivileged || (post.status === 'published' && (await lockedPostIds([post], input.user ?? undefined, input.cookies)).size === 0));
   if (!post || !readable) return { ok: false, reason: 'post-not-found' };
+  // Comments closed on this one post: refused here, before anything is stored,
+  // so no hook fires and no mail is sent for a comment that must not exist.
+  // (The core route used to save then delete it; the WP API never checked.)
+  if (!(await getCommentsOpen(db, post.id))) return { ok: false, reason: 'closed' };
   // A reply goes under an approved comment of this same post.
   if (input.parentId) {
     const parent = await execGet(

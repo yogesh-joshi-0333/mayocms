@@ -435,6 +435,12 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ### Security
 - The broken-link checker never probes private, loopback, localhost or `.local` addresses (including redirect targets), strips credentials from checked and stored addresses, treats 408/425/429/5xx answers as temporary, and names redirect loops; replace refuses unsafe targets and is audited with counts only
+- Your own security events (`GET /api/v1/auth/security-events`) now include API-token creation, rotation and revocation, which were audited but filtered out of that list
+- A Bearer API token can no longer be extended through the application-password extend route, which allowed pushing its expiry years past the 365-day token cap; it answers 404 there, like a missing application password
+- Wrong current passwords on the profile password-change route now count toward the same per-account budget as credential changes (10 failures in 15 minutes), instead of only a per-address limit
+- Two-factor rule (`mfa_required_roles`): creating an API token, rotating an application password or API token, and extending an application password now also wait until the person has set up two-factor, like creating an application password already did (403 `MFA_ENROLMENT_REQUIRED`)
+- A non-super-admin with `users:manage` can no longer change the two-factor rule for a role stronger than their own (for example removing `super-admin` from `mfa_required_roles`); it answers 403 `PRIVILEGE_ESCALATION` and saves nothing
+- Five wrong codes against a pending two-factor setup now cancel that setup (counted per account, not per address); starting setup again needs the current password, as before
 
 ### Upgrade notes
 - Back up first. Database migrations run on upgrade: 0026 (404 log), 0027 (embeds), 0028 (auth expiry), 0029 (job unique keys), 0030 (idempotency keys) and 0031 (media trash), on SQLite, PostgreSQL and MySQL

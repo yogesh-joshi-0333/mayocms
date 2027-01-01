@@ -30,6 +30,9 @@
       "name": "content"
     },
     {
+      "name": "content-views"
+    },
+    {
       "name": "customizer"
     },
     {
@@ -1256,6 +1259,12 @@
           },
           "400": {
             "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -2753,6 +2762,9 @@
           "403": {
             "description": "Not allowed. Body is `{ success: false, error }`."
           },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -3289,6 +3301,179 @@
           }
         },
         "x-request-schema": "ReplyCommentSchema"
+      }
+    },
+    "/api/v1/content-views": {
+      "get": {
+        "operationId": "get_api_v1_content_views",
+        "tags": [
+          "content-views"
+        ],
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "GET /api/v1/content-views — my saved list views, optionally ?postType=post.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "x-permissions": [
+          "posts:create",
+          "posts:update"
+        ]
+      },
+      "post": {
+        "operationId": "post_api_v1_content_views",
+        "tags": [
+          "content-views"
+        ],
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Created. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "POST /api/v1/content-views — save { name, postType, query } as a view.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "x-permissions": [
+          "posts:create",
+          "posts:update"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/content-views/{id}": {
+      "patch": {
+        "operationId": "patch_api_v1_content_views_id",
+        "tags": [
+          "content-views"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "PATCH /api/v1/content-views/:id — rename a view and/or replace its filters.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "x-permissions": [
+          "posts:create",
+          "posts:update"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_api_v1_content_views_id",
+        "tags": [
+          "content-views"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "DELETE /api/v1/content-views/:id — delete one of my views.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "x-permissions": [
+          "posts:create",
+          "posts:update"
+        ]
       }
     },
     "/api/v1/content/assignments": {
@@ -6568,6 +6753,54 @@
       }
     },
     "/api/v1/editor-patterns/{id}": {
+      "patch": {
+        "operationId": "patch_api_v1_editor_patterns_id",
+        "tags": [
+          "editor-patterns"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "PATCH /api/v1/editor-patterns/:id — rename a pattern and/or replace its blocks.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "x-permissions": [
+          "posts:update"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "delete_api_v1_editor_patterns_id",
         "tags": [
@@ -6774,9 +7007,22 @@
         },
         "requestBody": {
           "content": {
-            "application/json": {
+            "multipart/form-data": {
               "schema": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  }
+                }
               }
             }
           }
@@ -6991,6 +7237,66 @@
           }
         },
         "summary": "Submissions hold visitors' personal data (names, emails, IPs): editors and up only.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "x-permissions": [
+          "forms:manage"
+        ]
+      }
+    },
+    "/api/v1/forms/{id}/submissions/{submissionId}/files/{fieldKey}": {
+      "get": {
+        "operationId": "get_api_v1_forms_id_submissions_submissionId_files_fieldKey",
+        "tags": [
+          "forms"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "submissionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fieldKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "A stored upload is private: only a forms manager can download it, always as an attachment of no claimed type, so it can never render on the site.",
         "security": [
           {
             "sessionCookie": []
@@ -11767,6 +12073,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "412": {
+            "description": "Precondition failed (stale If-Match). Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -11821,6 +12130,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "412": {
+            "description": "Precondition failed (stale If-Match). Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."

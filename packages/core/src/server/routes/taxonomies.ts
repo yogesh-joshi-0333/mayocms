@@ -25,7 +25,7 @@ import { ensureTermsPermission, mergeTerms, wouldCreateTermCycle, ensureTermWpId
 import { slugifyText } from '../services/slugify.js';
 import { normalizeCanonicalOverride, SEO_ROBOTS_VALUES } from '../../shared/seo.js';
 import { appendMenuOrder, MENU_ORDER_MAX, MENU_ORDER_MIN, reorderInGroup } from '../services/content/ordering-service.js';
-import { isDefaultCategory } from '../services/content/default-category.js';
+import { getDefaultCategoryId, isDefaultCategory } from '../services/content/default-category.js';
 
 const UpdateTermSchema = z
   .object({
@@ -181,7 +181,10 @@ export function taxonomiesRouter(): Router {
     const all = await execAll(db.select().from(terms).where(eq(terms.taxonomySlug, taxSlug)).orderBy(asc(terms.name)));
     const usedRows = await execAll(db.select({ termId: postTerms.termId }).from(postTerms));
     const used = new Set(usedRows.map((r) => r.termId));
-    const unused = all.filter((t) => !used.has(t.id));
+    // The default category is never pruned, even while no post carries it yet:
+    // single delete and merge already refuse it, so prune must not offer it.
+    const defaultCategoryId = taxSlug === 'category' ? await getDefaultCategoryId(db) : null;
+    const unused = all.filter((t) => !used.has(t.id) && t.id !== defaultCategoryId);
     if (!apply) {
       res.status(200).json({
         success: true,
@@ -228,6 +231,10 @@ export function taxonomiesRouter(): Router {
     for (const termId of ids) {
       const gone = await execGet(db.select().from(terms).where(eq(terms.id, termId)));
       if (!gone) { results.push({ id: termId, ok: false, error: 'Term not found.' }); continue; }
+      if (await isDefaultCategory(db, gone)) {
+        results.push({ id: termId, ok: false, error: 'This is the default post category. Pick another default in Settings → Reading first.' });
+        continue;
+      }
       if (target && target.taxonomySlug !== gone.taxonomySlug) {
         results.push({ id: termId, ok: false, error: 'reassignTo is in a different taxonomy.' });
         continue;

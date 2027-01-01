@@ -97,7 +97,9 @@ export function getHostingChecks(env: Env = process.env, opts: { twoFactorOn?: b
   } else add('uploads', 'ok', provider === 'local' ? 'Uploads are kept on this server.' : 'Uploads go to Vercel Blob.');
 
   if (has(env.BACKUP_S3_BUCKET)) {
-    if (env.BACKUP_S3_BUCKET === env.S3_BUCKET) {
+    // The server trims these values before use, so doctor must judge the
+    // trimmed names too, or stray spaces hide the public-bucket mistake.
+    if (env.BACKUP_S3_BUCKET!.trim() === (env.S3_BUCKET ?? '').trim() && has(env.S3_BUCKET)) {
       add('backup storage', 'fail', 'Backups go to the public media bucket. Use a different, private bucket: backups hold account data.', 'BACKUP_S3_BUCKET');
     } else if (!has(env.S3_ENDPOINT) || !has(env.S3_ACCESS_KEY_ID) || !has(env.S3_SECRET_ACCESS_KEY)) {
       add('backup storage', 'fail', 'A backup bucket is set but the storage endpoint or keys are missing, so the off-site backup copy will fail.', 'S3_ENDPOINT');
@@ -106,7 +108,7 @@ export function getHostingChecks(env: Env = process.env, opts: { twoFactorOn?: b
 
   if (!has(env.SMTP_HOST)) {
     add('email', 'warn', 'Email is not set up, so password resets and notifications will not arrive.', 'SMTP_HOST');
-  } else if (!has(env.SMTP_FROM) || env.SMTP_FROM === 'noreply@yourdomain.com') {
+  } else if (!has(env.SMTP_FROM) || env.SMTP_FROM!.trim().toLowerCase() === 'noreply@yourdomain.com') {
     add('email', 'fail', 'A mail server is set but the sender address is still the example one. Enter your own sender address.', 'SMTP_FROM');
   } else if (has(env.SMTP_USER) !== has(env.SMTP_PASS)) {
     add('email', 'warn', 'Only one of the mail username and password is set. Most providers need both.', has(env.SMTP_USER) ? 'SMTP_PASS' : 'SMTP_USER');

@@ -299,6 +299,14 @@ export function webhooksRouter(): Router {
     if (!paging) return;
     const { page, limit } = paging;
     const event = typeof req.query.event === 'string' ? req.query.event : undefined;
+    // Same refusal as the webhook list (tasks 140/145): a typo'd event filter
+    // is a 422 with details, not a silently empty delivery log.
+    if (req.query.event !== undefined && (event === undefined || !(SUPPORTED_WEBHOOK_EVENTS as readonly string[]).includes(event))) {
+      sendListQueryError(res, [
+        { path: 'event', message: `Unknown webhook event '${String(req.query.event)}'. Supported: ${SUPPORTED_WEBHOOK_EVENTS.join(', ')}.` },
+      ]);
+      return;
+    }
     const total = await countWebhookDeliveries(db, webhookId, status as WebhookDeliveryStatus | undefined, event);
     const items = await listWebhookDeliveries(db, webhookId, {
       status: status as WebhookDeliveryStatus | undefined,
