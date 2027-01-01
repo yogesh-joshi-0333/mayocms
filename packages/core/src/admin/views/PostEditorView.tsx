@@ -1,4 +1,5 @@
 import { brandStyle, plainErrorMessage } from '../ui';
+import { fetchAllItems } from '../fetch-all';
 import { formatSiteDateTime, isoToSiteInput, siteInputToIso, tomorrowSiteInput } from '../../shared/site-date';
 import { alertDialog, confirmDialog } from '../components/Dialog';
 import { DESIGN_CHANNEL } from './VisualDesignPage';
@@ -200,41 +201,23 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
 
   const loadPost = useCallback(async () => {
     try {
-      const [catRes, tagRes] = await Promise.all([
-        fetch('/api/v1/taxonomies/category/terms?limit=500'),
-        fetch('/api/v1/taxonomies/post_tag/terms?limit=500'),
-      ]);
-      if (catRes.ok) {
-        const catJson = (await catRes.json()) as { data?: { items: TermOption[] } };
-        setCategories(catJson.data?.items ?? []);
-      }
-      if (tagRes.ok) {
-        const tagJson = (await tagRes.json()) as { data?: { items: TermOption[] } };
-        setTags(tagJson.data?.items ?? []);
-      }
+      const termsOf = (slug: string) => fetchAllItems<TermOption>(`/api/v1/taxonomies/${encodeURIComponent(slug)}/terms`, 500);
+      const [cats, allTags] = await Promise.all([termsOf('category'), termsOf('post_tag')]);
+      setCategories(cats);
+      setTags(allTags);
       if (postType.slug !== 'post' && postType.slug !== 'page') {
         const taxRes = await fetch('/api/v1/taxonomies');
         if (taxRes.ok) {
           const taxJson = (await taxRes.json()) as { data?: { items: Array<{ slug: string; name: string }> } };
           const custom = (taxJson.data?.items ?? []).filter((t) => t.slug !== 'category' && t.slug !== 'post_tag');
           const withTerms = await Promise.all(
-            custom.map(async (t) => {
-              const r = await fetch(`/api/v1/taxonomies/${encodeURIComponent(t.slug)}/terms?limit=500`);
-              const j = r.ok ? ((await r.json()) as { data?: { items: TermOption[] } }) : null;
-              return { slug: t.slug, name: t.name, terms: j?.data?.items ?? [] };
-            })
+            custom.map(async (t) => ({ slug: t.slug, name: t.name, terms: await termsOf(t.slug) }))
           );
           setCustomTaxonomies(withTerms.filter((t) => t.terms.length > 0));
         }
       }
       if (postType.slug === 'page') {
-        const pagesRes = await fetch('/api/v1/content/page?limit=100');
-        if (pagesRes.ok) {
-          const pagesJson = (await pagesRes.json()) as {
-            data?: { items: Array<{ id: string; title: string }> };
-          };
-          setParentPages((pagesJson.data?.items ?? []).filter((item) => item.id !== postId));
-        }
+        setParentPages((await fetchAllItems<{ id: string; title: string }>('/api/v1/content/page?summary=1')).filter((item) => item.id !== postId));
       }
     } catch {
       // Non-critical
@@ -759,8 +742,16 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
               <input id="post-editor-title"
                 type="text"
                 required
+                autoFocus={!postId}
                 value={title}
+                maxLength={250}
                 onChange={(e) => setTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  // Enter goes on to the text, as in any writing program.
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  editorRef.current?.jumpToBlock(0);
+                }}
                 placeholder="Enter post title..."
                 className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-base font-semibold"
               />
@@ -896,6 +887,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                   className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
                 >
                   <option value="">(no parent)</option>
+                  {parentId && !parentPages.some((pg) => pg.id === parentId) && <option value={parentId}>The parent page (not published)</option>}
                   {parentPages.map((pg) => (
                     <option key={pg.id} value={pg.id}>
                       {pg.title}

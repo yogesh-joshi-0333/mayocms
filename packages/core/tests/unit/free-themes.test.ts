@@ -239,7 +239,7 @@ describe('free themes collection', () => {
     it('renders heading ids only when a theme asks for anchors', () => {
       const blocks = readFileSync(join(SHARED, 'components', 'Blocks.astro'), 'utf8');
       expect(blocks).toContain("anchors = false } = Astro.props");
-      expect(blocks).toContain('<Tag class="blk-heading" id={id}>');
+      expect(blocks).toContain('<Tag class="blk-heading" id={id} set:html={');
     });
   });
 

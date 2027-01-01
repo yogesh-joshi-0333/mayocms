@@ -48,11 +48,12 @@ export default defineModel({
 | `multiselect` | A list of chosen `options` |
 | `richtext` | HTML, sanitised on save |
 | `number` | Number |
-| `decimal` | Exact number, returned as a string (`"49.90"`) |
+| `decimal` | Exact number, returned as a string (`"49.95"`; zeros at the end may be left out) |
 | `boolean` | `true` / `false` |
 | `json` | Any JSON |
 | `belongsTo` | The id of a record in another model |
 | `manyToMany` | A list of ids |
+| `repeater` | A list of rows; `subFields` names the columns (in the admin: "Repeating rows", with text columns) |
 | `computed` | Worked out when read, never stored |
 
 ## Validation

@@ -50,6 +50,11 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Strict input on plugin, webhook and job routes: `DELETE /api/v1/plugins/:slug` accepts only `?deleteData=true|false` and no body (anything else is 400 with `error.details` and the plugin is untouched; an unknown slug is 404 and a built-in plugin 400, both before anything is switched off or deleted, so re-deleting a plugin can no longer destroy data the first delete kept). `DELETE /api/v1/webhooks/:id` and `DELETE /api/v1/tools/jobs/:id` refuse a body or query, and webhook list/delivery `page`/`limit` must be whole numbers in range instead of being silently clamped
 
 ### Added
+- Webhooks can be edited (name, address, events); a test opens the delivery log, which shows the answer by itself
+- Themes: `getShownFields(post)` gives the custom fields of a post with their labels and readable values; all free themes now show them under the text
+- Models: a "Text with formatting" field has a real editor (bold, links, headings, lists, quotes, or the HTML itself); repeating rows can be set up and filled in; several choices are tick boxes; pictures show as pictures in the form and the list; records sort from the column titles
+- No-code routes: `{{{<field>_html}}}` prints a picture, link or table of a record
+- Themes: `renderBlockHtml()` and `footnoteSectionHtml()` in the theme API draw any block Mayo knows, so a theme with its own block markup does not have to know every block ([docs/extension-api.md](docs/extension-api.md))
 - Notification centre: an admin bell with per-person preferences (in-app, instant email, daily digest or off, per category), a signed one-click unsubscribe that only turns that category's email off, and notices for new comments, dead background jobs and failed automated backups (`GET/PUT /api/v1/notifications…`)
 - Admin lists share one contract (page sizes, sortable headers, select-all-matching) and comments gain bulk moderation with per-item results (`POST /api/v1/comments/bulk`); the users list filters by role and refuses an unknown role instead of listing everyone
 - Privacy settings: clear comment IP addresses after a chosen number of days and delete spam/trash comments after a chosen number of days (both 0 = keep forever, off by default, daily sweep); block individual AI crawlers (GPTBot, ClaudeBot, …) in robots.txt while allowing the rest. If a plugin fails while exporting or erasing a person's data, the result now names the plugin instead of silently claiming success
@@ -69,6 +74,47 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - API: a known `/api/v1` address called with the wrong method answers 405 `METHOD_NOT_ALLOWED` with an `Allow` header (unknown addresses stay 404), and the OpenAPI description now documents the status codes handlers actually send (202/204/400/401/403/404/409/412/413/422/429), not only 200/201
 
 ### Fixed
+- Import of Markdown files: lists inside lists, pictures with a title or inside a sentence, plain web addresses, line breaks, backslash characters and bold inside italic come through as written; the first heading is no longer repeated under the same title; a file name like `2024-05-06-my-post.md` gives the date and address; very long broken files no longer hold up the site
+- Import of CSV files: dates written day first (15/03/2024) are read, a date that is not understood is reported and the post stays a draft, and blank lines inside a cell keep separate paragraphs. The report says how many posts arrived as drafts
+- Import of Ghost exports: links and pictures that use Ghost's own address are kept, the report says which posts need their picture files, and highlighted notes stay one line; feed titles that were encoded twice are read as words
+- Editor: letters typed right after a block was inserted are no longer lost on a slow computer
+- Jobs: several workers side by side no longer stop each other on MySQL while they look for interrupted jobs
+- Post types: adding, moving or deleting a field no longer undoes settings that were typed but not saved yet
+- Customise: following a link or searching inside the preview keeps the preview open instead of leaving it blank
+- Menus, parent page, linked posts and records, categories and tags: pickers offer every item, not only the first 100 or 500, and a menu link to an older post is no longer called "not published / deleted"; long lists can be searched
+- Categories and tags: the edit form opens in view, a row can be dragged to the last place, and deleting, merging and "delete unused" say what happened
+- Custom fields on the site: pictures, files, linked posts, rows, dates and yes/no values are shown as such, with the label of the field and in its order, instead of `[object Object]`, file ids and technical names; the editor shows the chosen picture or file name
+- No-code routes: pictures show as pictures, web and e-mail addresses as links, and empty fields take no line. The generated form reads times in the site's time zone, offers dates and several choices properly, keeps the paragraphs of a long text, marks required fields and names a field by its label in an error
+- Models: a picture address may be 255 characters long (it was 100)
+- Importing from WordPress: posts from the old editor keep their links, bold text, line breaks and picture captions; coloured or underlined text no longer leaves pieces of tags behind; quotes keep their paragraphs, links and source; buttons, galleries, files, and captions of tables and embeds come along; names like "Trees & Shrubs" read right; `<!--more-->` and script text are not shown
+- Two paragraphs inside a quote, a list item or a callout no longer run into each other on the site or in Markdown, and Markdown keeps the text of a details block
+- Search finds names with punctuation ("node.js", "O'Brien", e-mail addresses) and no longer returns posts because of words in their stored format
+- Email: a reply to a form or comment notice goes to the person who wrote; the comment notice links to the comments; long titles in other alphabets and mail servers that only offer LOGIN work
+- Editor: typing in very long posts is faster, and a new post starts with the cursor in the title
+- Members' pages: the page someone wanted to read is kept between "Sign in" and "Create account"
+- Editor: the block menu offers every block. Numbered list, divider, details, contents list, before/after, video, audio and saved patterns existed but could not be reached. The sample text in a new callout or details block gives way to what you type
+- Editor: a post with a details block opens again (the editor stopped with an error)
+- Default theme: dividers show on the site; details, contents list, before/after, video, audio and embeds have their styles
+- Free themes: embeds, contents lists, details, before/after, video, audio and visual designs show on the site (they were left out), and footnotes are numbered through the whole post
+- Editor: a block can be changed after it is in the text. Select it and press Edit (or double-click, or F2): hero, columns, button, callout, details, gallery, picture description, embed, video, audio, form, contents list, before/after and footnote. Columns and hero ask for their own words and link when they are inserted, and a gallery takes more than one picture
+- Editor: copying and pasting a block keeps everything in it. A gallery used to lose its pictures, columns their text, a footnote its note and a visual design everything; with two blocks next to each other, copy and paste did nothing at all
+- Editor: a link typed as `example.com` works (it became a dead link), a mail address becomes a mail link, emptying the link box removes the link, and Enter in the title goes on to the text
+- Default theme: hero, gallery, callout and heading blocks have their styles on the site (the class names they used were never in the style sheet); columns go below each other on a phone. Links and italics inside a heading or callout stay, in the free themes as well
+- "Keep reading" and other lists of recent posts leave out the post that is open
+- Lists: a page past the last one answers 404 instead of an empty page, and later pages say "Page 2" in their title
+- A refused post, menu, role, webhook or media change names the field and the rule ("Title must be at most 250 characters") instead of "Invalid post payload"
+- Dialogs: a field called "title" had the same id as the dialog's own title, so its label was not read aloud
+- Editor: a hero, columns, button, gallery, picture, embed or form that was just inserted is no longer replaced by what you type, paste or insert next; the cursor moves to the line below
+- Editor: a screenshot can be pasted and pictures can be dropped into the text (they go to the media library); another dropped file is refused with a reason instead of opening in the browser; lists copied from Word arrive as real lists
+- Underlined text and the first number of a numbered list, set in the editor, now show on the site, in every theme, in Markdown copies and through the WordPress-compatible API
+- Import from a file: a file with more than 1000 posts is imported whole, in rounds with progress; several files can be chosen at once; a file over the upload limit is refused before the upload, with what to do instead
+- Settings: an exported settings file can be imported again (admin and command line)
+- Moving a site: `site:import` works on a new host whose database is still empty, planned changes, reviews and ordinary plugin settings travel along, and an unknown old address is pointed out
+- Backups: a copied site folder keeps the real backup dates, `backup:prune --keep` no longer counts safety backups, and a backup leaves no `-wal`/`-shm` files beside it
+- Command line: `user:create` checks login, email and role in plain words; a site moved with only its database is recognised as set up; `cron:status` no longer says "never ran" for times only the running server knows
+- Sitemap: a parent category is listed when only its sub-categories have posts, as its page shows them
+- Member sign-in, registration and account pages: a Show button in password boxes, the password rule beside the new password, no zoom jump on phones
+- Development mode starts in about half the time (one readable log stream instead of a thread per logger)
 - Main flows walked end to end and repaired: every form field type can be saved and is drawn by all themes, design changes survive a cancelled or failed save, sub-menus open by touch, public sign-in links to the password reset, member pages and every admin action say when the connection drops, model record dates use the site time zone, emptied number boxes no longer become 0, and Models, Routes, Forms and records ask before unsaved work is lost
 - `mayo db:switch` to PostgreSQL (and restoring a logical backup there) no longer fails on a media row or plugin row whose JSON column is empty in SQLite/MySQL: it is copied as `{}`
 - Public sign-up no longer answers slower for a new address than for a taken one (the account, audit row and verification token are written after the answer, in order), so response time cannot show which addresses are registered

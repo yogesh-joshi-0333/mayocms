@@ -20,7 +20,7 @@ describe('footnotes (task 67)', () => {
     expect(out).toContain('<sup id="fnref-1"><a href="#fn-1" aria-label="Footnote 1">1</a></sup>');
     expect(out).toContain('<sup id="fnref-3"><a href="#fn-3" aria-label="Footnote 3">3</a></sup>');
     expect(out).toContain('<section class="mayo-footnotes" aria-label="Footnotes"><ol>');
-    expect(out).toContain('<li id="fn-1">First &lt;note&gt; &amp; more <a href="#fnref-1" aria-label="Back to footnote 1 reference">↩</a></li>');
+    expect(out).toContain('<li id="fn-1">First &lt;note&gt; &amp; more <a href="#fnref-1" aria-label="Back to footnote 1 reference">↩\ufe0e</a></li>');
     expect(out.indexOf('mayo-footnotes')).toBeGreaterThan(out.indexOf('Later'));
   });
   it('a note with no text renders nothing and takes no number', () => {

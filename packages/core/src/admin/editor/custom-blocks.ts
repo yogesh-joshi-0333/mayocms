@@ -8,6 +8,7 @@
 
 import { UNKNOWN_BLOCK } from './unknown-blocks';
 import { mergeAttributes, Node } from '@tiptap/core';
+import type { DOMOutputSpec } from '@tiptap/pm/model';
 
 export const HeroBlock = Node.create({
   name: 'hero',
@@ -35,12 +36,10 @@ export const HeroBlock = Node.create({
         class: 'my-4 rounded-xl border border-blue-500/40 bg-slate-900 p-6 text-center',
       }),
       ['h2', { class: 'text-xl font-bold text-white' }, String(HTMLAttributes.title ?? '')],
-      ['p', { class: 'text-sm text-slate-300 mt-1' }, String(HTMLAttributes.subtitle ?? '')],
-      [
-        'span',
-        { class: 'inline-block mt-3 px-4 py-1.5 rounded-lg bg-blue-600 text-xs text-white' },
-        String(HTMLAttributes.ctaLabel ?? 'Get Started'),
-      ],
+      ['p', { class: 'text-sm text-slate-300 mt-1 whitespace-pre-line' }, String(HTMLAttributes.subtitle ?? '')],
+      ...(HTMLAttributes.ctaLabel
+        ? [['span', { class: 'inline-block mt-3 px-4 py-1.5 rounded-lg bg-blue-600 text-xs text-white' }, String(HTMLAttributes.ctaLabel)]]
+        : []),
     ];
   },
 });
@@ -153,15 +152,15 @@ export const ColumnsBlock = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const items = Array.isArray(HTMLAttributes.items) ? (HTMLAttributes.items as string[]) : [];
     const cols = HTMLAttributes.columns === 3 ? 3 : 2;
+    const items = Array.from({ length: cols }, (_, i) => (Array.isArray(HTMLAttributes.items) ? String(HTMLAttributes.items[i] ?? '') : ''));
     return [
       'div',
       mergeAttributes(HTMLAttributes, {
         'data-block-type': 'columns',
         class: `my-4 grid grid-cols-${cols} gap-3 rounded-lg border border-slate-700 p-3 bg-slate-950`,
       }),
-      ...items.slice(0, cols).map((text) => ['div', { class: 'p-2 rounded bg-slate-900 text-xs text-slate-200' }, String(text)]),
+      ...items.map((text, i) => ['div', { class: 'p-2 rounded bg-slate-900 text-xs text-slate-200 whitespace-pre-line' }, text || `Column ${i + 1} (empty)`]),
     ];
   },
 });
@@ -337,18 +336,19 @@ export const DetailsBlock = Node.create({
   },
 
   parseHTML() {
-    return [{ tag: 'details[data-block-type="details"]' }];
+    return [{ tag: 'div[data-block-type="details"]', contentElement: (el) => (el as HTMLElement).querySelector<HTMLElement>(':scope > div') ?? (el as HTMLElement) }];
   },
 
+  // A plain box here, always open: a closed <details> would hide the text that is being written.
   renderHTML({ HTMLAttributes }) {
     return [
-      'details',
+      'div',
       mergeAttributes(HTMLAttributes, {
         'data-block-type': 'details',
         class: 'my-3 rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-slate-100',
       }),
-      ['summary', { class: 'font-semibold cursor-pointer' }, String(HTMLAttributes.summary ?? 'Show more')],
-      0,
+      ['p', { class: 'mb-2 font-semibold', contenteditable: 'false' }, `\u25be ${String(HTMLAttributes.summary ?? 'Show more')}`],
+      ['div', {}, 0],
     ];
   },
 });
@@ -454,3 +454,34 @@ export const FootnoteBlock = Node.create({
     ];
   },
 });
+
+const KEPT = 'data-block-attrs';
+
+/**
+ * Copying goes through HTML, where an attribute is only text: a gallery lost its pictures and a design everything.
+ * The copy carries the block's values as JSON, and pasting reads them back.
+ */
+export function keepOnCopy(block: Node): Node {
+  return block.extend({
+    addAttributes() {
+      const attrs: Record<string, object> = this.parent?.() ?? {};
+      return Object.fromEntries(
+        Object.entries(attrs).map(([name, spec]) => [name, { ...spec, parseHTML: (el: HTMLElement) => keptValue(el.getAttribute(KEPT), name) ?? el.getAttribute(name) }]),
+      );
+    },
+    renderHTML(props) {
+      const [tag, attrs, ...inside] = this.parent?.(props) as unknown as [string, Record<string, unknown>, ...unknown[]];
+      return [tag, { ...attrs, [KEPT]: JSON.stringify(props.node.attrs) }, ...inside] as unknown as DOMOutputSpec;
+    },
+  });
+}
+
+/** One value of a copied block; undefined when this is not one of ours. */
+export function keptValue(json: string | null, name: string): unknown {
+  if (!json) return undefined;
+  try {
+    return (JSON.parse(json) as Record<string, unknown> | null)?.[name];
+  } catch {
+    return undefined;
+  }
+}

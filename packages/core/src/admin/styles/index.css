@@ -161,6 +161,14 @@
     backdrop-filter: blur(18px) saturate(140%);
     -webkit-backdrop-filter: blur(18px) saturate(140%);
   }
+  /* An empty or failed list inside a panel is part of that panel, not a second card in it. */
+  html .glass :is([data-empty-state], [data-load-error]).glass {
+    background: none;
+    border: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
   /* Dialogs sit on top of text, so nothing behind them may show through. */
   .glass-strong {
     background: linear-gradient(150deg, #ffffff, #f6f6f8);
@@ -237,6 +245,13 @@
 .ProseMirror ol { list-style: decimal; padding-left: 1.5rem; }
 .ProseMirror blockquote { border-left: 3px solid rgb(var(--ink-700)); padding-left: 1rem; font-style: italic; }
 .ProseMirror a { text-decoration: underline; }
+/* A callout's title, as visitors see it above the words. */
+.ProseMirror aside[data-block-type='callout']::before { content: attr(title); display: block; font-weight: 600; }
+aside[data-block-type='callout'][variant='warning'] { border-color: #f59e0b; background-color: rgb(245 158 11 / 0.1); }
+aside[data-block-type='callout'][variant='success'] { border-color: #10b981; background-color: rgb(16 185 129 / 0.1); }
+.ProseMirror hr { margin: 1.25rem 0; border: 0; border-top: 2px solid rgb(var(--ink-700)); }
+/* The selected picture or block: what Edit, Delete and copy are about. */
+.ProseMirror .ProseMirror-selectednode { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* Table block inside the post editor. */
 .ProseMirror .tableWrapper { overflow-x: auto; margin: 0.75rem 0; }

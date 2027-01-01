@@ -32,6 +32,14 @@ describe('TipTap Rich Text HTML Renderer & XSS Sanitizer', () => {
     expect(html).toContain('<a href="#" rel="noopener noreferrer">evil link</a>');
   });
 
+  it('prints everything the editor can set: underline, and a numbered list that starts later', () => {
+    const list = (start: number) => ({ type: 'orderedList', attrs: { start }, content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }] }] });
+    expect(renderInlineHtml([{ type: 'text', text: 'a', marks: [{ type: 'underline' }] }])).toBe('<u>a</u>');
+    expect(renderInlineHtml([list(4)])).toBe('<ol class="ap-ol" start="4"><li>x</li></ol>');
+    expect(renderListItemHtml({ type: 'listItem', content: [list(4)] })).toBe('<ol class="ap-ol" start="4"><li>x</li></ol>');
+    expect(renderInlineHtml([list(1)])).toBe('<ol class="ap-ol"><li>x</li></ol>');
+  });
+
   it('renders nested bullet lists and sanitizes unsafe URLs', () => {
     expect(sanitizeHref('javascript:alert(1)')).toBe('#');
     expect(sanitizeHref('data:text/html,<script>alert(1)</script>')).toBe('#');

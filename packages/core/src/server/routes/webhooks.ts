@@ -3,6 +3,7 @@
  * @description Event-driven Webhooks CRUD & delivery log API (/api/v1/webhooks).
  */
 
+import { plainValidationMessage } from '../http/validation-message.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -159,7 +160,7 @@ export function webhooksRouter(): Router {
           success: false,
           error: {
             code: 'VALIDATION_ERROR',
-            message: 'Invalid webhook payload.',
+            message: plainValidationMessage(parsed.error.issues, 'Invalid webhook payload.'),
             details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message, code: i.code })),
             httpStatus: status,
           },
@@ -196,7 +197,7 @@ export function webhooksRouter(): Router {
       if (!parsed.success) {
         res.status(400).json({
           success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Invalid webhook update payload.', details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })), httpStatus: 400 },
+          error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid webhook update payload.'), details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })), httpStatus: 400 },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;

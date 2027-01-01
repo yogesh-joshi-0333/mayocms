@@ -19,7 +19,7 @@ For example `/shop`, `/products/:slug` or `/feeds/featured`: lowercase letters, 
 | `show` | GET | One record, by id or slug |
 | `page` | GET | An existing page or post |
 | `redirect` | GET | Sends visitors to another path or URL (301 or 302) |
-| `create` | GET shows a form, POST saves it | Creates a record from a generated form |
+| `create` | GET shows a form, POST saves it | Creates a record from a generated form. Times are read in the site's time zone; pictures, linked records and repeating rows are not in the form |
 | `json` | GET | JSON for a model: a list, or one record |
 | `update` | PUT / PATCH | Updates one record (JSON) |
 | `delete` | DELETE | Deletes one record (JSON) |
@@ -29,7 +29,7 @@ A route publishes data on purpose, so the model does not need public read. To sa
 
 ## Views
 
-Without a view, Mayo generates a template from the model's fields. Copy it to `views/<name>.html` to customise it. `{{field}}` is escaped; `{{{field}}}` prints raw HTML only for rich-text fields. Dates come in the site's time zone and date format; `{{starts_at_iso}}` gives the stored UTC time of a field `starts_at`, for `<time datetime>`.
+Without a view, Mayo generates a template from the model's fields. Copy it to `views/<name>.html` to customise it. `{{field}}` is escaped; `{{{field}}}` prints raw HTML only for rich-text fields. A picture, file, web address, e-mail address or repeating-rows field also has `{{{<field>_html}}}`: the picture, link or table ready to show (`{{photo}}` is only its address). Dates come in the site's time zone and date format; `{{starts_at_iso}}` gives the stored UTC time of a field `starts_at`, for `<time datetime>`.
 
 ## Rules
 

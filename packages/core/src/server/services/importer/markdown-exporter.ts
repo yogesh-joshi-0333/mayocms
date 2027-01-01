@@ -30,7 +30,7 @@ function safeAddress(raw: unknown): string | null {
 function inline(nodes: TipTapNode[] | undefined, depth: number): string {
   if (!Array.isArray(nodes) || depth > MAX_DEPTH) return '';
   return nodes
-    .map((node) => {
+    .map((node, i) => {
       if (!node || typeof node !== 'object') return '';
       if (node.type === 'hardBreak') return '  \n';
       if (typeof node.text === 'string') {
@@ -54,7 +54,8 @@ function inline(nodes: TipTapNode[] | undefined, depth: number): string {
         }
         return text;
       }
-      if (Array.isArray(node.content)) return inline(node.content, depth + 1);
+      // Two paragraphs on one line (a callout) keep a space between them.
+      if (Array.isArray(node.content)) return (i > 0 && node.type === 'paragraph' ? ' ' : '') + inline(node.content, depth + 1);
       return '';
     })
     .join('');
@@ -190,6 +191,8 @@ function blockMarkdown(block: TipTapNode, depth: number): string {
       if (str(attrs.ctaLabel)) parts.push(href ? `[${escapeMarkdownText(str(attrs.ctaLabel))}](${href})` : escapeMarkdownText(str(attrs.ctaLabel)));
       return parts.join('\n\n');
     }
+    case 'details':
+      return [`**${escapeMarkdownText(String(attrs.summary ?? '') || 'Show more')}**`, ...(Array.isArray(block.content) ? block.content : []).map((child) => blockMarkdown(child, depth + 1))].filter(Boolean).join('\n\n');
     case 'callout': {
       const variant = attrs.variant === 'warning' ? 'Warning' : attrs.variant === 'success' ? 'Success' : 'Note';
       const text = inline(block.content, depth + 1).trim() || escapeMarkdownText(extractPlainText(block).trim());

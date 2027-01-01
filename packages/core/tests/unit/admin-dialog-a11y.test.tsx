@@ -25,9 +25,9 @@ describe('admin dialogs: accessible names and required fields', () => {
       opts: { title: 'Add', fields: [{ name: 'slug', label: 'Slug', required: true }, { name: 'kind', label: 'Kind', required: true, options: [{ value: 'a', label: 'A' }] }, { name: 'note', label: 'Note' }] },
       resolve: noop,
     });
-    expect(html).toMatch(/<input[^>]*id="mayo-dialog-slug"[^>]*aria-required="true"/);
-    expect(html).toMatch(/<select[^>]*id="mayo-dialog-kind"[^>]*aria-required="true"/);
-    expect(html).not.toMatch(/<input[^>]*id="mayo-dialog-note"[^>]*aria-required/);
+    expect(html).toMatch(/<input[^>]*id="mayo-dialog-field-slug"[^>]*aria-required="true"/);
+    expect(html).toMatch(/<select[^>]*id="mayo-dialog-field-kind"[^>]*aria-required="true"/);
+    expect(html).not.toMatch(/<input[^>]*id="mayo-dialog-field-note"[^>]*aria-required/);
   });
 
   it('a secret form field hides what is typed (U33: set a new password window)', () => {
@@ -36,8 +36,8 @@ describe('admin dialogs: accessible names and required fields', () => {
       opts: { title: 'Edit', fields: [{ name: 'displayName', label: 'Name' }, { name: 'password', label: 'Set a new password', secret: true }] },
       resolve: noop,
     });
-    expect(html).toMatch(/<input[^>]*id="mayo-dialog-password"[^>]*type="password"/);
-    expect(html).not.toMatch(/<input[^>]*id="mayo-dialog-displayName"[^>]*type="password"/);
+    expect(html).toMatch(/<input[^>]*id="mayo-dialog-field-password"[^>]*type="password"/);
+    expect(html).not.toMatch(/<input[^>]*id="mayo-dialog-field-displayName"[^>]*type="password"/);
   });
 
   it('a destructive question starts on Cancel, an ordinary one on the main button', () => {

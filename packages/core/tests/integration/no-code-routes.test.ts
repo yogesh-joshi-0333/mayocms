@@ -329,6 +329,61 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
     expect(json.json.error?.code).toBe('VALIDATION_ERROR');
   });
 
+  it('shows pictures, links and rows as such, and takes every kind of answer from a form', async () => {
+    const fields = [
+      { name: 'name', label: 'Name', type: 'text', required: true },
+      { name: 'about', label: 'About', type: 'richtext' },
+      { name: 'starts', label: 'Starts', type: 'datetime' },
+      { name: 'last_day', label: 'Last day', type: 'date' },
+      { name: 'price', label: 'Price', type: 'decimal' },
+      { name: 'tools', label: 'Tools', type: 'multiselect', options: ['Gloves', 'Hat'] },
+      { name: 'photo', label: 'Photo', type: 'media' },
+      { name: 'paper', label: 'Paper', type: 'media' },
+      { name: 'site', label: 'Site', type: 'url' },
+      { name: 'contact', label: 'Contact', type: 'email' },
+      { name: 'contact_html', label: 'Trap', type: 'text' },
+      { name: 'hours', label: 'Hours', type: 'repeater', subFields: [{ name: 'day', label: 'Day', type: 'text' }, { name: 'open', label: 'Open', type: 'boolean' }] },
+    ];
+    expect((await send('POST', '/api/v1/schema/models', { slug: 'workshop', label: 'Workshop', fields })).status).toBe(201);
+    const made = await send('POST', '/api/v1/models/workshop', {
+      name: 'Herbs "fresh"', photo: '/uploads/a.webp', paper: '/uploads/plan.pdf', site: 'https://x.example/?a=1&b=2', contact: 'anna@example.org',
+      contact_html: '<img src=x onerror=alert(1)>', hours: [{ day: 'Mon <1>', open: true }],
+    });
+    expect(made.status, JSON.stringify(made.json)).toBe(201);
+    for (const r of [{ action: 'show', path: '/workshops/:id' }, { action: 'list', path: '/workshops' }, { action: 'create', path: '/workshop-idea', method: 'POST' }]) {
+      const res = await route({ method: 'GET', model: 'workshop', ...r });
+      expect(res.status, JSON.stringify(res.json)).toBe(201);
+    }
+    const shown = (await get(`/workshops/${made.json.data.id}`)).text;
+    expect(shown).toContain('<img src="/uploads/a.webp" alt="Herbs &quot;fresh&quot;" loading="lazy">');
+    expect(shown).toContain('>plan.pdf</a>');
+    expect(shown).toContain('<a href="https://x.example/?a=1&amp;b=2" rel="noopener noreferrer">');
+    expect(shown).toContain('<td>Mon &lt;1&gt;</td><td>Yes</td>');
+    // A text field that is called like a generated token is still only text.
+    expect(shown).not.toContain('<img src=x');
+    expect(shown).not.toContain('[object Object]');
+
+    const form = (await get('/workshop-idea')).text;
+    expect(form).toContain('<input type="date" id="f-last_day"');
+    expect(form).toContain('<input type="checkbox" name="tools" value="Hat">');
+    expect(form).toContain('Name<span aria-hidden="true"> *</span>');
+    expect(form).not.toContain('name="hours"');
+
+    const site = (await send('GET', '/api/v1/settings')).json.data;
+    expect((await send('PATCH', '/api/v1/settings', { timezone: 'Asia/Tokyo' })).status).toBe(200);
+    const post = (body: string) =>
+      fetch(`${baseUrl}/workshop-idea`, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: baseUrl }, body });
+    const bad = await post('name=Idea&price=abc&tools=Hat');
+    const badHtml = await bad.text();
+    expect(badHtml).toContain('<li>Price: ');
+    expect(badHtml).toContain('value="Hat" checked');
+    const ok = await post(`name=Idea&about=${encodeURIComponent('One\r\ntwo\r\n\r\nThree <you> & me')}&starts=2027-04-01T09:15&last_day=2027-04-02&tools=Hat&price=`);
+    expect(ok.status).toBe(303);
+    const idea = (await send('GET', '/api/v1/models/workshop?search=Idea')).json.data.items[0];
+    expect(idea).toMatchObject({ about: '<p>One<br />two</p><p>Three &lt;you&gt; &amp; me</p>', starts: '2027-04-01T00:15:00.000Z', last_day: '2027-04-02', tools: ['Hat'] });
+    await send('PATCH', '/api/v1/settings', { timezone: site.timezone });
+  });
+
   it('rejects invalid, reserved, traversing and conflicting paths and unsafe rules', async () => {
     const base = { method: 'GET', action: 'list', model: 'product' };
     for (const path of ['/api/custom', '/admin/x', '/wp-json/x', '/uploads/x', '/%61pi/x', '/shop/../admin', '/./x', '/a/..', 'no-slash', '/a b', '/a?b', '/*', '/(x)', '/', '/a/:id/:id']) {
