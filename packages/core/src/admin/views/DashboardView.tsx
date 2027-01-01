@@ -1,4 +1,4 @@
-import { brandStyle } from '../ui';
+import { brandStyle, failureMessage } from '../ui';
 import { BetaNotice } from '../BetaNotice';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowUpCircle, FileText, MessageSquare, Palette, Send, ShieldCheck, Users, X } from 'lucide-react';
@@ -163,7 +163,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
         setDraftBody('');
         setDraftSaved(true);
       } else {
-        setDraftError('The draft could not be saved. Please try again, or use Posts → New.');
+        setDraftError(await failureMessage(res, 'The draft could not be saved. Please try again, or use Posts → New.'));
       }
     } catch {
       setDraftError('The draft could not be saved. Check your connection and try again.');

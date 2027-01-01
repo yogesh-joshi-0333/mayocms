@@ -99,7 +99,7 @@ describe('AUTH-MFA-001: TOTP recovery codes', () => {
   });
 
   it('regenerating needs the password and invalidates the old set', async () => {
-    expect((await post('/api/v1/auth/totp/recovery-codes', { password: 'nope' })).status).toBe(401);
+    expect((await post('/api/v1/auth/totp/recovery-codes', { password: 'nope' })).status).toBe(403);
     const fresh = recoveryOf(await json(await post('/api/v1/auth/totp/recovery-codes', { password: 'SuperSecret123!' })));
     expect(fresh).toHaveLength(10);
     const t = String((await json(await login())).data?.mfaTicket);

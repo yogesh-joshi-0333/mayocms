@@ -5,6 +5,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Breaking
+- A wrong current password on turning off two-factor sign-in or making new recovery codes now answers 403 `PASSWORD_INCORRECT` instead of 401, like the other credential changes
 - Scoped API tokens can no longer use owner-only personal routes (notifications and their preferences, sessions, login history, security events/summary, passkeys, pending email, profile): they answer 403 `TOKEN_SCOPE`; use a signed-in session for those. Failed application-password/API-token guesses are now throttled per address, so an integration that keeps sending a revoked credential can use up the budget for others behind the same address for a while — fix the credential instead of retrying it
 - `GET /api/v1/content/:type?status=all` and the `all` count leave out items in the trash; ask for them with `status=trash`
 - Find and replace changes only the text readers see, no longer other values inside a block, and keeps a revision of each changed post
@@ -79,6 +80,9 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - API: a known `/api/v1` address called with the wrong method answers 405 `METHOD_NOT_ALLOWED` with an `Allow` header (unknown addresses stay 404), and the OpenAPI description now documents the status codes handlers actually send (202/204/400/401/403/404/409/412/413/422/429), not only 200/201
 
 ### Fixed
+- A change sent while the PostgreSQL or MySQL server is down is answered at once with "The database does not answer"; before, the page waited without end
+- The admin shows the reason the server gives when it refuses a change, on 14 more screens (menus, quick draft, languages, privacy, jobs, maintenance, folders, routes, passkeys and others). Cancelling an email change no longer says "cancelled" when it was refused
+- The menu editor says which item is wrong ("Menu item 2: Label is required."). A link from an email that was cut off or used already says so, and a wrong password while turning off two-factor sign-in says "That password is not correct."
 - PostgreSQL rejected a media upload that had no variants data: `media_assets.variants_json` was `NOT NULL` only on PostgreSQL, unlike SQLite and MySQL. A new migration makes it nullable on PostgreSQL too (no change on the other engines)
 - A site made with `create-mayo` uses the same safe version of `domutils` as this repository, so `npm audit` shows no high finding on a new site
 - The start of the server no longer prints lines of the `.env` reader

@@ -224,8 +224,9 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
                     timeout: number;
                     userVerification: UserVerificationRequirement;
                   };
+                  error?: { message?: string };
                 };
-                if (!optRes.ok || !optJson.data) throw new Error('Failed to start passkey login.');
+                if (!optRes.ok || !optJson.data) throw new Error(optJson.error?.message ?? 'Failed to start passkey login.');
 
                 const assertion = (await navigator.credentials.get({
                   publicKey: {

@@ -158,9 +158,12 @@ describe('C15: password reset by email', () => {
     const token = tokenFrom(outbox[0]!);
     expect(token.length).toBeGreaterThan(20);
 
+    const cut = await post('/api/v1/auth/password-reset/confirm', { token: token.slice(0, 8), newPassword: 'BrandNew456!' });
+    expect(((await cut.json()) as { error: { message: string } }).error.message).toMatch(/link is not complete/);
+
     const weak = await post('/api/v1/auth/password-reset/confirm', { token, newPassword: 'short' });
     expect(weak.status).toBe(400);
-    expect(((await weak.json()) as { error: { code: string } }).error.code).toBe('WEAK_PASSWORD');
+    expect(((await weak.json()) as { error: unknown }).error).toMatchObject({ code: 'WEAK_PASSWORD', message: 'The password must be at least 8 characters.' });
 
     const ok = await post('/api/v1/auth/password-reset/confirm', { token, newPassword: 'BrandNew456!' });
     // Only an invited person is signed in by the link; a reset asks for the new password.

@@ -1,6 +1,6 @@
 /** Settings → Privacy: AI crawlers, form-submission retention, personal-data export and erasure (tasks 126-128). */
 import { useEffect, useState, type ReactNode } from 'react';
-import { brandStyle, plainErrorMessage } from '../ui';
+import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
 import { confirmDialog } from './Dialog';
 import { AI_CRAWLERS } from '../../shared/seo';
 
@@ -193,7 +193,7 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
     const res = await fetch('/api/v1/settings', {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
-    setStatus(res.ok ? { ok: true, text: 'Saved.' } : { ok: false, text: 'Could not save.' });
+    setStatus(res.ok ? { ok: true, text: 'Saved.' } : { ok: false, text: await failureMessage(res, 'Could not save.') });
   };
 
   const exportData = async () => {
