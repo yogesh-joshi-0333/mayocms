@@ -22,8 +22,14 @@ Error: `{ "success": false, "error": { "code", "message", "details?", "httpStatu
 
 ## Pagination
 
-List endpoints accept `page` (from 1) and `limit` (default 20, maximum 100) and return
-`data.pagination = { total, page, limit, totalPages }` next to the items.
+List endpoints accept `page` (from 1) and `limit` (`perPage` is an alias; defaults and
+caps vary per list, commonly default 50, maximum 200) and return pagination next to the
+items, with an RFC 8288 `Link` header. Lists on the shared contract also accept a
+whitelisted `sort=` (`-name` for descending, or `order=asc|desc`), `fields=` sparse
+fieldsets (`id` is always kept), and — where offered — an opaque `cursor=`/`nextCursor`
+keyset walk. An unknown sort, order or field, a malformed cursor, or a repeated
+parameter (`?sort=a&sort=b`) is a 422 `VALIDATION_ERROR` with `error.details` naming
+each bad parameter; it is never silently ignored.
 
 ## Filtering
 
@@ -42,13 +48,24 @@ A signed-in write (`POST`, `PUT`, `PATCH`, `DELETE`) may send an
 replays it with `Idempotency-Replayed: true` instead of running the write
 twice. The same key with a different request answers 422
 `IDEMPOTENCY_KEY_REUSED`; a copy that arrives while the first still runs
-answers 409 `IDEMPOTENCY_IN_PROGRESS` with `Retry-After`. A malformed key
+answers 409 `IDEMPOTENCY_IN_PROGRESS` with `Retry-After`. The `If-Match`
+precondition is part of the request identity, so the same key under a different
+precondition is a 422, never a replay that skips the guard; replays carry
+`Cache-Control: private, no-store`. A malformed key
 answers 400 `IDEMPOTENCY_KEY_INVALID`. Anonymous requests, sign-in and
 setup endpoints, payment webhooks and file uploads are never stored, and
 neither are answers that set a cookie, carry `Cache-Control: no-store`
 (such as a shown-once webhook secret, an invite link, or a privacy
 export), or fail with 401, 403, 408, 429 or 5xx — a retry after fixing the cause really runs,
 and a no-store body is never kept in the database.
+
+## ETags and If-Match
+
+Single-record reads carry a strong `ETag`; send it back as `If-None-Match` to
+revalidate (304 when unchanged), or as `If-Match` on a write to guard against
+overwriting a newer version (412 `PRECONDITION_FAILED`, nothing written). `If-Match`
+uses strong comparison: a weak tag (`W/"…"`) never satisfies it. No `If-Match`
+header means no guard, as before.
 
 ## Versioning
 

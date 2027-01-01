@@ -45,16 +45,17 @@ Importing is safe to repeat: each import runs in a database transaction, and a p
 curl -u "admin:<application password>" -F "file=@export.xml" https://example.com/api/v1/tools/import
 ```
 
-## Import from CSV, JSON, Markdown, RSS or Ghost
+## Import from CSV, JSON, Markdown, RSS, Ghost or Medium
 
 **Tools → Import from a file** also takes:
 
 | File | What happens |
 |---|---|
-| CSV with a header row | One post per row. Columns: `title` (needed), `content` or `body`, `slug`, `excerpt`, `status` (`published`, `draft`, …), `date`, `tags` and `categories` (separated by `;`), `type` |
+| CSV with a header row | One post per row. Columns: `title` (needed), `content` or `body`, `slug`, `excerpt`, `status` (`published`, `draft`, …), `visibility` (anything but `public` arrives members-only), `date`, `tags` and `categories` (separated by `;`), `type`. Tab-delimited (`.tsv`) and spreadsheet `sep=`/UTF-16 files are read too |
 | JSON array | The same fields as CSV, as `[{"title": "...", "content": "..."}]` |
 | Markdown (`.md`) | One post. Optional frontmatter: `title`, `slug`, `date`, `tags`, `draft`, `excerpt`. Without frontmatter the first heading is the title, and a file name like `2024-05-06-my-post.md` gives the date and the address. Lists inside lists, tables, pictures, line breaks and plain web addresses are kept. The post is a draft unless the frontmatter says `draft: false` or `status: published` |
 | RSS or Atom feed | One draft post per item, with its date and categories as tags, ready to review before publishing. This is also how a Medium feed comes in |
+| Medium export (`.zip`) or HTML posts | The stories under `posts/` arrive as drafts with their title, date and tags; account pages in the export stay out. Several files can be chosen at once, and a zip among them is opened too |
 | Ghost export (`.json`) | Posts and pages with status, slug, excerpt and tags. Posts set to members, paid or tier visibility in Ghost arrive as members-only, never public. The export holds no picture files: upload them yourself and change the `/content/images/` addresses with Find and replace |
 
 Use **Dry run first** to see the report before anything is written. A post whose

@@ -111,14 +111,14 @@ export function GenericImportCard() {
         <FileUp className="w-4 h-4 text-blue-400" /> Import from a file
       </h2>
       <p className="text-sm text-slate-400">
-        CSV or a JSON list of posts, one Markdown post, an RSS/Atom feed, a Ghost export, or a zip of Markdown/CSV/JSON/feed files.
-        Posts already here (same address) are skipped, so running it again is safe.
+        CSV or a JSON list of posts, Markdown posts, an RSS/Atom feed, a Ghost export, Medium/HTML posts, or a zip of those files (a Medium export zip works as it is).
+        Posts already here are skipped, so running it again is safe.
         For CSV into a model instead of posts, name the model below.
       </p>
       <input
         type="file"
         multiple
-        accept=".csv,.json,.md,.markdown,.xml,.rss,.atom,.zip"
+        accept=".csv,.tsv,.json,.md,.markdown,.xml,.rss,.atom,.html,.htm,.zip"
         aria-label="Import file"
         onChange={(e: ChangeEvent<HTMLInputElement>) => setFiles(Array.from(e.target.files ?? []))}
         className="block w-full text-sm text-slate-200"

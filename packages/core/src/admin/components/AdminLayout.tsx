@@ -297,7 +297,10 @@ export function AdminLayout({
         <div className={`h-20 px-4 flex items-center gap-2 ${hideLabels ? 'lg:flex-col lg:justify-center lg:h-28' : 'justify-between'}`}>
           <button
             type="button"
-            onClick={() => onNavigate('/admin')}
+            onClick={() => {
+              onNavigate('/admin');
+              setSidebarOpen(false);
+            }}
             className="flex items-center gap-3 text-left min-w-0"
           >
             {settings.logoUrl ? (

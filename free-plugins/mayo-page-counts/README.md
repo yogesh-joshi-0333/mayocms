@@ -7,9 +7,10 @@ Privacy-friendly visitor counts for your Mayo site: how many times each public p
 Mayo tells the plugin when a person opens a public page (the `page_view` action). Mayo has already left out search engines and other bots, link previews, prefetches, the admin, the API and pages that were not found. The plugin only ever gets:
 
 - the page address, without the query string (`/blog/hello`, not `/blog/hello?utm_source=…`),
-- the host of the site that linked to it, if any (`news.example.com`). A link from your own site does not count as a linking site, so moving between your own pages is never listed as one.
+- the host of the site that linked to it, if any (`news.example.com`). A link from your own site does not count as a linking site, so moving between your own pages is never listed as one,
+- the visitor's country as a two-letter code (`IN`, `DE`), **only when the host or CDN in front of Mayo sends one** (for example Cloudflare's `CF-IPCountry` header). Mayo never works the country out from the visitor's address, so on a plain server with no such header no country is counted.
 
-It keeps one count per day (UTC) for: all views, each page, each linking site (`www.` removed). Up to 500 pages and 200 sites per day are listed; past that, views are added to "(other pages)" or "(other sites)", so made-up addresses cannot fill your database.
+It keeps one count per day (UTC) for: all views, each page, each linking site (`www.` removed), where visits came from grouped as search / social / other site / direct, your goal pages, and each country the host reported. Up to 500 pages and 200 sites per day are listed; past that, views are added to "(other pages)" or "(other sites)", so made-up addresses cannot fill your database.
 
 ## The report (Admin → Page Counts)
 

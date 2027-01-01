@@ -714,6 +714,10 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
                         setCaptionDraft(asset.caption ?? '');
                         setFocalDraft(asset.focalPoint ?? { x: 0.5, y: 0.5 });
                       }}
+                      onDoubleClick={() => {
+                        // Double-click puts the file in at once when this window is a picker.
+                        if (selectable && onSelect && !trashOnly) onSelect(asset);
+                      }}
                       className={`group relative w-full aspect-square rounded-md overflow-hidden border text-left transition bg-slate-900 ${
                         isSelected
                           ? 'border-blue-500 ring-2 ring-blue-500/40'
@@ -1046,11 +1050,13 @@ export function MediaLibraryModal({ open, settings, onClose, onSelect }: MediaLi
   // Rendered into <body>: a `.glass` card (backdrop-filter) would otherwise trap the fixed window
   // under the page's right column (U31).
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Media Library" className="fixed inset-0 !m-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
+    <div role="dialog" aria-modal="true" aria-label="Media Library" className="fixed inset-0 !m-0 z-50 bg-black/75 flex p-4 overflow-y-auto">
       {/* Focus starts inside, Tab stays inside, Escape closes, focus returns to the opener.
           Typing here is only searching, so Escape never asks about unsaved work. */}
       <ModalKeys onClose={onClose} askBeforeClose={false} />
-      <div className="max-w-5xl w-full rounded-3xl glass-strong p-4 sm:p-6 shadow-2xl my-8">
+      {/* m-auto centres a short window; a window taller than the screen scrolls from its top
+          instead of having its top clipped away by flex centring. */}
+      <div className="max-w-5xl w-full rounded-3xl glass-strong p-4 sm:p-6 shadow-2xl m-auto">
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
           <h2 className="text-lg font-bold text-slate-100">Media Library</h2>
           <button

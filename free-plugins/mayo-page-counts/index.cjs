@@ -3,15 +3,17 @@
  * Page Counts: privacy-friendly visitor counts.
  *
  * Listens to Mayo's `page_view` action (a person opened a public HTML page; bots, prefetches, the admin and the
- * API are already left out by Mayo). The payload is only `{ path, referrerHost }`: no IP address, cookie, user
- * agent or query string ever reaches the plugin, and it stores nothing about the visitor.
+ * API are already left out by Mayo). The payload is only `{ path, referrerHost, country }`: no IP address, cookie,
+ * user agent or query string ever reaches the plugin, and it stores nothing about the visitor. `country` is a
+ * two-letter code only when the host/CDN in front of Mayo sends one; it is never worked out from an address.
  *
  * One record per day and thing counted, in its own model `count`:
  * - `kind: total`    all views of the day,
  * - `kind: page`     views of one page address,
  * - `kind: referrer` views that came from a link on another site (its host, without `www.`),
  * - `kind: source`   where the visit came from, grouped: search / social / other site / direct,
- * - `kind: goal`     views of a page the owner named as a goal (setting `goals`).
+ * - `kind: goal`     views of a page the owner named as a goal (setting `goals`),
+ * - `kind: country`  views by two-letter country code, only when the host sends one.
  * Days are UTC. At most MAX_PAGES pages and MAX_REFERRERS sites are kept per day; the rest is counted under
  * "(other pages)" / "(other sites)", so a flood of made-up addresses cannot fill the database.
  * Old days are removed every hour (setting `keep_days`, default 90).
@@ -25,6 +27,8 @@ const MAX_REFERRERS = 200;
 const MAX_ITEM = 300;
 const OTHER_PAGES = '(other pages)';
 const OTHER_SITES = '(other sites)';
+const MAX_COUNTRIES = 300;
+const OTHER_COUNTRIES = '(other countries)';
 const REPORT_DAYS = 30;
 const TOP = 50;
 /** Host work per call stays well under the plugin's 1 s limit. */
@@ -76,6 +80,12 @@ function keepDays(v) {
 }
 
 /** Search engines at one address (subdomains included: cn.bing.com, html.duckduckgo.com). */
+/** A two-letter country code as Mayo sends it, or null. @param {unknown} v */
+function cleanCountry(v) {
+  const code = String(v ?? '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) && code !== 'XX' && code !== 'T1' ? code : null;
+}
+
 const SEARCH_DOMAINS = ['bing.com', 'duckduckgo.com', 'ecosia.org', 'brave.com', 'baidu.com', 'startpage.com', 'qwant.com'];
 /**
  * Search engines with a country address each (google.co.uk, google.de, yahoo.co.uk,
@@ -86,14 +96,22 @@ const SEARCH_DOMAINS = ['bing.com', 'duckduckgo.com', 'ecosia.org', 'brave.com',
  */
 const SEARCH_BRAND_HOST =
   /^(?:[a-z0-9-]+\.)*(?:google|yahoo|yandex)\.(?:com|cat|[a-z]{2}|co\.(?:uk|jp|in|nz|za|kr|il|id|th|ke|ug|tz|ve)|com\.(?:au|br|mx|ar|co|pe|sg|hk|tw|tr|kh|my|ph|vn|pk|bd|np|eg|ng|ua|do|gt|uy|py|bo|ec))$/;
-const SOCIAL_HOSTS = ['facebook.com', 'instagram.com', 'twitter.com', 'x.com', 'linkedin.com', 'youtube.com', 'tiktok.com', 'pinterest.', 'reddit.com', 'whatsapp.com', 'telegram.org', 't.me', 'threads.net'];
+/** Social sites at one address (subdomains included: m.facebook.com, old.reddit.com). */
+const SOCIAL_DOMAINS = ['facebook.com', 'instagram.com', 'twitter.com', 'x.com', 'linkedin.com', 'youtube.com', 'youtu.be', 'tiktok.com', 'reddit.com', 'whatsapp.com', 'telegram.org', 't.me', 'threads.net'];
+/**
+ * Pinterest has a country address each (pinterest.co.uk, pinterest.de): the
+ * brand must be the registered name, as with search engines above, so a
+ * lookalike such as pinterest.evil.com stays another site.
+ */
+const SOCIAL_BRAND_HOST =
+  /^(?:[a-z0-9-]+\.)*pinterest\.(?:com|cat|[a-z]{2}|co\.(?:uk|jp|in|nz|za|kr|il|id|th|ke|ug|tz|ve)|com\.(?:au|br|mx|ar|co|pe|sg|hk|tw|tr|kh|my|ph|vn|pk|bd|np|eg|ng|ua|do|gt|uy|py|bo|ec))$/;
 
 /** Group a linking host: search engine, social site, another site, or direct (no link). @param {string | null} host */
 function sourceOf(host) {
   if (!host) return 'direct';
   const name = host.replace(/:\d+$/, '').replace(/\.$/, '');
   if (SEARCH_BRAND_HOST.test(name) || SEARCH_DOMAINS.some((d) => name === d || name.endsWith(`.${d}`))) return 'search';
-  if (SOCIAL_HOSTS.some((h) => host === h || host.endsWith(`.${h}`) || host.startsWith(h))) return 'social';
+  if (SOCIAL_BRAND_HOST.test(name) || SOCIAL_DOMAINS.some((d) => name === d || name.endsWith(`.${d}`))) return 'social';
   return 'other site';
 }
 
@@ -141,10 +159,11 @@ module.exports = {
     /** @type {Promise<unknown>} */
     let queue = Promise.resolve();
 
-    ctx.hooks.on('page_view', async (/** @type {{ path?: unknown, referrerHost?: unknown }} */ view) => {
+    ctx.hooks.on('page_view', async (/** @type {{ path?: unknown, referrerHost?: unknown, country?: unknown }} */ view) => {
       const path = cleanPath(view?.path);
       if (!path) return;
       const referrer = cleanHost(view?.referrerHost);
+      const country = cleanCountry(view?.country);
       const ignored = referrer ? hostList(await ctx.options.get('ignore_hosts')) : new Set();
       const goals = goalList(await ctx.options.get('goals'));
       const day = dayKey();
@@ -153,6 +172,7 @@ module.exports = {
         await bump(day, 'page', path, MAX_PAGES, OTHER_PAGES);
         if (referrer && !ignored.has(referrer)) await bump(day, 'referrer', referrer, MAX_REFERRERS, OTHER_SITES);
         await bump(day, 'source', sourceOf(referrer && !ignored.has(referrer) ? referrer : null), 0, '');
+        if (country) await bump(day, 'country', country, MAX_COUNTRIES, OTHER_COUNTRIES);
         for (const goal of goals) {
           if (path === goal.prefix || path.startsWith(`${goal.prefix}/`)) await bump(day, 'goal', goal.label, 0, '');
         }
@@ -182,7 +202,7 @@ module.exports = {
       return found.items.map((/** @type {Record<string, unknown>} */ row) => ({ day: String(row.day), views: Number(row.views ?? 0) }));
     };
 
-    /** The most viewed pages or sites over the report days. @param {'page' | 'referrer'} kind */
+    /** The most viewed pages or sites over the report days. @param {'page' | 'referrer' | 'source' | 'goal' | 'country'} kind */
     const top = async (kind) => {
       const from = dayKey(-(REPORT_DAYS - 1));
       const started = Date.now();
@@ -230,6 +250,10 @@ module.exports = {
       res.json(await top('goal'));
     }, ADMIN);
 
+    r.get('/countries', async (_req, res) => {
+      res.json(await top('country'));
+    }, ADMIN);
+
     // The chart's numbers as a table too (same data, readable without a chart).
     r.get('/series', async (_req, res) => {
       const days = await totals(dayKey(-(REPORT_DAYS - 1)));
@@ -240,8 +264,8 @@ module.exports = {
     r.get('/export.csv', async (_req, res) => {
       const days = await totals(dayKey(-(REPORT_DAYS - 1)));
       const lines = [['day', 'views'], ...days.map((d) => [d.day, d.views])];
-      for (const [kind, label] of [['page', 'page'], ['source', 'source'], ['goal', 'goal'], ['referrer', 'linked from']]) {
-        lines.push([], [label, 'views'], ...(await top(/** @type {'page' | 'source' | 'goal' | 'referrer'} */ (kind))).map((row) => [row.item, row.views]));
+      for (const [kind, label] of [['page', 'page'], ['source', 'source'], ['goal', 'goal'], ['country', 'country'], ['referrer', 'linked from']]) {
+        lines.push([], [label, 'views'], ...(await top(/** @type {'page' | 'source' | 'goal' | 'country' | 'referrer'} */ (kind))).map((row) => [row.item, row.views]));
       }
       res.file('page-counts.csv', `${lines.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`);
     }, ADMIN);

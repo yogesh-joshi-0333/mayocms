@@ -95,3 +95,11 @@ Once a quarter, restore the newest backup or bundle into a throwaway site
 folder, start Mayo against it on a spare port, and run the smoke checks
 (home page and sign-in at least). Note how long it took; that is your real
 RTO. A backup nobody has restored is a hope, not a backup.
+
+The automated half of this practise runs with the test suite
+(`packages/core/tests/unit/backup-dr-smoke.test.ts`): a real site is backed
+up into a passphrase-locked bundle, the site folder is deleted, and the
+bundle alone must bring back the database and the uploaded files, timed
+against the RTO target, with anything written after the backup absent (the
+RPO gap). It proves the restore path on a small site; the quarterly practise
+above proves it on yours, at your size, with your passphrase and secrets.

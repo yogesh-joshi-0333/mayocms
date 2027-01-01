@@ -31,6 +31,7 @@ Cookies Mayo sets:
 |---|---|---|
 | `mayo_session` (the name can be changed with `SESSION_COOKIE_NAME`) | Keeps a signed-in person signed in | `SESSION_TTL_DAYS` (7 days by default) |
 | `mayo_consent` | Remembers whether the visitor accepted or declined the cookie notice, when a plugin shows one | About 6 months |
+| `mayo_consent_categories` | Remembers which optional cookie categories (functional, analytics, marketing) the visitor allowed, when a plugin shows a cookie notice | About 6 months |
 | `mayo_pw_<id>` | Unlocks one password-protected post after the right password | 24 hours |
 | `mayo_visitor` | A random id, set only on the pages of a plugin that needs to recognise a returning visitor (for example a shopping cart) | 30 days |
 
@@ -75,6 +76,7 @@ We use these cookies:
 
 - `mayo_session`: keeps you signed in. Only set if you sign in. Lasts [SESSION LENGTH, default 7 days].
 - `mayo_consent`: remembers your choice in our cookie notice. Lasts about 6 months.
+- `mayo_consent_categories`: remembers which optional cookie categories you allowed. Lasts about 6 months.
 - `mayo_pw_[number]`: lets you read a password-protected post after you enter the password. Lasts 24 hours.
 - `mayo_visitor`: a random number that lets [PLUGIN, e.g. "our shop"] recognise you, for example to keep your cart. Lasts 30 days.
 
