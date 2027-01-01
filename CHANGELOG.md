@@ -82,6 +82,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - The start of the server no longer prints lines of the `.env` reader
 - A wrong link, database or file now gets a clear answer instead of "internal server error": a broken `%` code in an address (400), a database address that does not answer during setup (the wizard checks it on Continue), a damaged ZIP, a damaged backup, a busy database, a full disk and a folder Mayo may not write to. A page that cannot be made shows a short error page instead of a blank one.
 - Mayo says what to do when it cannot start because of its database: a server that does not answer, a damaged file, or a site that is set up but whose database file is missing. It no longer starts a new, empty site in that last case.
+- Admin: when the site settings do not load, the admin offers "Try again". It opened with default values, and saving them would have replaced the real settings
 - Refused forms and settings name the field and the rule in plain words, also in comments, menus, redirects, invitations, server settings and theme and plugin manifests. A blocked sign-in now sends `Retry-After`.
 - Search for a part of a word finds older posts and shows every page; it only looked at the 200 newest posts that might match. The page after the last result is empty instead of starting another kind of search. The search feed has the same fix
 - Post types: opening another type asks before settings that are not saved are lost

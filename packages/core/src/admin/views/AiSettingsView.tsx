@@ -142,7 +142,7 @@ export function AiSettingsView({ settings }: { settings: SiteBrandingSettings })
       <form onSubmit={(e) => void savePolicy(e)} className="rounded-3xl glass p-6 space-y-4" aria-labelledby="ai-policy-title">
         <h2 id="ai-policy-title" className="text-base font-bold text-slate-100">Policy</h2>
         {!policy ? (
-          <p className="text-sm text-slate-400">Loading policy...</p>
+          <p className="text-sm text-slate-400">{error ? 'The policy did not load. Reload the page to try again.' : 'Loading policy...'}</p>
         ) : (
           <>
             <div className="max-w-md">
