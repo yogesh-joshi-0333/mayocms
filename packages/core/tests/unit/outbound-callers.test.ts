@@ -29,6 +29,7 @@ const FIXED_TARGET: Record<string, string> = {
   'services/system/updater/health.ts': 'health call to the own listen address',
   'services/system/updater/manifest.ts': 'update source set by the owner, HTTPS only',
   'services/system/telemetry.ts': 'fixed telemetry endpoint, opt-in',
+  'services/starters/starter-files.ts': 'text of a starter theme: the call runs in the visitor\'s browser, to the own site',
   'services/db/backup-service.ts': 'passes the storage client through',
   'services/email/mailer.ts': 'SMTP host set by the owner',
   'routes/embed.ts': 'fixed YouTube/Vimeo/Spotify oEmbed hosts, validated id only, redirects refused, signed-in editors only',
