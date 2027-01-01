@@ -68,7 +68,9 @@ describe('archive paging', () => {
     const html = await (await fetch(`${baseUrl}/category/news`)).text();
     expect(html).toContain('href="?page=2"');
     const older = await (await fetch(`${baseUrl}/category/news?page=2`)).text();
-    expect(older).toContain('href="?page=1"');
+    // The first page has one address, without a page number.
+    expect(older).toContain('<a href="/category/news" rel="prev"');
+    expect(older).not.toContain('href="?page=1"');
     expect(older).not.toContain('href="?page=3"');
   });
 
