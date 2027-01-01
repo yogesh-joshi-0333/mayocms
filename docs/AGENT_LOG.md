@@ -8424,3 +8424,9 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Search words: punctuation becomes a space (`queryWords()`), for the search index and for the snippet.
 - Open: links around imported pictures are dropped (picture blocks have no link); imported columns arrive one under another; centred text arrives left-aligned.
 - Verified by: unit and integration tests per part, and a real export imported through the admin and read on the site.
+
+## 2027-01-01 — core flows, fifth round: models and no-code routes
+- `RichTextInput` (admin) edits HTML fields. `editorKeeps()` decides whether the small editor would lose something; such text opens as HTML. Add a tag to its list only when the editor has it.
+- `rawTokens()` in `no-code-routes.ts` is the only list of tokens that may print raw HTML in a view. A `_html` token is left out when the model has a field with that name.
+- The required star: a `label` with a child of class `text-red-400` keeps the style sheet from adding a second one.
+- Open: repeating rows made in the admin have text columns only; other column types come from a model file or the API. SQLite drops zeros at the end of a decimal.

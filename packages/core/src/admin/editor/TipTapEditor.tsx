@@ -1099,12 +1099,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
         </button>
         <button
           type="button"
-          onClick={async () => {
-            const href = await promptDialog({ title: 'Add a link', label: 'Link (URL or page path)', defaultValue: editor.getAttributes('link').href ?? 'https://', confirmText: 'Add link' });
-            if (href?.trim()) {
-              editor.chain().focus().setLink({ href: href.trim() }).run();
-            }
-          }}
+          onClick={() => askLinkRef.current()}
           aria-label="Bubble link"
           className="p-1.5 rounded text-xs text-slate-200 hover:bg-slate-800"
         >

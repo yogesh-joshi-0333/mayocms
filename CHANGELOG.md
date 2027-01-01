@@ -50,6 +50,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Strict input on plugin, webhook and job routes: `DELETE /api/v1/plugins/:slug` accepts only `?deleteData=true|false` and no body (anything else is 400 with `error.details` and the plugin is untouched; an unknown slug is 404 and a built-in plugin 400, both before anything is switched off or deleted, so re-deleting a plugin can no longer destroy data the first delete kept). `DELETE /api/v1/webhooks/:id` and `DELETE /api/v1/tools/jobs/:id` refuse a body or query, and webhook list/delivery `page`/`limit` must be whole numbers in range instead of being silently clamped
 
 ### Added
+- Models: a "Text with formatting" field has a real editor (bold, links, headings, lists, quotes, or the HTML itself); repeating rows can be set up and filled in; several choices are tick boxes; pictures show as pictures in the form and the list; records sort from the column titles
+- No-code routes: `{{{<field>_html}}}` prints a picture, link or table of a record
 - Themes: `renderBlockHtml()` and `footnoteSectionHtml()` in the theme API draw any block Mayo knows, so a theme with its own block markup does not have to know every block ([docs/extension-api.md](docs/extension-api.md))
 - Notification centre: an admin bell with per-person preferences (in-app, instant email, daily digest or off, per category), a signed one-click unsubscribe that only turns that category's email off, and notices for new comments, dead background jobs and failed automated backups (`GET/PUT /api/v1/notifications…`)
 - Admin lists share one contract (page sizes, sortable headers, select-all-matching) and comments gain bulk moderation with per-item results (`POST /api/v1/comments/bulk`); the users list filters by role and refuses an unknown role instead of listing everyone
@@ -70,6 +72,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - API: a known `/api/v1` address called with the wrong method answers 405 `METHOD_NOT_ALLOWED` with an `Allow` header (unknown addresses stay 404), and the OpenAPI description now documents the status codes handlers actually send (202/204/400/401/403/404/409/412/413/422/429), not only 200/201
 
 ### Fixed
+- No-code routes: pictures show as pictures, web and e-mail addresses as links, and empty fields take no line. The generated form reads times in the site's time zone, offers dates and several choices properly, keeps the paragraphs of a long text, marks required fields and names a field by its label in an error
+- Models: a picture address may be 255 characters long (it was 100)
 - Importing from WordPress: posts from the old editor keep their links, bold text, line breaks and picture captions; coloured or underlined text no longer leaves pieces of tags behind; quotes keep their paragraphs, links and source; buttons, galleries, files, and captions of tables and embeds come along; names like "Trees & Shrubs" read right; `<!--more-->` and script text are not shown
 - Two paragraphs inside a quote, a list item or a callout no longer run into each other on the site or in Markdown, and Markdown keeps the text of a details block
 - Search finds names with punctuation ("node.js", "O'Brien", e-mail addresses) and no longer returns posts because of words in their stored format

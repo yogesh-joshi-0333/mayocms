@@ -18,7 +18,8 @@ import { getSiteDir } from '../../config/paths.js';
 import { optionalAuth } from '../../middleware/auth.js';
 import { createRateLimiter } from '../../middleware/rate-limit.js';
 import { getDefaultSettings, getPost, renderContent } from '../../theme-api.js';
-import { formatSiteDate, formatSiteDateTime, type SiteDateSettings } from '../../../shared/site-date.js';
+import { isPictureUrl } from '../../../shared/picture-url.js';
+import { formatSiteDate, formatSiteDateTime, siteInputToIso, type SiteDateSettings } from '../../../shared/site-date.js';
 import { renderView } from '../../site-app.js';
 import { getDeveloperRoutePatterns, patternsOverlap, routeShapeKey } from './developer-patterns.js';
 import { listPluginPages } from '../plugins/plugin-pages.js';
@@ -32,7 +33,7 @@ import { getDbSharedState } from '../shared/shared-state.js';
 import { isReservedPath, RedirectError, validateRedirectTarget } from '../content/redirect-service.js';
 import { sanitizePluginHtml } from '../content/html-sanitizer.js';
 import { getRouteAction } from '../plugins/route-actions.js';
-import { escapeHtml } from '../content/tiptap-html.js';
+import { escapeHtml, sanitizeHref } from '../content/tiptap-html.js';
 import { SchemaError } from '../schema/schema-service.js';
 import {
   canAccessModel,
@@ -359,15 +360,46 @@ export async function deleteNoCodeRoute(conn: DatabaseConnection, id: string): P
 const lit = (text: string) => escapeHtml(text).replace(/[{}]/g, (c) => (c === '{' ? '&#123;' : '&#125;'));
 const titleField = (m: ModelDefinition) => m.fields.find((f) => f.type === 'text' || f.type === 'slug')?.name ?? 'id';
 
-/** The template used when a route has no view: `{{field}}` tokens (escaped), `{{{field}}}` only for richtext. */
+/** Field types a visitor sees as a picture, a link or a table: `{{photo}}` is the address, `{{{photo_html}}}` the picture. */
+const SHOWN_AS_HTML = new Set(['media', 'url', 'email', 'repeater']);
+
+/** The tokens that may print raw HTML: richtext fields and the `_html` of pictures and links (never a field with that name). */
+function rawTokens(model: ModelDefinition): (key: string) => boolean {
+  const names = new Set(model.fields.map((f) => f.name));
+  const raw = new Set(model.fields.flatMap((f) => (f.type === 'richtext' ? [f.name] : SHOWN_AS_HTML.has(f.type) && !names.has(`${f.name}_html`) ? [`${f.name}_html`] : [])));
+  return (key) => raw.has(key);
+}
+
+/** A picture, file, web address or e-mail address as HTML. */
+function valueHtml(type: string, value: string, about: string): string {
+  if (!value) return '';
+  const href = type === 'email' ? `mailto:${value}` : sanitizeHref(value);
+  if (href === '#') return escapeHtml(value);
+  if (type === 'media' && isPictureUrl(value)) return `<img src="${escapeHtml(href)}" alt="${escapeHtml(about)}" loading="lazy">`;
+  return `<a href="${escapeHtml(href)}" rel="noopener noreferrer">${escapeHtml(type === 'media' ? value.split('/').pop()! : value)}</a>`;
+}
+
+/** Repeating rows as a small table. */
+function rowsHtml(columns: NonNullable<ModelDefinition['fields'][number]['subFields']>, rows: Array<Record<string, unknown>>): string {
+  if (rows.length === 0) return '';
+  const cell = (v: unknown) => escapeHtml(typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v ?? ''));
+  const head = columns.map((c) => `<th scope="col">${escapeHtml(c.label)}</th>`).join('');
+  return `<table><thead><tr>${head}</tr></thead><tbody>${rows.map((row) => `<tr>${columns.map((c) => `<td>${cell(row[c.name])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+
+/** The template used when a route has no view: `{{field}}` tokens (escaped), `{{{field}}}` only for richtext, pictures and links. */
 export function defaultTemplate(action: RouteAction, model: ModelDefinition | null): string {
   if (action === 'page') return '<article>\n  <h1>{{title}}</h1>\n  {{{html}}}\n</article>\n';
   if (!model) return '';
   const title = titleField(model);
+  const raw = rawTokens(model);
   const rows = (skipRich: boolean) =>
     model.fields
       .filter((f) => f.name !== title && f.type !== 'slug' && !(skipRich && f.type === 'richtext'))
-      .map((f) => `    <dt>${lit(f.label)}</dt><dd>${f.type === 'richtext' ? `{{{${f.name}}}}` : `{{${f.name}}}`}</dd>`)
+      .map((f) => {
+        const html = f.type === 'richtext' ? f.name : SHOWN_AS_HTML.has(f.type) ? `${f.name}_html` : '';
+        return `    <dt>${lit(f.label)}</dt><dd>${html && raw(html) ? `{{{${html}}}}` : `{{${f.name}}}`}</dd>`;
+      })
       .join('\n');
   if (action === 'list') {
     return `<article class="mayo-item">\n  <h2><a href="{{_url}}">{{${title}}}</a></h2>\n  <dl>\n${rows(true)}\n  </dl>\n</article>\n`;
@@ -376,9 +408,23 @@ export function defaultTemplate(action: RouteAction, model: ModelDefinition | nu
   return `<article class="mayo-record">\n  <h1>{{${title}}}</h1>\n  <dl>\n${rows(false)}\n  </dl>\n</article>\n`;
 }
 
+/** A field without a value takes no line; pictures fit; formatted text keeps its paragraphs and lists in any theme. */
+const valueCss = (scope: string) =>
+  [
+    ':is(dt:has(+ dd:empty),dd:empty){display:none}',
+    'dd img{display:block;max-width:min(100%,24rem);height:auto;border-radius:6px}',
+    'dd :is(p,ul,ol,blockquote){margin:0 0 .75rem}',
+    'dd :is(ul,ol){padding-left:1.25rem}',
+    'dd li p{margin:0}',
+    'dd>:last-child{margin-bottom:0}',
+    'dd :is(th,td){padding:.15rem 1rem .15rem 0;text-align:left}',
+  ]
+    .map((rule) => `${scope} ${rule}`)
+    .join('');
+
 /** Only for what routed pages print themselves; the theme styles the rest. */
 const ROUTED_CSS =
-  '.mayo-routed a{color:var(--accentText,inherit)}.mayo-routed dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.25rem 1rem;margin:.5rem 0}.mayo-routed dt{font-weight:600}.mayo-routed dd{margin:0;overflow-wrap:anywhere}.mayo-routed .mayo-item{border-bottom:1px solid #e2e8f0;padding:1rem 0}.mayo-routed .mayo-item h2{margin:0 0 .5rem}.mayo-routed form label{display:block;margin-top:.75rem;font-weight:600}.mayo-routed form :is(input:not([type="checkbox"]),textarea,select){box-sizing:border-box;width:100%;padding:.6rem .75rem;font:inherit;border:1px solid #64748b;border-radius:6px}.mayo-routed form button{padding:.6rem 1.25rem;font:inherit;font-weight:600;cursor:pointer}.mayo-routed .mayo-note{padding:.75rem;background:#f4f4f5;color:#18181b;border-radius:.5rem}';
+  `.mayo-routed a{color:var(--accentText,inherit)}.mayo-routed dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.25rem 1rem;margin:.5rem 0}.mayo-routed dt{font-weight:600}.mayo-routed dd{margin:0;overflow-wrap:anywhere}${valueCss('.mayo-routed')}.mayo-routed .mayo-item{border-bottom:1px solid #e2e8f0;padding:1rem 0}.mayo-routed .mayo-item h2{margin:0 0 .5rem}.mayo-routed form label{display:block;margin-top:.75rem;font-weight:600}.mayo-routed form :is(input:not([type="checkbox"]),textarea,select){box-sizing:border-box;width:100%;padding:.6rem .75rem;font:inherit;border:1px solid #64748b;border-radius:6px}.mayo-routed form button{margin-top:1.25rem;padding:.6rem 1.25rem;font:inherit;font-weight:600;cursor:pointer;border:0;border-radius:6px;background:var(--mayo-accent,var(--accent,#2563eb));color:var(--mayo-on-accent,var(--on-accent,#fff))}.mayo-routed fieldset{margin:.75rem 0 0;padding:0;border:0}.mayo-routed legend{font-weight:600}.mayo-routed form fieldset label{margin-top:.25rem;font-weight:400}.mayo-routed .mayo-note{padding:.75rem;background:#f4f4f5;color:#18181b;border-radius:.5rem}`;
 
 /** The page inside the active theme. The theme prints the title, so a first heading with the same text is left out. */
 function sendPage(req: Request, res: Response, next: NextFunction, title: string, body: string, status = 200): void {
@@ -393,7 +439,7 @@ function page(title: string, body: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<style>body{font-family:system-ui,sans-serif;max-width:56rem;margin:2rem auto;padding:0 1rem;line-height:1.5}dl{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem}dt{font-weight:600}.mayo-item{border-bottom:1px solid #ddd;padding:1rem 0}form label{display:block;margin-top:.75rem;font-weight:600}form input,form textarea,form select{width:100%;padding:.4rem}.mayo-note{padding:.75rem;background:#f4f4f5;border-radius:.5rem}</style>
+<style>body{font-family:system-ui,sans-serif;max-width:56rem;margin:2rem auto;padding:0 1rem;line-height:1.5}dl{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem}dt{font-weight:600}dd{margin:0}${valueCss('main')}.mayo-item{border-bottom:1px solid #ddd;padding:1rem 0}form label{display:block;margin-top:.75rem;font-weight:600}form input,form textarea,form select{width:100%;padding:.4rem}form button{margin-top:1.25rem}.mayo-note{padding:.75rem;background:#f4f4f5;border-radius:.5rem}</style>
 </head>
 <body>
 <main>
@@ -427,8 +473,13 @@ function viewData(model: ModelDefinition, rec: ModelRecord, hidden: Set<string>,
     else if (f.type === 'richtext') out[f.name] = sanitizePluginHtml(String(v ?? ''));
     else if (f.type === 'datetime') date(f.name, v);
     else if (f.type === 'boolean') out[f.name] = v === null ? '' : v ? 'Yes' : 'No';
-    else if (Array.isArray(v)) out[f.name] = v.join(', ');
+    else if (f.type === 'repeater') {
+      const rows = (Array.isArray(v) ? v : []) as Array<Record<string, unknown>>;
+      out[f.name] = rows.map((row) => (f.subFields ?? []).map((c) => String(row[c.name] ?? '')).filter(Boolean).join(' ')).join(', ');
+      out[`${f.name}_html`] ??= rowsHtml(f.subFields ?? [], rows);
+    } else if (Array.isArray(v)) out[f.name] = v.join(', ');
     else out[f.name] = v;
+    if (SHOWN_AS_HTML.has(f.type)) out[`${f.name}_html`] ??= valueHtml(f.type, String(out[f.name] ?? ''), String(rec[titleField(model)] ?? ''));
   }
   return out;
 }
@@ -462,8 +513,15 @@ function sameOriginOnly(req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
+/** Text typed in a plain box as HTML: an empty line starts a paragraph, a line end is a break. Text that is HTML already stays. */
+function typedTextToHtml(text: string): string {
+  if (/<\/?(?:a|blockquote|br|em|h[1-6]|li|ol|p|strong|ul)(?:\s[^<>]*)?\/?>/i.test(text)) return text;
+  const paragraphs = text.replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/).map((part) => part.trim()).filter(Boolean);
+  return paragraphs.map((part) => `<p>${escapeHtml(part).replace(/\n/g, '<br />')}</p>`).join('');
+}
+
 /** Form fields arrive as strings; turn them into the types the model's zod schema expects. */
-function coerceForm(model: ModelDefinition, body: Record<string, unknown>, allowed: string[] | undefined): Record<string, unknown> {
+function coerceForm(model: ModelDefinition, body: Record<string, unknown>, allowed: string[] | undefined, timezone: string | null | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = { ...body };
   for (const f of model.fields) {
     const v = out[f.name];
@@ -472,32 +530,45 @@ function coerceForm(model: ModelDefinition, body: Record<string, unknown>, allow
       if (v !== undefined) out[f.name] = ['on', 'true', '1'].includes(String(v));
       else if (!allowed?.length || allowed.includes(f.name)) out[f.name] = false;
     } else if (typeof v === 'string' && f.type === 'number' && v !== '') out[f.name] = Number(v);
-    else if (typeof v === 'string' && f.type === 'manyToMany') out[f.name] = v === '' ? [] : [v];
+    else if (typeof v === 'string' && (f.type === 'manyToMany' || f.type === 'multiselect')) out[f.name] = v === '' ? [] : [v];
+    else if (typeof v === 'string' && f.type === 'richtext') out[f.name] = typedTextToHtml(v);
+    // The visitor means the site's time, wherever the server runs. A full date with its own zone stays as it is.
+    else if (typeof v === 'string' && f.type === 'datetime' && /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?$/.test(v)) out[f.name] = siteInputToIso(v, timezone) ?? v;
   }
   return out;
 }
 
+/** Fields a visitor cannot fill in on a generated form: they need the media library, other records or rows. */
+const NOT_IN_FORMS = new Set(['manyToMany', 'belongsTo', 'media', 'repeater', 'computed']);
+
 function formHtml(route: NoCodeRoute, model: ModelDefinition, values: Record<string, unknown>, errors: Array<{ path: string; message: string }>): string {
   const allowed = route.fields?.length ? new Set(route.fields) : null;
   const inputs = model.fields
-    .filter((f) => (!allowed || allowed.has(f.name)) && f.type !== 'manyToMany' && f.type !== 'media' && f.type !== 'computed')
+    .filter((f) => (!allowed || allowed.has(f.name)) && !NOT_IN_FORMS.has(f.type))
     .map((f) => {
       const id = `f-${f.name}`;
       const req = f.required ? ' required' : '';
       const val = values[f.name] === undefined || values[f.name] === null ? '' : escapeHtml(String(values[f.name]));
-      const label = `<label for="${id}">${escapeHtml(f.label)}</label>`;
+      const star = f.required ? '<span aria-hidden="true"> *</span>' : '';
+      const label = `<label for="${id}">${escapeHtml(f.label)}${star}</label>`;
       if (f.type === 'boolean') return `<label for="${id}"><input type="checkbox" id="${id}" name="${f.name}" value="on"${val === 'on' || val === 'true' ? ' checked' : ''}> ${escapeHtml(f.label)}</label>`;
       if (f.type === 'richtext' || f.type === 'json') return `${label}<textarea id="${id}" name="${f.name}" rows="5"${req}>${val}</textarea>`;
       if (f.type === 'select') {
-        const opts = (f.options ?? []).map((o) => `<option${o === values[f.name] ? ' selected' : ''}>${escapeHtml(o)}</option>`).join('');
+        const opts = (f.options ?? []).map((o) => `<option value="${escapeHtml(o)}"${o === values[f.name] ? ' selected' : ''}>${escapeHtml(f.optionLabels?.[o] ?? o)}</option>`).join('');
         return `${label}<select id="${id}" name="${f.name}"${req}><option value=""></option>${opts}</select>`;
       }
-      const type = ({ number: 'number', decimal: 'text', email: 'email', url: 'url', datetime: 'datetime-local' } as Record<string, string>)[f.type] ?? 'text';
+      if (f.type === 'multiselect') {
+        const picked = [values[f.name]].flat().map(String);
+        const boxes = (f.options ?? []).map((o) => `<label><input type="checkbox" name="${f.name}" value="${escapeHtml(o)}"${picked.includes(o) ? ' checked' : ''}> ${escapeHtml(f.optionLabels?.[o] ?? o)}</label>`).join('');
+        return `<fieldset><legend>${escapeHtml(f.label)}${star}</legend>${boxes}</fieldset>`;
+      }
+      const type = ({ number: 'number', date: 'date', decimal: 'text', email: 'email', url: 'url', datetime: 'datetime-local' } as Record<string, string>)[f.type] ?? 'text';
       return `${label}<input type="${type}" id="${id}" name="${f.name}" value="${val}"${type === 'number' ? ' step="any"' : ''}${req}>`;
     })
     .join('\n');
+  const labelOf = (path: string) => model.fields.find((f) => f.name === path.split('.')[0])?.label ?? path;
   const errorList = errors.length
-    ? `<div role="alert"><p>Please fix:</p><ul>${errors.map((e) => `<li>${escapeHtml(e.path ? `${e.path}: ${e.message}` : e.message)}</li>`).join('')}</ul></div>`
+    ? `<div role="alert"><p>Please fix:</p><ul>${errors.map((e) => `<li>${escapeHtml(e.path ? `${labelOf(e.path)}: ${e.message}` : e.message)}</li>`).join('')}</ul></div>`
     : '';
   return `${errorList}<form method="post" action="${escapeHtml(route.path)}">\n${inputs}\n<p><button type="submit">Send</button></p>\n</form>`;
 }
@@ -663,8 +734,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
             if (!rec) return r.action === 'json' ? jsonError(res, 404, 'RECORD_NOT_FOUND', 'Record not found.') : next();
             const hidden = hiddenFor(req, model);
             if (r.action === 'json') return void res.json({ success: true, data: jsonRecord(rec, hidden), meta: meta() });
-            const rich = new Set(model.fields.filter((f) => f.type === 'richtext').map((f) => f.name));
-            const body = renderView(r.view ? readView(r.view) : defaultTemplate('show', model), viewData(model, rec, hidden, await getDefaultSettings()), (k) => rich.has(k));
+            const body = renderView(r.view ? readView(r.view) : defaultTemplate('show', model), viewData(model, rec, hidden, await getDefaultSettings()), rawTokens(model));
             send(req, res, next, r.title || String(rec[titleField(model)] ?? model.label), body, hidden);
           }),
         ];
@@ -684,7 +754,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
               meta: meta(),
             });
           }
-          const rich = new Set(model.fields.filter((f) => f.type === 'richtext').map((f) => f.name));
+          const raw = rawTokens(model);
           // No route shows one record: the names are plain text, not links to nowhere.
           const template = r.view ? readView(r.view) : detail ? defaultTemplate('list', model) : defaultTemplate('list', model).replace(/<a href="\{\{_url\}\}">(.*?)<\/a>/, '$1');
           const slugField = model.fields.find((f) => f.type === 'slug')?.name;
@@ -693,7 +763,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
             const data = viewData(model, rec, hidden, site);
             const key = String((slugField && rec[slugField]) || rec.id);
             data._url = detail ? detail.path.replace(/:[A-Za-z_][A-Za-z0-9_]*/, encodeURIComponent(key)) : '';
-            return renderView(template, data, (k) => rich.has(k));
+            return renderView(template, data, raw);
           });
           const title = r.title || model.label;
           const body = `<h1>${escapeHtml(title)}</h1>\n${items.join('\n') || '<p>Nothing here yet.</p>'}\n${pagination(req, result.page, totalPages)}`;
@@ -758,7 +828,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
           const model = await loadModel();
           const isJson = req.is('application/json') === 'application/json';
           const raw = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-          const body = isJson ? raw : coerceForm(model, raw, r.fields);
+          const body = isJson ? raw : coerceForm(model, raw, r.fields, (await getDefaultSettings()).timezone);
           const extra = r.fields?.length ? Object.keys(body).filter((k) => !r.fields!.includes(k)) : [];
           try {
             if (extra.length > 0) throw new SchemaError('VALIDATION_ERROR', 'Some fields are invalid.', 400, extra.map((k) => ({ path: k, message: 'This field cannot be set here.' })));
