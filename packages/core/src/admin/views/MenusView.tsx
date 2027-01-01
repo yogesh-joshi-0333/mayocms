@@ -1,4 +1,5 @@
 import { brandStyle, plainErrorMessage } from '../ui';
+import { fetchAllItems } from '../fetch-all';
 import { dropBefore, moveItem, setParent, treeOrder } from '../../shared/menu-tree';
 import { useCallback, useEffect, useState } from 'react';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
@@ -40,11 +41,7 @@ interface MenusViewProps {
 const field = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
 const iconBtn = 'p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent';
 
-async function loadPublished(type: 'page' | 'post'): Promise<ContentOption[]> {
-  const res = await fetch(`/api/v1/content/${type}?limit=100`);
-  const json = (await res.json().catch(() => null)) as { data?: { items: ContentOption[] } } | null;
-  return res.ok ? (json?.data?.items ?? []) : [];
-}
+const loadPublished = (type: 'page' | 'post') => fetchAllItems<ContentOption>(`/api/v1/content/${type}?summary=1`).catch(() => []);
 
 export function MenusView({ settings }: MenusViewProps) {
   const [menus, setMenus] = useState<MenuRecord[]>([]);

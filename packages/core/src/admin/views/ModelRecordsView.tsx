@@ -9,6 +9,8 @@ import { formatSiteDateTime, SiteDateSettings } from '../../shared/site-date';
 import type { SiteBrandingSettings } from '../types';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { RichTextInput } from '../components/RichTextInput';
+import { CheckList } from '../components/CheckList';
+import { fetchAllItems } from '../fetch-all';
 import { isPictureUrl } from '../../shared/picture-url';
 import type { AccessibleModel, ModelField } from './model-types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
@@ -62,16 +64,13 @@ function cellText(f: ModelField, v: unknown, settings: SiteDateSettings = {}): s
   return s.length > 60 ? `${s.slice(0, 57)}…` : s;
 }
 
-/** Options for relation fields: the target model's records (first 100). */
+/** Options for relation fields: the target model's records. */
 function useRelationOptions(model: AccessibleModel) {
   const [options, setOptions] = useState<Record<string, Rec[]>>({});
   useEffect(() => {
     const targets = [...new Set(model.fields.flatMap((f) => (f.target ? [f.target] : [])))];
     void Promise.all(
-      targets.map(async (t) => {
-        const { ok, json } = await call('GET', `/api/v1/models/${t}?limit=100&sort=created_at`);
-        return [t, ok ? (json.data as { items: Rec[] }).items : []] as const;
-      })
+      targets.map(async (t) => [t, await fetchAllItems<Rec>(`/api/v1/models/${t}?sort=created_at`).catch(() => [])] as const)
     ).then((entries) => setOptions(Object.fromEntries(entries)));
   }, [model]);
   return options;
@@ -316,23 +315,9 @@ function RowsInput({ field, value, onChange }: { field: ModelField; value: Row[]
   );
 }
 
-function CheckList({ field, value, options, onChange }: { field: ModelField; value: string[]; options: Array<[string, string]>; onChange: (v: string[]) => void }) {
-  if (options.length === 0) return <p className="text-xs text-slate-400">{field.type === 'manyToMany' ? 'No records to link yet.' : 'No choices yet.'}</p>;
-  return (
-    <div role="group" aria-labelledby={`record-${field.name}-label`} className="max-h-56 overflow-y-auto space-y-1.5 rounded border border-slate-700 bg-slate-950 p-3">
-      {options.map(([id, label]) => (
-        <label key={id} className="flex items-center gap-2 text-sm text-slate-200">
-          <input type="checkbox" checked={value.includes(id)} onChange={(e) => onChange(e.target.checked ? [...value, id] : value.filter((x) => x !== id))} />
-          {label}
-        </label>
-      ))}
-    </div>
-  );
-}
-
 const STATUS_FIELD: ModelField = { id: 'status', name: 'status', label: 'Status', type: 'select', options: ['draft', 'published'] };
 
-/** Linked ids that are not among the loaded options (only the first 100 are): they need an option too, or a save drops the link. */
+/** Linked ids that are not among the loaded options (a hidden or deleted record): they need an option too, or a save drops the link. */
 export function unlistedIds(value: unknown, options: Array<{ id: unknown }> = []): string[] {
   const linked = (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string' && v !== '');
   const known = new Set(options.map((o) => String(o.id)));
@@ -447,11 +432,12 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
           </select>
         );
       case 'multiselect':
-        return <CheckList field={f} value={v as string[]} options={(f.options ?? []).map((o) => [o, f.optionLabels?.[o] ?? o])} onChange={(ids) => set(f.name, ids)} />;
+        return <CheckList labelledBy={`record-${f.name}-label`} empty="No choices yet." value={v as string[]} options={(f.options ?? []).map((o) => [o, f.optionLabels?.[o] ?? o])} onChange={(ids) => set(f.name, ids)} />;
       case 'manyToMany':
         return (
           <CheckList
-            field={f}
+            labelledBy={`record-${f.name}-label`}
+            empty="No records to link yet."
             value={v as string[]}
             options={[
               ...(relationOptions[f.target!] ?? []).map((r): [string, string] => [r.id, recordLabel(r)]),

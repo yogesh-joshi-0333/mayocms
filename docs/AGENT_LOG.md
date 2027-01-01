@@ -8437,3 +8437,10 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Free themes print the list with `Fields.astro`; `skip` leaves out fields the theme shows itself (Cadence: `audio`).
 - Every function exported by `theme-api.ts` needs a line in the theme pages of the docs site; `reference-docs.test.ts` checks it.
 - Verified by: `shown-fields.test.ts`, and a post with every field type written in the admin and read in the default theme, Press, MAC and Cadence (desktop and 390 px).
+
+## 2027-01-01 — core flows, seventh round: pickers, preview, webhooks
+- `admin/fetch-all.ts` `fetchAllItems()` reads every page of a list. A picker must use it (or search on the server): one request stops at 100 or 500 items.
+- `components/CheckList.tsx` is the one tick-box list for links between posts and records, with a search box from 13 choices on.
+- The Customise preview only works with `?mayo_preview`; `app.ts` sends requests that come from a preview page back into the preview. Other pages stay unframeable.
+- Open: signing in, registering or opening the account page inside the preview still shows an empty frame.
+- Verified by: `customizer-preview.test.ts`, `admin-fetch-all.test.ts`, and the three screens walked in the browser.
