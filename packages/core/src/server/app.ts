@@ -795,7 +795,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
       feedDocument(getEnvConfig().SITE_URL.replace(/\/+$/, ''), site.siteTitle, site.siteTagline, format, scope, selfPath, page, { limit, imageUrl: site.logoUrl, iconUrl: site.faviconUrl })
     );
     if (body === null) {
-      res.status(404).type('text/plain').send('Not found');
+      res.status(404).set('X-Robots-Tag', 'noindex, follow').type('text/plain').send('Not found');
       return;
     }
     res.set('X-Robots-Tag', 'noindex, follow');
@@ -850,7 +850,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
         const scope: CommentsFeedScope = req.params[0] !== undefined ? { kind: 'site' } : req.params[1] !== undefined ? { kind: 'post', postTypeSlug: 'page', slug: decode(req.params[1]) } : { kind: 'post', postTypeSlug: decode(req.params[3]), slug: decode(req.params[4]) };
         const site = await getPublicSiteSettings();
         const body = await publicRouteCache.cachedText(`xml:feed:${req.path}`, () => commentsFeedDocument(getEnvConfig().SITE_URL.replace(/\/+$/, ''), site.siteTitle, format, scope, req.path));
-        if (body === null) { res.status(404).type('text/plain').send('Not found'); return; }
+        if (body === null) { res.status(404).set('X-Robots-Tag', 'noindex, follow').type('text/plain').send('Not found'); return; }
         res.set('X-Robots-Tag', 'noindex, follow');
         sendPublicText(req, res, body, { contentType: format === 'rss' ? 'application/rss+xml' : format === 'atom' ? 'application/atom+xml' : 'application/feed+json' });
       } catch (err) { next(err); }
@@ -891,7 +891,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
       const site = await getPublicSiteSettings();
       const card = await authorVCardDocument(getEnvConfig().SITE_URL.replace(/\/+$/, ''), site.siteTitle, username);
       if (card === null) {
-        res.status(404).type('text/plain').send('Not found');
+        res.status(404).set('X-Robots-Tag', 'noindex, follow').type('text/plain').send('Not found');
         return;
       }
       const fileName = /^[A-Za-z0-9._-]+$/.test(username) ? `${username}.vcf` : 'author.vcf';
@@ -967,7 +967,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // than a document claiming one. A posted body is never read.
   app.all(['/rsd.xml', '/wlwmanifest.xml', '/wp-includes/wlwmanifest.xml'], (req: Request, res: Response) => {
     if (!isLegacyEditorDiscoveryPath(req.path)) {
-      res.status(404).type('text/plain').send('Not found');
+      res.status(404).set('X-Robots-Tag', 'noindex').type('text/plain').send('Not found');
       return;
     }
     res.status(410).type('text/plain').setHeader('X-Robots-Tag', 'noindex').send('Gone: this site has no desktop-editor endpoint. Use /wp-json/ or /api/v1/.');
@@ -1005,7 +1005,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
       const siteUrl = getEnvConfig().SITE_URL;
       const username = parseWebFingerResource(req.query.resource, siteUrl);
       const author = username ? await discoverableAuthor(username) : null;
-      if (!author) { res.status(404).type('text/plain').send('Not found'); return; }
+      if (!author) { res.status(404).set('X-Robots-Tag', 'noindex').type('text/plain').send('Not found'); return; }
       const doc = webFingerDocument({ siteUrl, username: author.username, avatarUrl: author.avatarUrl });
       const rels = (Array.isArray(req.query.rel) ? req.query.rel : req.query.rel ? [req.query.rel] : []).filter((rel): rel is string => typeof rel === 'string');
       if (rels.length) doc.links = doc.links.filter((link) => rels.includes(link.rel));
@@ -1070,7 +1070,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
             )
           : null;
       if (xml === null) {
-        res.status(404).type('text/plain').send('Not found');
+        res.status(404).set('X-Robots-Tag', 'noindex, follow').type('text/plain').send('Not found');
         return;
       }
       res.set('X-Robots-Tag', 'noindex, follow');
@@ -1127,7 +1127,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
           })
         : null;
       if (!body || !parsed) {
-        res.status(404).type('text/plain').send('Not found');
+        res.status(404).set('X-Robots-Tag', 'noindex').type('text/plain').send('Not found');
         return;
       }
       res.setHeader('X-Robots-Tag', 'noindex');
@@ -1226,7 +1226,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
           ? await publicRouteCache.cachedText(`txt:sitemap:${page ?? ''}`, () => sitemapTxt(getEnvConfig().SITE_URL.replace(/\/+$/, ''), page))
           : null;
       if (text === null) {
-        res.status(404).type('text/plain').send('Not found');
+        res.status(404).set('X-Robots-Tag', 'noindex, follow').type('text/plain').send('Not found');
         return;
       }
       res.type('text/plain').setHeader('X-Robots-Tag', 'noindex, follow').send(text);
@@ -1607,6 +1607,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
           if (etagMatches(req.header('if-none-match'), etag)) {
             res.setHeader('X-Cache', 'HIT');
             res.setHeader('Cache-Control', `public, s-maxage=${sMaxAge}`);
+            // A 304 refreshes the stored copy's headers (task 122), so it
+            // carries the purge tags just like the 200 hit below.
+            res.setHeader('Cache-Tag', cacheTagsForPath(req.path).join(','));
             res.status(304).end();
             return true;
           }
@@ -1671,6 +1674,12 @@ export async function createApp(config: AppConfig): Promise<Express> {
           // page (after a theme switch without its styles) for a minute after a change.
           const existingCc = String(res.getHeader('cache-control') ?? '');
           if (!existingCc) res.setHeader('Cache-Control', `public, s-maxage=${sMaxAge}`);
+          // The first render is the copy a shared cache stores (task 122): it
+          // needs the purge tags too, not only later hits. Never tag a copy
+          // already marked private/no-store.
+          if (!res.getHeader('cache-tag') && !existingCc.includes('private') && !existingCc.includes('no-store')) {
+            res.setHeader('Cache-Tag', cacheTagsForPath(req.path).join(','));
+          }
           next();
         };
         const firstRender = publicRouteCache.startRender(cacheKey);

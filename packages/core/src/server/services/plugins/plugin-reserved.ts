@@ -11,6 +11,7 @@ export const RESERVED_PLUGIN_SLUGS: ReadonlySet<string> = new Set([
   'auth',
   'comments',
   'content',
+  'content-views',
   'customizer',
   'design',
   'downloads',

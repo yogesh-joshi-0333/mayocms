@@ -53,6 +53,23 @@ async function depthOf(db: MayoDB, id: string | null): Promise<number> {
   return depth;
 }
 
+/** How many levels the folder and everything inside it occupy (1 for a leaf). */
+async function subtreeHeight(db: MayoDB, id: string): Promise<number> {
+  const folders = await execAll(db.select({ id: mediaFolders.id, parentId: mediaFolders.parentId }).from(mediaFolders));
+  const children = new Map<string, string[]>();
+  for (const f of folders) {
+    if (!f.parentId) continue;
+    children.set(f.parentId, [...(children.get(f.parentId) ?? []), f.id]);
+  }
+  const height = (cur: string, seen: Set<string>): number => {
+    if (seen.has(cur)) return 0;
+    seen.add(cur);
+    const kids = children.get(cur) ?? [];
+    return 1 + (kids.length ? Math.max(...kids.map((k) => height(k, seen))) : 0);
+  };
+  return height(id, new Set());
+}
+
 export async function listMediaFolders(db: MayoDB): Promise<MediaFolderDTO[]> {
   const folders = await execAll(db.select().from(mediaFolders).orderBy(asc(mediaFolders.name)));
   const counts = await execAll(db
@@ -105,7 +122,11 @@ export async function updateMediaFolder(db: MayoDB, id: string, input: { name?: 
       seen.add(cur);
       cur = (await loadFolder(db, cur))?.parentId ?? null;
     }
-    if ((await depthOf(db, parentId)) >= MAX_DEPTH) throw new MediaError('FOLDER_TOO_DEEP', `Folders can be nested at most ${MAX_DEPTH} levels deep.`, 400);
+    // The whole subtree moves with the folder, so its height counts too:
+    // a 3-deep branch under a 6-deep folder would bury its last folder at 9.
+    if ((await depthOf(db, parentId)) + (await subtreeHeight(db, id)) > MAX_DEPTH) {
+      throw new MediaError('FOLDER_TOO_DEEP', `Folders can be nested at most ${MAX_DEPTH} levels deep.`, 400);
+    }
   }
   await assertNameFree(db, name, parentId, id);
   await execRun(db.update(mediaFolders).set({ name, parentId }).where(eq(mediaFolders.id, id)));

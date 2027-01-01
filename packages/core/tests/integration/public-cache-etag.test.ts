@@ -61,18 +61,27 @@ describe('public page cache ETag (121/122)', () => {
     expect(first.headers.get('cache-control')).toContain('s-maxage=600');
     // A browser obeys stale-while-revalidate too and would show the page from before a change.
     expect(first.headers.get('cache-control')).not.toContain('stale-while-revalidate');
+    // Task 122: the first render is the copy a shared cache stores, so it
+    // must carry the purge tags too, not only later cache hits.
+    expect(first.headers.get('x-cache')).toBe('MISS');
+    expect(first.headers.get('cache-tag')).toContain('home');
+    expect(first.headers.get('cache-tag')).toContain('path:/');
     await first.text();
 
     // Second visit is a cache hit and carries the ETag.
     const hit = await fetch(`${base}/`);
     expect(hit.status).toBe(200);
     expect(hit.headers.get('x-cache')).toBe('HIT');
+    expect(hit.headers.get('cache-tag')).toContain('home');
     const etag = hit.headers.get('etag');
     expect(etag).toMatch(/^"[0-9a-f]{64}"$/);
     await hit.text();
 
     const again = await fetch(`${base}/`, { headers: { 'If-None-Match': etag! } });
     expect(again.status).toBe(304);
+    // A 304 refreshes the stored copy's headers, so it needs the tags too.
+    expect(again.headers.get('cache-tag')).toContain('home');
+    expect(again.headers.get('cache-tag')).toContain('path:/');
     expect(await again.text()).toBe('');
 
     const stale = await fetch(`${base}/`, { headers: { 'If-None-Match': '"stale"' } });
@@ -101,6 +110,8 @@ describe('public page cache ETag (121/122)', () => {
       expect(res.headers.get('cache-control')).not.toContain('public');
       expect(res.headers.get('cache-control')).not.toContain('s-maxage');
       expect(res.headers.get('x-cache')).not.toBe('HIT');
+      // Private copies are never tagged for shared-cache purge/storage.
+      expect(res.headers.get('cache-tag')).toBeNull();
       await res.text();
     }
   });

@@ -161,11 +161,13 @@ export async function extendApplicationPassword(
 ): Promise<ExtendApplicationPasswordResult> {
   const row = await execGet(
     db
-      .select({ id: applicationPasswords.id, name: applicationPasswords.name, expiresAt: applicationPasswords.expiresAt })
+      .select({ id: applicationPasswords.id, name: applicationPasswords.name, kind: applicationPasswords.kind, expiresAt: applicationPasswords.expiresAt })
       .from(applicationPasswords)
       .where(and(eq(applicationPasswords.id, id), eq(applicationPasswords.userId, userId)))
   );
-  if (!row) return { ok: false, code: 'NOT_FOUND' };
+  // Bearer tokens cap at 365 days when made; extending one here (up to 3650
+  // days) would walk straight past that cap, so it is not an app password here.
+  if (!row || row.kind === 'bearer') return { ok: false, code: 'NOT_FOUND' };
   if (!row.expiresAt) return { ok: false, code: 'NO_EXPIRY' };
   const current = Date.parse(row.expiresAt);
   const now = Date.now();

@@ -174,6 +174,31 @@ export function certifyPluginPackage(dirArg: string): PluginCertifyReport {
         : 'Every dashboard widget permission is a core permission or this plugin\'s own capability.'
     );
   }
+  // The same typo trap in declared API routes and admin menus/pages (task
+  // 137): a permission nobody holds locks everyone but super-admins out of
+  // the route or hides the menu. Warn only, as another plugin may provide it.
+  const declaredPermissions = [
+    ...(m.api?.routes ?? []).map((route) => route.permission),
+    ...(m.admin?.menu ?? []).flatMap((item) => [item.capability, ...item.children.map((child) => child.capability)]),
+    ...Object.values(m.admin?.pages ?? {}).map((page) => page.capability),
+  ].filter((perm): perm is string => Boolean(perm) && perm !== 'user');
+  if (declaredPermissions.length) {
+    const known = new Set<string>([
+      ...DEFAULT_PERMISSIONS.map((perm) => perm.id),
+      ...(m.capabilities ?? []).map((cap) => `${m.slug}:${cap.name}`),
+    ]);
+    const unknown = [...new Set(declaredPermissions)].filter(
+      (perm) => !known.has(perm) && !/^model:[a-z0-9-]+:(read|create|update|delete|publish|all)$/.test(perm)
+    );
+    add(
+      'declared-permissions',
+      'permissions',
+      unknown.length ? 'warn' : 'pass',
+      unknown.length
+        ? `Declared permission(s) ${unknown.join(', ')} in api routes or admin menus/pages are not a core permission or this plugin's own capability: only super-admins get in unless another plugin provides that permission. Check for a typo.`
+        : 'Every permission declared in api routes and admin menus/pages is a core permission or this plugin\'s own capability.'
+    );
+  }
   const undocumentedHooks = [...(m.provides?.actions ?? []), ...(m.provides?.filters ?? [])].filter((h) => typeof h === 'string' || !h.description);
   if (undocumentedHooks.length) {
     add('provides', 'permissions', 'warn', 'Provided hooks without a description: add { name, description } so other plugins can use them.');

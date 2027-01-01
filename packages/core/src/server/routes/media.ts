@@ -670,15 +670,38 @@ export function mediaRouter(): Router {
       }
       try {
         const { db } = getDatabase(getDbPath());
-        const trashed = await listMediaAssets(db, { trashed: true, page: 1, limit: 100 });
-        const ids = trashed.items.map((a) => a.id);
-        const { deleted, results } = ids.length
-          ? await bulkDeleteMediaAssets(db, ids, getUploadsDir(), undefined, { permanent: true, force: parsed.data.force === true })
-          : { deleted: 0, results: [] as Array<{ id: string; deleted: boolean; code?: string }> };
+        // Page through the whole trash in batches of 100 (the list cap):
+        // files kept because content still uses them are tried once and
+        // then stepped over, so the loop always ends. `truncated` now only
+        // means the safety bound below stopped a truly enormous trash.
+        const results: Array<{ id: string; deleted: boolean; code?: string }> = [];
+        const attempted = new Set<string>();
+        let truncated = false;
+        for (let batch = 0; ; batch++) {
+          const trashed = await listMediaAssets(db, { trashed: true, page: 1, limit: 100 });
+          const ids = trashed.items.map((a) => a.id).filter((id) => !attempted.has(id));
+          if (ids.length === 0) {
+            // Kept files may fill the first page while unattempted files sit
+            // behind them; only an empty trash (or only kept files) ends here.
+            if (trashed.pagination.total > attempted.size && batch < 100) {
+              const deeper = await listMediaAssets(db, { trashed: true, page: Math.floor(attempted.size / 100) + 1, limit: 100 });
+              const more = deeper.items.map((a) => a.id).filter((id) => !attempted.has(id));
+              if (more.length === 0) break;
+              ids.push(...more);
+            } else break;
+          }
+          if (batch >= 100) { truncated = true; break; }
+          for (const id of ids) attempted.add(id);
+          const outcome = await bulkDeleteMediaAssets(db, ids, getUploadsDir(), undefined, {
+            permanent: true, force: parsed.data.force === true,
+          });
+          results.push(...outcome.results);
+        }
+        const deleted = results.filter((r) => r.deleted).length;
         for (const r of results) if (r.deleted) fireHook('delete_attachment', { mediaId: r.id });
         res.status(200).json({
           success: true,
-          data: { deleted, kept: results.length - deleted, truncated: trashed.pagination.total > ids.length, results },
+          data: { deleted, kept: results.length - deleted, truncated, results },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
