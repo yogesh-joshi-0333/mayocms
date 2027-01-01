@@ -982,6 +982,10 @@ export async function replaceMediaAsset(
   const oldKeys = [existing.fileName, ...[oldVariants.thumbnail, oldVariants.medium, oldVariants.large, oldVariants.original]
     .filter((u): u is string => Boolean(u)).map(keyOf)];
   let newKeys: string[] = [];
+  // Set once the new bytes are written over the old keys; until the row
+  // update lands, any failure must put the old bytes back (task 63).
+  let restoreOverwritten: (() => Promise<void>) | null = null;
+  let rowUpdated = false;
   try {
     const freshRow = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, fresh.id))))!;
     const extOf = (key: string) => posix.extname(key).slice(1).toLowerCase();
@@ -1018,9 +1022,10 @@ export async function replaceMediaAsset(
     }
     // Read every new file before writing any existing key, so a failed read
     // leaves the old files untouched. The old bytes of every key about to be
-    // overwritten are read too (task 63 follow-up): if a write fails part-way,
-    // the keys already overwritten are put back and any brand-new variant key
-    // is removed, so the asset never serves a half-replaced set of files.
+    // overwritten are read too (task 63 follow-up): if a write fails part-way
+    // or the row update fails after the writes, the keys already overwritten
+    // are put back and any brand-new variant key is removed, so the asset
+    // never serves a half-replaced set of files.
     const copies = await Promise.all(plan.map(async (step) => ({ ...step, bytes: await storage.getObject!(step.from) })));
     const backups = new Map<string, { bytes: Buffer; contentType: string } | null>();
     for (const copy of copies) {
@@ -1031,18 +1036,19 @@ export async function replaceMediaAsset(
       backups.set(copy.to, old ? { bytes: old, contentType: copy.contentType } : null);
     }
     const written: string[] = [];
-    try {
-      for (const copy of copies) {
-        await storage.putObject(copy.to, copy.bytes, copy.contentType);
-        written.push(copy.to);
-      }
-    } catch (writeErr) {
+    restoreOverwritten = async () => {
       for (const key of written) {
         const backup = backups.get(key);
         if (backup) await storage.putObject(key, backup.bytes, backup.contentType).catch(() => undefined);
         else await storage.deleteObject(key).catch(() => undefined);
       }
-      throw writeErr;
+      written.length = 0;
+    };
+    for (const copy of copies) {
+      // Recorded before the write: a write that fails part-way may still
+      // have replaced the object, and restoring it is always safe.
+      written.push(copy.to);
+      await storage.putObject(copy.to, copy.bytes, copy.contentType);
     }
     newKeys = copies.map((c) => c.to);
 
@@ -1068,7 +1074,11 @@ export async function replaceMediaAsset(
         variantsJson: JSON.stringify(variants),
       }).where(eq(mediaAssets.id, id))
     );
+    rowUpdated = true;
   } catch (err) {
+    // The row still describes the old file, so the old bytes go back before
+    // the temporary fresh asset is dropped.
+    if (!rowUpdated && restoreOverwritten) await restoreOverwritten();
     await deleteMediaAsset(db, fresh.id, params.uploadsDir, storage, { force: true }).catch(() => undefined);
     throw err;
   }

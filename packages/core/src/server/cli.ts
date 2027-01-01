@@ -199,6 +199,7 @@ export const CLI_COMMANDS: Record<string, { flags?: Record<string, FlagKind>; de
   'media:checksums': { flags: { 'dry-run': 'boolean', limit: 'string', json: 'boolean' } },
   'media:usage': { flags: { unused: 'boolean', json: 'boolean' } },
   'media:usage-rebuild': { flags: { json: 'boolean' } },
+  'media:migrate': { flags: { to: 'string', 'dry-run': 'boolean', yes: 'boolean', json: 'boolean' } },
   'jobs:stats': { flags: { json: 'boolean' } },
   'jobs:list': { flags: { status: 'string', type: 'string', limit: 'string', json: 'boolean' } },
   'jobs:run': { flags: { max: 'string', type: 'string', json: 'boolean' } },
@@ -459,6 +460,7 @@ const HELP_LINES: string[] = [
       '  ai:audit [--limit <n>]                        Show the newest AI audit log entries',
       '  media:checksums [--dry-run] [--limit <n>] [--json]  Fill missing media checksums from the stored files (old uploads)',
   '  media:usage [--unused] [--json]               Media files and what uses them; --unused lists only unreferenced files',
+  '  media:migrate --to s3|local|vercel-blob [--dry-run] [--yes] [--json]  Copy every media file to another storage (source kept; re-run to resume; then set STORAGE_PROVIDER)',
   '  plugin:run <slug> <command> [args...]         Run a command an active plugin provides (permission cli:commands)',
       '  marketplace:keygen [keyId]                    Create an Ed25519 publisher keypair',
       '  marketplace:sign <zip> --key <private-key-file> Print the SHA-256 and signature for a package',
@@ -621,6 +623,41 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   if (!CLI_COMMANDS[command]!.passthrough && args.includes('--')) {
     args = [...args];
     args.splice(args.indexOf('--'), 1);
+  }
+
+  if (command === 'media:migrate') {
+    const to = flagValue(args, 'to');
+    if (to !== 's3' && to !== 'local' && to !== 'vercel-blob') {
+      throw new CliError(2, `'media:migrate' needs --to s3, --to local or --to vercel-blob. Run "mayo media:migrate --help" for usage.`);
+    }
+    const [{ getEnvConfig }, { getStorageProvider, getStorageProviderFor }, { migrateMediaStorage }, { getUploadsDir }] = await Promise.all([
+      import('./config/env.js'),
+      import('./services/media/storage-provider.js'),
+      import('./services/media/media-migrate.js'),
+      import('./config/paths.js'),
+    ]);
+    if (getEnvConfig().STORAGE_PROVIDER === to) {
+      throw new CliError(2, `Media already uses ${to} storage (STORAGE_PROVIDER=${to}), so there is nothing to copy to. Set the new storage's settings first, keep STORAGE_PROVIDER on the current storage, run media:migrate, then switch STORAGE_PROVIDER.`);
+    }
+    const dryRun = args.includes('--dry-run');
+    if (!dryRun) await confirmDestructive(command, args, options);
+    const { getDatabase } = await database();
+    const uploadsDir = getUploadsDir(baseDir);
+    const report = await migrateMediaStorage(
+      getDatabase(dbPath).db,
+      getStorageProvider(uploadsDir),
+      getStorageProviderFor(to, uploadsDir),
+      { dryRun }
+    );
+    if (args.includes('--json')) return JSON.stringify({ to, ...report }, null, 2);
+    return [
+      `${dryRun ? 'Dry run: ' : ''}${report.assets} media file(s), ${report.objects} stored object(s) to ${to}.`,
+      `${dryRun ? 'Would copy' : 'Copied'} ${report.copied} (${report.bytesCopied} bytes); ${report.skipped} already there; ${report.missing} could not be read from the current storage; ${report.failed} failed.`,
+      ...report.failures.map((f) => `  ${f.key}: ${f.error}`),
+      ...(dryRun
+        ? ['Nothing was copied. Run again without --dry-run (add --yes) to copy.']
+        : [`The current storage was left untouched. When the counts look right, set STORAGE_PROVIDER=${to} and restart.`]),
+    ].join('\n');
   }
 
   if (command === 'media:checksums' || command === 'media:usage') {
