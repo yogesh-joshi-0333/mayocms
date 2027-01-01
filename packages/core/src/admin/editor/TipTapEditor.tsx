@@ -41,6 +41,7 @@ import {
 import { blockOutline, findHeadingSkips, insertedImageAlt, slashMatches, type InserterItem } from './editor-a11y';
 import { InserterPanel, ListViewPanel } from './EditorPanels';
 import { countEditorText, countInBlocks, replaceInBlocks } from './editor-text-tools';
+import { pastedPictures, stepPastSelectedBlock, wordListsToHtml } from './editor-paste';
 import { buildShortcode, type PluginBlockItem } from './plugin-blocks';
 import {
   AudioBlock,
@@ -99,6 +100,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
   const [replaceText, setReplaceText] = useState('');
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [announcement, setAnnouncement] = useState('');
+  const [fileNote, setFileNote] = useState<{ text: string; failed: boolean } | null>(null);
   const [docBlocks, setDocBlocks] = useState<Array<Record<string, unknown>>>(initialBlocks);
   const editorRef = useRef<Editor | null>(null);
   const announce = (message: string) => setAnnouncement(message);
@@ -182,6 +184,36 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     return protectBlocks(initialBlocks, (b) => canLoadBlock(schema, b));
   });
 
+  /** Uploads pasted or dropped pictures to the media library and puts each at the cursor. */
+  const addPictures = async (files: File[]) => {
+    const pictures = files.filter((f) => f.type.startsWith('image/'));
+    const problems = files.filter((f) => !pictures.includes(f)).map((f) => `${f.name}: only pictures can be dropped here. Add other files in the media library.`);
+    for (const [i, file] of pictures.entries()) {
+      setFileNote({ text: pictures.length > 1 ? `Uploading picture ${i + 1} of ${pictures.length}…` : 'Uploading the picture…', failed: false });
+      try {
+        const body = new FormData();
+        body.append('file', file);
+        const res = await fetch('/api/v1/media/upload', { method: 'POST', body });
+        const json = (await res.json().catch(() => null)) as { data?: MediaAsset; error?: { message?: string } } | null;
+        if (!res.ok || !json?.data) {
+          problems.push(`${file.name}: ${json?.error?.message ?? 'the picture could not be uploaded.'}`);
+          continue;
+        }
+        const instance = editorRef.current;
+        if (!instance || instance.isDestroyed) return;
+        const { alt, decorative } = insertedImageAlt(json.data);
+        instance
+          .chain()
+          .insertContentAt(instance.state.selection.to, { type: 'image', attrs: { src: json.data.variants.large ?? json.data.url, alt, decorative } })
+          .run();
+        announce('Image inserted with no description. You will be reminded before publishing.');
+      } catch {
+        problems.push(`${file.name}: could not reach the site. Check your connection and try again.`);
+      }
+    }
+    setFileNote(problems.length > 0 ? { text: problems.join(' '), failed: true } : null);
+  };
+
   const editor = useEditor({
     extensions,
     content: {
@@ -198,6 +230,32 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
         role: 'textbox',
         class:
           'prose prose-invert max-w-none min-h-[280px] p-4 focus:outline-none text-slate-100 text-sm leading-relaxed',
+      },
+      transformPastedHTML: wordListsToHtml,
+      handleTextInput: (view) => {
+        stepPastSelectedBlock(view);
+        return false;
+      },
+      handlePaste: (view, event) => {
+        stepPastSelectedBlock(view);
+        const pictures = pastedPictures(event.clipboardData);
+        if (pictures.length === 0) return false;
+        void addPictures(pictures);
+        return true;
+      },
+      handleDrop: (view, event) => {
+        const files = Array.from(event.dataTransfer?.files ?? []);
+        if (files.length === 0) return false;
+        // Without this the browser opens the dropped file and leaves the page.
+        event.preventDefault();
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        if (at) {
+          // After the paragraph under the pointer, never in the middle of a word.
+          const spot = view.state.doc.resolve(at.pos);
+          view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(spot.depth > 0 ? spot.end() : at.pos), -1)));
+        }
+        void addPictures(files);
+        return true;
       },
       handleKeyDown: (view, event) => {
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
@@ -327,8 +385,14 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     announce(`Replaced ${result.count} ${result.count === 1 ? 'match' : 'matches'}.`);
   };
 
+  /** Every insert starts here: a new block comes after the selected one, never in its place. */
+  const insertChain = () => {
+    stepPastSelectedBlock(editor.view);
+    return editor.chain().focus();
+  };
+
   const handleInsertTable = () => {
-    editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+    insertChain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
   };
 
   const tableActions = [
@@ -375,10 +439,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       values = answer;
     }
     // Its own paragraph: that is what the server expands into the plugin's (sanitised) HTML.
-    editor
-      .chain()
-      .focus()
-      .insertContent({ type: 'paragraph', content: [{ type: 'text', text: buildShortcode(block.shortcode, block.fields, values) }] })
+    insertChain().insertContent({ type: 'paragraph', content: [{ type: 'text', text: buildShortcode(block.shortcode, block.fields, values) }] })
       .run();
   };
 
@@ -391,7 +452,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     if (!answer) return;
     const cols = answer.cols === '3' ? 3 : 2;
     const items = Array.from({ length: cols }, (_, idx) => `Column ${idx + 1} content`);
-    editor.chain().focus().insertContent({ type: 'columns', attrs: { columns: cols, items } }).run();
+    insertChain().insertContent({ type: 'columns', attrs: { columns: cols, items } }).run();
   };
 
   const handleInsertButton = async () => {
@@ -408,7 +469,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     const label = answer.label!.trim();
     const url = answer.url?.trim() || '#';
     const style = answer.style === 'secondary' || answer.style === 'outline' ? answer.style : 'primary';
-    editor.chain().focus().insertContent({ type: 'button', attrs: { label, url, style } }).run();
+    insertChain().insertContent({ type: 'button', attrs: { label, url, style } }).run();
   };
 
   function runSlashCommand(id: (typeof slashItems)[number]['id']) {
@@ -436,7 +497,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     else if (id === 'table') handleInsertTable();
     else if (id === 'form') void handleInsertForm();
     else if (id === 'embed') void handleInsertEmbed();
-    else if (id === 'toc') editor.chain().focus().insertContent({ type: 'toc', attrs: { title: 'Contents', maxLevel: 3 } }).run();
+    else if (id === 'toc') insertChain().insertContent({ type: 'toc', attrs: { title: 'Contents', maxLevel: 3 } }).run();
     else if (id === 'details') void handleInsertDetails();
     else if (id === 'beforeAfter') void handleInsertBeforeAfter();
     else if (id === 'video') void handleInsertMediaFile('video');
@@ -465,7 +526,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       confirmText: 'Insert',
     });
     const formSlug = answer?.slug?.trim();
-    if (formSlug) editor.chain().focus().insertContent({ type: 'form', attrs: { formSlug } }).run();
+    if (formSlug) insertChain().insertContent({ type: 'form', attrs: { formSlug } }).run();
   };
 
   const handleInsertEmbed = async () => {
@@ -491,7 +552,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
         // keep the blank title
       }
     }
-    editor.chain().focus().insertContent({ type: 'embed', attrs: { url, title } }).run();
+    insertChain().insertContent({ type: 'embed', attrs: { url, title } }).run();
   };
 
   const handleInsertDetails = async () => {
@@ -503,10 +564,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     });
     const summary = answer?.summary?.trim();
     if (!summary) return;
-    editor
-      .chain()
-      .focus()
-      .insertContent({
+    insertChain().insertContent({
         type: 'details',
         attrs: { summary, open: false },
         content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Write the hidden part here.' }] }],
@@ -528,10 +586,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       confirmText: 'Insert',
     });
     if (!answer?.beforeUrl?.trim() || !answer?.afterUrl?.trim()) return;
-    editor
-      .chain()
-      .focus()
-      .insertContent({
+    insertChain().insertContent({
         type: 'beforeAfter',
         attrs: {
           beforeUrl: answer.beforeUrl.trim(),
@@ -557,10 +612,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     });
     const src = answer?.src?.trim();
     if (!src) return;
-    editor
-      .chain()
-      .focus()
-      .insertContent({
+    insertChain().insertContent({
         type: kind,
         attrs: { src, title: answer?.title?.trim() ?? '', ...(kind === 'video' ? { poster: answer?.poster?.trim() ?? '' } : {}) },
       })
@@ -588,7 +640,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     });
     const chosen = answer ? items[Number(answer.pattern)] : undefined;
     if (!chosen) return;
-    editor.chain().focus().insertContent(chosen.blocks as never).run();
+    insertChain().insertContent(chosen.blocks as never).run();
     announce(`Pattern "${chosen.name}" inserted.`);
   };
 
@@ -626,10 +678,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     if (!answer) return;
     const title = answer.title!.trim();
     const subtitle = answer.subtitle ?? '';
-    editor
-      .chain()
-      .focus()
-      .insertContent({
+    insertChain().insertContent({
         type: 'hero',
         attrs: { title, subtitle, ctaLabel: 'Learn More', ctaUrl: '#' },
       })
@@ -644,7 +693,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       confirmText: 'Insert',
     });
     const note = answer?.note?.trim().slice(0, 2000);
-    if (note) editor.chain().focus().insertContent({ type: 'footnote', attrs: { note } }).run();
+    if (note) insertChain().insertContent({ type: 'footnote', attrs: { note } }).run();
   };
 
   const handleInsertCode = async () => {
@@ -656,14 +705,11 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     });
     if (!answer) return;
     const language = answer.language?.trim() || null;
-    editor.chain().focus().insertContent({ type: 'codeBlock', attrs: { language }, content: [{ type: 'text', text: 'code' }] }).run();
+    insertChain().insertContent({ type: 'codeBlock', attrs: { language }, content: [{ type: 'text', text: 'code' }] }).run();
   };
 
   const handleInsertCallout = () => {
-    editor
-      .chain()
-      .focus()
-      .insertContent({
+    insertChain().insertContent({
         type: 'callout',
         attrs: { variant: 'info', title: 'Note' },
         content: [{ type: 'text', text: 'Important callout message...' }],
@@ -708,17 +754,11 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       alt = decorative ? '' : (answer.alt ?? '').trim();
     }
     if (mode === 'gallery') {
-      editor
-        .chain()
-        .focus()
-        .insertContent({ type: 'gallery', attrs: { images: [{ url: src, alt, decorative }] } })
+      insertChain().insertContent({ type: 'gallery', attrs: { images: [{ url: src, alt, decorative }] } })
         .run();
       announce(decorative ? 'Gallery inserted with a decorative image.' : 'Gallery inserted.');
     } else {
-      editor
-        .chain()
-        .focus()
-        .setImage({ src, alt, decorative } as { src: string; alt: string })
+      insertChain().setImage({ src, alt, decorative } as { src: string; alt: string })
         .run();
       announce(
         decorative
@@ -1129,6 +1169,19 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
         </div>
       )}
 
+      {fileNote && (
+        <p
+          role={fileNote.failed ? 'alert' : 'status'}
+          className={`mx-4 mt-3 flex items-start gap-3 rounded-lg border px-3 py-2 text-xs ${fileNote.failed ? 'border-red-500/30 bg-red-500/10 text-red-300' : 'border-slate-700 bg-slate-900 text-slate-200'}`}
+        >
+          <span className="flex-1">{fileNote.text}</span>
+          {fileNote.failed && (
+            <button type="button" onClick={() => setFileNote(null)} className="underline font-medium">
+              Close
+            </button>
+          )}
+        </p>
+      )}
       {/* Editor Surface */}
       <EditorContent editor={editor} />
       <p className="border-t border-slate-800 px-4 py-1.5 text-xs text-slate-400">

@@ -108,11 +108,13 @@ export function parseInlineHtml(html: string): TipTapNode[] {
           ? 'italic'
           : tag === 's' || tag === 'del'
             ? 'strike'
-            : tag === 'code'
-              ? 'code'
-              : tag === 'a'
-                ? 'link'
-                : null;
+            : tag === 'u'
+              ? 'underline'
+              : tag === 'code'
+                ? 'code'
+                : tag === 'a'
+                  ? 'link'
+                  : null;
     if (!markType) continue;
 
     if (closing === '/') {

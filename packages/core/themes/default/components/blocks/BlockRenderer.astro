@@ -96,7 +96,7 @@ const footnotes: FootnoteContext = { notes: [] };
         case 'orderedList': {
           const items = Array.isArray(block.content) ? block.content : [];
           return (
-            <ol class="ap-ol">
+            <ol class="ap-ol" start={Number(block.attrs?.start ?? 1) === 1 ? undefined : Number(block.attrs?.start)}>
               {items.map((item) => (
                 <li set:html={renderListItemHtml(item, footnotes)}></li>
               ))}

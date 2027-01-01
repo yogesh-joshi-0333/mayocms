@@ -164,7 +164,7 @@ function renderListItemAt(item: TipTapNode, depth: number, ctx?: FootnoteContext
         return `<ul class="ap-ul">${(child.content ?? []).map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ul>`;
       }
       if (child.type === 'orderedList') {
-        return `<ol class="ap-ol">${(child.content ?? []).map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ol>`;
+        return `<ol class="ap-ol"${listStartAttr(child)}>${(child.content ?? []).map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ol>`;
       }
       return renderInlineAt([child], depth + 1, ctx);
     })
@@ -197,6 +197,7 @@ function renderInlineAt(nodes: TipTapNode[] | undefined, depth: number, ctx?: Fo
             if (mark.type === 'bold') html = `<strong>${html}</strong>`;
             else if (mark.type === 'italic') html = `<em>${html}</em>`;
             else if (mark.type === 'strike') html = `<s>${html}</s>`;
+            else if (mark.type === 'underline') html = `<u>${html}</u>`;
             else if (mark.type === 'code') html = `<code>${html}</code>`;
             else if (mark.type === 'link') {
               const safeHref = escapeHtml(sanitizeHref(String(mark.attrs?.href ?? '#')));
@@ -212,13 +213,19 @@ function renderInlineAt(nodes: TipTapNode[] | undefined, depth: number, ctx?: Fo
           return `<ul class="ap-ul">${node.content.map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ul>`;
         }
         if (node.type === 'orderedList') {
-          return `<ol class="ap-ol">${node.content.map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ol>`;
+          return `<ol class="ap-ol"${listStartAttr(node)}>${node.content.map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ol>`;
         }
         return renderInlineAt(node.content, depth + 1, ctx);
       }
       return '';
     })
     .join('');
+}
+
+/** ` start="4"` for a numbered list that does not begin at 1, else nothing. */
+export function listStartAttr(list: TipTapNode): string {
+  const start = Number(list.attrs?.start ?? 1);
+  return Number.isSafeInteger(start) && start !== 1 ? ` start="${start}"` : '';
 }
 
 function spanAttr(name: string, value: unknown): string {

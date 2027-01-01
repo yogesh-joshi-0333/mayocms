@@ -80,9 +80,10 @@ function inline(nodes: TipTapNode[] | undefined, siteUrl: string, depth: number)
 
 function listItems(list: TipTapNode, siteUrl: string, depth: number, ordered: boolean): string {
   const items = Array.isArray(list.content) ? list.content : [];
+  const start = Number(list.attrs?.start ?? 1) || 1;
   return items
     .map((item, index) => {
-      const marker = ordered ? `${index + 1}. ` : '- ';
+      const marker = ordered ? `${start + index}. ` : '- ';
       const parts: string[] = [];
       for (const child of Array.isArray(item.content) ? item.content : []) {
         if (child.type === 'bulletList' || child.type === 'orderedList') {

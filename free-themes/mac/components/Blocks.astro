@@ -76,7 +76,7 @@ const h = (level: unknown) => Math.min(6, Math.max(2, Number(level) || 2));
       case 'bulletList':
         return <ul>{(block.content ?? []).map((li) => <li set:html={renderListItemHtml(li)} />)}</ul>;
       case 'orderedList':
-        return <ol>{(block.content ?? []).map((li) => <li set:html={renderListItemHtml(li)} />)}</ol>;
+        return <ol start={Number(block.attrs?.start ?? 1) === 1 ? undefined : Number(block.attrs?.start)}>{(block.content ?? []).map((li) => <li set:html={renderListItemHtml(li)} />)}</ol>;
       case 'horizontalRule':
         return <hr class="blk-rule" />;
       case 'image': {

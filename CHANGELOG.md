@@ -69,6 +69,9 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - API: a known `/api/v1` address called with the wrong method answers 405 `METHOD_NOT_ALLOWED` with an `Allow` header (unknown addresses stay 404), and the OpenAPI description now documents the status codes handlers actually send (202/204/400/401/403/404/409/412/413/422/429), not only 200/201
 
 ### Fixed
+- Editor: a hero, columns, button, gallery, picture, embed or form that was just inserted is no longer replaced by what you type, paste or insert next; the cursor moves to the line below
+- Editor: a screenshot can be pasted and pictures can be dropped into the text (they go to the media library); another dropped file is refused with a reason instead of opening in the browser; lists copied from Word arrive as real lists
+- Underlined text and the first number of a numbered list, set in the editor, now show on the site, in every theme, in Markdown copies and through the WordPress-compatible API
 - Import from a file: a file with more than 1000 posts is imported whole, in rounds with progress; several files can be chosen at once; a file over the upload limit is refused before the upload, with what to do instead
 - Settings: an exported settings file can be imported again (admin and command line)
 - Moving a site: `site:import` works on a new host whose database is still empty, planned changes, reviews and ordinary plugin settings travel along, and an unknown old address is pointed out

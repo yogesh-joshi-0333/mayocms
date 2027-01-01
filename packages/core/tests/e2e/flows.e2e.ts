@@ -135,6 +135,66 @@ test('a privacy setting is saved when the field is left, and shown again after a
   await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
 });
 
+test('paste a Word list, a screenshot and a file the editor cannot take', async ({ page }) => {
+  await page.goto('/admin/content/post/new');
+  await waitForAdmin(page);
+  const editor = page.getByRole('textbox', { name: 'Content editor' });
+  await editor.click();
+  const send = (kind: 'paste' | 'drop', html: string, files: string[]) =>
+    editor.evaluate(async (el, [type, text, names]) => {
+      const data = new DataTransfer();
+      if (text) data.setData('text/html', text);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 40;
+      canvas.getContext('2d')!.fillRect(0, 0, 40, 40);
+      const png = await new Promise<Blob>((done) => canvas.toBlob((blob) => done(blob!), 'image/png'));
+      for (const name of names) data.items.add(new File([png], name, { type: name.endsWith('.png') ? 'image/png' : 'application/pdf' }));
+      const at = el.getBoundingClientRect();
+      const init = { bubbles: true, cancelable: true };
+      el.dispatchEvent(type === 'paste'
+        ? new ClipboardEvent('paste', { ...init, clipboardData: data })
+        : new DragEvent('drop', { ...init, dataTransfer: data, clientX: at.left + 30, clientY: at.top + 30 }));
+    }, [kind, html, files] as const);
+  const item = (level: number, mark: string, text: string) =>
+    `<p class=MsoListParagraph style='mso-list:l0 level${level} lfo1'><span style='mso-list:Ignore'>${mark}&nbsp;&nbsp;</span>${text}</p>`;
+  await send('paste', `${item(1, '·', 'Soil')}${item(2, 'o', 'Dark')}${item(1, '·', 'Water')}<p>then</p>${item(1, '1.', 'Dig')}${item(1, '2.', 'Plant')}`, []);
+  await expect(editor.locator('> ul > li')).toHaveText([/^Soil\s*Dark$/, 'Water']);
+  await expect(editor.locator('> ul ul > li')).toHaveText(['Dark']);
+  await expect(editor.locator('> ol > li')).toHaveText(['Dig', 'Plant']);
+
+  await send('paste', '', ['image.png']);
+  await expect(editor.locator('img[src*="/uploads/"]')).toHaveCount(1);
+  // Word adds a picture of copied text: the text wins.
+  await send('paste', '<p>Only words</p>', ['image.png']);
+  await expect(editor.getByText('Only words')).toBeVisible();
+  await expect(editor.locator('img')).toHaveCount(1);
+  await send('drop', '', ['prices.pdf']);
+  await expect(page.getByRole('alert').filter({ hasText: 'prices.pdf: only pictures can be dropped here' })).toBeVisible();
+});
+
+test('a block that was just inserted stays when you keep typing or insert another', async ({ page }) => {
+  await page.goto('/admin/content/post/new');
+  await waitForAdmin(page);
+  const editor = page.getByRole('textbox', { name: 'Content editor' });
+  await editor.click();
+  const addColumns = async () => {
+    await page.keyboard.type('/columns');
+    await page.keyboard.press('Enter');
+    await page.getByRole('dialog').getByRole('button', { name: 'Insert', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
+  await addColumns();
+  await page.keyboard.type('After it.');
+  await expect(editor.getByText('Column 1 content')).toHaveCount(1);
+  await expect(editor.getByText('After it.')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await addColumns();
+  // From the toolbar, with the second one still selected.
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await expect(editor.getByText('Column 1 content')).toHaveCount(2);
+  await expect(editor.locator('table')).toHaveCount(1);
+});
+
 test('change the site colour in Customise and see it on the site', async ({ page }) => {
   await page.goto('/admin/customise');
   await waitForAdmin(page);

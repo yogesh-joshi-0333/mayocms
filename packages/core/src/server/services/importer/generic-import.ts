@@ -278,7 +278,9 @@ export function markdownToBlocks(markdown: string): Array<Record<string, unknown
     }
     const listItem = /^\s*(?:[-*+]|(\d+)[.)])\s+(.*)$/;
     if (listItem.test(line)) {
-      const ordered = listItem.exec(line)![1] !== undefined;
+      const number = listItem.exec(line)![1];
+      const ordered = number !== undefined;
+      const start = Number(number ?? 1);
       const items: Array<Record<string, unknown>> = [];
       while (i < lines.length) {
         const m = listItem.exec(lines[i]!);
@@ -286,7 +288,7 @@ export function markdownToBlocks(markdown: string): Array<Record<string, unknown
         items.push({ type: 'listItem', content: [para(m[2]!.trim().replace(/^\[([ xX])\]\s+/, (_w, c: string) => (c.toLowerCase() === 'x' ? '☑ ' : '☐ ')))] });
         i++;
       }
-      blocks.push({ type: ordered ? 'orderedList' : 'bulletList', content: items });
+      blocks.push({ type: ordered ? 'orderedList' : 'bulletList', ...(start === 1 ? {} : { attrs: { start } }), content: items });
       continue;
     }
     const body: string[] = [];
