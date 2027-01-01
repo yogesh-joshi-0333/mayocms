@@ -20,6 +20,7 @@ import { publicRouteCache } from '../cache/route-cache.js';
 import { postPublicPath } from './redirect-service.js';
 import { lockedPostIds } from './post-access.js';
 import { sendMail } from '../email/mailer.js';
+import { getEnvConfig } from '../../config/env.js';
 
 export type CommentStatus = 'pending' | 'approved' | 'spam' | 'trash';
 
@@ -150,6 +151,7 @@ export async function createComment(
     if (author?.email) {
       void sendMail({
         to: author.email,
+        replyTo: input.authorEmail,
         subject: `New comment on "${post.title}"`,
         text: [
           `${input.authorName} commented on "${post.title}":`,
@@ -157,8 +159,9 @@ export async function createComment(
           input.content,
           '',
           status === 'pending'
-            ? 'It is waiting for your approval in Admin → Comments.'
-            : 'It is already visible on your site.',
+            ? 'It is waiting for your approval in Admin → Comments:'
+            : 'It is already visible on your site. All comments:',
+          `${getEnvConfig().SITE_URL.replace(/\/+$/, '')}/admin/comments`,
         ].join('\n'),
       }).catch(() => undefined);
     }

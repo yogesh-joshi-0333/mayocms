@@ -3,6 +3,7 @@
  * @description WordPress-equivalent Comments & Moderation API (/api/v1/comments).
  */
 
+import { plainValidationMessage } from '../http/validation-message.js';
 import { randomUUID } from 'node:crypto';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { getEnvConfig } from '../config/env.js';
@@ -231,7 +232,7 @@ export function commentsRouter(): Router {
     if (!parsed.success) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk request.', httpStatus: 400, details: parsed.error.flatten() },
+        error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid bulk request.'), httpStatus: 400, details: parsed.error.flatten() },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;

@@ -76,6 +76,8 @@ describe('comment emails, translation links and hreflang tags (batch B)', () => 
     expect(outbox[0]!.subject).toContain('Comment me');
     expect(outbox[0]!.text).toContain('Nice post!');
     expect(outbox[0]!.text).toMatch(/waiting for your approval/i);
+    expect(outbox[0]!.text).toMatch(/https?:\/\/\S+\/admin\/comments/);
+    expect(outbox[0]!.replyTo).toBe('v@example.com');
 
     outbox.length = 0;
     await send('POST', '/api/v1/comments', { postId, authorName: 'Admin', authorEmail: 'admin@example.com', content: 'Thanks!' });

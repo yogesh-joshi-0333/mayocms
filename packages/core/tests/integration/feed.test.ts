@@ -58,6 +58,15 @@ describe('RSS feed', () => {
     expect(xml).not.toContain('for-members');
     expect(await (await fetch(`${baseUrl}/`)).text()).toContain('href="/feed.xml"');
   });
+  it('search finds a name with punctuation, and not the names of the stored blocks', async () => {
+    const contentBlocks = [{ type: 'paragraph', content: [{ type: 'text', text: "Moss by Sean O'Brien" }] }];
+    await send('/api/v1/content/post', { title: 'Moss notes', slug: 'moss-notes', status: 'published', contentBlocks });
+    const page = async (query: string) => (await fetch(`${baseUrl}/search?q=${encodeURIComponent(query)}`)).text();
+    const main = (html: string) => html.slice(html.indexOf('<main'), html.indexOf('</main>')).split('No matching posts')[0];
+    expect(main(await page("o'brien moss"))).toContain('/post/moss-notes');
+    for (const query of ['paragraph', '%']) expect(await page(query), query).toContain('No matching posts or pages were found.');
+  });
+
   it('removes a post from feed, sitemap and search in the same request that trashes it', async () => {
     const created = await send('/api/v1/content/post', { title: 'Soon trashed zebrafish', slug: 'soon-trashed', status: 'published' });
     expect(created.status).toBe(201);

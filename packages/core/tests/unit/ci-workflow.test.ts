@@ -16,8 +16,24 @@ describe('CI workflow', () => {
   });
 
   it('keeps every required job', () => {
-    for (const job of ['changes', 'test', 'coverage', 'install', 'installer', 'e2e', 'audit', 'postgres', 'mysql', 'mariadb']) {
+    for (const job of ['changes', 'test', 'coverage', 'install', 'installer', 'e2e', 'audit', 'database', 'pr-gate']) {
       expect(ci).toContain(`\n  ${job}:`);
+    }
+    // The sharded "database" job reports under the three older names.
+    expect(ci).toContain('db: [postgres, mysql, mariadb]\n    name: ${{ matrix.db }}');
+  });
+
+  it('pr-gate waits for every other job, so a failed one cannot be merged', () => {
+    const jobs = [...ci.slice(ci.indexOf('\njobs:\n')).matchAll(/\n  ([a-z0-9-]+):\n/g)].map((m) => m[1]!).filter((job) => job !== 'pr-gate');
+    const needs = ci.slice(ci.indexOf('\n  pr-gate:')).match(/needs: \[([^\]]+)\]/)![1]!.split(', ');
+    expect(jobs.length).toBeGreaterThan(9);
+    expect(needs.sort()).toEqual(jobs.sort());
+  });
+
+  it('runs the whole suite on each database server, every shard once', () => {
+    for (const [db, count] of [['postgres', 3], ['mysql', 4], ['mariadb', 2]] as const) {
+      const shards = [...ci.matchAll(new RegExp(`db: ${db}, shard: (\\d/\\d)`, 'g'))].map((m) => m[1]);
+      expect(shards).toEqual(Array.from({ length: count }, (_, i) => `${i + 1}/${count}`));
     }
   });
 
@@ -42,7 +58,7 @@ describe('CI workflow', () => {
   });
 
   it('every job still stops after a time limit', () => {
-    const jobs = ci.slice(ci.indexOf('\njobs:\n')).split(/\n  (?=[a-z]+:\n)/).slice(1);
+    const jobs = ci.slice(ci.indexOf('\njobs:\n')).split(/\n  (?=[a-z0-9-]+:\n)/).slice(1);
     expect(jobs.filter((job) => !/timeout-minutes: \d+/.test(job))).toEqual([]);
   });
 });

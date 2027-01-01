@@ -2,20 +2,14 @@
 interface Props {
   variant?: 'info' | 'warning' | 'success';
   title?: string;
-  text: string;
+  /** The words as HTML from renderInlineHtml(). */
+  html: string;
 }
 
-const { variant = 'info', title = 'Note', text } = Astro.props;
-
-const palette =
-  variant === 'warning'
-    ? 'border-amber-500 bg-amber-50 text-amber-900'
-    : variant === 'success'
-    ? 'border-emerald-500 bg-emerald-50 text-emerald-900'
-    : 'border-blue-500 bg-blue-50 text-blue-900';
+const { variant = 'info', title = 'Note', html } = Astro.props;
 ---
 
-<aside class={`my-6 rounded-r-xl border-l-4 px-5 py-4 ${palette}`}>
-  {title && <p class="font-semibold text-sm mb-1">{title}</p>}
-  <p class="text-sm leading-relaxed">{text}</p>
+<aside class={`ap-callout ap-callout-${variant}`}>
+  {title && <p class="ap-callout-title">{title}</p>}
+  <p set:html={html} />
 </aside>

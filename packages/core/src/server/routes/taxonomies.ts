@@ -3,6 +3,7 @@
  * @description WordPress-equivalent Taxonomies & Terms API (Categories & Tags).
  */
 
+import { plainValidationMessage } from '../http/validation-message.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
@@ -299,7 +300,7 @@ export function taxonomiesRouter(): Router {
     if (!parsed.success) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid term input.', httpStatus: 400 },
+        error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid term input.'), httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;

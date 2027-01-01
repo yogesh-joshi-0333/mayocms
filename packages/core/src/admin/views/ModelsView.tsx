@@ -14,7 +14,7 @@ interface ModelsViewProps {
 }
 
 type ListedModel = ModelDefinition & { recordCount: number };
-type DraftField = Omit<ModelField, 'id'> & { id?: string; optionsText?: string };
+type DraftField = Omit<ModelField, 'id'> & { id?: string; optionsText?: string; columnsText?: string };
 interface Draft {
   originalSlug: string | null;
   slug: string;
@@ -36,6 +36,8 @@ interface PendingConfirm {
 
 const inputCls = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
 const TEXT_TYPES: ModelFieldType[] = ['text', 'richtext', 'slug', 'email', 'url'];
+/** Types the database cannot keep unique or indexed. */
+const NO_INDEX: ModelFieldType[] = ['richtext', 'json', 'manyToMany', 'multiselect', 'repeater'];
 
 async function call(method: string, url: string, body?: unknown) {
   const res = await fetch(url, {
@@ -64,6 +66,12 @@ export function toIdentifier(label: string): string {
 /** A new short name follows its label until someone types their own. */
 export function followLabel(current: string, oldLabel: string, newLabel: string): string {
   return current === '' || current === toIdentifier(oldLabel) ? toIdentifier(newLabel) : current;
+}
+
+/** "Day, Time" as the columns of repeating rows. A column that exists already keeps its short name, type and rules. */
+export function typedColumns(typed: string, existing: NonNullable<ModelField['subFields']> = []): NonNullable<ModelField['subFields']> {
+  const labels = [...new Set(typed.split(',').map((c) => c.trim()).filter(Boolean))];
+  return labels.map((label) => existing.find((c) => c.label === label) ?? { name: toIdentifier(label), label, type: 'text' });
 }
 
 /** Rarely needed limits of a field. Open at first only when one is set; clearing it does not close the group. */
@@ -142,7 +150,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
       publicRead: draft.publicRead,
       ...(draft.publishable ? { publishable: true } : {}),
       ...(draft.ownerOnly ? { ownerOnly: true } : {}),
-      fields: draft.fields.map(({ optionsText, ...f }) => {
+      fields: draft.fields.map(({ optionsText, columnsText, ...f }) => {
         const out: Record<string, unknown> = { ...f };
         for (const key of ['min', 'max', 'pattern', 'target', 'expression'] as const) if (out[key] === '' || out[key] === undefined) delete out[key];
         if (f.type === 'computed') {
@@ -150,6 +158,9 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
         } else delete out.expression;
         if (f.type === 'select' || f.type === 'multiselect') out.options = (optionsText ?? '').split(',').map((o) => o.trim()).filter(Boolean);
         else delete out.options;
+        if (f.type === 'repeater') out.subFields = typedColumns(columnsText ?? '', f.subFields);
+        else delete out.subFields;
+        if (NO_INDEX.includes(f.type)) for (const key of ['unique', 'index'] as const) delete out[key];
         if (f.type !== 'belongsTo' && f.type !== 'manyToMany') delete out.target;
         return out;
       }),
@@ -178,7 +189,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
   const edit = (m: ModelDefinition | null) =>
     void openDraft(
       m
-        ? { originalSlug: m.slug, slug: m.slug, label: m.label, publicRead: m.publicRead, publishable: Boolean(m.publishable), ownerOnly: Boolean(m.ownerOnly), fields: m.fields.map((f) => ({ ...f, optionsText: f.options?.join(', ') })) }
+        ? { originalSlug: m.slug, slug: m.slug, label: m.label, publicRead: m.publicRead, publishable: Boolean(m.publishable), ownerOnly: Boolean(m.ownerOnly), fields: m.fields.map((f) => ({ ...f, optionsText: f.options?.join(', '), columnsText: f.subFields?.map((c) => c.label).join(', ') })) }
         : { originalSlug: null, slug: '', label: '', publicRead: false, publishable: false, ownerOnly: false, fields: [{ name: 'name', label: 'Name', type: 'text', required: true }] }
     );
 
@@ -345,6 +356,11 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                       <label htmlFor={`${id}-options`} className="block text-xs text-slate-300 mb-1">Options (comma separated)</label>
                       <input id={`${id}-options`} value={f.optionsText ?? ''} onChange={(e) => setField(i, { optionsText: e.target.value })} className={inputCls} />
                     </div>
+                  ) : f.type === 'repeater' ? (
+                    <div className="sm:col-span-2">
+                      <label htmlFor={`${id}-columns`} className="block text-xs text-slate-300 mb-1">Columns (comma separated)</label>
+                      <input id={`${id}-columns`} required value={f.columnsText ?? ''} onChange={(e) => setField(i, { columnsText: e.target.value })} placeholder="Day, Time" className={inputCls} />
+                    </div>
                   ) : f.type === 'belongsTo' || f.type === 'manyToMany' ? (
                     <div className="sm:col-span-2">
                       <label htmlFor={`${id}-target`} className="block text-xs text-slate-300 mb-1">Related model</label>
@@ -378,12 +394,12 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                         <label className="flex items-center gap-1 text-xs text-slate-200">
                           <input type="checkbox" checked={Boolean(f.required)} onChange={(e) => setField(i, { required: e.target.checked })} /> Required
                         </label>
-                        <label className="flex items-center gap-1 text-xs text-slate-200">
+                        {!NO_INDEX.includes(f.type) && <label className="flex items-center gap-1 text-xs text-slate-200">
                           <input type="checkbox" checked={Boolean(f.unique)} onChange={(e) => setField(i, { unique: e.target.checked })} /> Unique
-                        </label>
-                        <label className="flex items-center gap-1 text-xs text-slate-200">
+                        </label>}
+                        {!NO_INDEX.includes(f.type) && <label className="flex items-center gap-1 text-xs text-slate-200">
                           <input type="checkbox" checked={Boolean(f.index)} onChange={(e) => setField(i, { index: e.target.checked })} /> Indexed
-                        </label>
+                        </label>}
                       </>
                     )}
                     <button

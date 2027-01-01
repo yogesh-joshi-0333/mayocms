@@ -132,6 +132,7 @@
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
     frame.setAttribute('allow', 'accelerometer; autoplay; encrypted-media; picture-in-picture');
     frame.allowFullscreen = true;
+    frame.style.cssText = 'display:block;width:100%;aspect-ratio:16/9;border:0';
     box.replaceChildren(frame);
   });
 

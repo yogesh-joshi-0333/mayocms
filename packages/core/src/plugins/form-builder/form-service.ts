@@ -339,6 +339,8 @@ export async function submitForm(
     const site = await getPublicSiteSettings().catch(() => ({}));
     void sendMail({
       to: form.notifyEmail,
+      // "Reply" in the mail program answers the visitor.
+      replyTo: form.fields.filter((f) => f.type === 'email').map((f) => sanitizedData[f.key]).find(Boolean),
       subject: `New submission: ${form.name}`,
       text: [`A new response was submitted to "${form.name}".`, '', ...lines, '', `Received: ${formatSiteDateTime(nowIso, site)}`].join('\n'),
     }).catch(() => undefined);

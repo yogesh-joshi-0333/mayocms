@@ -12,10 +12,10 @@
  * archive instead of only ever seeing the newest 20.
  */
 
-import { and, desc, eq, inArray, isNull, lte, ne, or, sql, count, gte, like, lt } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lte, ne, or, sql, count, gte, lt } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
-import { feedSummary, searchPublished } from './search-service.js';
+import { feedSummary, searchPublished, showsText, TEXT_SEARCH_CANDIDATES } from './search-service.js';
 import { getLocaleConfig } from './i18n-service.js';
 import { absolutizeHtmlUrls, FEED_PAGE_SIZE, feedPageUrls, dateFeedPeriod, uniqueFeedAuthors, seoDateTime } from '../../../shared/seo.js';
 import { blocksToHtml, extractPlainText, type TipTapNode } from './tiptap-html.js';
@@ -195,14 +195,14 @@ export async function feedDocument(
       const byId = new Map(found.map((r) => [r.id, r]));
       rows = hits.map((h) => byId.get(h.id)).filter((r): r is NonNullable<typeof r> => Boolean(r)).slice(offset, offset + pageSize + 1);
     } else {
-      const pattern = `%${scope.query}%`;
-      rows = await execAll(
+      const pattern = `%${scope.query.replace(/[!%_]/g, '!$&')}%`;
+      const candidates = await execAll(
         query
-          .where(and(...searchable, or(like(posts.title, pattern), like(posts.excerpt, pattern), like(posts.contentBlocks, pattern))))
+          .where(and(...searchable, sql`(${posts.title} LIKE ${pattern} ESCAPE '!' OR ${posts.excerpt} LIKE ${pattern} ESCAPE '!' OR ${posts.contentBlocks} LIKE ${pattern} ESCAPE '!')`))
           .orderBy(desc(posts.publishedAt), desc(posts.createdAt))
-          .limit(pageSize + 1)
-          .offset(offset)
+          .limit(TEXT_SEARCH_CANDIDATES)
       );
+      rows = candidates.filter((r) => showsText(r, scope.query)).slice(offset, offset + pageSize + 1);
     }
   } else {
     rows = await execAll(

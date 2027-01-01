@@ -72,6 +72,20 @@ describe('sitemap on a large site', () => {
     expect(xml.match(/<image:image>/g)).toHaveLength(1);
   });
 
+  it('lists a parent category whose posts are all in its sub-categories, like the page itself shows them', async () => {
+    const { db } = getDatabase();
+    const { terms, postTerms } = schemaFor(db);
+    const term = (id: string, parentId: string | null, seoRobots: string | null = null) =>
+      ({ id, taxonomySlug: 'category', name: id, slug: id, parentId, seoRobots });
+    await execRun(db.insert(terms).values([term('garden', null), term('hidden-middle', 'garden', 'noindex, follow'), term('roses', 'hidden-middle'), term('empty', null)]));
+    await execRun(db.insert(postTerms).values({ postId: 'p1', termId: 'roses' }));
+    const xml = await sitemapXml('https://x.test');
+    expect(xml).toContain('/category/garden<');
+    expect(xml).toContain('/category/roses<');
+    expect(xml).not.toContain('/category/hidden-middle<');
+    expect(xml).not.toContain('/category/empty<');
+  });
+
   it('splits into several files behind an index past the size limit', async () => {
     const index = await sitemapXml('https://x.test', undefined, 250);
     expect(index).toContain('<sitemapindex');

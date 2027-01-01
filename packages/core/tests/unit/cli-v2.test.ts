@@ -197,6 +197,7 @@ describe('CLI v2 (#37)', () => {
         expect(process.exitCode).toBe(1);
       }
     } finally {
+      closeDatabase(); // Windows cannot delete an open database file
       rmSync(dir, { recursive: true, force: true });
     }
   });

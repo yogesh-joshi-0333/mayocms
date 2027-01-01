@@ -64,6 +64,9 @@ const serverByKey = new Map(SERVER_SETTING_ENTRIES.map((e) => [e.key, e]));
 const PLUGIN_KEY = /^plugin_[a-z0-9][a-z0-9_-]{0,120}$/;
 const SECRET_LOOKING = /(key|secret|token|password|passwd|credential)/i;
 
+/** True for an ordinary plugin setting, which may travel; false for anything that looks like a secret or an approval. */
+export const isPlainPluginSetting = (key: string): boolean => PLUGIN_KEY.test(key) && !SECRET_LOOKING.test(key);
+
 /** One plugin setting key/value from a file, or a 422 naming it. */
 function validatePluginSetting(key: string, value: unknown): string {
   if (!PLUGIN_KEY.test(key)) throw bad(`"${key}" is not a plugin setting key (plugin_<name>_<setting>).`, key);
@@ -86,13 +89,17 @@ const bad = (message: string, path: string): ToolError =>
  * fills defaults for missing optional fields, and those must not overwrite.
  */
 function validateSite(site: SettingsExport['site']): SettingsExport['site'] {
-  const parsed = UpdateSettingsSchema.partial().strict().safeParse(site);
+  // A file holds the crawler list as one line of text, as it is stored; the form sends a list.
+  const { aiCrawlersBlocked: crawlers } = site;
+  const parsed = UpdateSettingsSchema.partial().strict().safeParse(crawlers === undefined
+    ? site
+    : { ...site, aiCrawlersBlocked: String(crawlers).split(',').map((c) => c.trim()).filter(Boolean) });
   if (!parsed.success) {
     const details = parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
     throw new ToolError('VALIDATION_ERROR', details.map((d) => `${d.path}: ${d.message}`).join('; '), 422, false, details);
   }
   return Object.fromEntries(
-    Object.entries(parsed.data).filter(([key]) => key in site)
+    Object.entries(parsed.data).filter(([key]) => key in site).map(([key, value]) => [key, Array.isArray(value) ? value.join(',') : value])
   ) as SettingsExport['site'];
 }
 
@@ -202,7 +209,7 @@ async function readPluginSettings(db: MayoDB): Promise<Record<string, string>> {
   const rows = await execAll(db.select().from(siteSettings));
   const out: Record<string, string> = {};
   for (const row of rows) {
-    if (!row.key.startsWith('plugin_') || SECRET_LOOKING.test(row.key) || !PLUGIN_KEY.test(row.key)) continue;
+    if (!isPlainPluginSetting(row.key)) continue;
     if (Object.keys(out).length >= 200) break;
     out[row.key] = row.value.slice(0, 5000);
   }

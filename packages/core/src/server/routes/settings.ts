@@ -28,7 +28,7 @@ import { siteSettings } from '../db/schema.js';
 import { optionalAuth, requirePermission, requireSuperAdminOrPermission } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { pageParams, paginate, sendError, sendOk, setPaginationLinks } from '../http/respond.js';
-import { answerNotModified } from '../http/etag.js';
+import { answerNotModified, ifMatchOk } from '../http/etag.js';
 import { ToolError } from '../services/ai/tool-registry.js';
 import { listServerSettings, saveServerSettings, testServerSettings } from '../services/system/server-settings.js';
 import { exportSettings, getSettingsHistoryDiff, importSettings, listSettingsHistory, previewSettingsImport, resetSettings, revertSettings, pruneSettingsHistory } from '../services/system/settings-transfer.js';
@@ -69,15 +69,8 @@ async function readSettingsMap(onlyPublic: boolean): Promise<Record<string, stri
 export function settingsRouter(): Router {
   const router = Router();
 
-  /**
-   * GET /api/v1/settings
-   * Returns public white-label branding settings (or all settings for authorized admins).
-   */
-  router.get('/', optionalAuth(), async (req: Request, res: Response) => {
-    const canManage =
-      req.userSession?.user.roleId === 'super-admin' ||
-      req.userSession?.user.permissions.includes('settings:manage');
-
+  /** The exact GET answer shape, so its ETag also guards PUT/PATCH via If-Match (task 141). */
+  async function currentSettingsData(canManage: boolean) {
     const map = await readSettingsMap(!canManage);
 
     const hex = (v: string | undefined, fallback: string) => (v && /^#[0-9a-fA-F]{6}$/.test(v) ? v : fallback);
@@ -130,6 +123,18 @@ export function settingsRouter(): Router {
       // Non-public: signed-out readers see the default, never the saved value.
       auditRetentionDays: canManage ? parseAuditRetentionDays(map.audit_retention_days) : 365,
     };
+    return data;
+  }
+
+  /**
+   * GET /api/v1/settings
+   * Returns public white-label branding settings (or all settings for authorized admins).
+   */
+  router.get('/', optionalAuth(), async (req: Request, res: Response) => {
+    const canManage =
+      req.userSession?.user.roleId === 'super-admin' ||
+      req.userSession?.user.permissions.includes('settings:manage');
+    const data = await currentSettingsData(Boolean(canManage));
     if (answerNotModified(req, res, data)) return;
     res.status(200).json({
       success: true,
@@ -173,6 +178,8 @@ export function settingsRouter(): Router {
       return;
     }
 
+    // If-Match (task 141): a stale settings copy must not overwrite newer values.
+    if (req.header('if-match') && !ifMatchOk(req, res, await currentSettingsData(true), 'settings')) return;
     const { db } = getDatabase(getDbPath());
     const defaultCategoryId = (parsed.data as { defaultCategoryId?: string }).defaultCategoryId;
     if (defaultCategoryId && !(await isCategoryTerm(db, defaultCategoryId))) {
