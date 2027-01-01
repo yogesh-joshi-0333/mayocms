@@ -217,4 +217,20 @@ describe('G15: branding settings, setup logo upload, and /setup redirect', () =>
     const login = src.slice(src.indexOf('const handleLoginSuccess'), src.indexOf('const handleLogout'));
     expect(login).toContain('loadSettings()');
   });
+
+  it('170/171: hidden menus and layout-locked roles round-trip through GET settings', async () => {
+    expect((await send('PATCH', '/api/v1/settings', { hiddenAdminMenus: 'widgets,media', layoutLockedRoles: 'author' })).status).toBe(200);
+    const admin = (await (await send('GET', '/api/v1/settings')).json()) as {
+      data: { hiddenAdminMenus: string; layoutLockedRoles: string };
+    };
+    expect(admin.data.hiddenAdminMenus).toBe('widgets,media');
+    expect(admin.data.layoutLockedRoles).toBe('author');
+    // Signed-out readers get the hidden-menu list (the menu needs it) but never the locked roles.
+    const pub = (await (await send('GET', '/api/v1/settings', undefined, false)).json()) as {
+      data: { hiddenAdminMenus: string; layoutLockedRoles: string };
+    };
+    expect(pub.data.hiddenAdminMenus).toBe('widgets,media');
+    expect(pub.data.layoutLockedRoles).toBe('');
+    expect((await send('PATCH', '/api/v1/settings', { hiddenAdminMenus: '', layoutLockedRoles: '' })).status).toBe(200);
+  });
 });

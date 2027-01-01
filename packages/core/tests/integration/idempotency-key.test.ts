@@ -100,6 +100,8 @@ describe('Idempotency-Key (141): stored answers for authenticated API writes', (
     const retry = await post('/api/v1/content/post', body, { 'Idempotency-Key': 'create-post-1' });
     expect(retry.status).toBe(201);
     expect(retry.headers.get('idempotency-replayed')).toBe('true');
+    // A replayed answer was built for this signed-in actor; shared caches keep out.
+    expect(retry.headers.get('cache-control')).toContain('no-store');
     const retryBody = (await retry.json()) as { data: { post: { id: string } } };
     expect(retryBody.data.post.id).toBe(firstBody.data.post.id);
 
@@ -117,6 +119,16 @@ describe('Idempotency-Key (141): stored answers for authenticated API writes', (
     );
     expect(reused.status).toBe(422);
     expect(((await reused.json()) as { error: { code: string } }).error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+
+    // Same key and body under a different If-Match precondition is a different
+    // request: it must not replay past the write guard.
+    const preconditioned = await post(
+      '/api/v1/content/post',
+      { title: 'Idempotent Post', slug: 'idempotent-post', status: 'draft' },
+      { 'Idempotency-Key': 'create-post-1', 'If-Match': '"some-other-version"' }
+    );
+    expect(preconditioned.status).toBe(422);
+    expect(((await preconditioned.json()) as { error: { code: string } }).error.code).toBe('IDEMPOTENCY_KEY_REUSED');
 
     const bad = await post(
       '/api/v1/content/post',

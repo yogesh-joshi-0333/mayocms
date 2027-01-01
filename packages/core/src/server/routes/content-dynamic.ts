@@ -370,13 +370,13 @@ export function contentDynamicRouter(): Router {
     }
 
     const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
-    const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit ?? '20'), 10) || 20));
+    const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit ?? req.query.perPage ?? '20'), 10) || 20));
     const requestedStatus = String(req.query.status ?? 'published');
-    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 200) : '';
     // Shared list contract (task 140): `-title`/`+title` prefix form as well as sort+order.
     const sortRaw = String(req.query.sort ?? 'createdAt');
     const sortField = sortRaw.replace(/^[+-]/, '');
-    const sortOrder = req.query.order !== undefined ? String(req.query.order) : sortRaw.startsWith('+') ? 'asc' : 'desc';
+    const sortOrder = req.query.order !== undefined ? String(req.query.order).toLowerCase() : sortRaw.startsWith('+') ? 'asc' : 'desc';
     const fieldsRaw = req.query.fields === undefined ? null : String(req.query.fields).split(',').map((s) => s.trim()).filter(Boolean);
     const unknownFields = fieldsRaw ? fieldsRaw.filter((name) => !LIST_FIELDS.includes(name)) : [];
     const requestedLocale = typeof req.query.locale === 'string' ? req.query.locale.trim() : '';
@@ -931,21 +931,30 @@ export function contentDynamicRouter(): Router {
         .where(and(eq(posts.postTypeSlug, postTypeSlug), eq(posts.status, 'trash')))
     );
     let deleted = 0;
+    const results: Array<{ id: string; ok: boolean; error?: string }> = [];
     const conn = getDatabase(getDbPath());
     for (const row of rows) {
-      if (!canMutatePost(req, row.authorId) || !canSavePostStatus(user, 'trash')) continue;
+      if (!canMutatePost(req, row.authorId) || !canSavePostStatus(user, 'trash')) {
+        results.push({ id: row.id, ok: false, error: 'You can only delete your own content.' });
+        continue;
+      }
       await pluginEngine.hooks.emit('before_delete_post', { postId: row.id, postTypeSlug });
       await execRun(db.update(posts).set({ parentId: row.parentId }).where(eq(posts.parentId, row.id)));
       await execRun(db.delete(posts).where(eq(posts.id, row.id)));
+      // Working state must not outlive the post, as in bulk and single delete.
+      await clearPostLifecycle(db, row.id).catch(() => undefined);
+      await clearPostExpiry(db, row.id).catch(() => undefined);
+      await clearScheduleFailure(db, row.id).catch(() => undefined);
       if (conn.dialect === 'sqlite') deletePostFromFts(conn.sqlite!, row.id);
       void pluginEngine.hooks.emit('deleted_post', { postId: row.id, postTypeSlug });
       deleted += 1;
+      results.push({ id: row.id, ok: true });
     }
     if (deleted > 0) publicRouteCache.invalidateAll();
     await recordAudit(db, { actorId: user.id, action: 'content.empty-trash', targetType: postTypeSlug, targetId: null, details: { deleted, skipped: rows.length - deleted } });
     res.status(200).json({
       success: true,
-      data: { deleted, skipped: rows.length - deleted },
+      data: { deleted, skipped: rows.length - deleted, results },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
@@ -2682,6 +2691,7 @@ export function contentDynamicRouter(): Router {
             for (const t of termRows) await execRun(tx.insert(postTerms).values({ postId: newId, termId: t.termId }));
             for (const f of fieldRows) await execRun(tx.insert(postCustomFields).values({ postId: newId, fieldDefinitionId: f.fieldDefinitionId, fieldValue: f.fieldValue }));
           });
+          if (!(await getCommentsOpen(db, id))) await setCommentsOpen(db, newId, false);
           const conn = getDatabase(getDbPath());
           if (conn.dialect === 'sqlite') await ftsSyncById(conn, posts, newId);
           void pluginEngine.hooks.emit('save_post', { postId: newId, postTypeSlug, title: copyTitle, status: 'draft', isNew: true, actorId: user.id, source: 'rest' });
@@ -2689,7 +2699,7 @@ export function contentDynamicRouter(): Router {
           continue;
         }
         if (action === 'author' || action === 'add-terms' || action === 'remove-terms' || action === 'set-terms' || action === 'visibility') {
-          if (action === 'visibility' && row.status === 'trash') { results.push({ id, ok: false, error: 'Restore it from the trash first.' }); continue; }
+          if (row.status === 'trash') { results.push({ id, ok: false, error: 'Restore it from the trash first.' }); continue; }
           if (!canSavePostStatus(user, row.status)) { results.push({ id, ok: false, error: 'Your role cannot do this.' }); continue; }
           const nowIso = new Date().toISOString();
           let changed = false;
@@ -2812,6 +2822,14 @@ export function contentDynamicRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'FORBIDDEN', message: 'You can only copy your own posts.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    if (src.status === 'trash') {
+      res.status(409).json({
+        success: false,
+        error: { code: 'POST_IN_TRASH', message: 'Restore it from the trash before copying it.', httpStatus: 409 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;

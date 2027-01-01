@@ -148,6 +148,44 @@ async function openChunk(
   }
 }
 
+/** Opens the header and check chunk; a wrong passphrase is refused here, before any output exists. */
+async function openCheckChunk(
+  input: import('node:fs/promises').FileHandle,
+  passphrase: string,
+): Promise<{ header: Buffer; key: Buffer }> {
+  const header = await readExact(input, HEADER_LEN);
+  const key = await deriveKey(passphrase, header.subarray(MAGIC.length, MAGIC.length + SALT_LEN));
+  let check: { data: Buffer; last: boolean };
+  try {
+    check = await openChunk(input, key, header, 0);
+  } catch (err) {
+    if (err instanceof BackupCryptoError && err.code === 'CORRUPT') {
+      throw new BackupCryptoError('WRONG_PASSPHRASE', 'The passphrase is wrong (or the file is damaged).');
+    }
+    throw err;
+  }
+  if (check.last) throw new BackupCryptoError('CORRUPT', 'The backup file is damaged.');
+  if (!check.data.equals(CHECK_TEXT)) throw new BackupCryptoError('WRONG_PASSPHRASE', 'The passphrase is wrong.');
+  return { header, key };
+}
+
+/**
+ * True when `passphrase` opens this encrypted file. Reads only the header and check
+ * chunk, so a bundle restore can prove every part opens before writing anything.
+ */
+export async function verifyBackupPassphrase(src: string, passphrase: string): Promise<void> {
+  if (!isEncryptedBackupFile(src)) {
+    throw new BackupCryptoError('NOT_ENCRYPTED', 'This file is not an encrypted Mayo backup.');
+  }
+  if (!passphrase) throw new BackupCryptoError('EMPTY_PASSPHRASE', 'A passphrase is needed.');
+  const input = await open(src, 'r');
+  try {
+    await openCheckChunk(input, passphrase);
+  } finally {
+    await input.close().catch(() => undefined);
+  }
+}
+
 export async function decryptBackupFile(src: string, dest: string, passphrase: string): Promise<void> {
   if (!isEncryptedBackupFile(src)) {
     throw new BackupCryptoError('NOT_ENCRYPTED', 'This file is not an encrypted Mayo backup.');
@@ -157,24 +195,19 @@ export async function decryptBackupFile(src: string, dest: string, passphrase: s
   const tmp = `${dest}.part`;
   let output: import('node:fs/promises').FileHandle | undefined;
   try {
-    const header = await readExact(input, HEADER_LEN);
-    const key = await deriveKey(passphrase, header.subarray(MAGIC.length, MAGIC.length + SALT_LEN));
-    let check: Buffer;
-    try {
-      check = (await openChunk(input, key, header, 0)).data;
-    } catch (err) {
-      if (err instanceof BackupCryptoError && err.code === 'CORRUPT') {
-        throw new BackupCryptoError('WRONG_PASSPHRASE', 'The passphrase is wrong (or the file is damaged).');
-      }
-      throw err;
-    }
-    if (!check.equals(CHECK_TEXT)) throw new BackupCryptoError('WRONG_PASSPHRASE', 'The passphrase is wrong.');
+    const { header, key } = await openCheckChunk(input, passphrase);
     output = await open(tmp, 'w', 0o600);
     let index = 1;
     for (;;) {
       const { data, last } = await openChunk(input, key, header, index++);
       if (data.length > 0) await output.write(data);
       if (last) break;
+    }
+    // Nothing may follow the last chunk: appended bytes mean the file was changed
+    // after it was locked, even though every chunk itself still opens.
+    const extra = Buffer.alloc(1);
+    if ((await input.read(extra, 0, 1, null)).bytesRead > 0) {
+      throw new BackupCryptoError('CORRUPT', 'The backup file is damaged or has been changed.');
     }
     await output.close();
     output = undefined;

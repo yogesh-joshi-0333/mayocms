@@ -7,12 +7,19 @@
  * owner decision), images get a sandbox CSP, audio stays playable.
  */
 
-const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'webp', 'gif', 'avif', 'svg']);
+const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'webp', 'gif', 'avif', 'svg', 'svgz']);
+
+/** Extension of the last path segment, lower-cased; '' when the name has none. */
+function extensionOf(filePath: string): string {
+  const base = filePath.split(/[\\/]/).pop() ?? '';
+  const dot = base.lastIndexOf('.');
+  return dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
+}
 
 /** Headers to set when serving the upload at `filePath` (name or path; only the extension is read). */
 export function uploadResponseHeaders(filePath: string): Record<string, string> {
   const headers: Record<string, string> = { 'X-Content-Type-Options': 'nosniff' };
-  const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
+  const ext = extensionOf(filePath);
   const disposition = storageContentDisposition(filePath);
   if (disposition) headers['Content-Disposition'] = disposition;
   if (ext !== 'pdf' && IMAGE_EXTENSIONS.has(ext)) {
@@ -30,7 +37,7 @@ export function uploadResponseHeaders(filePath: string): Record<string, string> 
  * (docs: media storage), which is why the content type is always stored explicitly.
  */
 export function storageContentDisposition(filePath: string): string | null {
-  const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
+  const ext = extensionOf(filePath);
   if (ext === 'pdf') return 'inline';
   if (ext === 'svg' || ext === 'svgz') return 'attachment';
   return null;

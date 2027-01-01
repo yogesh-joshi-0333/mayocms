@@ -16,6 +16,26 @@ describe('canonicalUrl', () => {
   it('copes with a path without a leading slash', () => {
     expect(canonicalUrl('https://example.com', 'about')).toBe('https://example.com/about');
   });
+
+  it('prints the plain canonical spelling of SITE_URL (case, trailing dot, default port)', () => {
+    // The host redirect already moves these spellings; the canonical link
+    // itself must not name the spelling that redirects away.
+    expect(canonicalUrl('https://EXAMPLE.com.:443/', '/about')).toBe('https://example.com/about');
+    expect(canonicalUrl('http://Example.COM:80', '/about')).toBe('http://example.com/about');
+    expect(canonicalUrl('https://example.com:8443/', '/about')).toBe('https://example.com:8443/about');
+  });
+
+  it('drops a trailing slash past the home page, like the canonical path redirect', () => {
+    expect(canonicalUrl('https://example.com', '/gu/')).toBe('https://example.com/gu');
+    expect(canonicalUrl('https://example.com', '/blog/')).toBe('https://example.com/blog');
+    expect(canonicalUrl('https://example.com', '/')).toBe('https://example.com/');
+  });
+
+  it('keeps only a whole page number past 1', () => {
+    expect(canonicalUrl('https://example.com', '/blog', '?page=2abc')).toBe('https://example.com/blog');
+    expect(canonicalUrl('https://example.com', '/blog', '?page=2.5')).toBe('https://example.com/blog');
+    expect(canonicalUrl('https://example.com', '/blog', '?page=02')).toBe('https://example.com/blog?page=2');
+  });
 });
 
 describe('canonicalHostRedirect (task 119)', () => {

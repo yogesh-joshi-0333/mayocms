@@ -414,11 +414,13 @@ describe('Feature 3: Webhooks and Event-Driven Integrations', () => {
     expect(body.data.delivery).toMatchObject({ status: 'pending', event: 'save_post' });
     const deliveries = await listWebhookDeliveries(db, webhook.id);
     expect(deliveries).toHaveLength(2);
-    // Same payload, except `id` names the new delivery (task 146).
+    // Same payload, except `id` names the new delivery and `timestamp` is
+    // fresh, so a replay does not look like a captured old delivery (145/146).
     const replayed = deliveries.find((d) => d.id === body.data.delivery.id)?.payload as Record<string, unknown>;
     const original = deliveries.find((d) => d.id === deliveryId)?.payload as Record<string, unknown>;
     expect(replayed.id).toBe(body.data.delivery.id);
-    expect({ ...replayed, id: original.id }).toEqual(original);
+    expect(Date.parse(replayed.timestamp as string)).toBeGreaterThanOrEqual(Date.parse(original.timestamp as string));
+    expect({ ...replayed, id: original.id, timestamp: original.timestamp }).toEqual(original);
 
     expect((await fetch(`${baseUrl}/api/v1/webhooks/${other.id}/deliveries/${deliveryId}/redeliver`, { method: 'POST', headers: { Cookie: adminCookie } })).status).toBe(404);
     expect((await fetch(`${baseUrl}/api/v1/webhooks/${webhook.id}/deliveries/nope/redeliver`, { method: 'POST', headers: { Cookie: adminCookie } })).status).toBe(404);

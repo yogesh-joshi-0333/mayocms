@@ -16,7 +16,7 @@ const term = z.object({ termId: id, taxonomy: z.string(), slug: z.string(), name
 /** Payload schemas for every hook fired through `fireHook`. Checked in the test env (see below). */
 export const HOOK_SCHEMAS: Record<string, z.ZodType> = {
   plugins_loaded: z.object({}).strict(),
-  page_view: z.object({ path: z.string(), referrerHost: z.string().nullable() }),
+  page_view: z.object({ path: z.string(), referrerHost: z.string().nullable(), country: z.string().nullable() }),
   created_term: term,
   delete_term: term,
   comment_post: z.object({ commentId: id, postId: id, status: z.string(), authorName: z.string(), userId: nullableId, parentId: nullableId, content: z.string() }),

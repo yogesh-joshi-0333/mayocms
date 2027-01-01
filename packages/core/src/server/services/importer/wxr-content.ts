@@ -4,10 +4,14 @@
  * site, pictures copied to this site, and a list of shortcodes nobody here understands.
  */
 import { basename } from 'node:path/posix';
-import type { MayoDB } from '../../db/client.js';
+import { createHash } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { schemaFor, type MayoDB } from '../../db/client.js';
+import { execGet, execRun } from '../../db/async-adapter.js';
 import { getEnvConfig } from '../../config/env.js';
 import { getUploadsDir } from '../../config/paths.js';
 import { processAndStoreMedia } from '../media/media-service.js';
+import { mediaPublicUrl } from '../media/storage-provider.js';
 import { pinnedRequest, resolvePublicAddress } from '../plugins/plugin-http.js';
 import type { TipTapNode } from './gutenberg-parser.js';
 
@@ -131,7 +135,13 @@ export async function fetchPicture(address: string): Promise<Buffer> {
 
 const GIVE_UP_AFTER = 5;
 
-/** Copies pictures into the media library, each address once. A picture that fails keeps its old address. */
+/**
+ * Copies pictures into the media library, each address once — also across
+ * runs: a copied picture is remembered (`wxr_picture:<hash of address>` ->
+ * media id, like the post fingerprints), so resuming an interrupted import
+ * neither fetches nor duplicates it. A picture that fails is not remembered,
+ * so the next run tries it again; it keeps its old address until then.
+ */
 export class PictureCopier {
   readonly failed: Array<{ url: string; error: string }> = [];
   copied = 0;
@@ -155,6 +165,16 @@ export class PictureCopier {
 
   private async run(url: string): Promise<{ id: string; url: string } | null> {
     try {
+      const { mediaAssets, siteSettings } = schemaFor(this.db);
+      const key = `wxr_picture:${createHash('sha256').update(url).digest('hex')}`;
+      const known = await execGet(this.db.select().from(siteSettings).where(eq(siteSettings.key, key)));
+      if (known?.value) {
+        const asset = await execGet(this.db.select({ id: mediaAssets.id, fileName: mediaAssets.fileName, deletedAt: mediaAssets.deletedAt })
+          .from(mediaAssets).where(eq(mediaAssets.id, known.value)));
+        // Still in the library: reuse it, fetch nothing, count nothing new.
+        // Trashed or purged since: copy it again below.
+        if (asset && !asset.deletedAt) return { id: asset.id, url: mediaPublicUrl(asset.fileName) };
+      }
       // The old site is gone or refuses us: do not wait for every remaining picture.
       if (this.inARow >= GIVE_UP_AFTER) throw new Error('not tried, the old site did not answer');
       const buffer = await this.fetcher(url).catch((err: unknown) => {
@@ -170,6 +190,8 @@ export class PictureCopier {
         uploadedBy: this.userId,
         uploadsDir: getUploadsDir(),
       });
+      await execRun(this.db.insert(siteSettings).values({ key, value: asset.id, isPublic: false })
+        .onConflictDoUpdate({ target: siteSettings.key, set: { value: asset.id, isPublic: false } }));
       this.copied += 1;
       return { id: asset.id, url: asset.url };
     } catch (err) {

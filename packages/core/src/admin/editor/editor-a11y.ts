@@ -43,6 +43,17 @@ export function insertedImageAlt(asset: {
   return { alt: (asset.altText ?? '').trim(), decorative: false, needsChoice: true };
 }
 
+/**
+ * How a file picked in the media library goes into the post. The library holds more than
+ * pictures; putting a PDF or a song in as an image block left a broken picture in the post.
+ */
+export function insertKindForMedia(mimeType: string): 'image' | 'audio' | 'video' | 'link' {
+  if (mimeType.startsWith('image/')) return 'image';
+  if (mimeType.startsWith('audio/')) return 'audio';
+  if (mimeType.startsWith('video/')) return 'video';
+  return 'link';
+}
+
 export interface MissingAlt {
   /** Index of the top-level block that holds the image, for the jump link. */
   blockIndex: number;
@@ -51,9 +62,27 @@ export interface MissingAlt {
 }
 
 /**
+ * Whether a picture address will actually render, mirroring the server renderer's
+ * safeUrl/sanitizeHref (tiptap-html.ts): empty, "#" and unsafe schemes render
+ * nothing, so they must not be listed — or block publishing — as missing alt.
+ */
+function rendersPicture(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const url = raw.trim();
+  if (!url || url === '#') return false;
+  if (url.startsWith('//') || url.startsWith('/\\')) return false;
+  if (url.startsWith('/') || url.startsWith('#')) return true;
+  try {
+    return ['http:', 'https:', 'mailto:', 'tel:'].includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Images with no description that are not marked decorative, anywhere in the document
  * (including inside other blocks and galleries). Decorative images render alt="" on purpose
- * and are never listed.
+ * and are never listed; neither are pictures with no usable address, which render nothing.
  */
 export function findMissingAlt(blocks: EditorBlock[]): MissingAlt[] {
   const missing: MissingAlt[] = [];
@@ -63,7 +92,7 @@ export function findMissingAlt(blocks: EditorBlock[]): MissingAlt[] {
     const attrs = attrsOf(block);
     if (block.type === 'image') {
       const alt = typeof attrs.alt === 'string' ? attrs.alt.trim() : '';
-      if (!alt && attrs.decorative !== true) {
+      if (rendersPicture(attrs.src) && !alt && attrs.decorative !== true) {
         missing.push({ blockIndex, kind: 'image', label: `Image in block ${blockIndex + 1} has no description` });
       }
     } else if (block.type === 'beforeAfter') {
@@ -71,8 +100,7 @@ export function findMissingAlt(blocks: EditorBlock[]): MissingAlt[] {
       // Without it the alt falls back to the bare labels, which describe nothing.
       // The block renders nothing until both pictures are set, so only list it then.
       const alt = typeof attrs.alt === 'string' ? attrs.alt.trim() : '';
-      const renders = typeof attrs.beforeUrl === 'string' && attrs.beforeUrl.trim() !== ''
-        && typeof attrs.afterUrl === 'string' && attrs.afterUrl.trim() !== '';
+      const renders = rendersPicture(attrs.beforeUrl) && rendersPicture(attrs.afterUrl);
       if (renders && !alt) {
         missing.push({ blockIndex, kind: 'beforeAfter', label: `Before/after pictures in block ${blockIndex + 1} have no description` });
       }
@@ -81,7 +109,7 @@ export function findMissingAlt(blocks: EditorBlock[]): MissingAlt[] {
         if (!img || typeof img !== 'object') return;
         const image = img as Record<string, unknown>;
         const alt = typeof image.alt === 'string' ? image.alt.trim() : '';
-        if (!alt && image.decorative !== true) {
+        if (rendersPicture(image.url) && !alt && image.decorative !== true) {
           missing.push({
             blockIndex,
             kind: 'gallery',
@@ -115,25 +143,38 @@ export interface HeadingSkip {
   message: string;
 }
 
-/** Headings that jump more than one level deeper than the heading before them (H2 then H4). */
+/**
+ * Headings that jump more than one level deeper than the heading before them (H2 then H4).
+ * The page title is the Heading 1, so a first content heading deeper than Heading 2 also
+ * skips. Headings nested inside other blocks (details, quote) count in document order;
+ * the notice points at the top-level block that holds the heading.
+ */
 export function findHeadingSkips(blocks: EditorBlock[]): HeadingSkip[] {
   const skips: HeadingSkip[] = [];
-  let previousLevel: number | null = null;
-  blocks.forEach((block, blockIndex) => {
-    if (block.type !== 'heading') return;
-    const level = attrsOf(block).level;
-    if (typeof level !== 'number') return;
-    if (previousLevel !== null && level > previousLevel + 1) {
-      const text = short(textOf(block)) || 'Untitled heading';
-      skips.push({
-        blockIndex,
-        level,
-        previousLevel,
-        message: `Heading order: "${text}" is a Heading ${level} after a Heading ${previousLevel}. Screen readers expect Heading ${previousLevel + 1} next.`,
-      });
+  let previousLevel = 1;
+  const visit = (block: EditorBlock, blockIndex: number): void => {
+    if (block.type === 'heading') {
+      const level = attrsOf(block).level;
+      if (typeof level === 'number' && Number.isInteger(level) && level >= 1 && level <= 6) {
+        if (level > previousLevel + 1) {
+          const text = short(textOf(block)) || 'Untitled heading';
+          skips.push({
+            blockIndex,
+            level,
+            previousLevel,
+            message: `Heading order: "${text}" is a Heading ${level} after a Heading ${previousLevel}. Screen readers expect Heading ${previousLevel + 1} next.`,
+          });
+        }
+        previousLevel = level;
+      }
     }
-    previousLevel = level;
-  });
+    if (Array.isArray(block.content)) {
+      for (const child of block.content) {
+        if (child && typeof child === 'object') visit(child as EditorBlock, blockIndex);
+      }
+    }
+  };
+  blocks.forEach((block, blockIndex) => visit(block, blockIndex));
   return skips;
 }
 
@@ -154,6 +195,14 @@ const BLOCK_NAMES: Record<string, string> = {
   design: 'Visual design',
   codeBlock: 'Code',
   horizontalRule: 'Divider',
+  embed: 'Embed',
+  toc: 'Contents list',
+  details: 'Show more',
+  beforeAfter: 'Before / after pictures',
+  video: 'Video file',
+  audio: 'Audio file',
+  footnote: 'Footnote',
+  rawHtml: 'Plugin output',
 };
 
 /** One plain-words line per top-level block, for the List View outline. */
@@ -175,6 +224,14 @@ export function blockOutline(blocks: EditorBlock[]): Array<{ index: number; type
       detail = short(typeof attrs.title === 'string' ? attrs.title : '');
     } else if (type === 'button') {
       detail = short(typeof attrs.label === 'string' ? attrs.label : '');
+    } else if (type === 'toc') {
+      detail = short(typeof attrs.title === 'string' ? attrs.title : '');
+    } else if (type === 'details') {
+      detail = short(typeof attrs.summary === 'string' ? attrs.summary : '');
+    } else if (type === 'beforeAfter') {
+      detail = short(typeof attrs.alt === 'string' ? attrs.alt.trim() : '') || 'no description';
+    } else if (type === 'video' || type === 'audio' || type === 'embed') {
+      detail = short(typeof attrs.title === 'string' ? attrs.title : '');
     } else {
       detail = short(textOf(block));
     }
@@ -204,10 +261,11 @@ export function groupInserterItems(
   items: InserterItem[],
   query: string,
 ): Array<{ category: string; items: InserterItem[] }> {
-  const needle = query.trim().toLowerCase();
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const groups: Array<{ category: string; items: InserterItem[] }> = [];
   for (const item of items) {
-    if (needle && !`${item.label} ${item.category} ${item.keywords ?? ''}`.toLowerCase().includes(needle)) continue;
+    const haystack = `${item.label} ${item.category} ${item.keywords ?? ''}`.toLowerCase();
+    if (!words.every((word) => haystack.includes(word))) continue;
     let group = groups.find((g) => g.category === item.category);
     if (!group) {
       group = { category: item.category, items: [] };

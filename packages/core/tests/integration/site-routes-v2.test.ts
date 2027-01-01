@@ -245,4 +245,89 @@ describe('developer routes v2 (tasks 147/148)', () => {
     await expect(loadSiteRoutes(dir)).rejects.toThrow(/where/i);
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
+
+  it('group: a one-letter prefix is a valid group', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-routes-group-'));
+    writeSite(dir, {
+      'routes.ts': `export default [{ method: 'GET', path: '/orders', controller: 'misc.item', group: '/x' }];`,
+      'controllers/misc.mjs': 'export default { item: () => 1 };',
+    });
+    await expect(loadSiteRoutes(dir)).resolves.toBeTruthy();
+    expect(getSiteRoutePatterns()).toContainEqual(expect.objectContaining({ path: '/x/orders' }));
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('middleware: role: with no role, and a duplicate :param, are startup errors', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-routes-mw-'));
+    writeSite(dir, {
+      'routes.ts': `export default [{ method: 'GET', path: '/a', controller: 'misc.item', middleware: ['role:'] }];`,
+      'controllers/misc.mjs': 'export default { item: () => 1 };',
+    });
+    await expect(loadSiteRoutes(dir)).rejects.toThrow(/role/i);
+    writeFileSync(join(dir, 'routes.ts'), `export default [{ method: 'GET', path: '/a/:id/:id', controller: 'misc.item' }];`);
+    await expect(loadSiteRoutes(dir)).rejects.toThrow(/param|duplicate/i);
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('validate: an unknown field type is a startup error, not a per-request 422', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-routes-validate-'));
+    writeSite(dir, {
+      'routes.ts': `export default [{ method: 'POST', path: '/a', controller: 'misc.item', validate: { body: { qty: 'integer' } } }];`,
+      'controllers/misc.mjs': 'export default { item: () => 1 };',
+    });
+    await expect(loadSiteRoutes(dir)).rejects.toThrow(/validate/i);
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('where + validate + cache leftovers at request time', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-routes-leftovers-'));
+    writeSite(dir, {
+      'routes.ts': `export default [
+        { method: 'GET', path: '/opt{/:id}', controller: 'misc.opt', where: { id: '[0-9]+' } },
+        { method: 'POST', path: '/nums', controller: 'misc.nums', validate: { body: { ids: 'number[]' } } },
+        { method: 'POST', path: '/boom', controller: 'misc.nums', validate: { body: { safeParse: () => { throw new Error('nope'); } } } },
+        { method: 'GET', path: '/fall', controller: 'misc.fall', cache: 60 },
+      ];`,
+      'controllers/misc.mjs': `export default {
+        opt: (ctx) => ({ id: ctx.params.id ?? null }),
+        nums: (ctx) => ({ body: ctx.body }),
+        fall: () => undefined,
+      };`,
+    });
+    const router = await loadSiteRoutes(dir);
+    const app = express();
+    app.use(express.json());
+    app.use(router!);
+    app.use((_req, res) => res.status(404).json({ fallthrough: true }));
+    const srv = app.listen(0);
+    await new Promise<void>((r) => srv.once('listening', () => r()));
+    const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      // An absent optional param is not a where mismatch.
+      const absent = await fetch(`${base}/opt`);
+      expect(absent.status).toBe(200);
+      expect(await absent.json()).toEqual({ id: null });
+      expect((await fetch(`${base}/opt/42`)).status).toBe(200);
+      expect((await fetch(`${base}/opt/blue`)).status).toBe(404);
+      // null / "" / true are not numbers, however Number() coerces them.
+      for (const ids of [[null], [''], [true], ['x']]) {
+        const res = await fetch(`${base}/nums`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
+        expect(res.status, JSON.stringify(ids)).toBe(422);
+      }
+      const ok = await fetch(`${base}/nums`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [1, '2'] }) });
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toEqual({ body: { ids: [1, 2] } });
+      // A throwing safeParse schema is a 422, never a 500 or a silent pass.
+      const boom = await fetch(`${base}/boom`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      expect(boom.status).toBe(422);
+      // cache: a controller that falls through must not leave its public
+      // Cache-Control on the theme/404 answer that follows.
+      const fall = await fetch(`${base}/fall`);
+      expect(fall.status).toBe(404);
+      expect(fall.headers.get('cache-control') ?? '').not.toContain('public');
+    } finally {
+      srv.close();
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  });
 });

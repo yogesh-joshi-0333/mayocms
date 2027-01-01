@@ -6,11 +6,11 @@
  * what every author inserts.
  */
 
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { getDatabase } from '../db/client.js';
 import { API_VERSION } from '../http/api-version.js';
 import { requireAnyPermission, requirePermission } from '../middleware/auth.js';
-import { createEditorPattern, deleteEditorPattern, listEditorPatterns, updateEditorPattern } from '../services/content/editor-patterns.js';
+import { createEditorPattern, deleteEditorPattern, listEditorPatterns, PatternValidationError, updateEditorPattern } from '../services/content/editor-patterns.js';
 
 export function editorPatternsRouter(): Router {
   const router = Router();
@@ -29,23 +29,29 @@ export function editorPatternsRouter(): Router {
   });
 
   // POST /api/v1/editor-patterns — save { name, blocks } as a reusable pattern.
-  router.post('/', requirePermission('posts:update'), async (req: Request, res: Response) => {
+  router.post('/', requirePermission('posts:update'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const pattern = await createEditorPattern(getDatabase().db, req.body ?? {}, req.userSession?.user.id ?? null);
       return res.status(201).json({ success: true, data: { pattern }, meta: meta() });
     } catch (err) {
-      return bad(res, err instanceof Error ? err.message : 'The pattern could not be saved.');
+      // Only a validation refusal is the client's to read; a database or
+      // other server fault goes to the error handler, detail and all.
+      if (err instanceof PatternValidationError) return bad(res, err.message);
+      return next(err);
     }
   });
 
   // PATCH /api/v1/editor-patterns/:id — rename a pattern and/or replace its blocks.
-  router.patch('/:id', requirePermission('posts:update'), async (req: Request, res: Response) => {
+  router.patch('/:id', requirePermission('posts:update'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const pattern = await updateEditorPattern(getDatabase().db, String(req.params.id), req.body ?? {});
       if (!pattern) return bad(res, 'Pattern not found.', 404);
       return res.status(200).json({ success: true, data: { pattern }, meta: meta() });
     } catch (err) {
-      return bad(res, err instanceof Error ? err.message : 'The pattern could not be saved.');
+      // Only a validation refusal is the client's to read; a database or
+      // other server fault goes to the error handler, detail and all.
+      if (err instanceof PatternValidationError) return bad(res, err.message);
+      return next(err);
     }
   });
 

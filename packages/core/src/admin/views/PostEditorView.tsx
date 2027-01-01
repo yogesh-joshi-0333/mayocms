@@ -132,19 +132,42 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
     if (draftChecked.current === localKey) return;
     draftChecked.current = localKey;
     const found = readDraft(localKey);
-    if (found && draftDiffers(found, { title, slug, excerpt, seoTitle, seoDescription, contentBlocks, customFields })) setKeptDraft(found);
+    if (found && draftDiffers(found, { title, slug, excerpt, seoTitle, seoDescription, contentBlocks, customFields, ogImage, featuredImage, termIds: selectedTermIds, parentId })) setKeptDraft(found);
     else if (found) dropDraft(localKey);
     // Only on opening: later edits must not bring the banner back.
   }, [loading, loadError, localKey]);
 
+  // Keeping the browser copy: shortly after typing pauses, every few seconds during steady
+  // writing (a pause-only timer loses everything since the last pause), and on the way out
+  // of the tab. While a kept copy is being offered, typing must not overwrite it.
+  const draftFields = { title, slug, excerpt, seoTitle, seoDescription, contentBlocks, customFields, ogImage, featuredImage, termIds: selectedTermIds, parentId };
+  const latestDraft = useRef({ localKey, loading, offered: false, fields: draftFields });
+  latestDraft.current = { localKey, loading, offered: keptDraft !== null, fields: draftFields };
+  const lastKeptDraft = useRef('');
+  const flushDraft = useCallback(() => {
+    const now = latestDraft.current;
+    if (now.loading || now.offered || !guard.isDirty()) return;
+    const kept = JSON.stringify([now.localKey, now.fields]);
+    if (kept === lastKeptDraft.current) return;
+    if (keepDraft(now.localKey, { ...now.fields, savedAt: Date.now() })) lastKeptDraft.current = kept;
+  }, [guard]);
+
   useEffect(() => {
-    if (loading || keptDraft) return;
-    const timer = setTimeout(() => {
-      if (!guard.isDirty()) return;
-      keepDraft(localKey, { title, slug, excerpt, seoTitle, seoDescription, contentBlocks, customFields, savedAt: Date.now() });
-    }, 800);
+    const timer = setTimeout(flushDraft, 800);
     return () => clearTimeout(timer);
-  }, [loading, keptDraft, localKey, guard, title, slug, excerpt, seoTitle, seoDescription, contentBlocks, customFields]);
+  }, [flushDraft, title, slug, excerpt, seoTitle, seoDescription, contentBlocks, customFields, ogImage, featuredImage, selectedTermIds, parentId]);
+
+  useEffect(() => {
+    const timer = setInterval(flushDraft, 5_000);
+    const onHide = () => { if (document.visibilityState === 'hidden') flushDraft(); };
+    window.addEventListener('pagehide', flushDraft);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('pagehide', flushDraft);
+      document.removeEventListener('visibilitychange', onHide);
+    };
+  }, [flushDraft]);
 
   const restoreKeptDraft = () => {
     if (!keptDraft) return;
@@ -155,12 +178,17 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
     setSeoDescription(keptDraft.seoDescription);
     setContentBlocks(keptDraft.contentBlocks);
     setCustomFields(keptDraft.customFields);
+    if (keptDraft.ogImage !== undefined) setOgImage(keptDraft.ogImage);
+    if (keptDraft.featuredImage !== undefined) setFeaturedImage(keptDraft.featuredImage);
+    if (keptDraft.termIds !== undefined) setSelectedTermIds(keptDraft.termIds);
+    if (keptDraft.parentId !== undefined) setParentId(keptDraft.parentId);
     setEditorKey((k) => k + 1);
     setKeptDraft(null);
   };
 
   const discardKeptDraft = () => {
     dropDraft(localKey);
+    lastKeptDraft.current = '';
     setKeptDraft(null);
   };
 
@@ -338,6 +366,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
   autosaveState.current = {
     ...autosaveState.current,
     title, slug, excerpt, seoTitle, seoDescription, featuredImage, parentId, contentBlocks, customFields, selectedTermIds, locale,
+    offerPending: serverAutosave !== null,
     snapshot: JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, commentsOpen, embedsClickToLoad, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]),
   };
   useEffect(() => {
@@ -480,6 +509,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       // Saved: leaving the page afterwards must not ask about unsaved changes.
       guard.markSaved();
       dropDraft(localKey);
+      lastKeptDraft.current = '';
       if (!isEditing) {
         // Stay on the new item (U10): open it in the editor with the same message.
         const newId = json.data.post?.id;
@@ -494,6 +524,8 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       }
       return true;
     } catch (err) {
+      // Keep the browser copy now, not at the next pause: the session may already be gone.
+      flushDraft();
       const problem = classifySaveProblem(err, failCode, failStatus);
       setSignedOut(problem === 'signed-out');
       setError(saveProblemMessage(problem, plainErrorMessage(err, 'Save failed.')));
@@ -1237,6 +1269,12 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
         settings={settings}
         onClose={() => setImageFieldTarget(null)}
         onSelect={(asset) => {
+          const fieldType = postType.fields.find((f) => f.fieldKey === imageFieldTarget)?.fieldType;
+          if ((imageFieldTarget === '__featured' || imageFieldTarget === '__ogImage' || fieldType === 'image') && !asset.mimeType.startsWith('image/')) {
+            setError('That file is not a picture, so it cannot be used here. Choose a picture instead.');
+            setImageFieldTarget(null);
+            return;
+          }
           if (imageFieldTarget === '__featured') {
             setFeaturedImage({ id: asset.id, url: asset.variants.large ?? asset.url });
             setImageFieldTarget(null);

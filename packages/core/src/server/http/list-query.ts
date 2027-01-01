@@ -47,11 +47,20 @@ export interface ListQueryOptions {
 
 export function parseListQuery(query: Record<string, unknown>, options: ListQueryOptions): ListQuery {
   const details: ListQueryError['details'] = [];
+  // A repeated or nested parameter (`?sort=a&sort=b`, `?page[x]=1`) arrives as
+  // an array/object. It is ambiguous, so it is a 422 detail like an unknown
+  // sort — never silently merged, stringified or clamped to a default page.
+  for (const name of ['page', 'limit', 'perPage', 'sort', 'order', 'fields'] as const) {
+    const value = query[name];
+    if (value !== undefined && typeof value !== 'string' && typeof value !== 'number') {
+      details.push({ path: name, code: 'repeated_parameter', message: `Query parameter "${name}" must be given once.` });
+    }
+  }
   const page = intOr(query.page, 1);
   const limit = Math.min(options.maxLimit ?? 200, intOr(query.limit ?? query.perPage, options.defaultLimit ?? 50));
 
   let sort = options.defaultSort;
-  if (query.sort !== undefined) {
+  if (typeof query.sort === 'string' || typeof query.sort === 'number') {
     const raw = String(query.sort);
     // `-createdAt` / `+name` prefix form, as well as plain `sort=name&order=desc`.
     const name = raw.replace(/^[+-]/, '');
@@ -64,14 +73,14 @@ export function parseListQuery(query: Record<string, unknown>, options: ListQuer
   let order: 'asc' | 'desc' = options.defaultOrder ?? 'asc';
   if (typeof query.sort === 'string' && query.sort.startsWith('-')) order = 'desc';
   if (typeof query.sort === 'string' && query.sort.startsWith('+')) order = 'asc';
-  if (query.order !== undefined) {
+  if (typeof query.order === 'string' || typeof query.order === 'number') {
     const raw = String(query.order).toLowerCase();
     if (raw === 'asc' || raw === 'desc') order = raw;
     else details.push({ path: 'order', code: 'unknown_order', message: `Unknown order "${String(query.order)}". Use asc or desc.` });
   }
 
   let fields: string[] | null = null;
-  if (query.fields !== undefined) {
+  if (typeof query.fields === 'string' || typeof query.fields === 'number') {
     const wanted = String(query.fields).split(',').map((f) => f.trim()).filter(Boolean);
     if (!options.fields) {
       details.push({ path: 'fields', code: 'fields_unsupported', message: 'This list does not support fields=.' });

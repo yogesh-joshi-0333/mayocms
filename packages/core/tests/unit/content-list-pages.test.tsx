@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { CONTENT_LIST_SORTS, ContentListPager, ContentListUnreachable, bulkActionsFor, bulkRequestBody, contentListQuery, contentListSearch, contentListState, contentRowActions, createLatestGate, nextContentSort, parseContentListSearch, toggleSelection } from '../../src/admin/views/ContentListView.js';
+import { CONTENT_LIST_SORTS, ContentListPager, ContentListUnreachable, bulkActionsFor, bulkRequestBody, contentListQuery, contentListSearch, contentListState, contentRowActions, createLatestGate, nextContentSort, parseContentListSearch, savedViewQuery, stateFromSavedView, toggleSelection } from '../../src/admin/views/ContentListView.js';
 
 const noop = () => {};
 
@@ -52,10 +52,12 @@ describe('admin content list pages through every post (scan B20)', () => {
   });
 
   it('offers only the row buttons a role may use', () => {
-    expect(contentRowActions('published', { canEdit: true, canDelete: true })).toEqual({ edit: true, restore: false, remove: true });
-    expect(contentRowActions('trash', { canEdit: true, canDelete: true })).toEqual({ edit: false, restore: true, remove: true });
-    expect(contentRowActions('draft', { canEdit: false, canDelete: false })).toEqual({ edit: false, restore: false, remove: false });
-    expect(contentRowActions('trash', { canEdit: false, canDelete: true })).toEqual({ edit: false, restore: false, remove: true });
+    expect(contentRowActions('published', { canEdit: true, canDelete: true, canCreate: true })).toEqual({ edit: true, restore: false, remove: true, duplicate: true });
+    expect(contentRowActions('trash', { canEdit: true, canDelete: true, canCreate: true })).toEqual({ edit: false, restore: true, remove: true, duplicate: false });
+    expect(contentRowActions('draft', { canEdit: false, canDelete: false, canCreate: false })).toEqual({ edit: false, restore: false, remove: false, duplicate: false });
+    expect(contentRowActions('trash', { canEdit: false, canDelete: true, canCreate: true })).toEqual({ edit: false, restore: false, remove: true, duplicate: false });
+    // Duplicating needs create, not edit: a creator who may not edit still gets it outside the trash.
+    expect(contentRowActions('draft', { canEdit: false, canDelete: false, canCreate: true }).duplicate).toBe(true);
   });
 
   it('an old answer never wins over a newer request', () => {
@@ -78,14 +80,14 @@ describe('admin content list sort, URL state and bulk bar', () => {
   });
 
   it('reads list state from the address and writes it back, defaults left out', () => {
-    expect(parseContentListSearch('?status=draft&search=hi&page=3&sort=title-asc')).toEqual({ status: 'draft', search: 'hi', page: 3, sort: 'title-asc', perPage: 50 });
-    expect(parseContentListSearch('')).toEqual({ status: 'all', search: '', page: 1, sort: 'createdAt-desc', perPage: 50 });
-    expect(parseContentListSearch('?status=bogus&page=-2&sort=nope')).toEqual({ status: 'all', search: '', page: 1, sort: 'createdAt-desc', perPage: 50 });
-    expect(contentListSearch({ status: 'all', search: '', page: 1, sort: 'createdAt-desc', perPage: 50 })).toBe('');
-    expect(contentListSearch({ status: 'trash', search: 'x y', page: 2, sort: 'title-desc', perPage: 50 })).toBe('?status=trash&search=x+y&page=2&sort=title-desc');
+    expect(parseContentListSearch('?status=draft&search=hi&page=3&sort=title-asc')).toEqual({ status: 'draft', search: 'hi', page: 3, sort: 'title-asc', perPage: 50, visibility: '', sticky: '', from: '', to: '' });
+    expect(parseContentListSearch('')).toEqual({ status: 'all', search: '', page: 1, sort: 'createdAt-desc', perPage: 50, visibility: '', sticky: '', from: '', to: '' });
+    expect(parseContentListSearch('?status=bogus&page=-2&sort=nope')).toEqual({ status: 'all', search: '', page: 1, sort: 'createdAt-desc', perPage: 50, visibility: '', sticky: '', from: '', to: '' });
+    expect(contentListSearch({ status: 'all', search: '', page: 1, sort: 'createdAt-desc', perPage: 50, visibility: '', sticky: '', from: '', to: '' })).toBe('');
+    expect(contentListSearch({ status: 'trash', search: 'x y', page: 2, sort: 'title-desc', perPage: 50, visibility: '', sticky: '', from: '', to: '' })).toBe('?status=trash&search=x+y&page=2&sort=title-desc');
     // Pressing the "Updated" title starts with the oldest change, so that order must be allowed.
     expect(parseContentListSearch('?sort=updatedAt-asc').sort).toBe('updatedAt-asc');
-    const state = { status: 'pending', search: 'a', page: 4, sort: 'updatedAt-desc' as const, perPage: 20 as const };
+    const state = { status: 'pending', search: 'a', page: 4, sort: 'updatedAt-desc' as const, perPage: 20 as const, visibility: 'members', sticky: '1' as const, from: '2026-01-01', to: '2026-01-31' };
     expect(parseContentListSearch(contentListSearch(state))).toEqual(state);
   });
 
@@ -130,5 +132,44 @@ describe('every content sort is reachable from a column title', () => {
     expect(nextContentSort('title-asc', 'title')).toBe('title-desc');
     expect(nextContentSort('title-desc', 'title')).toBe('createdAt-desc');
     expect(nextContentSort('updatedAt-desc', 'updatedAt')).toBe('createdAt-desc');
+  });
+});
+
+// Task 56 leftovers: visibility/sticky/date filters and saved views in the admin list.
+describe('admin content list filters and saved views', () => {
+  it('keeps visibility, sticky and date filters in the address, dropping bad values', () => {
+    const state = parseContentListSearch('?visibility=members&sticky=1&from=2026-01-01&to=2026-01-31');
+    expect(state).toMatchObject({ visibility: 'members', sticky: '1', from: '2026-01-01', to: '2026-01-31' });
+    expect(parseContentListSearch(contentListSearch(state))).toEqual(state);
+    expect(parseContentListSearch('?visibility=secret&sticky=maybe&from=not-a-date&to=2026-13-01'))
+      .toMatchObject({ visibility: '', sticky: '', from: '', to: '' });
+    // A backwards range is dropped whole, never sent to the API to be refused.
+    expect(parseContentListSearch('?from=2026-02-01&to=2026-01-01')).toMatchObject({ from: '', to: '' });
+  });
+
+  it('sends the extra filters to the API only when set', () => {
+    const params = new URLSearchParams(contentListQuery('all', '', 1, 'createdAt-desc', 50, { visibility: 'password', sticky: '0', from: '2026-01-01', to: '' }));
+    expect(params.get('visibility')).toBe('password');
+    expect(params.get('sticky')).toBe('0');
+    expect(params.get('from')).toBe('2026-01-01');
+    expect(params.has('to')).toBe(false);
+    const plain = new URLSearchParams(contentListQuery('all', '', 1));
+    for (const key of ['visibility', 'sticky', 'from', 'to']) expect(plain.has(key)).toBe(false);
+  });
+
+  it('turns the current list into a saved-view query the server accepts', () => {
+    expect(savedViewQuery({ status: 'draft', search: ' hi ', page: 3, sort: 'title-asc', perPage: 20, visibility: 'members', sticky: '1', from: '2026-01-01', to: '' }))
+      .toEqual({ status: 'draft', search: 'hi', sort: 'title', order: 'asc', limit: '20', visibility: 'members', sticky: '1', from: '2026-01-01' });
+    // Even the plain list saves: the server needs at least one filter.
+    expect(Object.keys(savedViewQuery(parseContentListSearch(''))).length).toBeGreaterThan(0);
+  });
+
+  it('applies a saved view back to list state, ignoring values the list cannot show', () => {
+    expect(stateFromSavedView({ status: 'draft', sort: '-title', limit: '20', sticky: 'true', visibility: 'members', from: '2026-01-01', search: 'hi' }))
+      .toEqual({ status: 'draft', search: 'hi', page: 1, sort: 'title-desc', perPage: 20, visibility: 'members', sticky: '1', from: '2026-01-01', to: '' });
+    expect(stateFromSavedView({ status: 'bogus', sort: 'menuOrder', order: 'desc', limit: '999', sticky: 'maybe' }))
+      .toMatchObject({ status: 'all', sort: 'menuOrder-asc', perPage: 50, sticky: '' });
+    const state = { status: 'pending', search: 'a', page: 1, sort: 'updatedAt-desc' as const, perPage: 100 as const, visibility: 'public', sticky: '0' as const, from: '', to: '2026-12-31' };
+    expect(stateFromSavedView(savedViewQuery(state))).toEqual(state);
   });
 });

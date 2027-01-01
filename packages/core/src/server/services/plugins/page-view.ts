@@ -3,7 +3,10 @@
  * @description The `page_view` action (TASKS R4c): tells plugins (privacy-friendly analytics) that a visitor
  * saw a public HTML page. Mounted before the public route cache, so cached pages count too. Fires after the
  * response is sent (never delays it), only for successful GET pages, never for bots or link previews.
- * Payload: `{ path, referrerHost }`: no IP address, cookie, user agent or query string.
+ * Payload: `{ path, referrerHost, country }`: no IP address, cookie, user agent or query string.
+ * `country` is a two-letter code only when the host/CDN in front of Mayo sends one
+ * (`CF-IPCountry`, `X-Vercel-IP-Country`, `CloudFront-Viewer-Country`); Mayo never
+ * works it out from the visitor's address itself.
  */
 
 import type { NextFunction, Request, Response } from 'express';
@@ -53,6 +56,23 @@ export function externalReferrerHost(referer: string | undefined, ownHost: strin
   return own && siteHostName(referrerHost) === own ? null : referrerHost;
 }
 
+const COUNTRY_HEADERS = ['cf-ipcountry', 'x-vercel-ip-country', 'cloudfront-viewer-country'] as const;
+
+/**
+ * The visitor's country as a two-letter code, only from a header the host/CDN
+ * in front of Mayo sets. Unknown (`XX`), Tor (`T1`) and anything that is not
+ * exactly two letters give null (a later header may still give a real code);
+ * no address is ever read or stored.
+ */
+export function countryOfHeaders(headers: Record<string, string | string[] | undefined>): string | null {
+  for (const name of COUNTRY_HEADERS) {
+    const raw = headers[name];
+    const value = (Array.isArray(raw) ? raw[0] : raw)?.trim().toUpperCase();
+    if (value && /^[A-Z]{2}$/.test(value) && value !== 'XX' && value !== 'T1') return value;
+  }
+  return null;
+}
+
 /**
  * A visitor who sent Do Not Track (`DNT: 1`) or Global Privacy Control (`Sec-GPC: 1`)
  * asked not to be counted: the `page_view` hook (and therefore visitor stats) stays silent
@@ -85,10 +105,11 @@ export function pageViewMiddleware() {
     }
     const path = req.path;
     const referrerHost = externalReferrerHost(req.get('referer'), req.get('host'));
+    const country = countryOfHeaders(req.headers);
     res.once('finish', () => {
       if (res.statusCode !== 200) return;
       if (!String(res.getHeader('content-type') ?? '').includes('text/html')) return;
-      fireHook('page_view', { path, referrerHost });
+      fireHook('page_view', { path, referrerHost, country });
     });
     next();
   };

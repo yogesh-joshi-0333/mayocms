@@ -12,11 +12,12 @@ import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
 import { execGet, execRun } from '../../db/async-adapter.js';
-import { roles, siteSettings, users } from '../../db/schema.js';
+import { roles, users } from '../../db/schema.js';
 import { hashPassword } from './password.js';
 import { createInvite } from './password-reset.js';
 import { canAssignRole, type RoleCaller } from './role-rules.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
+import { getBrandName } from '../system/brand.js';
 
 export const MAX_IMPORT_USERS = 100;
 
@@ -99,9 +100,7 @@ export async function importUsers(
   const seenEmails = new Set<string>();
   const seenUsernames = new Set<string>();
   const roleChecks = new Map<string, { exists: boolean; assignable: boolean }>();
-  const siteName = options.dryRun
-    ? undefined
-    : (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_title'))))?.value;
+  const siteName = options.dryRun ? undefined : await getBrandName(db);
 
   for (const raw of input) {
     const rawEmail =

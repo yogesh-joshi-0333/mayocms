@@ -74,6 +74,11 @@ export function validateSavedViewInput(input: { name?: unknown; postType?: unkno
     query[key] = value;
   }
   if (Object.keys(query).length === 0) throw new SavedViewValidationError('A view needs at least one list filter.');
+  // The list route refuses a backwards range, so a view must not save one.
+  const toMs = query.to ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(query.to) ? `${query.to}T23:59:59.999Z` : query.to) : NaN;
+  if (query.from && query.to && Date.parse(query.from) > toMs) {
+    throw new SavedViewValidationError('The "from" date must not be after the "to" date.');
+  }
   return { name, postType, query };
 }
 

@@ -3559,6 +3559,15 @@
             }
           },
           {
+            "name": "perPage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -4871,6 +4880,9 @@
           },
           "404": {
             "description": "Not found. Body is `{ success: false, error }`."
+          },
+          "409": {
+            "description": "Conflict. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -6864,6 +6876,9 @@
           "400": {
             "description": "Bad request. Body is `{ success: false, error }`."
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
@@ -7297,6 +7312,140 @@
           }
         },
         "summary": "A stored upload is private: only a forms manager can download it, always as an attachment of no claimed type, so it can never render on the site.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "x-permissions": [
+          "forms:manage"
+        ]
+      }
+    },
+    "/api/v1/forms/{id}/webhook": {
+      "get": {
+        "operationId": "get_api_v1_forms_id_webhook",
+        "tags": [
+          "forms"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "A form's own signed webhook (task 130): managers only, the secret is write-only (a generated one is shown once in the PUT answer), and the address never appears on the public/author form reads.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "x-permissions": [
+          "forms:manage"
+        ]
+      },
+      "put": {
+        "operationId": "put_api_v1_forms_id_webhook",
+        "tags": [
+          "forms"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "x-permissions": [
+          "forms:manage"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "secret": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "x-request-schema": "FormWebhookSchema"
+      },
+      "delete": {
+        "operationId": "delete_api_v1_forms_id_webhook",
+        "tags": [
+          "forms"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
         "security": [
           {
             "sessionCookie": []
@@ -8804,6 +8953,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "404": {
+            "description": "Not found. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
@@ -21356,7 +21508,6 @@
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
         },
-        "summary": "One webhook (never its secret), with ETag/304 (task 141).",
         "security": [
           {
             "sessionCookie": []

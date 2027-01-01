@@ -10,6 +10,11 @@ export interface AdminUser {
   permissions: string[];
 }
 
+/** Content screens are for writers: create or update permission (or super-admin). */
+export function canWriteContent(user: { role: string; permissions: string[] }): boolean {
+  return user.role === 'super-admin' || user.permissions.includes('posts:create') || user.permissions.includes('posts:update');
+}
+
 export interface SiteBrandingSettings {
   siteTitle: string;
   siteTagline: string;

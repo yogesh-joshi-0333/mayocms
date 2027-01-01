@@ -1,9 +1,9 @@
 import { brandStyle, counted, failureMessage } from '../ui';
 import { formatSiteDate } from '../../shared/site-date';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../types';
-import { confirmDialog } from '../components/Dialog';
+import { confirmDialog, promptDialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { ContentCalendar, type CalendarItem } from './ContentCalendar';
 import { BulkBar, BulkResultNotice, PageSizeSelect, SortableHeader, SortButton, bulkResultSummary, canSelectAllMatching, nextSort, parsePageSize, type AdminPageSize } from '../components/AdminList';
@@ -29,8 +29,32 @@ export type ContentListSort = 'createdAt-desc' | 'createdAt-asc' | 'updatedAt-as
 export const CONTENT_LIST_SORTS: ContentListSort[] = ['createdAt-desc', 'createdAt-asc', 'updatedAt-asc', 'updatedAt-desc', 'publishedAt-desc', 'publishedAt-asc', 'title-asc', 'title-desc', 'menuOrder-asc'];
 export const CONTENT_LIST_STATUSES = ['all', 'published', 'draft', 'pending', 'private', 'scheduled', 'archived', 'trash'];
 
-export interface ContentListState { status: string; search: string; page: number; sort: ContentListSort; perPage: AdminPageSize }
-const DEFAULT_LIST_STATE: ContentListState = { status: 'all', search: '', page: 1, sort: 'createdAt-desc', perPage: 50 };
+export interface ContentListFilters { visibility: string; sticky: '' | '1' | '0'; from: string; to: string }
+export interface ContentListState extends ContentListFilters { status: string; search: string; page: number; sort: ContentListSort; perPage: AdminPageSize }
+const DEFAULT_LIST_STATE: ContentListState = { status: 'all', search: '', page: 1, sort: 'createdAt-desc', perPage: 50, visibility: '', sticky: '', from: '', to: '' };
+export const CONTENT_LIST_VISIBILITIES = ['public', 'members', 'password'];
+
+/** A real calendar day as YYYY-MM-DD, or '' — anything else never reaches the API. */
+function listDay(value: string | null | undefined): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  const day = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value ? value : '';
+}
+
+/** The extra filters from address/view values; a backwards range is dropped whole. */
+function parseListFilters(get: (key: string) => string | null | undefined): ContentListFilters {
+  const visibility = get('visibility') ?? '';
+  const stickyRaw = get('sticky') ?? '';
+  let from = listDay(get('from'));
+  let to = listDay(get('to'));
+  if (from && to && from > to) { from = ''; to = ''; }
+  return {
+    visibility: CONTENT_LIST_VISIBILITIES.includes(visibility) ? visibility : '',
+    sticky: stickyRaw === '1' || stickyRaw === 'true' ? '1' : stickyRaw === '0' || stickyRaw === 'false' ? '0' : '',
+    from,
+    to,
+  };
+}
 
 /**
  * The order after pressing a column title. Date is the default order itself, so it
@@ -58,6 +82,7 @@ export function parseContentListSearch(search: string): ContentListState {
     page: Number.isInteger(page) && page >= 1 ? page : 1,
     sort: CONTENT_LIST_SORTS.includes(sort as ContentListSort) ? (sort as ContentListSort) : DEFAULT_LIST_STATE.sort,
     perPage: parsePageSize(params.get('perPage')),
+    ...parseListFilters((key) => params.get(key)),
   };
 }
 
@@ -69,20 +94,58 @@ export function contentListSearch(state: ContentListState): string {
   if (state.page > 1) params.set('page', String(state.page));
   if (state.sort !== DEFAULT_LIST_STATE.sort) params.set('sort', state.sort);
   if (state.perPage !== DEFAULT_LIST_STATE.perPage) params.set('perPage', String(state.perPage));
+  if (state.visibility) params.set('visibility', state.visibility);
+  if (state.sticky) params.set('sticky', state.sticky);
+  if (state.from) params.set('from', state.from);
+  if (state.to) params.set('to', state.to);
   const query = params.toString();
   return query ? `?${query}` : '';
 }
 
 /** Query string for one page of the list (the API caps `limit` at 100). */
-export function contentListQuery(status: string, search: string, page: number, sort?: ContentListSort, perPage: AdminPageSize = DEFAULT_LIST_STATE.perPage): string {
+export function contentListQuery(status: string, search: string, page: number, sort?: ContentListSort, perPage: AdminPageSize = DEFAULT_LIST_STATE.perPage, filters?: Partial<ContentListFilters>): string {
   const params = new URLSearchParams({ status, limit: String(perPage), summary: '1', page: String(Math.max(1, page)) });
   if (search.trim()) params.set('search', search.trim());
+  if (filters?.visibility) params.set('visibility', filters.visibility);
+  if (filters?.sticky) params.set('sticky', filters.sticky);
+  if (filters?.from) params.set('from', filters.from);
+  if (filters?.to) params.set('to', filters.to);
   if (sort) {
     const [field, order] = sort.split('-');
     params.set('sort', field!);
     params.set('order', order!);
   }
   return params.toString();
+}
+
+/** One saved view as the content-views API returns it. */
+export interface SavedContentView { id: string; name: string; postType: string; query: Record<string, string> }
+
+/** The current list as a saved-view query; status/sort/limit always ride along so even the plain list can be saved. */
+export function savedViewQuery(state: ContentListState): Record<string, string> {
+  const [field, order] = state.sort.split('-');
+  const query: Record<string, string> = { status: state.status, sort: field!, order: order!, limit: String(state.perPage) };
+  if (state.search.trim()) query.search = state.search.trim();
+  if (state.visibility) query.visibility = state.visibility;
+  if (state.sticky) query.sticky = state.sticky;
+  if (state.from) query.from = state.from;
+  if (state.to) query.to = state.to;
+  return query;
+}
+
+/** A saved view back as list state (page 1); values the list cannot show fall back to the defaults. */
+export function stateFromSavedView(query: Record<string, string>): ContentListState {
+  const sortField = (query.sort ?? '').replace(/^[+-]/, '');
+  const sortOrder = query.order === 'asc' || query.order === 'desc' ? query.order : (query.sort ?? '').startsWith('+') ? 'asc' : 'desc';
+  const sort = `${sortField}-${sortOrder}` as ContentListSort;
+  return {
+    status: CONTENT_LIST_STATUSES.includes(query.status ?? '') ? query.status! : DEFAULT_LIST_STATE.status,
+    search: query.search ?? '',
+    page: 1,
+    sort: CONTENT_LIST_SORTS.includes(sort) ? sort : sortField === 'menuOrder' ? 'menuOrder-asc' : DEFAULT_LIST_STATE.sort,
+    perPage: parsePageSize(query.limit),
+    ...parseListFilters((key) => query[key]),
+  };
 }
 
 /**
@@ -140,8 +203,14 @@ export function toggleSelection(selected: string[], id: string, checked: boolean
 }
 
 /** Which row buttons a role is offered; the API refuses the rest, so they are not drawn. */
-export function contentRowActions(status: string, perms: { canEdit: boolean; canDelete: boolean }): { edit: boolean; restore: boolean; remove: boolean } {
-  return { edit: perms.canEdit && status !== 'trash', restore: perms.canEdit && status === 'trash', remove: perms.canDelete };
+export function contentRowActions(status: string, perms: { canEdit: boolean; canDelete: boolean; canCreate?: boolean }): { edit: boolean; restore: boolean; remove: boolean; duplicate: boolean } {
+  return {
+    edit: perms.canEdit && status !== 'trash',
+    restore: perms.canEdit && status === 'trash',
+    remove: perms.canDelete,
+    // A copy is a create, and the API refuses copying out of the trash.
+    duplicate: !!perms.canCreate && status !== 'trash',
+  };
 }
 
 /** Answers arrive in any order: only the newest request may change the list. */
@@ -222,6 +291,9 @@ export function ContentListView({
   const [page, setPage] = useState(initial.page);
   const [sort, setSort] = useState<ContentListSort>(initial.sort);
   const [perPage, setPerPage] = useState<AdminPageSize>(initial.perPage);
+  const [filters, setFilters] = useState<ContentListFilters>({ visibility: initial.visibility, sticky: initial.sticky, from: initial.from, to: initial.to });
+  const [savedViews, setSavedViews] = useState<SavedContentView[]>([]);
+  const [savedViewId, setSavedViewId] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkAction, setBulkAction] = useState<string>('');
   const [bulkResult, setBulkResult] = useState<string | null>(null);
@@ -262,11 +334,11 @@ export function ContentListView({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const query = contentListSearch({ status: statusFilter, search, page, sort, perPage });
+    const query = contentListSearch({ status: statusFilter, search, page, sort, perPage, ...filters });
     if (window.location.search !== query) {
       window.history.replaceState({}, '', `${window.location.pathname}${query}`);
     }
-  }, [statusFilter, search, page, sort, perPage]);
+  }, [statusFilter, search, page, sort, perPage, filters]);
 
   const resetList = () => { setPage(1); setSelected([]); setBulkResult(null); };
 
@@ -276,7 +348,7 @@ export function ContentListView({
     setError(null);
     setLoadFailed(false);
     try {
-      const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, page, sort, perPage)}`);
+      const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, page, sort, perPage, filters)}`);
       const json = (await res.json()) as {
         success: boolean;
         data?: { items: ContentPostItem[]; pagination?: { total: number; totalPages: number } };
@@ -301,7 +373,7 @@ export function ContentListView({
     } finally {
       if (gate.current.isLatest(ticket)) setLoading(false);
     }
-  }, [postType.slug, statusFilter, search, page, sort, perPage]);
+  }, [postType.slug, statusFilter, search, page, sort, perPage, filters]);
 
   useEffect(() => {
     void loadPosts();
@@ -317,7 +389,71 @@ export function ContentListView({
   // Once per finished load of the list, not also before the first one.
   useEffect(() => { if (!loading) void loadCounts(); }, [loadCounts, loading]);
 
-  const actions = (item: ContentPostItem) => contentRowActions(item.status, { canEdit, canDelete });
+  // Saved views (task 56): my named filter sets for this post type. A failed
+  // load only hides the bar's options; the list itself still works.
+  const loadSavedViews = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/v1/content-views?postType=${encodeURIComponent(postType.slug)}`);
+      const json = (await res.json().catch(() => null)) as { data?: { items: SavedContentView[] } } | null;
+      if (res.ok && json?.data) setSavedViews(json.data.items);
+    } catch { /* saved views are a convenience, not the list itself */ }
+  }, [postType.slug]);
+  useEffect(() => { void loadSavedViews(); }, [loadSavedViews]);
+
+  const applySavedView = (id: string) => {
+    setSavedViewId(id);
+    const view = savedViews.find((v) => v.id === id);
+    if (!view) return;
+    const state = stateFromSavedView(view.query);
+    setStatusFilter(state.status);
+    setSearch(state.search);
+    setSort(state.sort);
+    setPerPage(state.perPage);
+    setFilters({ visibility: state.visibility, sticky: state.sticky, from: state.from, to: state.to });
+    resetList();
+  };
+
+  const saveCurrentView = async () => {
+    const name = await promptDialog({ title: 'Save this view', label: 'View name', confirmText: 'Save view' });
+    if (!name?.trim()) return;
+    const res = await fetch('/api/v1/content-views', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: name.trim(),
+        postType: postType.slug,
+        query: savedViewQuery({ status: statusFilter, search, page, sort, perPage, ...filters }),
+      }),
+    });
+    if (!res.ok) { setError(await failureMessage(res, 'Could not save the view.')); return; }
+    setError(null);
+    const json = (await res.json().catch(() => null)) as { data?: { view: SavedContentView } } | null;
+    await loadSavedViews();
+    if (json?.data?.view) setSavedViewId(json.data.view.id);
+    setBulkResult(`View "${name.trim()}" saved.`);
+  };
+
+  const deleteSavedView = async () => {
+    const view = savedViews.find((v) => v.id === savedViewId);
+    if (!view) return;
+    const sure = await confirmDialog({ title: `Delete the view "${view.name}"?`, confirmText: 'Delete view', danger: true });
+    if (!sure) return;
+    const res = await fetch(`/api/v1/content-views/${encodeURIComponent(view.id)}`, { method: 'DELETE' });
+    if (!res.ok) { setError(await failureMessage(res, 'Could not delete the view.')); return; }
+    setError(null);
+    setSavedViewId('');
+    await loadSavedViews();
+  };
+
+  const handleDuplicate = async (item: ContentPostItem) => {
+    const res = await fetch(`/api/v1/content/${postType.slug}/${item.id}/duplicate`, { method: 'POST' });
+    if (!res.ok) { setError(await failureMessage(res, 'Could not duplicate the item.')); return; }
+    setError(null);
+    setBulkResult(`Duplicated "${item.title}" as a draft.`);
+    await loadPosts();
+  };
+
+  const actions = (item: ContentPostItem) => contentRowActions(item.status, { canEdit, canDelete, canCreate });
   const state = contentListState({ loading, loadFailed, count: items.length });
 
   const getPublicUrl = (item: ContentPostItem): string => {
@@ -433,7 +569,7 @@ export function ContentListView({
   const selectAllMatching = async () => {
     const ids: string[] = [];
     for (let p = 1; ids.length < 200; p += 1) {
-      const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, p, sort, 100)}`);
+      const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, p, sort, 100, filters)}`);
       if (!res.ok) { setError(await failureMessage(res, 'Could not select all matching items.')); return; }
       const json = (await res.json()) as { data: { items: Array<{ id: string }> } };
       ids.push(...json.data.items.map((i) => i.id));
@@ -452,8 +588,8 @@ export function ContentListView({
     if (!sure) return;
     const res = await fetch(`/api/v1/content/${postType.slug}/empty-trash`, { method: 'POST' });
     if (!res.ok) { setError(await failureMessage(res, 'Could not empty the trash.')); return; }
-    const json = (await res.json()) as { data: { deleted: number } };
-    setBulkResult(`${json.data.deleted} item${json.data.deleted === 1 ? '' : 's'} deleted for good.`);
+    const json = (await res.json()) as { data: { deleted: number; skipped?: number } };
+    setBulkResult(`${json.data.deleted} item${json.data.deleted === 1 ? '' : 's'} deleted for good.${json.data.skipped ? ` ${json.data.skipped} kept: only their owner or an editor can delete them.` : ''}`);
     setSelected([]);
     await loadPosts();
   };
@@ -521,6 +657,72 @@ export function ContentListView({
         </div>
         <PageSizeSelect value={perPage} onChange={(size) => { setPerPage(size); resetList(); }} />
       </div>
+      <div className="flex flex-col sm:flex-row flex-wrap gap-3">
+        <select
+          aria-label="Filter by visibility"
+          value={filters.visibility}
+          onChange={(e) => { setFilters((f) => ({ ...f, visibility: e.target.value })); resetList(); }}
+          className="px-3.5 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 text-sm"
+        >
+          <option value="">Any visibility</option>
+          <option value="public">Public</option>
+          <option value="members">Members only</option>
+          <option value="password">Password protected</option>
+        </select>
+        <select
+          aria-label="Filter by sticky"
+          value={filters.sticky}
+          onChange={(e) => { setFilters((f) => ({ ...f, sticky: e.target.value as ContentListFilters['sticky'] })); resetList(); }}
+          className="px-3.5 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 text-sm"
+        >
+          <option value="">Sticky or not</option>
+          <option value="1">Sticky only</option>
+          <option value="0">Not sticky</option>
+        </select>
+        <label className="inline-flex items-center gap-2 text-sm text-slate-400">
+          From
+          <input type="date" aria-label="Created from" value={filters.from} max={filters.to || undefined}
+            onChange={(e) => { const from = e.target.value; setFilters((f) => ({ ...f, from, to: f.to && from && f.to < from ? '' : f.to })); resetList(); }}
+            className="px-3 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 text-sm" />
+        </label>
+        <label className="inline-flex items-center gap-2 text-sm text-slate-400">
+          To
+          <input type="date" aria-label="Created to" value={filters.to} min={filters.from || undefined}
+            onChange={(e) => { const to = e.target.value; setFilters((f) => ({ ...f, to, from: f.from && to && f.from > to ? '' : f.from })); resetList(); }}
+            className="px-3 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 text-sm" />
+        </label>
+        {(filters.visibility || filters.sticky || filters.from || filters.to) && (
+          <button type="button" onClick={() => { setFilters({ visibility: '', sticky: '', from: '', to: '' }); resetList(); }}
+            className="px-3 py-2 text-sm text-slate-300 underline">
+            Clear filters
+          </button>
+        )}
+        {(canCreate || canEdit) && (
+        <span className="inline-flex items-center gap-2 sm:ml-auto">
+          <select
+            aria-label="Saved views"
+            value={savedViewId}
+            onChange={(e) => applySavedView(e.target.value)}
+            className="px-3.5 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 text-sm"
+          >
+            <option value="">Saved views…</option>
+            {savedViews.map((view) => (
+              <option key={view.id} value={view.id}>{view.name}</option>
+            ))}
+          </select>
+          <BusyButton type="button" onClick={() => saveCurrentView()}
+            className="px-3.5 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 hover:bg-slate-800 text-sm">
+            Save view
+          </BusyButton>
+          {savedViewId && (
+            <BusyButton type="button" onClick={() => deleteSavedView()}
+              className="px-3.5 py-2 rounded bg-slate-900 border border-slate-800 text-red-300 hover:bg-slate-800 text-sm">
+              Delete view
+            </BusyButton>
+          )}
+        </span>
+        )}
+      </div>
 
       <BulkBar
         selectedCount={selected.length}
@@ -579,7 +781,7 @@ export function ContentListView({
       ) : state === 'unreachable' ? (
         <ContentListUnreachable onRetry={() => void loadPosts()} />
       ) : state === 'empty' ? (
-        search.trim() || statusFilter !== 'all' ? (
+        search.trim() || statusFilter !== 'all' || filters.visibility || filters.sticky || filters.from || filters.to ? (
           <EmptyState
             title="Nothing matches"
             purpose="No items match this search and filter. Try a different search, or clear the filter."
@@ -701,6 +903,17 @@ export function ContentListView({
                         >
                           <Eye className="w-4 h-4" />
                         </a>
+                      )}
+                      {actions(item).duplicate && (
+                        <BusyButton
+                          type="button"
+                          onClick={() => handleDuplicate(item)}
+                          className="p-1.5 rounded text-slate-400 hover:text-blue-400 hover:bg-blue-500/10"
+                          title={`Duplicate ${item.title}`}
+                          aria-label={`Duplicate ${item.title}`}
+                        >
+                          <Copy className="w-4 h-4" />
+                        </BusyButton>
                       )}
                       {actions(item).restore && (
                         <BusyButton

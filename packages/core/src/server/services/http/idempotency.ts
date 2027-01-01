@@ -50,6 +50,12 @@ export interface IdempotentRequestInput {
   /** Path including any query string. */
   path: string;
   body: unknown;
+  /**
+   * The caller's `If-Match` precondition, when sent. It is part of the
+   * request identity: the same key and body under a different precondition
+   * is a different request (422), never a replay that skips the guard.
+   */
+  ifMatch?: string;
 }
 
 export type BeginIdempotentResult =
@@ -70,7 +76,7 @@ export async function beginIdempotentRequest(
 ): Promise<BeginIdempotentResult> {
   const { idempotencyKeys } = schemaFor(db);
   const id = sha256(`${input.scope}\n${input.key}`);
-  const requestHash = sha256(`${input.method}\n${input.path}\n${canonicalJson(input.body ?? null)}`);
+  const requestHash = sha256(`${input.method}\n${input.path}\n${input.ifMatch ?? ''}\n${canonicalJson(input.body ?? null)}`);
   const nowIso = new Date(nowMs).toISOString();
 
   for (let attempt = 0; attempt < 3; attempt += 1) {

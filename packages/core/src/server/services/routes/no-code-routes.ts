@@ -21,7 +21,7 @@ import { createRateLimiter } from '../../middleware/rate-limit.js';
 import { getDefaultSettings, getPost, renderContent } from '../../theme-api.js';
 import { formatSiteDate, formatSiteDateTime, siteInputToIso, type SiteDateSettings } from '../../../shared/site-date.js';
 import { renderView } from '../../site-app.js';
-import { getDeveloperRoutePatterns, patternsOverlap, routeShapeKey } from './developer-patterns.js';
+import { getDeveloperRoutePatterns, patternCovers, patternsOverlap, routeShapeKey } from './developer-patterns.js';
 import { listPluginPages } from '../plugins/plugin-pages.js';
 import { setNoCodeGetPaths } from './no-code-shapes.js';
 import { sendThemed } from './themed-page.js';
@@ -318,13 +318,14 @@ async function validateRoute(conn: DatabaseConnection, input: unknown, actor: Mo
     }
   }
   for (const dev of getDeveloperRoutePatterns()) {
-    if (methodsOf(r).includes(dev.method) && patternsOverlap(dev.path, r.path)) {
+    if (methodsOf(r).includes(dev.method) && patternsOverlap(dev.path, r.path, dev.where)) {
       fail(`The developer route ${dev.method} ${dev.path} (routes.ts) already answers this path.`, 'ROUTE_CONFLICT', 409);
     }
   }
-  // No-code routes run before plugin pages, so the same shape would shadow the plugin's page.
+  // No-code routes run before plugin pages, so a pattern covering the plugin's
+  // page (same shape, or broader like /:slug over /cart) would shadow it.
   if (methodsOf(r).includes('GET')) {
-    const page = listPluginPages().find((p) => shapeKey(p.path) === shapeKey(r.path));
+    const page = listPluginPages().find((p) => patternCovers(r.path, p.path));
     if (page) fail(`The plugin "${page.plugin}" already answers GET ${page.path}; pick another path or switch that plugin off.`, 'ROUTE_CONFLICT', 409);
   }
   return r;

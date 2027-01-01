@@ -22,7 +22,7 @@ import {
 export const pgRoles = pgTable('roles', {
   id: text('id').primaryKey(),
   name: text('name').notNull().unique(),
-  description: text('description').notNull(),
+  description: text('description'),
   isSystem: boolean('is_system').notNull().default(false),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
@@ -324,7 +324,7 @@ export const pgPlugins = pgTable('plugins', {
   name: text('name').notNull(),
   version: text('version').notNull(),
   isActive: boolean('is_active').notNull().default(false),
-  configJson: text('config_json').notNull(),
+  configJson: text('config_json'),
   installedAt: text('installed_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 

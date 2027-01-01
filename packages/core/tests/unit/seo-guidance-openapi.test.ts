@@ -118,3 +118,64 @@ describe('OpenAPI status depth (QA5)', () => {
     expect(all.has('422')).toBe(true);
   });
 });
+
+describe('SEO guidance preview leftovers (task 129)', () => {
+  it('previews the canonical address when one is set, and ignores a junk one', () => {
+    const absolute = seoGuidance({
+      title: 'Post', slug: 'post', siteUrl: 'https://example.com',
+      canonicalUrl: 'https://example.com/original-post', headings: [2], internalLinks: 1,
+    });
+    expect(absolute.preview.url).toBe('https://example.com/original-post');
+    const sameSite = seoGuidance({
+      title: 'Post', slug: 'post', siteUrl: 'https://example.com/',
+      canonicalUrl: '/original-post', headings: [2], internalLinks: 1,
+    });
+    expect(sameSite.preview.url).toBe('https://example.com/original-post');
+    const junk = seoGuidance({
+      title: 'Post', slug: 'post', siteUrl: 'https://example.com',
+      canonicalUrl: 'javascript:alert(1)', headings: [2], internalLinks: 1,
+    });
+    expect(junk.preview.url).toBe('https://example.com/post');
+  });
+
+  it('says plainly when search engines are told to hide the page or not follow its links', () => {
+    const hidden = seoGuidance({
+      title: 'Post', slug: 'post', seoRobots: 'noindex, follow', headings: [2], internalLinks: 1,
+    });
+    const check = hidden.checks.find((c) => c.id === 'indexing');
+    expect(check?.status).toBe('warn');
+    expect(check?.message).toMatch(/hide|not list/i);
+    const nofollow = seoGuidance({
+      title: 'Post', slug: 'post', seoRobots: 'nofollow', headings: [2], internalLinks: 1,
+    });
+    expect(nofollow.checks.find((c) => c.id === 'indexing')?.status).toBe('warn');
+    const normal = seoGuidance({
+      title: 'Post', slug: 'post', seoRobots: '', headings: [2], internalLinks: 1,
+    });
+    expect(normal.checks.find((c) => c.id === 'indexing')?.status).toBe('ok');
+    // Callers that do not pass the setting keep the old check list.
+    const unset = seoGuidance({ title: 'Post', slug: 'post', headings: [2], internalLinks: 1 });
+    expect(unset.checks.some((c) => c.id === 'indexing')).toBe(false);
+  });
+
+  it('accepts a nested page address, still flags an unusual one', () => {
+    const nested = seoGuidance({
+      title: 'Post', slug: 'guides/growing-tomatoes', headings: [2], internalLinks: 1,
+    });
+    expect(nested.checks.find((c) => c.id === 'slug')?.status).toBe('ok');
+    expect(nested.preview.url).toBe('/guides/growing-tomatoes');
+    for (const slug of ['My Post', 'my_post', 'guides//tomatoes', '-tomatoes']) {
+      const g = seoGuidance({ title: 'Post', slug, headings: [2], internalLinks: 1 });
+      expect(g.checks.find((c) => c.id === 'slug')?.status, slug).toBe('warn');
+    }
+  });
+
+  it('measures the description as search results show it: one line, spaces collapsed', () => {
+    const padded = `A useful guide${'\n'.repeat(40)}   to growing    tomatoes at home,\n with plain steps anyone can follow in a small garden.`;
+    const g = seoGuidance({
+      title: 'Post', description: padded, slug: 'post', headings: [2], internalLinks: 1,
+    });
+    expect(g.preview.description).not.toMatch(/\n|\s{2,}/);
+    expect(g.checks.find((c) => c.id === 'description')?.status).toBe('ok');
+  });
+});

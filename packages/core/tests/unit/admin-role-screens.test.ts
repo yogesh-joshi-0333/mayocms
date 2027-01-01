@@ -21,7 +21,7 @@ describe('admin screens fit the role and the screen (U14-U17)', () => {
     expect(src).toMatch(/setDraftError\(/);
   });
   it('U17: no Content menu, New button or Publish choices without the permission; unopenable posts show the reason', () => {
-    expect(read('components/AdminLayout.tsx')).toMatch(/postTypes\.length > 0 && hasPermission\('posts:create'\)/);
+    expect(read('components/AdminLayout.tsx')).toMatch(/postTypes\.length > 0 && canWriteContent\(user\)/);
     expect(read('views/ContentListView.tsx')).toMatch(/canCreate &&/);
     const editor = read('views/PostEditorView.tsx');
     expect(editor).toMatch(/canPublish && \(status === 'draft'/);

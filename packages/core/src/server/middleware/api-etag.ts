@@ -23,7 +23,7 @@ export function apiEtagMiddleware() {
     }
     const originalJson = res.json.bind(res);
     res.json = ((body: unknown) => {
-      if (res.statusCode !== 200 || String(res.getHeader('cache-control') ?? '').includes('no-store')) {
+      if (res.statusCode !== 200 || String(res.getHeader('cache-control') ?? '').toLowerCase().includes('no-store')) {
         return originalJson(body);
       }
       if (res.getHeader('etag')) {

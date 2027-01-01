@@ -45,7 +45,7 @@ import {
   UserCog,
   Search,
 } from 'lucide-react';
-import type { AdminUser, CustomPostType, SiteBrandingSettings } from '../types';
+import { canWriteContent, type AdminUser, type CustomPostType, type SiteBrandingSettings } from '../types';
 import type { AccessibleModel } from '../views/model-types';
 import { adminMenuId, parseHiddenAdminMenus } from '../../shared/white-label';
 
@@ -297,7 +297,10 @@ export function AdminLayout({
         <div className={`h-20 px-4 flex items-center gap-2 ${hideLabels ? 'lg:flex-col lg:justify-center lg:h-28' : 'justify-between'}`}>
           <button
             type="button"
-            onClick={() => onNavigate('/admin')}
+            onClick={() => {
+              onNavigate('/admin');
+              setSidebarOpen(false);
+            }}
             className="flex items-center gap-3 text-left min-w-0"
           >
             {settings.logoUrl ? (
@@ -334,7 +337,7 @@ export function AdminLayout({
         <nav ref={navRef} aria-label="Admin" className="flex-1 px-3 pb-3 space-y-4 overflow-y-auto">
           <div className="space-y-1">{navButton('/admin', 'Dashboard', Home)}</div>
 
-          {postTypes.length > 0 && hasPermission('posts:create') && (
+          {postTypes.length > 0 && canWriteContent(user) && (
             <div className="space-y-1">
               <p className={`px-3.5 text-sm text-slate-400 ${labelCls}`}>Content</p>
               {postTypes.map((cpt) => navButton(`/admin/content/${cpt.slug}`, cpt.pluralName, postTypeIcon(cpt.icon)))}

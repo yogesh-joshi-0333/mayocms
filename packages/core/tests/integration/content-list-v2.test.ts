@@ -225,4 +225,75 @@ describe('content list v2', () => {
     expect((await send('owner', 'GET', `/api/v1/content/post/${newTrash}`)).status).toBe(200);
     expect((await send('owner', 'GET', `/api/v1/content/post/${oldDraft}`)).status).toBe(200);
   });
+
+  it('list contract: perPage alias works and order is case-insensitive like the shared lists (task 54)', async () => {
+    const res = await send('owner', 'GET', '/api/v1/content/post?status=all&perPage=2&sort=title&order=DESC');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: { items: unknown[]; pagination: { limit: number }; sort: { field: string; order: string } } };
+    expect(body.data.pagination.limit).toBe(2);
+    expect(body.data.items.length).toBeLessThanOrEqual(2);
+    expect(body.data.sort).toEqual({ field: 'title', order: 'desc' });
+    // An explicit limit still wins over the alias.
+    const both = (await (await send('owner', 'GET', '/api/v1/content/post?status=all&limit=3&perPage=2')).json()) as { data: { pagination: { limit: number } } };
+    expect(both.data.pagination.limit).toBe(3);
+  });
+
+  it('duplicate: a trashed item cannot be copied, and a bulk copy keeps comments closed (task 56)', async () => {
+    const trashed = await create('owner', 'Copy from trash');
+    await send('owner', 'POST', '/api/v1/content/post/bulk', { action: 'trash', ids: [trashed] });
+    expect((await send('owner', 'POST', `/api/v1/content/post/${trashed}/duplicate`)).status).toBe(409);
+
+    const closed = await create('owner', 'Closed comments copy', { commentsOpen: false });
+    const bulk = (await (await send('owner', 'POST', '/api/v1/content/post/bulk', { action: 'duplicate', ids: [closed] })).json()) as {
+      data: { results: Array<{ ok: boolean; newId?: string }> };
+    };
+    expect(bulk.data.results[0]?.ok).toBe(true);
+    const copies = (await (await send('owner', 'GET', '/api/v1/content/post?status=all&summary=1&search=Closed%20comments%20copy')).json()) as {
+      data: { items: Array<{ id: string; commentsOpen: boolean }> };
+    };
+    const copy = copies.data.items.find((i) => i.id === bulk.data.results[0]?.newId);
+    expect(copy?.commentsOpen).toBe(false);
+  });
+
+  it('bulk author/terms refuse trashed items per item, like the other bulk actions (task 56)', async () => {
+    const termRes = await send('owner', 'POST', '/api/v1/taxonomies/post_tag/terms', { name: 'Trashguard', slug: 'trashguard' });
+    const termId = ((await termRes.json()) as { data: { term: { id: string } } }).data.term.id;
+    const trashed = await create('owner', 'Guarded trash');
+    await send('owner', 'POST', '/api/v1/content/post/bulk', { action: 'trash', ids: [trashed] });
+    for (const body of [
+      { action: 'add-terms', ids: [trashed], termIds: [termId] },
+      { action: 'author', ids: [trashed], authorId: ids.writer },
+    ]) {
+      const res = (await (await send('owner', 'POST', '/api/v1/content/post/bulk', body)).json()) as {
+        data: { ok: number; results: Array<{ ok: boolean; error?: string }> };
+      };
+      expect(res.data.ok, body.action).toBe(0);
+      expect(res.data.results[0]?.error, body.action).toMatch(/trash/i);
+    }
+    expect(titles(await list(`termId=${termId}`))).toEqual([]);
+  });
+
+  it('a saved view with a backwards date range is refused (task 56)', async () => {
+    const res = await send('owner', 'POST', '/api/v1/content-views', {
+      name: 'Backwards', postType: 'post', query: { from: '2026-02-01', to: '2026-01-01' },
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('empty-trash reports a per-item result for everything it deletes (tasks 54/56)', async () => {
+    const a = await create('owner', 'Empty trash A');
+    const b = await create('owner', 'Empty trash B');
+    await send('owner', 'POST', '/api/v1/content/post/bulk', { action: 'trash', ids: [a, b] });
+    const res = await send('owner', 'POST', '/api/v1/content/post/empty-trash');
+    expect(res.status).toBe(200);
+    const data = ((await res.json()) as {
+      data: { deleted: number; skipped: number; results: Array<{ id: string; ok: boolean; error?: string }> };
+    }).data;
+    expect(data.deleted).toBeGreaterThanOrEqual(2);
+    expect(data.results).toHaveLength(data.deleted + data.skipped);
+    for (const id of [a, b]) {
+      expect(data.results.find((r) => r.id === id)).toMatchObject({ id, ok: true });
+      expect((await send('owner', 'GET', `/api/v1/content/post/${id}`)).status).toBe(404);
+    }
+  });
 });

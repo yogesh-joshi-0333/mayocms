@@ -33,9 +33,10 @@ async function writeJson(db: MayoDB, key: string, value: unknown): Promise<void>
 }
 
 // Mayo is one Node process, so a per-post in-process queue serialises the
-// read-then-write rows below (lock, review comments): two simultaneous
-// acquires in this process can no longer both win. Across several servers
-// the lock stays advisory, as documented.
+// read-then-write rows below (lock, scheduled change, assignment, review
+// comments): simultaneous writers in this process can no longer overwrite
+// each other's update. Across several servers the lock stays advisory, as
+// documented.
 const postQueues = new Map<string, Promise<unknown>>();
 function serialisePost<T>(postId: string, work: () => Promise<T>): Promise<T> {
   const prev = postQueues.get(postId) ?? Promise.resolve();
@@ -173,12 +174,27 @@ export async function getScheduledChange(db: MayoDB, postId: string): Promise<Sc
   return readJson<ScheduledChange>(db, scheduledChangeKey(postId));
 }
 
-export async function setScheduledChange(db: MayoDB, postId: string, change: ScheduledChange): Promise<void> {
-  await writeJson(db, scheduledChangeKey(postId), change);
+export function setScheduledChange(db: MayoDB, postId: string, change: ScheduledChange): Promise<void> {
+  return serialisePost(postId, () => writeJson(db, scheduledChangeKey(postId), change));
 }
 
-export async function clearScheduledChange(db: MayoDB, postId: string): Promise<void> {
-  await deleteKey(db, scheduledChangeKey(postId));
+export function clearScheduledChange(db: MayoDB, postId: string): Promise<void> {
+  return serialisePost(postId, () => deleteKey(db, scheduledChangeKey(postId)));
+}
+
+/**
+ * Clears the planned change only when it is still the one identified by
+ * `createdAt`. The scheduler applies a plan it read earlier; an editor who
+ * replaced the plan in the meantime must not lose the replacement when the
+ * old plan finishes. Returns true when a row was removed.
+ */
+export function clearScheduledChangeIfCurrent(db: MayoDB, postId: string, createdAt: string): Promise<boolean> {
+  return serialisePost(postId, async () => {
+    const current = await getScheduledChange(db, postId);
+    if (!current || current.createdAt !== createdAt) return false;
+    await deleteKey(db, scheduledChangeKey(postId));
+    return true;
+  });
 }
 
 /** Every scheduled change whose time has come, oldest first (catch-up after downtime). */
@@ -323,12 +339,12 @@ export async function getAssignment(db: MayoDB, postId: string): Promise<PostAss
   return readJson<PostAssignment>(db, assignmentKey(postId));
 }
 
-export async function setAssignment(db: MayoDB, postId: string, assignment: PostAssignment): Promise<void> {
-  await writeJson(db, assignmentKey(postId), assignment);
+export function setAssignment(db: MayoDB, postId: string, assignment: PostAssignment): Promise<void> {
+  return serialisePost(postId, () => writeJson(db, assignmentKey(postId), assignment));
 }
 
-export async function clearAssignment(db: MayoDB, postId: string): Promise<void> {
-  await deleteKey(db, assignmentKey(postId));
+export function clearAssignment(db: MayoDB, postId: string): Promise<void> {
+  return serialisePost(postId, () => deleteKey(db, assignmentKey(postId)));
 }
 
 /** Every assignment with a due date, soonest first (editorial calendar, task 70). */
@@ -342,17 +358,19 @@ export async function listDueAssignments(db: MayoDB): Promise<Array<{ postId: st
 
 
 /** Stamps that a due reminder was sent for this exact due time. */
-export async function markDueReminded(db: MayoDB, postId: string, dueAt: string): Promise<void> {
-  const current = await getAssignment(db, postId);
-  if (!current || current.dueAt !== dueAt) return;
-  await writeJson(db, assignmentKey(postId), { ...current, dueRemindedFor: dueAt });
+export function markDueReminded(db: MayoDB, postId: string, dueAt: string): Promise<void> {
+  return serialisePost(postId, async () => {
+    const current = await getAssignment(db, postId);
+    if (!current || current.dueAt !== dueAt) return;
+    await writeJson(db, assignmentKey(postId), { ...current, dueRemindedFor: dueAt });
+  });
 }
 
 export async function listReviewComments(db: MayoDB, postId: string): Promise<ReviewComment[]> {
   return (await readJson<ReviewComment[]>(db, reviewKey(postId))) ?? [];
 }
 
-export async function addReviewComment(
+async function addReviewCommentInner(
   db: MayoDB,
   postId: string,
   author: { id: string; displayName: string },
@@ -387,7 +405,7 @@ export async function addReviewComment(
  * resolving stays open to any editor. Null = unknown comment,
  * 'forbidden' = body edit by a non-author.
  */
-export async function patchReviewComment(
+async function patchReviewCommentInner(
   db: MayoDB,
   postId: string,
   commentId: string,
@@ -410,7 +428,7 @@ export async function patchReviewComment(
   return comment;
 }
 
-export async function setReviewCommentResolved(
+async function setReviewCommentResolvedInner(
   db: MayoDB,
   postId: string,
   commentId: string,
@@ -426,7 +444,7 @@ export async function setReviewCommentResolved(
 }
 
 /** Deletes one review comment: its author, or someone who may edit other people's posts. */
-export async function deleteReviewComment(
+async function deleteReviewCommentInner(
   db: MayoDB,
   postId: string,
   commentId: string,
@@ -438,6 +456,34 @@ export async function deleteReviewComment(
   if (comment.authorId !== actor.id && !actor.canEditOthers) return 'forbidden';
   await writeJson(db, reviewKey(postId), items.filter((c) => c.id !== commentId));
   return 'deleted';
+}
+
+// Review comments live in one JSON row per post, so every read-then-write
+// goes through the per-post queue: two editors commenting at the same moment
+// must both keep their comment (unserialised, 11 of 12 simultaneous adds
+// were overwritten).
+export function addReviewComment(
+  db: MayoDB, postId: string, author: { id: string; displayName: string }, body: string, parentId?: string | null
+): Promise<ReviewComment | null> {
+  return serialisePost(postId, () => addReviewCommentInner(db, postId, author, body, parentId));
+}
+
+export function patchReviewComment(
+  db: MayoDB, postId: string, commentId: string, patch: { body?: string; resolved?: boolean }, actorId: string
+): Promise<ReviewComment | null | 'forbidden'> {
+  return serialisePost(postId, () => patchReviewCommentInner(db, postId, commentId, patch, actorId));
+}
+
+export function setReviewCommentResolved(
+  db: MayoDB, postId: string, commentId: string, resolved: boolean
+): Promise<ReviewComment | null> {
+  return serialisePost(postId, () => setReviewCommentResolvedInner(db, postId, commentId, resolved));
+}
+
+export function deleteReviewComment(
+  db: MayoDB, postId: string, commentId: string, actor: { id: string; canEditOthers: boolean }
+): Promise<'deleted' | 'not-found' | 'forbidden'> {
+  return serialisePost(postId, () => deleteReviewCommentInner(db, postId, commentId, actor));
 }
 
 async function rowsUnder<T>(db: MayoDB, prefix: string): Promise<Array<{ key: string; postId: string; value: T }>> {

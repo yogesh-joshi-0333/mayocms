@@ -31,4 +31,13 @@ describe('legal starter texts', () => {
     expect(page).toContain('not legal advice');
     expect(page).toContain('draft');
   });
+
+  it('name every cookie Mayo core sets, including consent categories', () => {
+    // consent.ts sets mayo_consent_categories alongside mayo_consent; a
+    // starter privacy policy that omits it understates what the site stores.
+    for (const cookie of ['mayo_session', 'mayo_consent', 'mayo_consent_categories', 'mayo_pw_', 'mayo_visitor']) {
+      expect(page, cookie).toContain(cookie);
+      expect(LEGAL_TEMPLATES[0]!.markdown, cookie).toContain(cookie);
+    }
+  });
 });

@@ -69,6 +69,7 @@ export function idempotencyMiddleware(): RequestHandler {
           method: req.method,
           path: req.originalUrl,
           body: req.body ?? null,
+          ifMatch: typeof req.headers['if-match'] === 'string' ? req.headers['if-match'] : undefined,
         });
         if (begun.kind === 'mismatch') {
           res.status(422).json(errorBody('IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used for a different request. Use a new key for a new write.', 422));
@@ -81,12 +82,16 @@ export function idempotencyMiddleware(): RequestHandler {
         }
         if (begun.kind === 'replay') {
           res.set('Idempotency-Replayed', 'true');
+          // The stored answer was built for this signed-in actor; a shared
+          // cache must never keep or re-serve it.
+          res.set('Cache-Control', 'private, no-store');
           if (begun.contentType) res.set('Content-Type', begun.contentType);
           res.status(begun.status).send(replayBody(req, begun.body));
           return;
         }
         captureAnswer(req, res, async (status, body, contentType) => {
           const storable =
+            body !== null &&
             status >= 200 && status < 500 && !NOT_STORED.has(status) && !res.getHeader('set-cookie') &&
             !hasNoStoreDirective(res) &&
             Buffer.byteLength(body, 'utf8') <= MAX_IDEMPOTENCY_RESPONSE_BYTES;
@@ -132,16 +137,29 @@ function replayBody(req: Request, body: string): string {
 function captureAnswer(
   _req: Request,
   res: Response,
-  record: (status: number, body: string, contentType: string | null) => Promise<void>
+  record: (status: number, body: string | null, contentType: string | null) => Promise<void>
 ): void {
   const chunks: Buffer[] = [];
+  let collectedBytes = 0;
+  let oversized = false;
   const write = res.write.bind(res) as (...args: unknown[]) => boolean;
   const end = res.end.bind(res) as (...args: unknown[]) => Response;
   const collect = (chunk: unknown, encoding: unknown): void => {
-    if (chunk === undefined || chunk === null || typeof chunk === 'function') return;
-    if (Buffer.isBuffer(chunk)) chunks.push(chunk);
-    else if (typeof chunk === 'string') chunks.push(Buffer.from(chunk, typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf8'));
-    else if (chunk instanceof Uint8Array) chunks.push(Buffer.from(chunk));
+    if (oversized || chunk === undefined || chunk === null || typeof chunk === 'function') return;
+    let buf: Buffer | null = null;
+    if (Buffer.isBuffer(chunk)) buf = chunk;
+    else if (typeof chunk === 'string') buf = Buffer.from(chunk, typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf8');
+    else if (chunk instanceof Uint8Array) buf = Buffer.from(chunk);
+    if (!buf) return;
+    collectedBytes += buf.length;
+    // An answer too large to store must not be buffered whole in memory on
+    // its way out; past the cap the capture is dropped and the key freed.
+    if (collectedBytes > MAX_IDEMPOTENCY_RESPONSE_BYTES) {
+      oversized = true;
+      chunks.length = 0;
+      return;
+    }
+    chunks.push(buf);
   };
   res.write = ((chunk: unknown, encoding?: unknown, callback?: unknown) => {
     collect(chunk, encoding);
@@ -152,7 +170,7 @@ function captureAnswer(
     collect(chunk, encoding);
     if (recorded) return end(chunk, encoding, callback);
     recorded = true;
-    const body = Buffer.concat(chunks).toString('utf8');
+    const body = oversized ? null : Buffer.concat(chunks).toString('utf8');
     const contentType = res.getHeader('content-type');
     void record(res.statusCode, body, typeof contentType === 'string' ? contentType : null)
       .catch(() => undefined)

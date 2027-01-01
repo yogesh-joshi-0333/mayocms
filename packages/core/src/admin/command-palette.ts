@@ -6,6 +6,8 @@
  * the same menu table and permission check the sidebar uses, so the two cannot drift.
  */
 
+import { canWriteContent } from './types';
+
 export interface PaletteItem {
   id: string;
   title: string;
@@ -50,7 +52,8 @@ function hasPermission(user: ScreenSources['user'], permission?: string): boolea
 /**
  * Every screen the palette may offer this user, in menu order: the dashboard, a "New …"
  * command and a list screen per post type, the fixed menu, data models and plugin screens.
- * Content screens need posts:create, the same gate as the sidebar's Content section.
+ * Content lists need a writing permission (posts:create or posts:update, the same gate
+ * as the sidebar's Content section and the route table); "New …" needs posts:create.
  */
 export function buildScreenItems({ user, navItems, postTypes, models, pluginMenus }: ScreenSources): PaletteItem[] {
   const items: PaletteItem[] = [{ id: 'screen:/admin', title: 'Dashboard', path: '/admin', keywords: 'home overview' }];
@@ -64,6 +67,8 @@ export function buildScreenItems({ user, navItems, postTypes, models, pluginMenu
         keywords: `new create add ${type.singularName} ${type.pluralName}`,
       });
     }
+  }
+  if (canWriteContent(user)) {
     for (const type of postTypes) {
       items.push({
         id: `screen:/admin/content/${type.slug}`,

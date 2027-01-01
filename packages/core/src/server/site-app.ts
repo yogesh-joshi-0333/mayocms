@@ -24,7 +24,7 @@ import { isReservedPath } from './services/content/redirect-service.js';
 import { escapeHtml } from './services/content/tiptap-html.js';
 import { API_VERSION } from './http/api-version.js';
 import { can } from './services/auth/policy.js';
-import { getDeveloperRoutePatterns, setDeveloperRoutePatterns, type DeveloperRoutePattern, routeShapeKey } from './services/routes/developer-patterns.js';
+import { getDeveloperRoutePatterns, patternCovers, setDeveloperRoutePatterns, type DeveloperRoutePattern } from './services/routes/developer-patterns.js';
 import { listPluginPages } from './services/plugins/plugin-pages.js';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
@@ -139,7 +139,7 @@ const RouteSchema = z
       .optional(),
     group: z
       .string()
-      .regex(/^\/[a-z0-9][a-z0-9\-_/]*[a-z0-9]$/i, 'must be a literal prefix like "/shop" (no params, no trailing "/")')
+      .regex(/^\/[a-z0-9](?:[a-z0-9\-_]|\/(?=[a-z0-9]))*$/i, 'must be a literal prefix like "/shop" (no params, no trailing "/")')
       .optional(),
     where: z.record(z.string(), z.union([z.string().min(1).max(200), z.instanceof(RegExp)])).optional(),
     validate: z
@@ -207,6 +207,10 @@ function sendHttpError(err: unknown, res: Response): boolean {
 
 const FIELD_TYPES = new Set(['string', 'number', 'int', 'boolean', 'email', 'url', 'slug', 'string[]', 'number[]']);
 
+/** A number as sent, or NaN: `null`, `""`, `true` and `"0x10"` are not numbers here. */
+const asNumber = (v: unknown): number =>
+  typeof v === 'number' ? v : typeof v === 'string' && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(v.trim()) ? Number(v) : NaN;
+
 /** Checks one validate part; returns the coerced value, or pushes details and returns undefined. */
 function validatePart(
   part: string,
@@ -215,10 +219,18 @@ function validatePart(
   details: Array<{ path: string; code: string; message: string }>
 ): unknown {
   if (spec && typeof spec === 'object' && typeof (spec as { safeParse?: unknown }).safeParse === 'function') {
-    const out = (spec as { safeParse: (v: unknown) => { success: boolean; data?: unknown; error?: { issues?: Array<{ path: unknown[]; message: string; code?: string }> } } }).safeParse(value);
-    if (out.success) return out.data;
-    for (const issue of out.error?.issues ?? []) {
-      details.push({ path: [part, ...issue.path.map(String)].join('.'), code: issue.code ?? 'invalid', message: issue.message });
+    let out: { success: boolean; data?: unknown; error?: { issues?: Array<{ path: unknown[]; message: string; code?: string }> } };
+    try {
+      out = (spec as { safeParse: (v: unknown) => typeof out }).safeParse(value);
+    } catch {
+      details.push({ path: part, code: 'invalid', message: `${part} is invalid.` });
+      return undefined;
+    }
+    if (out && out.success) return out.data;
+    const issues = out?.error?.issues ?? [];
+    if (issues.length === 0) details.push({ path: part, code: 'invalid', message: `${part} is invalid.` });
+    for (const issue of issues) {
+      details.push({ path: [part, ...(issue.path ?? []).map(String)].join('.'), code: issue.code ?? 'invalid', message: issue.message });
     }
     return undefined;
   }
@@ -251,7 +263,7 @@ function validatePart(
         break;
       case 'number':
       case 'int': {
-        const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+        const n = asNumber(v);
         if (!Number.isFinite(n) || (base === 'int' && !Number.isInteger(n))) bad(`${field} must be ${base === 'int' ? 'a whole number' : 'a number'}.`);
         else out[field] = n;
         break;
@@ -288,7 +300,7 @@ function validatePart(
         break;
       case 'number[]': {
         const list = Array.isArray(v) ? v : [v];
-        const nums = list.map((x) => (typeof x === 'number' ? x : Number(x)));
+        const nums = list.map(asNumber);
         if (nums.every((n) => Number.isFinite(n))) out[field] = nums;
         else bad(`${field} must be a list of numbers.`);
         break;
@@ -308,6 +320,9 @@ function builtinMiddleware(name: string, viewsDir: string, siteDir: string, rout
   }
   if (name.startsWith('role:')) {
     const role = name.slice('role:'.length);
+    if (!/^[a-z][a-z0-9_-]*$/.test(role)) {
+      throw new Error(`middleware "${name}" must look like "role:editor".`);
+    }
     return wrap(async (ctx, next) => {
       if (!ctx.user) return unauthorized(ctx);
       if (ctx.user.roleId === role || ctx.user.roleId === 'super-admin') return next();
@@ -540,12 +555,26 @@ export async function loadSiteRoutes(siteDir: string, guards: RequestHandler[] =
       names.add(route.name);
     }
     if (route.cache !== undefined && route.method !== 'GET') fail(`${where}: cache only applies to GET routes.`);
-    // A plugin page already owns this address; the developer route would shadow it.
-    if (route.method === 'GET') {
-      const clash = listPluginPages().find((p) => routeShapeKey(p.path) === routeShapeKey(fullPath));
-      if (clash) fail(`${where} overlaps the plugin page ${clash.path} (plugin "${clash.plugin}"); pick another path or switch that plugin off.`);
+    // A validate spec is checked once at load, like where: a typo'd field type
+    // must not become a 422 on every request.
+    for (const [part, spec] of Object.entries(route.validate ?? {})) {
+      if (spec && typeof spec === 'object' && typeof (spec as { safeParse?: unknown }).safeParse === 'function') continue;
+      if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+        fail(`${where}: validate.${part} must be a field spec or a zod-like schema.`);
+      }
+      for (const [field, rawType] of Object.entries(spec as Record<string, unknown>)) {
+        const type = String(rawType);
+        const base = type.endsWith('?') ? type.slice(0, -1) : type;
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(field) || ['__proto__', 'constructor', 'prototype'].includes(field)) {
+          fail(`${where}: validate.${part} has an invalid field name "${field}".`);
+        }
+        if (!FIELD_TYPES.has(base)) {
+          fail(`${where}: validate.${part}.${field} has unknown type "${type}" (use string, number, int, boolean, email, url, slug, string[] or number[], with ? for optional).`);
+        }
+      }
     }
     const paramNames = [...fullPath.matchAll(/:([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]!);
+    if (new Set(paramNames).size !== paramNames.length) fail(`${where}: each :param name may appear only once.`);
     const wherePatterns: Array<[string, RegExp]> = [];
     for (const [param, pattern] of Object.entries(route.where ?? {})) {
       if (!paramNames.includes(param)) fail(`${where}: where has "${param}", but the path has no :${param} param.`);
@@ -556,6 +585,20 @@ export async function loadSiteRoutes(siteDir: string, guards: RequestHandler[] =
       } catch {
         fail(`${where}: where pattern for :${param} is not a valid regular expression.`);
       }
+    }
+
+    const whereRecord = Object.fromEntries(
+      Object.entries(route.where ?? {}).map(([param, pattern]) => [
+        param,
+        pattern instanceof RegExp ? { source: pattern.source, flags: pattern.flags.replace(/[gy]/g, '') } : { source: pattern, flags: '' },
+      ])
+    );
+    // A plugin page already owns this address; a developer pattern covering it
+    // (same shape, or broader) would shadow it. A where-narrowed route only
+    // shadows the addresses its pattern lets through.
+    if (route.method === 'GET') {
+      const clash = listPluginPages().find((p) => patternCovers(fullPath, p.path, whereRecord));
+      if (clash) fail(`${where} overlaps the plugin page ${clash.path} (plugin "${clash.plugin}"); pick another path or switch that plugin off.`);
     }
 
     const [controllerName, methodName] = route.controller.split('.') as [string, string];
@@ -588,7 +631,8 @@ export async function loadSiteRoutes(siteDir: string, guards: RequestHandler[] =
     // (and must not spend rate-limit quota) before falling through to the next route.
     const whereGate: RequestHandler = (req, _res, next) => {
       for (const [param, pattern] of wherePatterns) {
-        if (!pattern.test(String(req.params[param] ?? ''))) return next('route');
+        const value = req.params[param];
+        if (value !== undefined && !pattern.test(String(value))) return next('route');
       }
       next();
     };
@@ -610,25 +654,30 @@ export async function loadSiteRoutes(siteDir: string, guards: RequestHandler[] =
         if ('query' in checked) ctx.query = checked.query as Request['query'];
         if ('params' in checked) ctx.params = checked.params as Record<string, string>;
       }
-      if (route.cache !== undefined && route.cache > 0 && !ctx.user) {
-        res.setHeader('Cache-Control', `public, max-age=${route.cache}`);
-      }
+      const publicCache = route.cache !== undefined && route.cache > 0 && !ctx.user;
+      if (publicCache) res.setHeader('Cache-Control', `public, max-age=${route.cache}`);
       Promise.resolve()
         .then(() => (handler as ControllerHandler).call(instance, ctx))
         .then((out) => {
           if (res.headersSent || res.locals.mayoSent) return;
           if (typeof out === 'string') ctx.html(out);
           else if (out !== undefined) ctx.json(out);
-          else next();
+          else {
+            // Falling through: the next answer (theme, 404) is not this
+            // route's to declare publicly cacheable.
+            if (publicCache) res.removeHeader('Cache-Control');
+            next();
+          }
         })
         .catch((err: unknown) => {
+          if (publicCache && !res.headersSent) res.removeHeader('Cache-Control');
           if (!sendHttpError(err, res)) next(err);
         });
     };
 
     try {
       router[route.method.toLowerCase() as 'get'](fullPath, whereGate, ...guards, ...chain, action);
-      patterns.push({ method: route.method, path: fullPath, ...(route.name ? { name: route.name } : {}) });
+      patterns.push({ method: route.method, path: fullPath, ...(route.name ? { name: route.name } : {}), ...(wherePatterns.length > 0 ? { where: whereRecord } : {}) });
     } catch (err) {
       fail(`${where}: invalid path (${err instanceof Error ? err.message : String(err)}).`);
     }

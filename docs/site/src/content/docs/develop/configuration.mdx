@@ -173,6 +173,7 @@ These are read only by the `npm run` scripts in a clone of the repository, never
 | `MAYO_PREMIUM_DIR` | | The theme source folder `npm run themes:pack` packs |
 | `MAYO_PACK_SKIP_DIST_CHECK` | | `1` lets `npm run themes:pack` run with a `packages/core/dist` older than the source |
 | `MAYO_SUPPORT_EMAIL` | | The contact address on the generated project pages. Empty leaves the legal pages out |
+| `QUARANTINE_TODAY` | Today (UTC) | `YYYY-MM-DD` date `npm run ci:quarantine` checks test-quarantine expiry against; used by its unit test |
 
 :::danger
 Never commit `.env`. It holds secrets.

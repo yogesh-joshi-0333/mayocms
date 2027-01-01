@@ -12,7 +12,7 @@ import { ThemeBuilderView } from './views/ThemeBuilderView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { allowBackNavigation, confirmLeave } from './editor/unsaved-guard';
 import { dropAllDrafts } from './editor/local-draft';
-import { resolveAdminRoute, rememberReturnPath, takeReturnPath } from './route-access';
+import { resolveAdminRoute, rememberReturnPath, takeReturnPath, normalizeAdminPath, shellLoadError } from './route-access';
 import { NotFoundView, AccessDeniedView } from './views/RouteErrorViews';
 import { LoadErrorState } from './components/EmptyState';
 import { setAdminDates } from './admin-dates';
@@ -70,7 +70,7 @@ async function drain(res: Response): Promise<void> {
 }
 
 export function AdminApp() {
-  const [currentPath, setCurrentPath] = useState<string>(() => window.location.pathname);
+  const [currentPath, setCurrentPath] = useState<string>(() => normalizeAdminPath(window.location.pathname));
   // The query string of the current address (palette links carry ?search= to list screens).
   const [currentSearch, setCurrentSearch] = useState<string>(() => window.location.search);
   const [user, setUser] = useState<AdminUser | null>(null);
@@ -83,9 +83,13 @@ export function AdminApp() {
   const [booting, setBooting] = useState(true);
   /** The settings or the account did not arrive. Going on with the default settings would let a Save overwrite the real ones. */
   const [bootFailed, setBootFailed] = useState(false);
+  /** Set while the sign-in handler itself is navigating, so the login-page redirect below stays out of its way. */
+  const justLoggedIn = useRef(false);
 
-  /** The content types did not arrive: their screens then offer a retry instead of "Page not found". */
+  /** Shell data that did not arrive: dependent screens offer a retry instead of "Page not found". */
   const [typesFailed, setTypesFailed] = useState(false);
+  const [modelsFailed, setModelsFailed] = useState(false);
+  const [pluginFailed, setPluginFailed] = useState(false);
 
   const loadPostTypes = useCallback(async () => {
     // Each part loads on its own: one failed answer must not empty the others.
@@ -107,9 +111,11 @@ export function AdminApp() {
     // Model Builder models this user can read (sidebar "Data" section).
     const readable = await get<{ items: AccessibleModel[] }>('/api/v1/models');
     if (readable.data) setModels(readable.data.items);
+    setModelsFailed(readable.failed === true);
     // Admin menus and pages declared by active plugins (only those this user may open).
     const pages = await get<PluginAdminData>('/api/v1/plugins/admin-pages');
     if (pages.data) setPluginAdmin(pages.data);
+    setPluginFailed(pages.failed === true);
   }, []);
 
   // PluginsView announces activations and deletions: plugin menus and models may have changed.
@@ -129,16 +135,18 @@ export function AdminApp() {
         window.dispatchEvent(new Event('mayo:navigated'));
       }
       // Screens match on the pathname; the query string is kept for list screens (?search=).
-      const queryAt = path.indexOf('?');
-      setCurrentPath(queryAt === -1 ? path : path.slice(0, queryAt));
-      setCurrentSearch(queryAt === -1 ? '' : path.slice(queryAt));
+      const hashAt = path.indexOf('#');
+      const bare = hashAt === -1 ? path : path.slice(0, hashAt);
+      const queryAt = bare.indexOf('?');
+      setCurrentPath(normalizeAdminPath(queryAt === -1 ? bare : bare.slice(0, queryAt)));
+      setCurrentSearch(queryAt === -1 ? '' : bare.slice(queryAt));
     })();
   }, []);
 
   useEffect(() => {
     let shown = window.location.pathname + window.location.search;
     const onPopState = () => {
-      const target = window.location.pathname;
+      const target = normalizeAdminPath(window.location.pathname);
       const back = shown;
       // Unsaved editor changes: ask before the Back button leaves the page, and put the address back when refused.
       void allowBackNavigation(() => window.history.pushState({}, '', back)).then((ok) => {
@@ -172,6 +180,7 @@ export function AdminApp() {
   }, []);
 
   const bootstrap = useCallback(async () => {
+    justLoggedIn.current = false;
     setBooting(true);
     setBootFailed(false);
     try {
@@ -190,16 +199,13 @@ export function AdminApp() {
         if (meJson.success && meJson.data) {
           setUser(meJson.data.user);
           await loadPostTypes();
-          if (window.location.pathname === '/admin/login') {
-            navigate('/admin');
-          }
         }
       } else {
         await drain(meRes);
         if (meRes.status >= 500) throw new Error(`The account did not load (${meRes.status}).`);
         setUser(null);
-        if (!PUBLIC_ADMIN_PATHS.has(window.location.pathname)) {
-          rememberReturnPath(window.location.pathname + window.location.search);
+        if (!PUBLIC_ADMIN_PATHS.has(normalizeAdminPath(window.location.pathname))) {
+          rememberReturnPath(normalizeAdminPath(window.location.pathname) + window.location.search);
           navigate('/admin/login');
         }
       }
@@ -214,7 +220,18 @@ export function AdminApp() {
     void bootstrap();
   }, [bootstrap]);
 
+  // Already signed in but on the login page (a reload, or Back after signing in):
+  // go to the remembered address instead of showing the sign-in form again.
+  useEffect(() => {
+    if (currentPath !== '/admin/login') {
+      justLoggedIn.current = false;
+      return;
+    }
+    if (user && !booting && !justLoggedIn.current) navigate(takeReturnPath() ?? '/admin');
+  }, [user, currentPath, booting, navigate]);
+
   const handleLoginSuccess = async (loggedInUser: AdminUser) => {
+    justLoggedIn.current = true;
     setUser(loggedInUser);
     await Promise.all([loadSettings().catch(() => setBootFailed(true)), loadPostTypes()]);
     navigate(takeReturnPath() ?? '/admin');
@@ -223,6 +240,7 @@ export function AdminApp() {
   const handleLogout = async () => {
     await drain(await fetch('/api/v1/auth/logout', { method: 'POST' }));
     dropAllDrafts();
+    takeReturnPath(); // Forget any remembered address: the next user starts at the dashboard.
     setUser(null);
     navigate('/admin/login');
   };
@@ -270,12 +288,6 @@ export function AdminApp() {
     return <LoginView settings={settings} onLoginSuccess={(u) => void handleLoginSuccess(u)} />;
   }
 
-  // The visual editor runs on its own full-screen tab, without the admin sidebar.
-  const visualMatch = currentPath.match(/^\/admin\/visual\/([^/]+)\/([^/]+)$/);
-  if (visualMatch) {
-    return <VisualDesignPage postType={visualMatch[1]!} postId={visualMatch[2]!} settings={settings} />;
-  }
-
   const contentMatch = currentPath.match(/^\/admin\/content\/([^/]+)(?:\/(new)|\/edit\/([^/]+))?$/);
   const contentSlug = contentMatch?.[1] ?? null;
   const isNewPost = contentMatch?.[2] === 'new';
@@ -291,7 +303,17 @@ export function AdminApp() {
     pluginPagePaths: Object.keys(pluginAdmin.pages).map((k) => `/admin/p/${k}`),
     pluginTaxonomyPaths: pluginAdmin.menus.flatMap((m) => m.items.map((i) => i.path)),
   });
-  const typesMissing = typesFailed && postTypes.length === 0 && ((access === 'not-found' && contentSlug !== null) || currentPath === '/admin/schema');
+  // The visual editor runs on its own full-screen tab, without the admin sidebar —
+  // but only for users the route guard lets in; others get the denied screen below.
+  const visualMatch = currentPath.match(/^\/admin\/visual\/([^/]+)\/([^/]+)$/);
+  if (visualMatch && access === 'ok') {
+    return <VisualDesignPage postType={visualMatch[1]!} postId={visualMatch[2]!} settings={settings} />;
+  }
+  const loadError = shellLoadError(currentPath, access, {
+    contentTypes: typesFailed && postTypes.length === 0,
+    models: modelsFailed && models.length === 0,
+    pluginPages: pluginFailed && pluginAdmin.menus.length === 0 && Object.keys(pluginAdmin.pages).length === 0,
+  });
   const activePostType = contentSlug
     ? postTypes.find((t) => t.slug === contentSlug) ?? null
     : null;
@@ -303,7 +325,7 @@ export function AdminApp() {
       postTypes={postTypes}
       models={models}
       pluginMenus={pluginAdmin.menus}
-      pageTitleOverride={access === 'forbidden' ? 'Access denied' : typesMissing ? 'Content' : access === 'not-found' ? 'Page not found' : activePluginPage?.title}
+      pageTitleOverride={access === 'forbidden' ? 'Access denied' : loadError ? 'Could not load' : access === 'not-found' ? 'Page not found' : activePluginPage?.title}
       currentPath={contentSlug ? `/admin/content/${contentSlug}` : activeModel ? `/admin/data/${activeModel.slug}` : currentPath}
       onNavigate={navigate}
       onLogout={handleLogout}
@@ -319,8 +341,8 @@ export function AdminApp() {
       >
       {access === 'forbidden' ? (
         <AccessDeniedView onNavigate={navigate} />
-      ) : typesMissing ? (
-        <LoadErrorState what="content types" onRetry={() => void loadPostTypes()} />
+      ) : loadError ? (
+        <LoadErrorState what={loadError} onRetry={() => void loadPostTypes()} />
       ) : access === 'not-found' ? (
         <NotFoundView onNavigate={navigate} />
       ) : currentPath === '/admin/settings' ? (

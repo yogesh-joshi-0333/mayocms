@@ -16,7 +16,7 @@
 /** Menu ids an owner may hide. The id is the last part of the admin path. */
 export const HIDEABLE_ADMIN_MENUS = [
   'categories', 'tags', 'media', 'comments', 'forms', 'themes', 'theme-builder',
-  'customise', 'menus', 'redirects', 'routes', 'plugins', 'marketplace',
+  'customise', 'menus', 'widgets', 'redirects', 'routes', 'plugins', 'marketplace',
   'webhooks', 'payments', 'users', 'audit', 'tools', 'updates', 'schema',
   'models', 'assistant', 'proposals', 'ai-settings',
 ] as const;
@@ -89,7 +89,14 @@ function signature(blocks: unknown): string | null {
     const fixed = Object.keys(attrs).sort()
       .filter((k) => !EDITABLE_ATTRS.has(k))
       .map((k) => `${k}=${JSON.stringify(attrs[k])}`);
-    parts.push(`${b.type}(${fixed.join(',')})`);
+    // Any other node field (marks, style, ...) is layout too: only the words
+    // in `text` may change, so a locked role cannot restyle through a field
+    // this check does not know about.
+    const record = b as Record<string, unknown>;
+    const other = Object.keys(record).sort()
+      .filter((k) => !['type', 'attrs', 'content', 'text'].includes(k))
+      .map((k) => `${k}=${JSON.stringify(record[k])}`);
+    parts.push(`${b.type}(${fixed.join(',')}){${other.join(',')}}`);
     if (b.content !== undefined) {
       if (!Array.isArray(b.content)) return false;
       parts.push('[');

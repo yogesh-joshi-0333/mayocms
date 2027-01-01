@@ -26,7 +26,7 @@ import { visiblePluginAdmin } from '../services/plugins/plugin-admin-pages.js';
 import { describePluginDeclarations } from '../services/plugins/plugin-declarations.js';
 import { allPluginMigrationStates, assertPluginMigrationsConfirmed, deletePluginMigrations, runPluginMigrations } from '../services/plugins/plugin-migrations.js';
 import { pluginOpenApiDoc } from '../services/plugins/plugin-openapi.js';
-import { answerNotModified, etagMatches, etagOf } from '../http/etag.js';
+import { answerNotModified, etagOf, etagStrongMatches } from '../http/etag.js';
 import { availablePluginBlocks } from '../services/plugins/shortcodes.js';
 import { noticesFor } from '../services/plugins/plugin-notices.js';
 import { visibleDashboardWidgets } from '../services/plugins/plugin-widgets.js';
@@ -974,7 +974,7 @@ export function pluginsRouter(): Router {
       return;
     }
     const ifMatch = req.header('if-match');
-    if (ifMatch && !etagMatches(ifMatch, etagOf(await pluginSettingsState(db, slug, fields)))) {
+    if (ifMatch && !etagStrongMatches(ifMatch, etagOf(await pluginSettingsState(db, slug, fields)))) {
       res.status(412).json({
         success: false,
         error: { code: 'PRECONDITION_FAILED', message: 'These settings changed since they were read. Read them again, then save.', httpStatus: 412 },

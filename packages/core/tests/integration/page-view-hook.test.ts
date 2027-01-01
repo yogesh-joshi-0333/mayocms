@@ -59,16 +59,17 @@ describe('page_view action', () => {
   });
 
   it('fires for every public page a person opens, cached or not, with the path and referrer host only', async () => {
-    const first = await get('/?utm_source=mail', { Referer: 'https://News.Example.com/story?id=7', Cookie: 'theme=dark' });
+    const first = await get('/?utm_source=mail', { Referer: 'https://News.Example.com/story?id=7', Cookie: 'theme=dark', 'CF-IPCountry': 'IN' });
     expect(first.status).toBe(200);
     await first.text();
     const second = await get('/');
     expect(second.status).toBe(200);
     await second.text();
     await settle();
+    // Country comes only from the host/CDN header; without one it is null.
     expect(views).toEqual([
-      { path: '/', referrerHost: 'news.example.com' },
-      { path: '/', referrerHost: null },
+      { path: '/', referrerHost: 'news.example.com', country: 'IN' },
+      { path: '/', referrerHost: null, country: null },
     ]);
   });
 
@@ -82,7 +83,7 @@ describe('page_view action', () => {
     await missing.text();
     await settle();
     // Without a built public site every address answers with the placeholder page, so only check 404s when they happen.
-    expect(views).toEqual(missing.status === 200 ? [{ path: '/no-such-page-here', referrerHost: null }] : []);
+    expect(views).toEqual(missing.status === 200 ? [{ path: '/no-such-page-here', referrerHost: null, country: null }] : []);
   });
 
   it('knows bots and reads only the host of a referrer', () => {

@@ -13,7 +13,7 @@
 
 import { formatSeoPrice, safeSitePath, type PluginPageSeoData } from '../../../shared/seo.js';
 import { isReservedPath } from '../content/redirect-service.js';
-import { getDeveloperRoutePatterns, routeShapeKey } from '../routes/developer-patterns.js';
+import { getDeveloperRoutePatterns, patternCovers, routeShapeKey } from '../routes/developer-patterns.js';
 import { noCodeGetConflict } from '../routes/no-code-shapes.js';
 import { sanitizePluginHtml, stripAllTags } from '../content/html-sanitizer.js';
 import type { PublicPostDTO } from '../content/public-content-service.js';
@@ -53,7 +53,7 @@ export function claimPluginPage(path: unknown, pluginSlug: string): string | nul
   // same route: activation is refused instead of silently shadowing (task 147).
   const shapeOwner = [...pages.values()].find((e) => e.plugin !== pluginSlug && routeShapeKey(e.path) === routeShapeKey(path));
   if (shapeOwner) return `The path "${path}" has the same shape as "${shapeOwner.path}", already used by the plugin "${shapeOwner.plugin}".`;
-  const developer = getDeveloperRoutePatterns().find((r) => r.method === 'GET' && routeShapeKey(r.path) === routeShapeKey(path));
+  const developer = getDeveloperRoutePatterns().find((r) => r.method === 'GET' && patternCovers(r.path, path, r.where));
   if (developer) return `The path "${path}" is already answered by the developer route GET ${developer.path} in routes.ts.`;
   // No-code routes are served before plugin pages: claiming the same shape would be shadowed.
   const noCode = noCodeGetConflict(path);

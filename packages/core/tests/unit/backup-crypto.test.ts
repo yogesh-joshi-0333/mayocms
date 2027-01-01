@@ -69,6 +69,15 @@ describe('backup encryption (#102)', () => {
     expect(() => statSync(join(dir, 'c.out'))).toThrow();
   });
 
+  it('refuses bytes appended after the last chunk and leaves no output', async () => {
+    const src = plain('x.bin', Buffer.from('hello backup'));
+    await encryptBackupFile(src, join(dir, 'x.enc'), 'pass-phrase-3');
+    const enc = readFileSync(join(dir, 'x.enc'));
+    writeFileSync(join(dir, 'x2.enc'), Buffer.concat([enc, Buffer.from('trailing')]));
+    await expect(decryptBackupFile(join(dir, 'x2.enc'), join(dir, 'x.out'), 'pass-phrase-3')).rejects.toMatchObject({ code: 'CORRUPT' });
+    expect(() => statSync(join(dir, 'x.out'))).toThrow();
+  });
+
   it('refuses an empty passphrase and a file that is not encrypted', async () => {
     const src = plain('n.bin', Buffer.from('hello'));
     await expect(encryptBackupFile(src, join(dir, 'n.enc'), '')).rejects.toBeInstanceOf(BackupCryptoError);

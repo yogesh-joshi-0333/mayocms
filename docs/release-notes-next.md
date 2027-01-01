@@ -43,7 +43,7 @@ A short summary for people who run or build on Mayo. The full list is in [CHANGE
 
 ## Upgrade notes
 
-- Back up first. Database changes 0026-0031 run by themselves at the start, on SQLite, PostgreSQL and MySQL.
+- Back up first. Database changes 0026-0043 (SQLite numbers; the equivalent PostgreSQL and MySQL changes too) run by themselves at the start.
 - New settings you may want: `SESSION_IDLE_TIMEOUT_HOURS` (off by default) ends a session after a time without use; the AI monthly budget cap is off until you set one.
 - Existing sites need the `settings:server` permission row added before a custom role can change server settings.
 

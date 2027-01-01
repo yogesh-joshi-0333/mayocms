@@ -68,10 +68,15 @@ export function mcpOriginAllowed(req: Request): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;
   try {
-    const host = new URL(origin).host;
-    if (host === req.headers.host) return true;
+    const parsed = new URL(origin);
+    // A browser Origin is exactly `scheme://host[:port]`. Credentials, a
+    // path, a query or a non-http(s) scheme mean the header was crafted,
+    // so it fails closed instead of matching on host alone.
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (parsed.origin !== origin) return false;
+    if (parsed.host === req.headers.host) return true;
     const siteUrl = getEnvConfig().SITE_URL;
-    return Boolean(siteUrl) && host === new URL(siteUrl).host;
+    return Boolean(siteUrl) && parsed.host === new URL(siteUrl).host;
   } catch {
     return false;
   }

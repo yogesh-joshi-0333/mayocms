@@ -420,6 +420,12 @@ export function mediaRouter(): Router {
   router.get('/:id/usage', requireAnyPermission(['media:read', 'posts:create']), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { db } = getDatabase(getDbPath());
+      // Same trash gate as GET /media/:id: usage names where a taken-down file was used.
+      const asset = await getMediaAsset(db, String(req.params.id));
+      if (asset.deletedAt && !can(req.userSession!.user, 'media:delete')) {
+        res.status(404).json({ success: false, error: { code: 'MEDIA_NOT_FOUND', message: 'Media asset not found.', httpStatus: 404 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+        return;
+      }
       res.status(200).json({ success: true, data: await getMediaUsage(db, String(req.params.id)), meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       handleMediaError(err, res, next);
@@ -519,7 +525,9 @@ export function mediaRouter(): Router {
           String(req.params.id),
           parsed.data,
           req.userSession!.user.id,
-          getUploadsDir()
+          getUploadsDir(),
+          undefined,
+          editableOwnerId(req)
         );
         res.status(201).json({
           success: true,
@@ -548,7 +556,7 @@ export function mediaRouter(): Router {
       }
       try {
         const { db } = getDatabase(getDbPath());
-        const asset = await transformMediaAsset(db, String(req.params.id), parsed.data, req.userSession!.user.id, getUploadsDir());
+        const asset = await transformMediaAsset(db, String(req.params.id), parsed.data, req.userSession!.user.id, getUploadsDir(), undefined, editableOwnerId(req));
         res.status(201).json({ success: true, data: { asset }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       } catch (err) {
         handleMediaError(err, res, next);

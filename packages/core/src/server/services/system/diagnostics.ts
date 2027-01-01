@@ -15,7 +15,16 @@ export interface SecurityCheck {
   detail: string;
 }
 
-const SECRET_NAME = /KEY|SECRET|TOKEN|PASSWORD|PASS|CREDENTIAL|DATABASE_URL|DSN/i;
+const SECRET_NAME = /KEY|SECRET|TOKEN|PASSWORD|PASS|CREDENTIAL|DATABASE_URL|DSN|AUTH|OTP|PIN|SEED/i;
+
+/** Provider key shapes that can hide inside a longer string under an innocent name (task 161/164). */
+const PROVIDER_KEY =
+  /\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|glpat-[A-Za-z0-9_-]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{30,}|shpat_[A-Fa-f0-9]{24,}|dop_v1_[A-Fa-f0-9]{32,}|pypi-[A-Za-z0-9_-]{24,})\b/g;
+
+/** Replaces provider key shapes in a string, wherever they hide. */
+export function scrubProviderKeys(value: string): string {
+  return value.replace(PROVIDER_KEY, '[redacted]');
+}
 
 /** Checks that need no database: key strength, file permissions, production mode. */
 export function getSecurityChecks(baseDir: string, env: Env = process.env, platform: string = process.platform): SecurityCheck[] {
@@ -168,14 +177,25 @@ export function getSecurityChecks(baseDir: string, env: Env = process.env, platf
 
 /** Removes secret-looking text from a line: key=value pairs with a secret name, bearer tokens, URL passwords, long hex/base64 runs. */
 export function scrubLine(line: string): string {
-  return line
+  return scrubProviderKeys(line)
     .replace(/\b(Cookie|Set-Cookie):[^\n]*/gi, '$1: [redacted]')
-    .replace(/\b(Authorization:\s*)(?:Bearer|Basic)\s+\S+/gi, '$1[redacted]')
+    // Any Authorization scheme (Bearer, Basic, Token, a bare value): the whole header value goes.
+    .replace(/\b(Authorization:\s*)[^\n,;]+/gi, '$1[redacted]')
     .replace(
-      /(\b[\w.-]*(?:key|secret|token|password|passwd|credential|signature|session|cookie|otp|authorization|auth(?![a-z])|dsn(?![a-z]))[\w.-]*\b["']?\s*(?:[:=]|\bis\b)\s*)("[^"]*"|'[^']*'|\S+)/gi,
+      /(\b[\w.-]*(?:key|secret|token|password|passwd|credential|signature|session|cookie|otp|authorization|auth(?![a-z])|dsn(?![a-z]))[\w.-]*\b["']?\s*(?:[:=]|\bis\b)\s*)("[^"]*"|'[^']*'|[^\s&,;]+)/gi,
       '$1[redacted]'
     )
-    .replace(/([?&](?:sig|auth)=)[^&\s]+/gi, '$1[redacted]')
+    // One-time-code names as a whole segment (pin_code, my-pin), never inside a word like "shipping".
+    .replace(
+      /(\b(?:[A-Za-z][\w.-]*[_-])?(?:pin|mfa|totp)(?:[_-][\w.-]*)?["']?\s*(?:[:=]|\bis\b)\s*)("[^"]*"|'[^']*'|[^\s&,;]+)/gi,
+      '$1[redacted]'
+    )
+    // The same codes written as a phrase: "pin is 1234", "verification code 998877".
+    .replace(
+      /\b((?:pin|otp|mfa|totp)(?: code)?|verification code|recovery code|security code|access code|auth code|one[- ]time code)(\s*(?:is|:|=)\s*|\s+)("[^"]*"|'[^']*'|[^\s&,;]+)/gi,
+      '$1 [redacted]'
+    )
+    .replace(/([?&][\w.-]*(?:token|secret|password|passwd|auth|sig|signature|key|code|otp|pin|session|credential)[\w.-]*=)[^&\s]+/gi, '$1[redacted]')
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [redacted]')
     .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[redacted]')
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*):[^\s/@]+@/gi, '$1:[redacted]@')
@@ -187,6 +207,8 @@ export function scrubLine(line: string): string {
 export function scrubText(text: string): string {
   return text
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, '[redacted]')
+    // A cut-off block (no END line) is still a private key: drop it to the end of the text.
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/g, '[redacted]')
     .split('\n')
     .map(scrubLine)
     .join('\n');

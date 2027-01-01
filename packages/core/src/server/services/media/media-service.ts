@@ -204,22 +204,25 @@ async function attachDuplicateOf(db: MayoDB, dtos: MediaAssetDTO[]): Promise<Med
   const checksums = [...new Set(dtos.map((d) => d.checksum).filter((c): c is string => !!c))];
   if (checksums.length === 0) return dtos;
   const rows = await execAll(
-    db.select().from(mediaAssets).where(and(sql`${mediaAssets.deletedAt} IS NULL`, or(...checksums.map((c) => like(mediaAssets.variantsJson, `%"checksum":"${c}"%`)))))
+    db.select().from(mediaAssets).where(or(...checksums.map((c) => like(mediaAssets.variantsJson, `%"checksum":"${c}"%`))))
   );
-  const byChecksum = new Map<string, Array<{ id: string; createdAt: string }>>();
+  // Copies are judged among files in the same place: library copies against
+  // library files, trashed copies against trashed files (task 63).
+  const byChecksum = new Map<string, Array<{ id: string; createdAt: string; trashed: boolean }>>();
   for (const row of rows) {
     const checksum = parseVariants(row).checksum;
     if (!checksum) continue;
     const list = byChecksum.get(checksum) ?? [];
-    list.push({ id: row.id, createdAt: row.createdAt });
+    list.push({ id: row.id, createdAt: row.createdAt, trashed: Boolean(row.deletedAt) });
     byChecksum.set(checksum, list);
   }
   for (const list of byChecksum.values()) list.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   for (const dto of dtos) {
     if (!dto.checksum) continue;
-    const oldest = (byChecksum.get(dto.checksum) ?? []).find((r) => r.id !== dto.id);
+    const peers = (byChecksum.get(dto.checksum) ?? []).filter((r) => r.trashed === Boolean(dto.deletedAt));
+    const oldest = peers.find((r) => r.id !== dto.id);
     // Only a later copy points at the original; the original itself is not a duplicate.
-    const self = (byChecksum.get(dto.checksum) ?? []).find((r) => r.id === dto.id);
+    const self = peers.find((r) => r.id === dto.id);
     dto.duplicateOf = oldest && self && (oldest.createdAt < self.createdAt || (oldest.createdAt === self.createdAt && oldest.id < self.id)) ? oldest.id : null;
   }
   return dtos;
@@ -228,7 +231,8 @@ async function attachDuplicateOf(db: MayoDB, dtos: MediaAssetDTO[]): Promise<Med
 /** The media quota in bytes from the media_quota_mb setting, or null for no quota. */
 export async function getMediaQuotaBytes(db: MayoDB): Promise<number | null> {
   const row = await execGet(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'media_quota_mb')));
-  const mb = row ? Number.parseFloat(row.value) : Number.NaN;
+  // A plain decimal only: a damaged value like "10abc" must not become a 10 MB cap.
+  const mb = row && /^\d+(\.\d+)?$/.test(row.value.trim()) ? Number.parseFloat(row.value) : Number.NaN;
   if (!Number.isFinite(mb) || mb <= 0) return null;
   return Math.floor(mb * 1024 * 1024);
 }
@@ -247,6 +251,9 @@ async function assertWithinQuota(db: MayoDB, incomingBytes: number, replacingByt
     throw new MediaError('MEDIA_QUOTA_EXCEEDED', 'This upload would take the media library over its size limit.', 413, {
       quotaBytes: quota,
       usedBytes: used,
+      // What a retry/cancel decision in the upload queue needs (task 64).
+      remainingBytes: Math.max(0, quota - used),
+      incomingBytes,
     });
   }
 }
@@ -755,9 +762,16 @@ export async function listMediaAssets(
       rows = rows.filter((r) => !used.has(r.id.toLowerCase()));
     }
     if (options.duplicate) {
+      // A copy counts even when its twin is outside the folder/search filter
+      // the list is showing; only the trash/library split still applies.
+      const peers = await execAll(
+        db.select({ variantsJson: mediaAssets.variantsJson }).from(mediaAssets)
+          .where(options.trashed ? sql`${mediaAssets.deletedAt} IS NOT NULL` : sql`${mediaAssets.deletedAt} IS NULL`)
+      );
       const counts = new Map<string, number>();
-      for (const r of rows) {
-        const checksum = parseVariants(r).checksum;
+      for (const r of peers) {
+        let checksum: string | undefined;
+        try { checksum = r.variantsJson ? (JSON.parse(r.variantsJson) as MediaAssetVariants).checksum : undefined; } catch { checksum = undefined; }
         if (checksum) counts.set(checksum, (counts.get(checksum) ?? 0) + 1);
       }
       rows = rows.filter((r) => {
@@ -802,6 +816,8 @@ export async function getMediaStats(db: MayoDB): Promise<{
   missingAlt: number;
   /** Files in the trash (not counted in total; their bytes still count toward the quota). */
   trashed: number;
+  /** Bytes held by trashed files; quota remainingBytes is net of these. */
+  trashedBytes: number;
   /** Files nothing references. */
   unused: number;
   /** Extra copies: files beyond the first with the same checksum. */
@@ -835,11 +851,12 @@ export async function getMediaStats(db: MayoDB): Promise<{
     .from(mediaAssets)
     .where(and(sql`${mediaAssets.deletedAt} IS NULL`, like(mediaAssets.mimeType, 'image/%'), or(sql`${mediaAssets.altText} IS NULL`, eq(mediaAssets.altText, '')), NOT_DECORATIVE)));
   const all = await execAll(db.select({ id: mediaAssets.id, variantsJson: mediaAssets.variantsJson }).from(mediaAssets).where(sql`${mediaAssets.deletedAt} IS NULL`));
-  const trashRow = await execGet(db.select({ count: sql<number>`count(*)` }).from(mediaAssets).where(sql`${mediaAssets.deletedAt} IS NOT NULL`));
+  const trashRow = await execGet(db.select({ count: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${mediaAssets.fileSize}), 0)` }).from(mediaAssets).where(sql`${mediaAssets.deletedAt} IS NOT NULL`));
   const used = await findUsedMediaIds(db);
   const checksumCounts = new Map<string, number>();
   for (const r of all) {
-    const checksum = r.variantsJson ? (JSON.parse(r.variantsJson) as MediaAssetVariants).checksum : undefined;
+    let checksum: string | undefined;
+    try { checksum = r.variantsJson ? (JSON.parse(r.variantsJson) as MediaAssetVariants).checksum : undefined; } catch { checksum = undefined; }
     if (checksum) checksumCounts.set(checksum, (checksumCounts.get(checksum) ?? 0) + 1);
   }
   const quotaBytes = await getMediaQuotaBytes(db);
@@ -849,10 +866,12 @@ export async function getMediaStats(db: MayoDB): Promise<{
     byType,
     missingAlt: Number(alt?.count ?? 0),
     trashed: Number(trashRow?.count ?? 0),
+    trashedBytes: Number(trashRow?.bytes ?? 0),
     unused: all.filter((r) => !used.has(r.id.toLowerCase())).length,
     duplicateCopies: [...checksumCounts.values()].reduce((sum, n) => sum + Math.max(0, n - 1), 0),
     quotaBytes,
-    remainingBytes: quotaBytes === null ? null : Math.max(0, quotaBytes - totalBytes),
+    // Trashed bytes still occupy the quota until purged (same rule as the upload check).
+    remainingBytes: quotaBytes === null ? null : Math.max(0, quotaBytes - totalBytes - Number(trashRow?.bytes ?? 0)),
   };
 }
 
@@ -1100,7 +1119,9 @@ export async function cropMediaAsset(
   crop: { x: number; y: number; width: number; height: number },
   uploadedBy: string,
   uploadsDir: string,
-  storage: StorageProvider = getStorageProvider(uploadsDir)
+  storage: StorageProvider = getStorageProvider(uploadsDir),
+  /** When set, only this user's own uploads may be cropped. */
+  ownerId?: string
 ): Promise<MediaAssetDTO> {
   const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
   if (!existing) {
@@ -1108,6 +1129,9 @@ export async function cropMediaAsset(
   }
   if (existing.deletedAt) {
     throw new MediaError('MEDIA_TRASHED', 'This file is in the trash. Restore it before cropping.', 409);
+  }
+  if (ownerId !== undefined && existing.uploadedBy !== ownerId) {
+    throw new MediaError('MEDIA_FORBIDDEN', 'You can only edit media you uploaded.', 403);
   }
   if (!existing.mimeType.startsWith('image/')) {
     throw new MediaError('INVALID_MEDIA_TYPE', 'Only image assets can be cropped.', 400);
@@ -1172,7 +1196,9 @@ export async function transformMediaAsset(
   transform: MediaTransform,
   uploadedBy: string,
   uploadsDir: string,
-  storage: StorageProvider = getStorageProvider(uploadsDir)
+  storage: StorageProvider = getStorageProvider(uploadsDir),
+  /** When set, only this user's own uploads may be turned. */
+  ownerId?: string
 ): Promise<MediaAssetDTO> {
   const rotate = transform.rotate ?? 0;
   if (![0, 90, 180, 270].includes(rotate) || (rotate === 0 && !transform.flipHorizontal && !transform.flipVertical)) {
@@ -1184,6 +1210,9 @@ export async function transformMediaAsset(
   }
   if (existing.deletedAt) {
     throw new MediaError('MEDIA_TRASHED', 'This file is in the trash. Restore it before turning it.', 409);
+  }
+  if (ownerId !== undefined && existing.uploadedBy !== ownerId) {
+    throw new MediaError('MEDIA_FORBIDDEN', 'You can only edit media you uploaded.', 403);
   }
   if (!existing.mimeType.startsWith('image/')) {
     throw new MediaError('INVALID_MEDIA_TYPE', 'Only image assets can be turned or flipped.', 400);
@@ -1260,7 +1289,7 @@ export async function bulkDeleteMediaAssets(
   options: { force?: boolean; permanent?: boolean } = {}
 ): Promise<{ deleted: number; trashed: number; results: BulkDeleteResult[] }> {
   const results: BulkDeleteResult[] = [];
-  for (const id of ids) {
+  for (const id of [...new Set(ids)]) {
     try {
       if (options.permanent) {
         await deleteMediaAsset(db, id, uploadsDir, storage, { force: options.force, requireTrashed: true });
@@ -1294,7 +1323,7 @@ export async function bulkRestoreMediaAssets(
   ids: string[]
 ): Promise<{ restored: number; results: BulkRestoreResult[] }> {
   const results: BulkRestoreResult[] = [];
-  for (const id of ids) {
+  for (const id of [...new Set(ids)]) {
     try {
       await restoreMediaAsset(db, id);
       results.push({ id, restored: true });

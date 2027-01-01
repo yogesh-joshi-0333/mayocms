@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { getDbPath } from '../config/paths.js';
 import { getDatabase } from '../db/client.js';
 import { pageParams, paginate, sendError, sendOk, setPaginationLinks } from '../http/respond.js';
-import { answerNotModified, etagMatches, etagOf } from '../http/etag.js';
+import { answerNotModified, etagOf, etagStrongMatches } from '../http/etag.js';
 import { applyFields, parseFields, parseSort } from '../http/sparse-fields.js';
 import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
@@ -87,7 +87,7 @@ export function redirectsRouter(): Router {
       sendError(res, 404, 'REDIRECT_NOT_FOUND', 'Redirect not found.');
       return null;
     }
-    if (header && current && !etagMatches(header, etagOf(current))) {
+    if (header && current && !etagStrongMatches(header, etagOf(current))) {
       sendError(res, 412, 'PRECONDITION_FAILED', 'This redirect changed since you read it. Read it again and retry.');
       return null;
     }

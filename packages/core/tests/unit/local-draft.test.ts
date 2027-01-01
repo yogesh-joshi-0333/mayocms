@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { classifySaveProblem, draftDiffers, draftKey, dropAllDrafts, dropDraft, keepDraft, readDraft, saveProblemMessage, type LocalDraft } from '../../src/admin/editor/local-draft';
 
 function memory() {
@@ -47,6 +49,42 @@ describe('local draft (U7)', () => {
     const { savedAt: _s, ...same } = draft;
     expect(draftDiffers(draft, same)).toBe(false);
     expect(draftDiffers(draft, { ...same, title: 'Other' })).toBe(true);
+  });
+  it('keeps the featured image, share image, terms and parent too (U7)', () => {
+    const s = memory();
+    const full: LocalDraft = {
+      ...draft,
+      ogImage: '/uploads/share.webp',
+      featuredImage: { id: 'm1', url: '/uploads/cover.webp' },
+      termIds: ['t1', 't2'],
+      parentId: 'p1',
+    };
+    keepDraft('k', full, s);
+    expect(readDraft('k', 2_000, s)).toMatchObject({
+      ogImage: '/uploads/share.webp',
+      featuredImage: { id: 'm1', url: '/uploads/cover.webp' },
+      termIds: ['t1', 't2'],
+      parentId: 'p1',
+    });
+    const { savedAt: _s, ...same } = full;
+    expect(draftDiffers(full, same)).toBe(false);
+    // Changing only the featured image is unsaved work the banner must offer back.
+    expect(draftDiffers(full, { ...same, featuredImage: null })).toBe(true);
+    expect(draftDiffers(full, { ...same, termIds: ['t1'] })).toBe(true);
+    // A draft kept before these fields existed still reads, and does not claim they changed.
+    keepDraft('old', draft, s);
+    const old = readDraft('old', 2_000, s);
+    expect(old?.title).toBe('Hello');
+    expect(old?.featuredImage).toBeUndefined();
+  });
+  it('the editor keeps typing during steady writing and on the way out, and never overwrites a pending recovery offer (U7)', () => {
+    const src = readFileSync(join(__dirname, '../../src/admin/views/PostEditorView.tsx'), 'utf8');
+    // A debounce alone loses everything typed since the last pause when the tab reloads or the session ends.
+    expect(src).toContain("window.addEventListener('pagehide'");
+    expect(src).toContain("document.addEventListener('visibilitychange'");
+    expect(src).toMatch(/setInterval\(flushDraft, 5_000\)/);
+    // The 30-second server autosave must wait while its recovery banner is unanswered.
+    expect(src).toContain('offerPending: serverAutosave !== null');
   });
   it('says what went wrong in plain words', () => {
     expect(classifySaveProblem(new Error('x'), 'AUTH_UNAUTHORIZED', 401)).toBe('signed-out');

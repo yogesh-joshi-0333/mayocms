@@ -41,9 +41,13 @@ export interface PublicTextOptions {
 export function sendPublicText(req: Request, res: Response, body: string, options: PublicTextOptions): boolean {
   const etag = etagFor(body);
   res.setHeader('ETag', etag);
+  // s-maxage states the shared-cache lifetime outright (task 121), the same
+  // value a shared cache would otherwise take from max-age.
+  const rawAge = options.maxAgeSeconds ?? 300;
+  const maxAge = Number.isFinite(rawAge) ? Math.max(0, Math.floor(rawAge)) : 300;
   res.setHeader(
     'Cache-Control',
-    `public, max-age=${options.maxAgeSeconds ?? 300}, stale-while-revalidate=60`
+    `public, max-age=${maxAge}, s-maxage=${maxAge}, stale-while-revalidate=60`
   );
   if (options.cacheTags?.length) res.setHeader('Cache-Tag', options.cacheTags.join(','));
   if (options.noindex) res.setHeader('X-Robots-Tag', 'noindex, nofollow');

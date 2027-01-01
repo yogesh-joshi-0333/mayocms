@@ -69,6 +69,10 @@ html:not(.mac-js) .dropdown:is(:hover, :focus-within) > .mega-menu { display: bl
 .mayo-details summary { cursor: pointer; }
 .mayo-before-after figcaption { margin-top: .4rem; font-size: .9rem; text-align: center; color: var(--text-color-subtle); }
 .mayo-before-after img { border-radius: 1rem; }
+.mayo-media { margin: 1.5rem 0; }
+.mayo-media figcaption { margin-top: .4rem; font-size: .9rem; text-align: center; color: var(--text-color-subtle); }
+.mayo-media :is(video, audio):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.mayo-footnotes { margin-top: 2.5rem; padding-top: 1rem; font-size: .9em; }
 .mayo-fields { margin: 2rem 0; padding: 1.25rem 1.5rem; border-radius: 1.5rem; background: #fff; }
 .mayo-fields dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: .75rem; margin: 0; }
 .mayo-fields .mayo-field-wide { grid-column: 1 / -1; }

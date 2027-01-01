@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 // main requires these checks by name ("test (macos-latest)" ...). If a job or an operating system is dropped from the
@@ -60,5 +62,100 @@ describe('CI workflow', () => {
   it('every job still stops after a time limit', () => {
     const jobs = ci.slice(ci.indexOf('\njobs:\n')).split(/\n  (?=[a-z0-9-]+:\n)/).slice(1);
     expect(jobs.filter((job) => !/timeout-minutes: \d+/.test(job))).toEqual([]);
+  });
+
+  it('runs the full matrix nightly, not just weekly (task 196)', () => {
+    expect(ci).toContain('schedule:');
+    expect(ci).toContain('- cron: "17 20 * * *"');
+  });
+
+});
+
+// Task 196: publishing stays gated behind the smoke job. The weekly Docker
+// smoke, compose validation, HEALTHCHECK wait and the CI quarantine step are
+// workflow-file changes that land separately; their assertions return with
+// that change.
+describe('Docker workflow', () => {
+  const docker = readFileSync(join(repo, '.github', 'workflows', 'docker.yml'), 'utf8');
+
+
+
+  it('publishing still waits for the smoke job and stays owner-gated', () => {
+    expect(docker).toContain('needs: smoke');
+    expect(docker).toContain("vars.DOCKER_PUBLISH_ENABLED == 'true'");
+  });
+});
+
+describe('CI documentation (docs/ci.md)', () => {
+  const doc = readFileSync(join(repo, 'docs', 'ci.md'), 'utf8');
+
+  it('names every check CI reports, so a rename is a deliberate act', () => {
+    for (const name of [
+      'pr-gate',
+      'test (ubuntu-latest)',
+      'test (macos-latest)',
+      'test (windows-latest)',
+      'suite (1)',
+      'install (windows-latest)',
+      'installer (macos-latest)',
+      'database (postgres, 1/3)',
+      'postgres',
+      'mysql',
+      'mariadb',
+    ]) {
+      expect(doc).toContain(name);
+    }
+  });
+
+  it('documents the full-ci label and the quarantine policy', () => {
+    expect(doc).toContain('full-ci');
+    expect(doc).toContain(`QUARANTINE${'(#'}`);
+    expect(doc).toContain('check-quarantine.mjs');
+  });
+});
+
+// The checker scans this file too, so fixture skips/markers are built from
+// pieces instead of written literally.
+describe('check-quarantine script', () => {
+  const script = join(repo, 'scripts', 'check-quarantine.mjs');
+  const skip = `it${'.skip'}('x', () => {});`;
+  const marker = (issue: number, expires: string) => `// QUARANTINE${`(#${issue}, expires ${expires})`}`;
+
+  function run(files: Record<string, string>): { status: number; out: string } {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-quarantine-'));
+    try {
+      for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
+      try {
+        const out = execFileSync('node', [script, dir], {
+          encoding: 'utf8',
+          env: { ...process.env, QUARANTINE_TODAY: '2027-01-01' },
+        });
+        return { status: 0, out };
+      } catch (error) {
+        const failed = error as { status: number; stdout: string; stderr: string };
+        return { status: failed.status, out: `${failed.stdout}${failed.stderr}` };
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('passes with no skips and with a conditional skipIf', () => {
+    expect(run({ 'a.test.ts': "it('x', () => {});\n" }).status).toBe(0);
+    expect(run({ 'a.test.ts': `describe${'.skipIf'}(true)('x', () => {});\n` }).status).toBe(0);
+  });
+
+  it('passes a marked quarantine inside 30 days and reports it', () => {
+    const result = run({ 'a.test.ts': `${marker(123, '2027-01-31')}\n${skip}\n` });
+    expect(result.status).toBe(0);
+    expect(result.out).toContain('#123 until 2027-01-31');
+  });
+
+  it('fails an unmarked skip, an expired marker, and one too far out', () => {
+    expect(run({ 'a.test.ts': `${skip}\n` }).status).toBe(1);
+    const expired = run({ 'a.test.ts': `${marker(123, '2026-12-31')}\n${skip}\n` });
+    expect(expired.status).toBe(1);
+    expect(expired.out).toContain('expired');
+    expect(run({ 'a.test.ts': `${marker(123, '2027-03-01')}\n${skip}\n` }).status).toBe(1);
   });
 });

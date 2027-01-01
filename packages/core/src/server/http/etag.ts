@@ -11,17 +11,35 @@ import { API_VERSION } from './api-version.js';
 
 /** Strong ETag of a response body value (a record, a list page, settings). */
 export const etagOf = (value: unknown): string =>
-  `"${createHash('sha256').update(JSON.stringify(value)).digest('hex')}"`;
+  `"${createHash('sha256').update(JSON.stringify(value) ?? 'null').digest('hex')}"`;
 
 /** Strong ETag of a rendered HTML page (task 121), for public page revalidation. */
 export const etagOfHtml = (html: string): string =>
   `"${createHash('sha256').update(html).digest('hex')}"`;
 
-/** True when an If-Match / If-None-Match header value covers `etag` (`*` covers any existing record). */
+/**
+ * True when an If-None-Match header value covers `etag` (`*` covers any
+ * existing record). Weak comparison, as RFC 9110 allows for revalidation:
+ * `W/"x"` covers `"x"`.
+ */
 export function etagMatches(header: string | undefined, etag: string): boolean {
   if (!header) return false;
   return header.split(',').some((part) => {
     const tag = part.trim().replace(/^W\//, '');
+    return tag === '*' || tag === etag;
+  });
+}
+
+/**
+ * True when an If-Match header value covers `etag` under strong comparison:
+ * a weak tag (`W/"…"`) never satisfies a write guard, so a caller holding
+ * only a weak validator cannot overwrite a record it has not strongly read,
+ * and a write guarded by one must be refused, not waved through.
+ */
+export function etagStrongMatches(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  return header.split(',').some((part) => {
+    const tag = part.trim();
     return tag === '*' || tag === etag;
   });
 }
@@ -47,7 +65,7 @@ export function answerNotModified(req: Request, res: Response, data: unknown): b
  */
 export function ifMatchFailed(req: Request, current: unknown): boolean {
   const header = req.header('if-match');
-  return header !== undefined && !etagMatches(header, etagOf(current));
+  return header !== undefined && !etagStrongMatches(header, etagOf(current));
 }
 
 /**
@@ -59,7 +77,7 @@ export function ifMatchFailed(req: Request, current: unknown): boolean {
 export function ifMatchOk(req: Request, res: Response, current: unknown, noun = 'record'): boolean {
   const header = req.header('if-match');
   if (!header) return true;
-  if (etagMatches(header, etagOf(current))) return true;
+  if (etagStrongMatches(header, etagOf(current))) return true;
   res.status(412).json({
     success: false,
     error: { code: 'PRECONDITION_FAILED', message: `This ${noun} changed since you read it. Read it again and retry.`, httpStatus: 412 },

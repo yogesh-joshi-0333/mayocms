@@ -161,5 +161,18 @@ describe('WordPress import: tags, pictures, galleries, links, and a site that st
     const { mediaAssets } = schemaFor(db);
     const row = await execGet(db.select({ altText: mediaAssets.altText }).from(mediaAssets).where(eq(mediaAssets.altText, 'orphan alt')));
     expect(row?.altText).toBe('orphan alt');
+
+    // Resuming the same file must not copy the picture a second time:
+    // no new fetch, no duplicate asset, nothing new counted.
+    let fetches = 0;
+    const again = await importWxrXml(db, xml, userId, {
+      sqlite,
+      pictures: true,
+      fetchPicture: async () => { fetches += 1; return png; },
+    });
+    expect(again).toMatchObject({ importedPosts: 0, pictures: 0, picturesFailed: [] });
+    expect(fetches).toBe(0);
+    const rows = await db.select({ id: mediaAssets.id }).from(mediaAssets).where(eq(mediaAssets.altText, 'orphan alt'));
+    expect(rows).toHaveLength(1);
   });
 });

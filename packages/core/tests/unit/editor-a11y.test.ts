@@ -5,6 +5,7 @@ import {
   findHeadingSkips,
   findMissingAlt,
   groupInserterItems,
+  insertKindForMedia,
   insertedImageAlt,
   moveBlock,
   publishAltCheck,
@@ -41,6 +42,16 @@ describe('inserted image alt text', () => {
       decorative: true,
       needsChoice: false,
     });
+  });
+});
+
+describe('inserting a file from the media library (U31)', () => {
+  it('puts each file in as what it is, never as a broken picture', () => {
+    expect(insertKindForMedia('image/webp')).toBe('image');
+    expect(insertKindForMedia('image/svg+xml')).toBe('image');
+    expect(insertKindForMedia('audio/mpeg')).toBe('audio');
+    expect(insertKindForMedia('video/mp4')).toBe('video');
+    expect(insertKindForMedia('application/pdf')).toBe('link');
   });
 });
 

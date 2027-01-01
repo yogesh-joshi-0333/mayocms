@@ -105,6 +105,11 @@ export function designRouter(): Router {
       issues.push({ path: 'project', message: '"project" must be an object of at most 2 MB and not nested too deeply.' });
     }
     if (issues.length) return fail(res, 400, 'VALIDATION_ERROR', issues[0]!.message, issues);
+    // Client limits (171): a layout-locked role may not change layout templates.
+    const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+    if (await isLayoutLockedRoleInDb(db, req.userSession!.user.roleId)) {
+      return fail(res, 403, 'LAYOUT_LOCKED', 'Your role may change words and pictures, but the layout of this site is locked. Ask an admin to change the layout.');
+    }
     await saveDesignTemplate(type, { enabled: b.enabled as boolean, html: b.html as string, css: b.css as string, project: project as Record<string, unknown> | null });
     publicRouteCache.invalidateAll();
     res.json({ success: true, data: { saved: true }, meta: META() });

@@ -239,6 +239,13 @@
       "when": 1800576000000,
       "tag": "0033_media_variants_nullable",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1800662400000,
+      "tag": "0034_schema_parity",
+      "breakpoints": true
     }
   ]
 }

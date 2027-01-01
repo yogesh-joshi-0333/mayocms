@@ -120,20 +120,39 @@
   });
 
   // Click-to-load embeds: nothing third-party loads until the visitor clicks.
+  // The placeholder URL is re-checked against the same allow-list the server uses
+  // (services/content/embeds.ts) before framing, so a stray or injected
+  // data-mayo-embed in page markup can never frame an arbitrary site; the frame
+  // policy is derived from the validated host, never read from the DOM.
+  const EMBED_HOSTS = {
+    'www.youtube-nocookie.com': { path: /^\/embed\/[A-Za-z0-9_-]+$/, allow: 'autoplay; encrypted-media; picture-in-picture', style: 'aspect-ratio:16/9' },
+    'player.vimeo.com': { path: /^\/video\/[0-9]+$/, allow: 'autoplay; encrypted-media; picture-in-picture', style: 'aspect-ratio:16/9' },
+    'open.spotify.com': { path: /^\/embed\/(track|album|playlist|episode|show|artist)\/[A-Za-z0-9]+$/, allow: 'autoplay; encrypted-media; picture-in-picture', style: null },
+    'www.google.com': { path: /^\/maps(?:\/embed)?$/, allow: null, style: 'aspect-ratio:4/3' },
+    'www.openstreetmap.org': { path: /^\/export\/embed\.html$/, allow: null, style: 'aspect-ratio:4/3' },
+  };
   document.addEventListener('click', (e) => {
     const button = e.target.closest?.('.mayo-embed-load');
     const box = button?.closest('[data-mayo-embed]');
     if (!box) return;
+    let url;
+    try { url = new URL(box.dataset.mayoEmbed); } catch { return; }
+    const policy = url.protocol === 'https:' && !url.username && !url.password && !url.port
+      ? EMBED_HOSTS[url.hostname.toLowerCase()] : undefined;
+    if (!policy || !policy.path.test(url.pathname)) return;
     const frame = document.createElement('iframe');
-    frame.src = box.dataset.mayoEmbed;
+    frame.src = url.toString();
     frame.title = box.dataset.mayoEmbedTitle || 'Embedded content';
     frame.loading = 'lazy';
     frame.referrerPolicy = 'strict-origin-when-cross-origin';
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
-    frame.setAttribute('allow', 'accelerometer; autoplay; encrypted-media; picture-in-picture');
+    if (policy.allow) frame.setAttribute('allow', policy.allow);
     frame.allowFullscreen = true;
-    frame.style.cssText = 'display:block;width:100%;aspect-ratio:16/9;border:0';
+    const spotifyKind = url.pathname.split('/')[2];
+    const style = policy.style ?? `height:${spotifyKind === 'track' || spotifyKind === 'episode' ? 152 : 352}px`;
+    frame.style.cssText = `display:block;width:100%;border:0;${style}`;
     box.replaceChildren(frame);
+    frame.focus(); // the button is gone; keep keyboard/screen-reader place
   });
 
   if (matchMedia('(max-width: 760px)').matches) for (const d of document.querySelectorAll('.mv details[open]')) d.open = false;

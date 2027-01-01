@@ -95,20 +95,20 @@ describe.skipIf(!onSqlite)('db:rollback only undoes a migration that ships a dow
   it('undoes the newest migration when a down file exists, and it can be applied again', async () => {
     const folder = join(dir, 'm');
     cpSync(MIGRATIONS, folder, { recursive: true });
-    // The down file must undo the newest migration (0042_menu_order);
+    // The down file must undo the newest migration (0043_schema_parity);
     // update this fixture when a newer migration lands.
-    writeFileSync(join(folder, `${lastTag(folder)}.down.sql`), 'DROP INDEX `idx_posts_type_parent_order`;--> statement-breakpoint\nDROP INDEX `idx_terms_tax_parent_order`;--> statement-breakpoint\nALTER TABLE `posts` DROP COLUMN `menu_order`;--> statement-breakpoint\nALTER TABLE `terms` DROP COLUMN `menu_order`;');
+    writeFileSync(join(folder, `${lastTag(folder)}.down.sql`), 'PRAGMA legacy_alter_table = ON;--> statement-breakpoint\nALTER TABLE `site_settings` RENAME TO `__site_settings_before_down`;--> statement-breakpoint\nCREATE TABLE `site_settings` (`key` text PRIMARY KEY NOT NULL, `value` text NOT NULL, `is_public` integer DEFAULT true NOT NULL, `updated_at` text DEFAULT CURRENT_TIMESTAMP NOT NULL);--> statement-breakpoint\nINSERT INTO `site_settings` (`key`, `value`, `is_public`, `updated_at`) SELECT `key`, `value`, `is_public`, `updated_at` FROM `__site_settings_before_down`;--> statement-breakpoint\nDROP TABLE `__site_settings_before_down`;--> statement-breakpoint\nPRAGMA legacy_alter_table = OFF;');
     const conn = createDatabase(join(dir, 'b.db'));
     await runDialectMigrations(conn, { sqlite: folder });
     const undone = await rollbackLastMigration(conn, { sqlite: folder });
     expect(undone).toBe(lastTag(folder));
     const sqlite = requireSqlite(conn);
-    const hasTable = () =>
-      (sqlite.prepare("PRAGMA table_info(posts)").all() as Array<{ name: string }>).some((c) => c.name === 'menu_order');
-    expect(hasTable()).toBe(false);
+    const isPublicDefault = () =>
+      (sqlite.prepare("PRAGMA table_info(site_settings)").all() as Array<{ name: string; dflt_value: string | null }>).find((c) => c.name === 'is_public')?.dflt_value;
+    expect(isPublicDefault()).toBe('true');
     expect((sqlite.prepare('SELECT status FROM mayo_migration_state WHERE id = 1').get() as { status: string }).status).toBe('ok');
     await runDialectMigrations(conn, { sqlite: folder });
-    expect(hasTable()).toBe(true);
+    expect(isPublicDefault()).toBe('false');
     conn.close();
   });
 });

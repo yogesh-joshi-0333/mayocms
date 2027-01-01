@@ -116,8 +116,9 @@ const patternOf = (path: string): RegExp =>
   new RegExp(`^${path.replace(/:[a-z]+/g, '[^/]+').replace(/\//g, '\\/')}/?$`);
 
 /**
- * The unsupported row a request matches, or null. Also covers a method Mayo does not offer on a
- * supported path (for example `DELETE /wp-json/wp/v2/posts`), which is a known WordPress shape.
+ * The unsupported row a request matches, or null. A method Mayo does not offer on a supported
+ * path (for example `DELETE /wp-json/wp/v2/posts`) is not a row here: it falls through to the
+ * 405 `rest_no_route` handler with an `Allow` header, as WordPress answers it.
  * HEAD and OPTIONS are never 501: Express and the CORS preflight answer them.
  */
 export function unsupportedWpRoute(method: string, path: string): WpRoute | null {

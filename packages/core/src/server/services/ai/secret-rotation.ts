@@ -74,6 +74,21 @@ export async function rotateSecrets(conn: DatabaseConnection): Promise<RotationR
     });
   }
 
+  // Per-form webhook secrets (task 130): JSON in site_settings, same sealing.
+  for (const row of await execAll(conn.db.select().from(siteSettings).where(like(siteSettings.key, 'form_webhook:%')))) {
+    const formId = row.key.slice('form_webhook:'.length);
+    await attempt(row.key, async () => {
+      const data = JSON.parse(String(row.value)) as { url?: unknown; secret?: unknown };
+      if (!formId || typeof data.url !== 'string' || typeof data.secret !== 'string' || !data.secret) {
+        throw new Error('damaged form webhook row');
+      }
+      const purpose = 'form-webhook-secret:' + formId;
+      const plain = data.secret.startsWith('enc1:') ? decryptSecret(data.secret.slice(5), purpose) : data.secret;
+      const value = JSON.stringify({ url: data.url, secret: 'enc1:' + encryptSecret(plain, purpose) });
+      await execRun(conn.db.update(siteSettings).set({ value }).where(eq(siteSettings.key, row.key)));
+    });
+  }
+
   for (const row of await sql.all("SELECT name, value FROM mayo_ai_settings WHERE name IN ('assistant', 'server')")) {
     const name = String(row.name);
     // Parsed and validated inside the attempt: a damaged row is reported and left alone, and the

@@ -48,11 +48,20 @@ export async function publicCacheSMaxAge(): Promise<number> {
   return seconds;
 }
 
-/** Tags for a public page address, so an edit can purge just its pages (task 122). */
+/** A locale code as Mayo stores it (`gu`, `en-GB`); same shape route-cache strips. */
+const LOCALE_SEGMENT = /^[a-z]{2}(?:-[a-zA-Z]{2,4})?$/;
+
+/**
+ * Tags for a public page address, so an edit can purge just its pages (task 122).
+ * A locale copy (`/gu/post/hello`) also carries the canonical tags
+ * (`type:post`, `post:hello`), or a purge by those tags would leave every
+ * translated copy in a shared cache; its own `path:` tag stays exact.
+ */
 export function cacheTagsForPath(path: string): string[] {
   const clean = path.split(/[?#]/)[0]!.replace(/\/+$/, '') || '/';
   const tags = ['page', `path:${clean}`];
-  const seg = clean.split('/').filter(Boolean);
+  let seg = clean.split('/').filter(Boolean);
+  if (seg.length >= 1 && LOCALE_SEGMENT.test(seg[0]!)) seg = seg.slice(1);
   if (seg.length >= 2) tags.push(`type:${seg[0]}`, `${seg[0]}:${seg[1]}`);
   else if (seg.length === 1) tags.push(`page-slug:${seg[0]}`);
   else tags.push('home');

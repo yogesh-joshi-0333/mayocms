@@ -19,7 +19,7 @@ import type { DatabaseConnection } from '../../db/client.js';
 import { execTransaction, waitForForeignSqliteTx } from '../../db/async-adapter.js';
 import { sanitizePluginHtml } from '../content/html-sanitizer.js';
 import { SchemaError } from './schema-service.js';
-import { etagMatches, etagOf } from '../../http/etag.js';
+import { etagOf, etagStrongMatches } from '../../http/etag.js';
 import { compileComputedFields, evaluateExpression, expressionRefs, parseExpression, type ExprType } from './model-expression.js';
 import {
   builtinExprTypes,
@@ -1513,7 +1513,7 @@ async function canonicalInTx(sql: Sql, conn: DatabaseConnection, model: ModelDef
 async function checkIfMatch(sql: Sql, conn: DatabaseConnection, model: ModelDefinition, id: string, ifMatch?: string): Promise<void> {
   if (!ifMatch) return;
   const current = await canonicalInTx(sql, conn, model, id);
-  if (!current || !etagMatches(ifMatch, etagOf(current))) {
+  if (!current || !etagStrongMatches(ifMatch, etagOf(current))) {
     throw new SchemaError('PRECONDITION_FAILED', 'This record changed since you read it. Read it again and retry.', 412);
   }
 }

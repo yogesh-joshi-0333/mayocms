@@ -41,5 +41,6 @@
   "0039_model_snapshots.sql": "e696cb2014867b14147eaf37abe02f0ca62260771d8c7aab2029d4a7ccb86e6e",
   "0040_plugin_health.sql": "3d82da816bb9fbd957fbfa9aa5bea036ed4718a0a9b983c31562adeb482af368",
   "0041_media_usage.sql": "5f6573e975382289b1bf426a36feab811420d27d823a6d3b6da4ab4d21dddbc6",
-  "0042_menu_order.sql": "20abb4498944b27dbdcc0770f17cdc8be5f237b5b7a4783c758cd36159d234d5"
+  "0042_menu_order.sql": "20abb4498944b27dbdcc0770f17cdc8be5f237b5b7a4783c758cd36159d234d5",
+  "0043_schema_parity.sql": "1170d0188034753599c05edf06a1ca45e7e599e0168b1d8cb64c2b8c916f2d30"
 }

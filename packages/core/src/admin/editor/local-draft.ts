@@ -13,6 +13,11 @@ export interface LocalDraft {
   seoDescription: string;
   contentBlocks: Array<Record<string, unknown>>;
   customFields: Record<string, unknown>;
+  /** Optional so a copy kept by an older build still reads; absent means "not kept then", not "cleared". */
+  ogImage?: string;
+  featuredImage?: { id: string; url: string } | null;
+  termIds?: string[];
+  parentId?: string;
   /** Milliseconds since 1970 when this copy was kept. */
   savedAt: number;
 }
@@ -59,6 +64,13 @@ export function readDraft(key: string, now = Date.now(), storage: Pick<Storage, 
       seoDescription: typeof value.seoDescription === 'string' ? value.seoDescription : '',
       contentBlocks: value.contentBlocks,
       customFields: value.customFields && typeof value.customFields === 'object' ? value.customFields : {},
+      ...(typeof value.ogImage === 'string' ? { ogImage: value.ogImage } : {}),
+      ...(value.featuredImage === null ||
+      (value.featuredImage && typeof value.featuredImage.id === 'string' && typeof value.featuredImage.url === 'string')
+        ? { featuredImage: value.featuredImage }
+        : {}),
+      ...(Array.isArray(value.termIds) && value.termIds.every((t) => typeof t === 'string') ? { termIds: value.termIds } : {}),
+      ...(typeof value.parentId === 'string' ? { parentId: value.parentId } : {}),
       savedAt: value.savedAt,
     };
   } catch {
@@ -89,10 +101,17 @@ export function dropAllDrafts(storage: Pick<Storage, 'length' | 'key' | 'removeI
   }
 }
 
-/** True when the kept copy has different text than the post as it is now. */
+/** True when the kept copy has different text than the post as it is now. A field the copy never kept cannot differ. */
 export function draftDiffers(draft: LocalDraft, current: Omit<LocalDraft, 'savedAt'>): boolean {
-  return JSON.stringify([draft.title, draft.slug, draft.excerpt, draft.seoTitle, draft.seoDescription, draft.contentBlocks, draft.customFields])
-    !== JSON.stringify([current.title, current.slug, current.excerpt, current.seoTitle, current.seoDescription, current.contentBlocks, current.customFields]);
+  const kept = (v: unknown, now: unknown) => (v === undefined ? now : v);
+  return JSON.stringify([
+    draft.title, draft.slug, draft.excerpt, draft.seoTitle, draft.seoDescription, draft.contentBlocks, draft.customFields,
+    kept(draft.ogImage, current.ogImage ?? ''), kept(draft.featuredImage, current.featuredImage ?? null),
+    kept(draft.termIds, current.termIds ?? []), kept(draft.parentId, current.parentId ?? ''),
+  ]) !== JSON.stringify([
+    current.title, current.slug, current.excerpt, current.seoTitle, current.seoDescription, current.contentBlocks, current.customFields,
+    current.ogImage ?? '', current.featuredImage ?? null, current.termIds ?? [], current.parentId ?? '',
+  ]);
 }
 
 export type SaveProblem = 'signed-out' | 'offline' | 'other';

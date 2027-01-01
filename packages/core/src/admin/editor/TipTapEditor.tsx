@@ -38,7 +38,8 @@ import {
   Plus,
   Search,
 } from 'lucide-react';
-import { blockOutline, findHeadingSkips, insertedImageAlt, slashMatches, type InserterItem } from './editor-a11y';
+import { blockOutline, findHeadingSkips, insertKindForMedia, insertedImageAlt, slashMatches, type InserterItem } from './editor-a11y';
+import { INSERTABLE_BLOCKS } from '../../shared/block-registry';
 import { InserterPanel, ListViewPanel } from './EditorPanels';
 import { countEditorText, countInBlocks, replaceInBlocks } from './editor-text-tools';
 import { blockForm, blockToEdit } from './block-edit';
@@ -129,31 +130,15 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     };
   }, []);
 
+  // One definition (task 59): the slash menu and inserter come from the block registry;
+  // a saved pattern is not a block type, so it sits between the contents list and embeds.
+  const patternItem = { id: 'pattern', label: 'Saved pattern', category: 'Layout', keywords: 'reusable template blocks' } as const;
+  const tocAt = INSERTABLE_BLOCKS.findIndex((b) => b.id === 'toc');
   const slashItems = [
-    { id: 'heading', label: 'Heading', category: 'Text', keywords: 'title h2 subtitle' },
-    { id: 'list', label: 'Bullet List', category: 'Text', keywords: 'bullets points' },
-    { id: 'numbered', label: 'Numbered List', category: 'Text', keywords: 'ordered steps 1 2 3' },
-    { id: 'quote', label: 'Quote', category: 'Text', keywords: 'blockquote citation' },
-    { id: 'image', label: 'Image', category: 'Media', keywords: 'photo picture upload' },
-    { id: 'gallery', label: 'Gallery', category: 'Media', keywords: 'photos pictures grid album' },
-    { id: 'video', label: 'Video file', category: 'Media', keywords: 'movie clip mp4 player' },
-    { id: 'audio', label: 'Audio file', category: 'Media', keywords: 'sound music podcast mp3 player' },
-    { id: 'beforeAfter', label: 'Before / after pictures', category: 'Media', keywords: 'compare comparison photos' },
-    { id: 'hero', label: 'Hero', category: 'Layout', keywords: 'banner headline cover' },
-    { id: 'columns', label: 'Columns (2 or 3)', category: 'Layout', keywords: 'grid side by side' },
-    { id: 'button', label: 'Button', category: 'Layout', keywords: 'link call to action cta' },
-    { id: 'callout', label: 'Callout', category: 'Layout', keywords: 'note warning box' },
-    { id: 'table', label: 'Table', category: 'Layout', keywords: 'rows columns grid data' },
-    { id: 'details', label: 'Show more (details)', category: 'Layout', keywords: 'accordion faq toggle collapse hidden summary' },
-    { id: 'divider', label: 'Divider line', category: 'Layout', keywords: 'separator horizontal rule hr' },
-    { id: 'toc', label: 'Contents list', category: 'Layout', keywords: 'table of contents toc headings links' },
-    { id: 'pattern', label: 'Saved pattern', category: 'Layout', keywords: 'reusable template blocks' },
-    { id: 'embed', label: 'Embed (video / map)', category: 'Interactive', keywords: 'video map youtube vimeo' },
-    { id: 'form', label: 'Form', category: 'Interactive', keywords: 'contact signup fields' },
-    { id: 'footnote', label: 'Footnote', category: 'Text', keywords: 'note reference citation endnote' },
-    { id: 'code', label: 'Code block', category: 'Text', keywords: 'code snippet programming syntax' },
-  ] as const;
-  /** Typed, so a block that can be inserted but is missing from the menu does not compile. */
+    ...INSERTABLE_BLOCKS.slice(0, tocAt + 1).map(({ id, label, category, keywords }) => ({ id, label, category, keywords })),
+    patternItem,
+    ...INSERTABLE_BLOCKS.slice(tocAt + 1).map(({ id, label, category, keywords }) => ({ id, label, category, keywords })),
+  ];
   type BlockId = (typeof slashItems)[number]['id'] | 'save-pattern' | 'plugin';
   const slashFound = slashQuery === null ? [] : slashMatches(slashItems, slashQuery);
   const slashOpen = slashFound.length > 0;
@@ -667,6 +652,23 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     const src = asset.variants.large ?? asset.url;
     const mode = mediaModalMode;
     setMediaModalMode(null);
+    // The library holds PDFs, songs and videos too: each goes in as what it is,
+    // never as a broken picture (and never into a gallery).
+    const kind = insertKindForMedia(asset.mimeType);
+    if (kind !== 'image') {
+      const title = (asset.title ?? '').trim() || asset.originalName;
+      if (kind === 'link') {
+        insertChain().insertContent({
+          type: 'paragraph',
+          content: [{ type: 'text', text: title, marks: [{ type: 'link', attrs: { href: asset.url } }] }],
+        }).run();
+        announce('Link to the file inserted.');
+      } else {
+        insertChain().insertContent({ type: kind, attrs: { src: asset.url, title } }).run();
+        announce(kind === 'audio' ? 'Audio inserted.' : 'Video inserted.');
+      }
+      return;
+    }
     // The file name is never a description. The author describes the image or marks it
     // decorative; an image already marked decorative in the library skips the question.
     const start = insertedImageAlt(asset);

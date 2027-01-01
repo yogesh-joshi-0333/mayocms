@@ -4,8 +4,9 @@ import { pageViewMiddleware } from '../../src/server/services/plugins/page-view.
 import { pluginEngine } from '../../src/server/services/plugins/plugin-engine.js';
 
 // Task 131 (server side): moving between a site's own pages is not a visit from
-// another site. The page_view payload still carries only { path, referrerHost }:
-// no IP address, cookie, user agent or query string.
+// another site. The page_view payload carries only { path, referrerHost, country }:
+// no IP address, cookie, user agent or query string, and country is null unless
+// the host/CDN in front of Mayo sends a two-letter code.
 
 const BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
 const views: unknown[] = [];
@@ -40,10 +41,10 @@ describe('visitor stats referrers (task 131)', () => {
     await visit('example.com', 'https://www.example.com/about');
     await visit('example.com:8443', 'https://example.com:8443/about');
     expect(views).toEqual([
-      { path: '/blog/hello', referrerHost: null },
-      { path: '/blog/hello', referrerHost: null },
-      { path: '/blog/hello', referrerHost: null },
-      { path: '/blog/hello', referrerHost: null },
+      { path: '/blog/hello', referrerHost: null, country: null },
+      { path: '/blog/hello', referrerHost: null, country: null },
+      { path: '/blog/hello', referrerHost: null, country: null },
+      { path: '/blog/hello', referrerHost: null, country: null },
     ]);
   });
 
@@ -52,9 +53,9 @@ describe('visitor stats referrers (task 131)', () => {
     await visit('example.com', 'https://sub.example.com/landing');
     await visit('example.com');
     expect(views).toEqual([
-      { path: '/blog/hello', referrerHost: 'news.example.org' },
-      { path: '/blog/hello', referrerHost: 'sub.example.com' },
-      { path: '/blog/hello', referrerHost: null },
+      { path: '/blog/hello', referrerHost: 'news.example.org', country: null },
+      { path: '/blog/hello', referrerHost: 'sub.example.com', country: null },
+      { path: '/blog/hello', referrerHost: null, country: null },
     ]);
   });
 });

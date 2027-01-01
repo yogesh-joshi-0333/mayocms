@@ -95,7 +95,7 @@ export const mySessions = mysqlTable(
 export const mySiteSettings = mysqlTable('site_settings', {
   key: id('key').primaryKey(),
   value: longtext('value').notNull(),
-  isPublic: boolean('is_public').notNull().default(true),
+  isPublic: boolean('is_public').notNull().default(false),
   updatedAt: updatedAt(),
 });
 
@@ -600,7 +600,7 @@ export const myNotifications = mysqlTable(
     userId: id('user_id').notNull(),
     category: varchar('category', { length: 64 }).notNull(),
     title: longtext('title').notNull(),
-    body: longtext('body').notNull(),
+    body: longtext('body').notNull().default(''),
     link: longtext('link'),
     emailState: varchar('email_state', { length: 16 }).notNull().default('none'),
     readAt: varchar('read_at', { length: 64 }),
@@ -631,7 +631,7 @@ export const myPluginHealth = mysqlTable(
     slug: varchar('slug', { length: 255 }).primaryKey(),
     failures: int('failures').notNull().default(0),
     lastFailureAt: varchar('last_failure_at', { length: 64 }),
-    crashes: longtext('crashes').notNull(),
+    crashes: longtext('crashes').notNull().default('[]'),
     updatedAt: varchar('updated_at', { length: 64 }).notNull(),
   },
   (table) => [index('idx_plugin_health_last_failure_at').on(table.lastFailureAt)]
@@ -645,7 +645,7 @@ export const myMediaUsage = mysqlTable(
       .references(() => myMediaAssets.id, { onDelete: 'cascade' }),
     kind: varchar('kind', { length: 32 }).notNull(),
     referrerId: varchar('referrer_id', { length: 191 }).notNull(),
-    label: longtext('label').notNull(),
+    label: longtext('label').notNull().default(''),
     updatedAt: varchar('updated_at', { length: 64 }).notNull(),
   },
   (table) => [
