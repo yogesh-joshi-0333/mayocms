@@ -50,6 +50,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Strict input on plugin, webhook and job routes: `DELETE /api/v1/plugins/:slug` accepts only `?deleteData=true|false` and no body (anything else is 400 with `error.details` and the plugin is untouched; an unknown slug is 404 and a built-in plugin 400, both before anything is switched off or deleted, so re-deleting a plugin can no longer destroy data the first delete kept). `DELETE /api/v1/webhooks/:id` and `DELETE /api/v1/tools/jobs/:id` refuse a body or query, and webhook list/delivery `page`/`limit` must be whole numbers in range instead of being silently clamped
 
 ### Added
+- End-of-life banner: when the running Mayo version no longer gets security fixes, the admin dashboard shows a red banner that cannot be dismissed (the dates live in the code, so it works offline). No version is end of life yet
+- Starter privacy, terms and returns-and-refunds pages: Settings → Privacy adds the three texts as draft pages (never published for you, existing pages never overwritten), also `POST /api/v1/tools/legal-templates`. They are templates, not legal advice — replace the placeholders and have a lawyer check them before publishing
 - Webhooks can be edited (name, address, events); a test opens the delivery log, which shows the answer by itself
 - Themes: `getShownFields(post)` gives the custom fields of a post with their labels and readable values; all free themes now show them under the text
 - Models: a "Text with formatting" field has a real editor (bold, links, headings, lists, quotes, or the HTML itself); repeating rows can be set up and filled in; several choices are tick boxes; pictures show as pictures in the form and the list; records sort from the column titles

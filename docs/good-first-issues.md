@@ -2,51 +2,30 @@
 
 Fifteen small, self-contained tasks for new contributors. They are **candidates**: none has been opened as a GitHub issue yet. The owner picks which ones to open, copying the title, "Why", "Files" and "Done when" into the issue and adding the `good first issue` label.
 
-Each one was checked against the code on 2026-12-28 (branch from `main` at `26cfc1d`). Paths are relative to the repository root; `core` means `packages/core`. Before you start, read [CONTRIBUTING.md](../CONTRIBUTING.md). Run `npm test` in `packages/core` before you open a pull request.
+Each one was checked against the code on 2027-01-01. Paths are relative to the repository root; `core` means `packages/core`. Before you start, read [CONTRIBUTING.md](../CONTRIBUTING.md). Run the targeted test named in the issue before you open a pull request.
 
 | # | Title | Area | Size |
 |---|---|---|---|
-| 1 | CLI reference: add `diagnostics`, `--dry-run` and the real `db:status` behaviour | Docs | XS |
-| 2 | CLI docs test: also check commands without a colon | Tests | S |
-| 3 | `user:create`: clear error for an unknown role | CLI | S |
-| 4 | `user:create`: check the email address and duplicate logins | CLI | S |
-| 5 | Unknown CLI command: suggest the closest one | CLI | S |
-| 6 | `cli.ts`: replace the out-of-date command list in the file header | Code comments | XS |
-| 7 | `backup:list --json` | CLI | S |
-| 8 | `mayo doctor`: show the Mayo version | CLI | XS |
-| 9 | `backup:restore` with no file name: list the backups | CLI | XS |
-| 10 | Use one rule for the `Secure` cookie flag | Server | S |
-| 11 | `mayo doctor`: warn when `AUDIT_RETENTION_DAYS` is not a number | Server | S |
-| 12 | Deploy docs: a section on health checks, metrics and cron | Docs | S |
-| 13 | Test that every `/docs/...` link points to a page that exists | Tests | S |
-| 14 | Test that every docs page is in the sidebar, and every sidebar entry has a page | Tests | S |
-| 15 | Admin: a switch for maintenance mode | Admin UI | M |
+| 1 | `user:create`: clear error for an unknown role | CLI | S |
+| 2 | `user:create`: check the email address and duplicate logins | CLI | S |
+| 3 | `cli.ts`: replace the out-of-date command list in the file header | Code comments | XS |
+| 4 | `mayo doctor`: show the Mayo version | CLI | XS |
+| 5 | `backup:restore` with no file name: list the backups | CLI | XS |
+| 6 | Use one rule for the `Secure` cookie flag | Server | S |
+| 7 | `mayo doctor`: warn when `AUDIT_RETENTION_DAYS` is not a number | Server | S |
+| 8 | Test that every `/docs/...` link points to a page that exists | Tests | S |
+| 9 | Test that every docs page is in the sidebar, and every sidebar entry has a page | Tests | S |
+| 10 | Settings reference: fill the empty rows | Docs | XS |
+| 11 | `mayo help <unknown>` should exit 2 | CLI | XS |
+| 12 | Link the settings reference from the Configuration page | Docs | XS |
+| 13 | SUPPORT.md: mention the end-of-life dashboard banner | Docs | XS |
+| 14 | Link the legal starter texts from the security basics page | Docs | XS |
+| 15 | CONTRIBUTING.md: point newcomers at the good first issues | Docs | XS |
 
 ---
 
-## 1. CLI reference: add `diagnostics`, `--dry-run` and the real `db:status` behaviour
+## 1. `user:create`: clear error for an unknown role
 
-**Why.** The CLI reference page does not list `mayo diagnostics` (which the bug report form asks for), leaves `--dry-run` out of both `db:switch` lines, and says `db:status` "shows applied and pending migrations". In the code, `db:status` prints one line when the database is up to date, and otherwise lists the pending ones and exits with an error.
-
-**Files.** `docs/site/src/content/docs/reference/cli.mdx`. Compare with `HELP_LINES` and the `db:status` branch in `core/src/server/cli.ts`.
-
-**Done when.**
-- The page has a row for `diagnostics` that matches its `--help` text.
-- Both `db:switch` rows show `[--dry-run]`, with one sentence on what it does.
-- The `db:status` row says it exits with an error and lists the pending migrations when there are any.
-- `npx vitest run tests/unit/cli-docs.test.ts` in `packages/core` passes.
-
-## 2. CLI docs test: also check commands without a colon
-
-**Why.** `core/tests/unit/cli-docs.test.ts` only checks commands with a colon in their name (`db:migrate`, `user:create`). Commands such as `start`, `dev`, `doctor`, `diagnostics`, `backup` and `migrate` can be missing from the reference page without any test failing. Item 1 is an example.
-
-**Files.** `core/tests/unit/cli-docs.test.ts` (and `cli.mdx` for anything the new test finds missing).
-
-**Done when.**
-- The test also collects the first word of each `--help` line (`start`, `doctor`, `diagnostics`, `backup`, …) and expects each in the page as `` `name ``.
-- Removing the `doctor` row from `cli.mdx` makes the test fail; putting it back makes it pass.
-
-## 3. `user:create`: clear error for an unknown role
 
 **Why.** `mayo user:create jane jane@example.com --role=edtor` (a typo) goes straight to the database insert. The person gets a raw database error, or an account with a role that does not exist, instead of a helpful message.
 
@@ -57,7 +36,8 @@ Each one was checked against the code on 2026-12-28 (branch from `main` at `26cf
 - No user row is created in that case.
 - A test covers a valid role, an unknown role, and the default (`subscriber`).
 
-## 4. `user:create`: check the email address and duplicate logins
+## 2. `user:create`: check the email address and duplicate logins
+
 
 **Why.** `user:create` accepts any text as the email address. A login or email that already exists ends in a raw unique-constraint error from the database.
 
@@ -68,18 +48,8 @@ Each one was checked against the code on 2026-12-28 (branch from `main` at `26cf
 - Creating a second user with the same login or the same email (any letter case) fails with `A user with that login already exists.` / `A user with that email already exists.`
 - Tests cover all three cases on SQLite.
 
-## 5. Unknown CLI command: suggest the closest one
+## 3. `cli.ts`: replace the out-of-date command list in the file header
 
-**Why.** `mayo db:migarte` says `Unknown command 'db:migarte'. Run --help for usage.` It could say `Did you mean 'db:migrate'?`.
-
-**Files.** The last line of `runCli` in `core/src/server/cli.ts` (the `Unknown command` error); command names can be taken from `HELP_LINES`. Tests in `core/tests/unit/`.
-
-**Done when.**
-- For an unknown command within two typing mistakes (edit distance ≤ 2) of a real one, the message ends with `Did you mean 'db:migrate'?`.
-- For something unrelated (`mayo banana`), the message stays as it is.
-- No new dependency; a small function in the file is enough. A test covers both cases.
-
-## 6. `cli.ts`: replace the out-of-date command list in the file header
 
 **Why.** The comment at the top of `core/src/server/cli.ts` lists seven commands. The CLI has more than forty, and `HELP_LINES` in the same file is the real list.
 
@@ -89,18 +59,8 @@ Each one was checked against the code on 2026-12-28 (branch from `main` at `26cf
 - The header describes the file in one or two sentences and points to `HELP_LINES` and `mayo --help` instead of keeping its own list.
 - No code changes; `npm run typecheck` and `npm run lint` pass.
 
-## 7. `backup:list --json`
+## 4. `mayo doctor`: show the Mayo version
 
-**Why.** `mayo backup:list` prints tab-separated text. Scripts that keep the newest N backups, or monitor them, need machine-readable output. `mayo doctor --json` already shows the pattern.
-
-**Files.** The `backup:list` branch and its `HELP_LINES` entry in `core/src/server/cli.ts`; `docs/site/src/content/docs/reference/cli.mdx`; a test.
-
-**Done when.**
-- `mayo backup:list --json` prints a JSON array of `{ fileName, sizeBytes, createdAt }`, and `[]` when there are none.
-- Without `--json`, the output is unchanged.
-- The help line and the CLI reference page mention `--json`.
-
-## 8. `mayo doctor`: show the Mayo version
 
 **Why.** The bug report form asks for the `mayo doctor` output and the Mayo version separately. `doctor` already prints the Node version, but not Mayo's. One line saves a round trip on many bug reports.
 
@@ -110,7 +70,8 @@ Each one was checked against the code on 2026-12-28 (branch from `main` at `26cf
 - The first line of `mayo doctor` is `OK   mayo: <version>`, and `--json` includes the same check.
 - Existing doctor tests still pass; a test checks the new line.
 
-## 9. `backup:restore` with no file name: list the backups
+## 5. `backup:restore` with no file name: list the backups
+
 
 **Why.** `mayo backup:restore` without a file name only prints the usage line. The person then has to run `backup:list` and come back. Showing the list right away is friendlier, and safe, because nothing is restored.
 
@@ -120,7 +81,8 @@ Each one was checked against the code on 2026-12-28 (branch from `main` at `26cf
 - With no file name, the command still fails (non-zero exit), and the message shows the usage line followed by the available backups (or `No backups found.`).
 - With a file name, nothing changes.
 
-## 10. Use one rule for the `Secure` cookie flag
+## 6. Use one rule for the `Secure` cookie flag
+
 
 **Why.** The sign-in cookie uses `secureCookie(req)` from `core/src/server/config/secure-cookie.ts` (Secure in production, over HTTPS, or when `SITE_URL` is https). Three other cookies use their own rule: `mayo_consent` (`core/src/server/services/plugins/consent.ts`) and `mayo_visitor` (`core/src/server/app.ts`) only look at `SITE_URL`, and cookies set by site controllers through `ctx.cookie` (`core/src/server/site-app.ts`) only look at `req.secure`. One rule is easier to reason about.
 
@@ -131,7 +93,8 @@ Each one was checked against the code on 2026-12-28 (branch from `main` at `26cf
 - A test shows that with `NODE_ENV=production` and an `http://` `SITE_URL`, each of these cookies carries `Secure`.
 - Existing consent, visitor and site-route tests pass.
 
-## 11. `mayo doctor`: warn when `AUDIT_RETENTION_DAYS` is not a number
+## 7. `mayo doctor`: warn when `AUDIT_RETENTION_DAYS` is not a number
+
 
 **Why.** `auditRetentionDays()` in `core/src/server/services/audit/audit-log-service.ts` silently falls back to 365 days when the value is not a number (`AUDIT_RETENTION_DAYS=30d`, a typo). The owner thinks entries are kept for 30 days when they are kept for a year.
 
@@ -142,17 +105,8 @@ Each one was checked against the code on 2026-12-28 (branch from `main` at `26cf
 - With a valid number, or the variable unset, no new line appears.
 - Behaviour of the purge itself is unchanged.
 
-## 12. Deploy docs: a section on health checks, metrics and cron
+## 8. Test that every `/docs/...` link points to a page that exists
 
-**Why.** `/healthz`, `/readyz`, `/metrics` (with `METRICS_TOKEN`) and `POST /api/v1/jobs/run` (with `CRON_SECRET`) are only mentioned in passing (the reserved-paths list and the cookbook). People setting up a load balancer or a serverless cron look for them in the deploy guide.
-
-**Files.** `docs/site/src/content/docs/deploy/index.mdx`. Behaviour is in `core/src/server/app.ts` (search for `/healthz`).
-
-**Done when.**
-- A "Health checks, metrics and cron" section says what each address returns (`200`/`503` for `readyz`, `404` when the token or secret is not set, Bearer authentication, at least 16 characters), with a `curl` example for each.
-- The section links to the Configuration page (`/docs/develop/configuration/`) for the settings.
-
-## 13. Test that every `/docs/...` link points to a page that exists
 
 **Why.** Docs pages link to each other as `/docs/<path>/`. A renamed page leaves broken links that nothing catches until a reader clicks them. (All links resolve today; this test keeps it that way.)
 
@@ -162,7 +116,8 @@ Each one was checked against the code on 2026-12-28 (branch from `main` at `26cf
 - The test reads every `.mdx` file, finds links of the form `](/docs/<path>/)` (ignoring `#anchors`), and expects `<path>.mdx` or `<path>/index.mdx` to exist.
 - Changing one link to `/docs/nope/` makes the test fail with the file name and the link.
 
-## 14. Test that every docs page is in the sidebar, and every sidebar entry has a page
+## 9. Test that every docs page is in the sidebar, and every sidebar entry has a page
+
 
 **Why.** The sidebar in `docs/site/astro.config.mjs` is written by hand. A new page that is not added there is hard to find, and an entry with a typo in its `slug` breaks the docs build only when someone builds it.
 
@@ -173,14 +128,60 @@ Each one was checked against the code on 2026-12-28 (branch from `main` at `26cf
 - Every page file (except `index.mdx` at the top, the homepage) appears as a slug, or is in a short, commented allow-list in the test.
 - Removing one sidebar entry makes the test fail with the page name.
 
-## 15. Admin: a switch for maintenance mode
+## 10. Settings reference: fill the empty rows
 
-**Why.** Maintenance mode works (`GET` and `PUT /api/v1/tools/maintenance`, with an optional message) and is recorded in the audit log, but the admin has no button for it. Today, an owner has to call the API.
+**Why.** `docs/reference/settings.md` is generated from the settings schema; the "What it does" text is the comment above each key in `core/src/server/services/system/site-settings-schema.ts`. Sixteen settings (`siteTitle`, `postsPerPage`, `timezone`, …) have no comment, so their rows are empty.
 
-**Files.** The route is in `core/src/server/routes/tools.ts`. Add the switch to an existing admin screen, such as Settings (`core/src/admin/views/SettingsView.tsx`); follow how that view loads and saves. Admin help links are in `core/src/admin/help-links.ts`.
+**Files.** `core/src/server/services/system/site-settings-schema.ts` (comments only), then regenerate: `MAYO_WRITE_DOCS=1 npx vitest run tests/unit/settings-reference.test.ts` in `packages/core`.
 
 **Done when.**
-- Users with `settings:manage` see an on/off switch and a message field; others do not.
-- Turning it on makes the public site answer `503` with the message; admins can still use the admin.
-- While an update is running (maintenance on because of the update), the switch shows that and cannot be turned off.
-- A component or end-to-end test covers turning it on and off.
+- Every row of `docs/reference/settings.md` has a one-line description.
+- No code changes; the settings-reference test passes without the env var.
+
+## 11. `mayo help <unknown>` should exit 2
+
+**Why.** `mayo nope` exits 2 with a suggestion, but `mayo help nope` prints "No help for 'nope'" and exits 0, so scripts cannot tell it failed.
+
+**Files.** The help branch of `runCli` in `core/src/server/cli.ts`; tests in `core/tests/unit/cli-v2.test.ts`.
+
+**Done when.**
+- `mayo help nope` and `mayo nope --help` fail with exit code 2 and the same message.
+- `mayo help backup:restore` still prints its usage and exits 0. A test covers both.
+
+## 12. Link the settings reference from the Configuration page
+
+**Why.** `docs/reference/settings.md` lists every site setting the API accepts, but no docs page links to it, so nobody finds it.
+
+**Files.** `docs/site/src/content/docs/develop/configuration.mdx`.
+
+**Done when.**
+- The Configuration page links to the settings reference where it first mentions site settings, in one sentence saying what the list covers.
+- `npm run docs:links` passes.
+
+## 13. SUPPORT.md: mention the end-of-life dashboard banner
+
+**Why.** An end-of-life Mayo version now shows a red banner on the admin dashboard, but the "End of life" section of `SUPPORT.md` does not say so. People reporting bugs on old versions should know where they will see it.
+
+**Files.** `SUPPORT.md`.
+
+**Done when.**
+- The End of life section says the dashboard shows a banner that cannot be dismissed and updating removes it, matching the Versions and support docs page.
+
+## 14. Link the legal starter texts from the security basics page
+
+**Why.** The privacy/terms/returns starter texts (`guides/legal-templates`) are only reachable from the sidebar. A site owner reading about security and privacy basics is exactly who needs them.
+
+**Files.** `docs/site/src/content/docs/basics/security.mdx`.
+
+**Done when.**
+- The page links to `/docs/guides/legal-templates/` with one sentence, including that the admin can add them as draft pages from Settings → Privacy.
+- `npm run docs:links` passes.
+
+## 15. CONTRIBUTING.md: point newcomers at the good first issues
+
+**Why.** `CONTRIBUTING.md` never mentions the `good first issue` label or `docs/good-first-issues.md`, so a new contributor has no signpost to a first task.
+
+**Files.** `CONTRIBUTING.md`.
+
+**Done when.**
+- A short "First contribution" note links to the good-first-issue list and says to comment on the issue before starting.

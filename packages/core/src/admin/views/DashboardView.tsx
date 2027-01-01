@@ -63,6 +63,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
     supervised: boolean;
   } | null>(null);
   const [health, setHealth] = useState<SiteHealthView | null>(null);
+  const [eolInfo, setEolInfo] = useState<{ current: string; securityUntil: string | null } | null>(null);
   const [lastUpdate, setLastUpdate] = useState<{ status: string; from?: string; to?: string; message?: string } | null>(null);
 
   const loadStats = useCallback(async () => {
@@ -108,9 +109,13 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
                 notes?: string;
                 canUpdateInPlace?: boolean;
                 supervised?: boolean;
+                support?: { eol: boolean; securityUntil: string | null };
                 lastUpdate?: { status: string; from?: string; to?: string; message?: string };
               };
             };
+            if (updJson.success && updJson.data?.support?.eol) {
+              setEolInfo({ current: updJson.data.current, securityUntil: updJson.data.support.securityUntil });
+            }
             if (updJson.success && updJson.data?.lastUpdate && readDismissed(`mayo.dismissedUpdateResult.${updJson.data.lastUpdate.status}.${updJson.data.lastUpdate.to ?? ''}`) !== '1') {
               setLastUpdate(updJson.data.lastUpdate);
             }
@@ -182,6 +187,19 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
           {settings.siteTagline ? ` — ${settings.siteTagline}` : ''}
         </p>
       </div>
+      {eolInfo && (
+        <div role="alert" className="rounded-3xl glass p-4 border border-red-500/50 text-sm text-slate-100">
+          <span className="font-semibold">Mayo v{eolInfo.current} is end of life.</span>{' '}
+          <span className="text-slate-300">
+            It no longer gets fixes, including security fixes
+            {eolInfo.securityUntil ? ` (security fixes ended ${eolInfo.securityUntil})` : ''}.
+            Your site keeps running, but please update to a supported version.
+          </span>{' '}
+          <button type="button" onClick={() => onNavigate('/admin/updates')} className="text-blue-400 underline hover:text-blue-300">
+            Open Updates
+          </button>
+        </div>
+      )}
       {updateInfo && (
         <div className="rounded-3xl glass p-4 border border-blue-500/40 flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-3">

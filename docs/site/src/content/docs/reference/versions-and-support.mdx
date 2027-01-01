@@ -66,6 +66,7 @@ Fixes are released as a new patch version of the supported line. There are no ba
 A version is **end of life (EOL)** when it no longer gets any fixes, including security fixes (see the tables above). An EOL version keeps working: Mayo never switches a site off because it is old. But new vulnerabilities in it will not be fixed, and support questions about it will be answered with "please update first".
 
 - The date a version becomes EOL is written in the changelog entry of the release that starts the countdown, and on this page.
+- The admin dashboard shows a red banner on an end-of-life version. It cannot be dismissed; updating to a supported version removes it.
 - Security advisories list the affected and fixed versions, so you can see whether your version is affected (see [SECURITY.md](https://github.com/yogesh-joshi-0333/mayocms/blob/main/SECURITY.md)).
 - To leave an EOL version, update to the newest release (`npx mayo update` makes a backup first; `update:rollback` goes back). Read the **Breaking** entries of every minor version you skip.
 

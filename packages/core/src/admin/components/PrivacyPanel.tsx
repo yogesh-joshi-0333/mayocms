@@ -35,12 +35,15 @@ export function retentionChange(name: string, value: string): Partial<PrivacySet
 }
 
 export function PrivacyPanelView({
-  settings, email, status, personStatus = null, children,
+  settings, email, status, personStatus = null, legalStatus = null, onInsertLegal, legalBusy = false, children,
 }: {
   settings: PrivacySettings;
   email: string;
   status: Status | null;
   personStatus?: Status | null;
+  legalStatus?: Status | null;
+  onInsertLegal?: () => void;
+  legalBusy?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -135,6 +138,24 @@ export function PrivacyPanelView({
       {children}
       <StatusLine status={personStatus} />
     </section>
+    <section aria-labelledby="privacy-legal-title" className="rounded-3xl glass p-6 space-y-5">
+      <div>
+        <h2 id="privacy-legal-title" className="text-lg font-bold text-slate-100">Privacy, terms and returns pages</h2>
+        <p className="text-sm text-slate-400 mt-1">
+          Add starter texts for a privacy policy, terms of use and a returns and refunds policy.
+          They are added as <strong>draft pages only</strong> — nothing is published for you, and a page
+          that already exists is never overwritten. They are templates, not legal advice: replace every
+          placeholder and have a lawyer check them before you publish.
+        </p>
+      </div>
+      <button
+        type="button" disabled={legalBusy} onClick={onInsertLegal}
+        className="px-4 py-2 rounded text-sm font-semibold bg-slate-700 text-white disabled:opacity-50"
+      >
+        Add the three starter pages as drafts
+      </button>
+      <StatusLine status={legalStatus} />
+    </section>
     </div>
   );
 }
@@ -144,6 +165,7 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<Status | null>(null);
   const [personStatus, setPersonStatus] = useState<Status | null>(null);
+  const [legalStatus, setLegalStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
@@ -218,6 +240,26 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
     }
   };
 
+  const insertLegal = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/v1/tools/legal-templates', { method: 'POST' });
+      const json = (await res.json()) as { data?: { added: Array<{ slug: string }>; skipped: string[] }; error?: { message?: string } };
+      if (!res.ok || !json.data) throw new Error(json.error?.message ?? 'Could not add the starter pages.');
+      const { added, skipped } = json.data;
+      setLegalStatus({
+        ok: true,
+        text: added.length
+          ? `Added as drafts: ${added.map((a) => a.slug).join(', ')}. Edit them under Pages, then publish when a lawyer has checked them.${skipped.length ? ` Already there, left as they are: ${skipped.join(', ')}.` : ''}`
+          : `Nothing added: ${skipped.join(', ')} already exist and were left as they are.`,
+      });
+    } catch (err) {
+      setLegalStatus({ ok: false, text: plainErrorMessage(err, 'Could not add the starter pages.') });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div
       onChange={(e) => {
@@ -243,7 +285,7 @@ export function PrivacyPanel({ adminColor, isSuperAdmin = false }: { adminColor?
       }}
     >
       {/* The fields keep their first value, so they are made anew once the saved values are here. */}
-      <PrivacyPanelView key={String(loaded)} settings={settings} email={email} status={status} personStatus={personStatus}>
+      <PrivacyPanelView key={String(loaded)} settings={settings} email={email} status={status} personStatus={personStatus} legalStatus={legalStatus} legalBusy={busy} onInsertLegal={() => void insertLegal()}>
       <div className="flex flex-wrap gap-3">
         <button
           type="button" disabled={busy || !email} onClick={() => void exportData()}
