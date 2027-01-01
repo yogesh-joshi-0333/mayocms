@@ -46,11 +46,15 @@ export interface GenericImportReport {
   skippedDuplicates: number;
   importedTerms: number;
   preview: boolean;
+  /** Posts of the file this run did not reach (see GENERIC_IMPORT_POSTS_PER_RUN). Sending the same file again carries on. */
+  remaining: number;
   errors: Array<{ item: string; error: string }>;
 }
 
-/** One file may carry at most this many posts/records (the 25 MB upload cap bounds the rest). */
+/** One CSV may add at most this many records to a model. */
 export const GENERIC_IMPORT_MAX_ROWS = 1000;
+/** One request writes at most this many new posts, so it ends before a proxy gives up on it. The 25 MB upload cap bounds the file. */
+export const GENERIC_IMPORT_POSTS_PER_RUN = 1000;
 
 const STATUS_MAP: Record<string, GenericStatus> = {
   publish: 'published', published: 'published', live: 'published',
@@ -158,7 +162,7 @@ const pick = (row: Record<string, unknown>, names: string[]): unknown => {
 export function rowsToPosts(rows: Array<Record<string, unknown>>): { posts: GenericPost[]; errors: GenericImportReport['errors'] } {
   const posts: GenericPost[] = [];
   const errors: GenericImportReport['errors'] = [];
-  rows.slice(0, GENERIC_IMPORT_MAX_ROWS).forEach((row, i) => {
+  rows.forEach((row, i) => {
     const title = String(pick(row, ['title', 'name', 'headline']) ?? '').trim();
     if (!title) {
       errors.push({ item: `Row ${i + 2}`, error: 'No title. Every row needs a title column.' });
@@ -180,9 +184,6 @@ export function rowsToPosts(rows: Array<Record<string, unknown>>): { posts: Gene
       postTypeSlug: String(pick(row, ['type', 'posttype', 'post_type']) ?? 'post').trim() || 'post',
     }));
   });
-  if (rows.length > GENERIC_IMPORT_MAX_ROWS) {
-    errors.push({ item: 'File', error: `Only the first ${GENERIC_IMPORT_MAX_ROWS} rows were read. Split the file and import the rest.` });
-  }
   return { posts, errors };
 }
 
@@ -408,7 +409,7 @@ export function parseFeed(xml: string): GenericPost[] {
       tags: [...entry.matchAll(/<category[^>]*term="([^"]+)"/gi)].map((m) => decodeXml(m[1]!)).filter(Boolean),
     }));
   }
-  return posts.slice(0, GENERIC_IMPORT_MAX_ROWS);
+  return posts;
 }
 
 /**
@@ -436,7 +437,7 @@ export function parseGhostExport(jsonText: string): GenericPost[] {
     const name = tagName.get(String(link.tag_id));
     if (name) tagsOf.set(String(link.post_id), [...(tagsOf.get(String(link.post_id)) ?? []), name]);
   }
-  return (data.posts as Array<Record<string, unknown>>).slice(0, GENERIC_IMPORT_MAX_ROWS).map((post) => makePost({
+  return (data.posts as Array<Record<string, unknown>>).map((post) => makePost({
     title: String(post.title ?? 'Untitled'),
     slug: String(post.slug ?? ''),
     excerpt: String(post.custom_excerpt ?? post.excerpt ?? '') || null,
@@ -643,11 +644,7 @@ export function parseGenericZipImport(buffer: Buffer): {
       files += 1;
       posts.push(...parsed.posts);
       errors.push(...parsed.errors.map((e) => ({ item: `${name}: ${e.item}`, error: e.error })));
-      if (posts.length > GENERIC_IMPORT_MAX_ROWS) {
-        throw new Error(`This archive carries more than ${GENERIC_IMPORT_MAX_ROWS} posts. Split it into smaller archives.`);
-      }
     } catch (err) {
-      if (err instanceof Error && err.message.includes('Split it into smaller')) throw err;
       errors.push({ item: name, error: err instanceof Error ? err.message : 'This file could not be read.' });
     }
   }
@@ -736,7 +733,7 @@ export async function importGenericPosts(
 ): Promise<GenericImportReport> {
   const { customPostTypes, posts: postsTable, postTerms, taxonomies, terms } = schemaFor(db);
   const report: GenericImportReport = {
-    imported: 0, skippedDuplicates: 0, importedTerms: 0, preview: Boolean(options.preview), errors: [],
+    imported: 0, skippedDuplicates: 0, importedTerms: 0, preview: Boolean(options.preview), remaining: 0, errors: [],
   };
   const nowIso = new Date().toISOString();
   const knownTypes = new Map<string, boolean>();
@@ -765,6 +762,11 @@ export async function importGenericPosts(
   const seen = new Map<string, ImportSlugCandidate>();
   let done = 0;
   for (const post of posts) {
+    if (!options.preview && report.imported >= GENERIC_IMPORT_POSTS_PER_RUN) {
+      report.remaining = posts.length - done;
+      break;
+    }
+    done += 1;
     try {
       if (!knownTypes.has(post.postTypeSlug)) {
         const type = await execGet(db.select({ slug: customPostTypes.slug }).from(customPostTypes)
@@ -841,7 +843,7 @@ export async function importGenericPosts(
     } catch (err) {
       report.errors.push({ item: post.title, error: err instanceof Error ? err.message : 'Unknown import error' });
     }
-    options.onProgress?.(++done, posts.length);
+    options.onProgress?.(done, posts.length);
     await new Promise(setImmediate);
   }
   if (!options.preview && report.imported > 0) publicRouteCache.invalidateAll();

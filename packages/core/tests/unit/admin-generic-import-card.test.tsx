@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
-import { GenericImportReportView, describeGenericReport } from '../../src/admin/components/GenericImportCard.js';
+import { GenericImportReportView, addImportRun, describeGenericReport } from '../../src/admin/components/GenericImportCard.js';
 
 describe('admin generic import card (tasks 76/77)', () => {
   it('words a dry run and a real run plainly', () => {
@@ -10,6 +10,13 @@ describe('admin generic import card (tasks 76/77)', () => {
       .toContain('Dry run: 3 would be imported, 1 already here');
     expect(describeGenericReport({ imported: 3, skippedDuplicates: 0, preview: false, errors: [{ item: 'Row 2', error: 'No title' }] }))
       .toContain('Imported 3');
+  });
+
+  it('adds up the runs of a large file: posts of an earlier run are not "already here"', () => {
+    const first = addImportRun(null, { imported: 1000, skippedDuplicates: 2, preview: false, remaining: 503, errors: [] });
+    expect(describeGenericReport(first)).toBe('Imported 1000, skipped 2 already here. 503 still to go.');
+    const second = addImportRun(first, { imported: 503, skippedDuplicates: 1002, preview: false, remaining: 0, errors: [] });
+    expect(describeGenericReport(second)).toBe('Imported 1503, skipped 2 already here.');
   });
 
   it('shows per-row errors and unknown model columns', () => {

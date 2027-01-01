@@ -59,8 +59,10 @@ curl -u "admin:<application password>" -F "file=@export.xml" https://example.com
 
 Use **Dry run first** to see the report before anything is written. A post whose
 address already exists is skipped, so importing the same file again — for
-example after an interrupted run — never makes doubles. At most 1000 rows or
-items are read from one file; split a bigger file.
+example after an interrupted run — never makes doubles. A file with more than
+1000 posts is written in several runs; the admin carries on by itself. Over the
+API the answer then holds `remaining` (posts not reached yet): send the same
+file again until it is 0. CSV into a model takes at most 1000 rows per file.
 
 CSV can also fill a **model**: name the model slug on the card and each row
 becomes a record. Columns match field names; numbers, true/false and JSON are
