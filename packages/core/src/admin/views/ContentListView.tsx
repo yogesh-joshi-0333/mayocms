@@ -24,13 +24,27 @@ interface ContentListViewProps {
 }
 
 
-export type ContentListSort = 'createdAt-desc' | 'createdAt-asc' | 'updatedAt-asc' | 'updatedAt-desc' | 'publishedAt-desc' | 'title-asc' | 'title-desc' | 'menuOrder-asc';
-/** Every order an address may ask for; the column titles offer the ones that have a column. */
-export const CONTENT_LIST_SORTS: ContentListSort[] = ['createdAt-desc', 'createdAt-asc', 'updatedAt-asc', 'updatedAt-desc', 'publishedAt-desc', 'title-asc', 'title-desc', 'menuOrder-asc'];
+export type ContentListSort = 'createdAt-desc' | 'createdAt-asc' | 'updatedAt-asc' | 'updatedAt-desc' | 'publishedAt-desc' | 'publishedAt-asc' | 'title-asc' | 'title-desc' | 'menuOrder-asc';
+/** Every order an address may ask for; each one is reachable from its column title. */
+export const CONTENT_LIST_SORTS: ContentListSort[] = ['createdAt-desc', 'createdAt-asc', 'updatedAt-asc', 'updatedAt-desc', 'publishedAt-desc', 'publishedAt-asc', 'title-asc', 'title-desc', 'menuOrder-asc'];
 export const CONTENT_LIST_STATUSES = ['all', 'published', 'draft', 'pending', 'private', 'scheduled', 'archived', 'trash'];
 
 export interface ContentListState { status: string; search: string; page: number; sort: ContentListSort; perPage: AdminPageSize }
 const DEFAULT_LIST_STATE: ContentListState = { status: 'all', search: '', page: 1, sort: 'createdAt-desc', perPage: 50 };
+
+/**
+ * The order after pressing a column title. Date is the default order itself, so it
+ * simply flips between newest and oldest first; any other title starts at its
+ * first direction, flips, then returns to newest first. Manual order has one
+ * direction, so pressing it again returns to newest first.
+ */
+export function nextContentSort(current: ContentListSort, field: string): ContentListSort {
+  const [currentField, currentDirection] = current.split('-') as [string, 'asc' | 'desc'];
+  if (field === 'createdAt') return current === 'createdAt-asc' ? 'createdAt-desc' : 'createdAt-asc';
+  const next = nextSort({ field: currentField, direction: currentDirection }, field, { field: 'createdAt', direction: 'desc' });
+  const value = `${next.field}-${next.direction}` as ContentListSort;
+  return CONTENT_LIST_SORTS.includes(value) ? value : DEFAULT_LIST_STATE.sort;
+}
 
 /** List state from the address (?status=&search=&page=&sort=), so a reload or a shared link keeps the view. */
 export function parseContentListSearch(search: string): ContentListState {
@@ -411,10 +425,7 @@ export function ContentListView({
 
   const [sortField, sortDirection] = sort.split('-') as [string, 'asc' | 'desc'];
   const sortByHeader = (field: string) => {
-    const next = nextSort({ field: sortField, direction: sortDirection }, field, { field: 'createdAt', direction: 'desc' });
-    const value = `${next.field}-${next.direction}` as ContentListSort;
-    // Manual order has one direction, so pressing it again returns to newest first.
-    setSort(CONTENT_LIST_SORTS.includes(value) ? value : DEFAULT_LIST_STATE.sort);
+    setSort(nextContentSort(sort, field));
     resetList();
   };
   // Select every row matching the current filter, up to the bulk endpoint's
@@ -600,6 +611,8 @@ export function ContentListView({
                 <th className="px-2.5 sm:px-5 py-3.5">Status</th>
                 <th className="px-2.5 sm:px-5 py-3.5 hidden md:table-cell">Author</th>
                 <SortableHeader field="updatedAt" label="Updated" sort={{ field: sortField, direction: sortDirection }} onSort={sortByHeader} className="hidden md:table-cell" />
+                <SortableHeader field="createdAt" label="Date" sort={{ field: sortField, direction: sortDirection }} onSort={sortByHeader} className="hidden lg:table-cell" />
+                <SortableHeader field="publishedAt" label="Published" sort={{ field: sortField, direction: sortDirection }} onSort={sortByHeader} className="hidden lg:table-cell" />
                 <th className="px-2.5 sm:px-5 py-3.5 text-right">
                   <span className="inline-flex items-center justify-end gap-3 whitespace-nowrap">
                     <SortButton field="menuOrder" label="Order" sort={{ field: sortField, direction: sortDirection }} onSort={sortByHeader} />
@@ -654,6 +667,12 @@ export function ContentListView({
                   <td className="px-2.5 sm:px-5 py-3.5 text-slate-300 hidden md:table-cell">{item.author.displayName}</td>
                   <td className="px-2.5 sm:px-5 py-3.5 text-slate-400 text-xs whitespace-nowrap hidden md:table-cell">
                     {formatSiteDate(item.updatedAt, settings)}
+                  </td>
+                  <td className="px-2.5 sm:px-5 py-3.5 text-slate-400 text-xs whitespace-nowrap hidden lg:table-cell">
+                    {formatSiteDate(item.createdAt, settings)}
+                  </td>
+                  <td className="px-2.5 sm:px-5 py-3.5 text-slate-400 text-xs whitespace-nowrap hidden lg:table-cell">
+                    {item.publishedAt ? formatSiteDate(item.publishedAt, settings) : '—'}
                   </td>
                   <td className="px-2.5 sm:px-5 py-3.5 text-right">
                     <div className="inline-flex items-center gap-1">

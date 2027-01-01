@@ -171,7 +171,16 @@ export function AdminLayout({
     };
   }, [paletteOpen]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const openSidebarRef = useRef<HTMLButtonElement>(null);
+  const closeSidebarRef = useRef<HTMLButtonElement>(null);
+  const sidebarWasOpen = useRef(false);
   useEffect(() => {
+    // Focus follows the mobile drawer: into it on open, back to its button on close
+    // (only when focus was inside, so a mouse click on the overlay is not overridden).
+    if (sidebarOpen) closeSidebarRef.current?.focus();
+    else if (sidebarWasOpen.current && sidebarRef.current?.contains(document.activeElement)) openSidebarRef.current?.focus();
+    sidebarWasOpen.current = sidebarOpen;
     if (!sidebarOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setSidebarOpen(false);
@@ -278,8 +287,11 @@ export function AdminLayout({
 
       {/* Sidebar */}
       <aside
-        className={`fixed lg:sticky lg:top-0 lg:h-dvh inset-y-0 left-0 z-40 ${hideLabels ? 'w-[min(16rem,85vw)] lg:w-20' : 'w-[min(16rem,85vw)] lg:w-64'} admin-dark glass-dark lg:rounded-r-[28px] flex flex-col transition-transform duration-200 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full max-lg:!shadow-none lg:translate-x-0'
+        ref={sidebarRef}
+        className={`fixed lg:sticky lg:top-0 lg:h-dvh inset-y-0 left-0 z-40 ${hideLabels ? 'w-[min(16rem,85vw)] lg:w-20' : 'w-[min(16rem,85vw)] lg:w-64'} admin-dark glass-dark lg:rounded-r-[28px] flex flex-col transition-[transform,visibility] duration-200 ${
+          // Closed below lg it is also invisible, so keyboard and screen reader users
+          // cannot tab through the off-canvas nav; the visibility delay keeps the slide-out visible.
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full max-lg:invisible max-lg:[transition-delay:0ms,200ms] max-lg:!shadow-none lg:translate-x-0'
         }`}
       >
         <div className={`h-20 px-4 flex items-center gap-2 ${hideLabels ? 'lg:flex-col lg:justify-center lg:h-28' : 'justify-between'}`}>
@@ -309,6 +321,7 @@ export function AdminLayout({
             <ChevronLeft className={`w-4 h-4 transition-transform duration-200 ${collapsed ? 'rotate-180' : ''}`} aria-hidden="true" />
           </button>
           <button
+            ref={closeSidebarRef}
             type="button"
             onClick={() => setSidebarOpen(false)}
             className="lg:hidden text-slate-300 hover:text-slate-50"
@@ -378,6 +391,7 @@ export function AdminLayout({
         <header aria-label="Admin toolbar" className="sticky top-0 z-20 h-20 px-4 sm:px-8 flex items-center justify-between gap-2 sm:gap-4 bg-white/40 backdrop-blur-md">
           <div className="flex items-center gap-3 min-w-0">
             <button
+              ref={openSidebarRef}
               type="button"
               onClick={() => setSidebarOpen(true)}
               className="lg:hidden p-2 rounded text-slate-300 hover:text-slate-50 hover:bg-slate-800"

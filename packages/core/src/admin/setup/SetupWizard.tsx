@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BetaNotice } from '../BetaNotice';
 import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Rocket } from 'lucide-react';
 import { StepHealth } from './StepHealth';
@@ -93,6 +93,20 @@ export function SetupWizard() {
   useEffect(() => {
     try { sessionStorage.setItem(SETUP_DRAFT_KEY, serializeSetupDraft(step, formData)); } catch { /* storage may be blocked */ }
   }, [step, formData]);
+
+  // Moving to another step moves focus to its heading, so keyboard and screen reader
+  // users hear the new step instead of staying on the footer button. Not on first load.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const shownStep = useRef(step);
+  useEffect(() => {
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    const heading = bodyRef.current?.querySelector('h2');
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    }
+  }, [step]);
 
   const updateForm = (patch: Partial<SetupFormData>) => {
     setFormData((prev) => ({ ...prev, ...patch }));
@@ -254,7 +268,7 @@ export function SetupWizard() {
 
   if (health?.isInstalled && !installedRedirect) {
     return (
-      <div className="min-h-dvh flex items-center justify-center p-4">
+      <main className="min-h-dvh flex items-center justify-center p-4">
         <div className="max-w-md w-full rounded-3xl glass-strong p-8 text-center shadow-2xl">
           <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto mb-4" />
           <h1 className="text-xl font-bold text-slate-100">Already Installed</h1>
@@ -268,7 +282,7 @@ export function SetupWizard() {
             Go to Admin Dashboard
           </a>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -277,7 +291,7 @@ export function SetupWizard() {
   }
 
   return (
-    <div className="min-h-dvh flex items-center justify-center p-4 sm:p-6">
+    <main className="min-h-dvh flex items-center justify-center p-4 sm:p-6">
       <div className="max-w-2xl w-full rounded-3xl glass-strong shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-6 py-5 border-b border-slate-800 flex items-center justify-between bg-slate-900">
@@ -303,7 +317,7 @@ export function SetupWizard() {
               const isCompleted = item.id < step;
               const isActive = item.id === step;
               return (
-                <div key={item.id} className="flex-1 flex flex-col items-center gap-1.5">
+                <div key={item.id} aria-current={isActive ? 'step' : undefined} className="flex-1 flex flex-col items-center gap-1.5">
                   <div
                     className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition ${
                       isActive
@@ -329,9 +343,9 @@ export function SetupWizard() {
         </div>
 
         {/* Body */}
-        <div className="p-6 sm:p-8">
+        <div ref={bodyRef} className="p-6 sm:p-8">
           {submitError && (
-            <div className="mb-5 p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+            <div role="alert" className="mb-5 p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
               {submitError}
             </div>
           )}
@@ -411,6 +425,6 @@ export function SetupWizard() {
           )}
         </div>
       </div>
-    </div>
+    </main>
   );
 }

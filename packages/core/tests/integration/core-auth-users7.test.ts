@@ -140,7 +140,14 @@ describe('core auth/users round 7', () => {
     await execRun(db().insert(siteSettings).values({ key: 'registration_open', value: 'true' }).onConflictDoUpdate({ target: siteSettings.key, set: { value: 'true' } }));
     const reg = await call('POST', '/api/v1/auth/register', { username: 'newmember', email: 'member@u.test', displayName: 'Member', password: 'Password123' }, '');
     expect(reg.res.status).toBe(201);
-    const member = await execGet(db().select().from(users).where(eq(users.email, 'member@u.test')));
+    // Registration answers before the background insert lands, so poll
+    // for the member row like the token poll below (MySQL race).
+    let member = await execGet(db().select().from(users).where(eq(users.email, 'member@u.test')));
+    for (let i = 0; i < 50 && !member; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      member = await execGet(db().select().from(users).where(eq(users.email, 'member@u.test')));
+    }
+    expect(member).toBeTruthy();
     // The verification token row must exist before a resend can replace it;
     // poll briefly so a slower database (MariaDB/PostgreSQL) cannot leave
     // `before` empty and crash on before[0].id below.

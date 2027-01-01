@@ -7,6 +7,7 @@ import type { MediaAsset, SiteBrandingSettings } from '../types';
 import { bulkMediaRequest, fetchMediaPage } from '../media-api';
 import { createUploadItem, markUpload, nextQueued, uploadSummary, type UploadItem } from '../upload-queue';
 import { BusyButton } from './BusyButton';
+import { ModalKeys } from './ModalKeys';
 import { LoadErrorState } from './EmptyState';
 import { adminDateTime } from '../admin-dates';
 import { PageSizeSelect, type AdminPageSize } from './AdminList';
@@ -1039,28 +1040,15 @@ interface MediaLibraryModalProps {
 }
 
 export function MediaLibraryModal({ open, settings, onClose, onSelect }: MediaLibraryModalProps) {
-  // Escape closes the window; focus goes back to the button that opened it.
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  useEffect(() => {
-    if (!open) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeRef.current();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      opener?.focus?.();
-    };
-  }, [open]);
-
   if (!open) return null;
 
   // Rendered into <body>: a `.glass` card (backdrop-filter) would otherwise trap the fixed window
   // under the page's right column (U31).
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Media Library" className="fixed inset-0 !m-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
+      {/* Focus starts inside, Tab stays inside, Escape closes, focus returns to the opener.
+          Typing here is only searching, so Escape never asks about unsaved work. */}
+      <ModalKeys onClose={onClose} askBeforeClose={false} />
       <div className="max-w-5xl w-full rounded-3xl glass-strong p-4 sm:p-6 shadow-2xl my-8">
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
           <h2 className="text-lg font-bold text-slate-100">Media Library</h2>
