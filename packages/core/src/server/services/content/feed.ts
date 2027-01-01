@@ -15,7 +15,7 @@
 import { and, desc, eq, inArray, isNull, lte, ne, or, sql, count, gte, lt } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
-import { feedSummary, searchPublished, showsText, TEXT_SEARCH_CANDIDATES } from './search-service.js';
+import { feedSummary, findInText, searchPublished } from './search-service.js';
 import { getLocaleConfig } from './i18n-service.js';
 import { absolutizeHtmlUrls, FEED_PAGE_SIZE, feedPageUrls, dateFeedPeriod, uniqueFeedAuthors, seoDateTime } from '../../../shared/seo.js';
 import { blocksToHtml, extractPlainText, type TipTapNode } from './tiptap-html.js';
@@ -196,13 +196,10 @@ export async function feedDocument(
       rows = hits.map((h) => byId.get(h.id)).filter((r): r is NonNullable<typeof r> => Boolean(r)).slice(offset, offset + pageSize + 1);
     } else {
       const pattern = `%${scope.query.replace(/[!%_]/g, '!$&')}%`;
-      const candidates = await execAll(
-        query
+      const matching = query
           .where(and(...searchable, sql`(${posts.title} LIKE ${pattern} ESCAPE '!' OR ${posts.excerpt} LIKE ${pattern} ESCAPE '!' OR ${posts.contentBlocks} LIKE ${pattern} ESCAPE '!')`))
-          .orderBy(desc(posts.publishedAt), desc(posts.createdAt))
-          .limit(TEXT_SEARCH_CANDIDATES)
-      );
-      rows = candidates.filter((r) => showsText(r, scope.query)).slice(offset, offset + pageSize + 1);
+          .orderBy(desc(posts.publishedAt), desc(posts.createdAt), desc(posts.id));
+      rows = (await findInText((size, from) => execAll(matching.limit(size).offset(from)), scope.query, offset + pageSize + 1)).slice(offset);
     }
   } else {
     rows = await execAll(

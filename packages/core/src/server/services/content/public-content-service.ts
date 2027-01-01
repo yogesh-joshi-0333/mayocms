@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { and, asc, count, desc, eq, inArray, ne, notInArray, or, sql, type SQL, isNull, lte } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
-import { feedSummary, searchPublished, showsText, TEXT_SEARCH_CANDIDATES } from './search-service.js';
+import { feedSummary, findInText, searchPublished } from './search-service.js';
 import { currentPublicPath, getLocaleConfig, localizePath, splitLocale } from './i18n-service.js';
 import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
@@ -588,9 +588,11 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
 
   const limit = Math.min(Math.max(Math.floor(options.limit ?? 30) || 30, 1), 100);
   const offset = Math.max(Math.floor(options.offset ?? 0) || 0, 0);
-  const ftsHits = (await searchPublished(connection, q, offset + limit)).slice(offset);
+  const ftsHits = await searchPublished(connection, q, offset + limit);
   if (ftsHits.length > 0) {
-    const hitIds = ftsHits.map((h) => h.id);
+    // A page past the last hit is empty; it must not start the other search below.
+    const hitIds = ftsHits.slice(offset).map((h) => h.id);
+    if (hitIds.length === 0) return [];
     const rows = await execAll(
       db
         .select({
@@ -646,8 +648,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
 
   const pattern = `%${q.replace(/[!%_]/g, '!$&')}%`;
 
-  const candidates = await execAll(
-    db
+  const matching = db
       .select({
         id: posts.id,
         postTypeSlug: posts.postTypeSlug,
@@ -682,10 +683,8 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
           inLocale
         )
       )
-      .orderBy(desc(posts.publishedAt))
-      .limit(TEXT_SEARCH_CANDIDATES)
-  );
-  const rows = candidates.filter((r) => showsText(r, q)).slice(offset, offset + limit);
+      .orderBy(desc(posts.publishedAt), desc(posts.id));
+  const rows = (await findInText((size, from) => execAll(matching.limit(size).offset(from)), q, offset + limit)).slice(offset);
 
   const fields = await customFieldsFor(rows);
   const embedsGlobal = await globalEmbedsClickToLoad(db);

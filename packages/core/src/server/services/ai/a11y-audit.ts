@@ -215,13 +215,13 @@ function walk(nodes: TipTapNode[] | undefined, st: WalkState, depth = 0): void {
         break;
       }
       case 'image': {
-        const found = altIssue(attrs.alt, String(attrs.src ?? ''));
+        const found = attrs.decorative === true ? null : altIssue(attrs.alt, String(attrs.src ?? ''));
         if (found) st.issues.push(found);
         break;
       }
       case 'gallery': {
-        for (const img of Array.isArray(attrs.images) ? (attrs.images as Array<{ url?: unknown; alt?: unknown }>) : []) {
-          const found = altIssue(img?.alt, String(img?.url ?? ''));
+        for (const img of Array.isArray(attrs.images) ? (attrs.images as Array<{ url?: unknown; alt?: unknown; decorative?: unknown }>) : []) {
+          const found = img?.decorative === true ? null : altIssue(img?.alt, String(img?.url ?? ''));
           if (found) st.issues.push(found);
         }
         break;
