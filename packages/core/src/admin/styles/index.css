@@ -161,6 +161,14 @@
     backdrop-filter: blur(18px) saturate(140%);
     -webkit-backdrop-filter: blur(18px) saturate(140%);
   }
+  /* An empty or failed list inside a panel is part of that panel, not a second card in it. */
+  html .glass :is([data-empty-state], [data-load-error]).glass {
+    background: none;
+    border: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
   /* Dialogs sit on top of text, so nothing behind them may show through. */
   .glass-strong {
     background: linear-gradient(150deg, #ffffff, #f6f6f8);
