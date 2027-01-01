@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Save, X } from 'lucide-react';
 import type { Editor } from 'grapesjs';
 import { confirmDialog } from '../components/Dialog';
+import { ModalKeys } from '../components/ModalKeys';
 import { brandStyle, plainErrorMessage } from '../ui';
 import { BLOCK_CSS, BLOCKS } from './DesignEditor';
 import { joinThemeHtml, linkedThemeCss, splitThemeHtml, VISUAL_CSS_FILE, type ThemeHtmlParts } from './theme-html';
@@ -167,6 +168,8 @@ export function ThemeVisualEditor({ slug, name, adminColor, onClose }: ThemeVisu
 
   return (
     <div className="fixed inset-0 !m-0 z-50 flex flex-col bg-slate-950" role="dialog" aria-modal="true" aria-label={`Visual edit: ${name}`}>
+      {/* Escape closes (close() asks about unsaved work), Tab stays inside, focus starts on Close and returns to the opener. */}
+      <ModalKeys onClose={() => void close()} askBeforeClose={false} />
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-slate-800">
         <div className="flex items-center gap-3">
           <div>
@@ -189,7 +192,7 @@ export function ThemeVisualEditor({ slug, name, adminColor, onClose }: ThemeVisu
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Save className="w-3.5 h-3.5" aria-hidden="true" />}
             {saving ? 'Saving…' : 'Save'}
           </button>
-          <button type="button" onClick={() => void close()} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800" aria-label="Close visual editor">
+          <button type="button" data-autofocus onClick={() => void close()} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800" aria-label="Close visual editor">
             <X className="w-4 h-4" />
           </button>
         </div>

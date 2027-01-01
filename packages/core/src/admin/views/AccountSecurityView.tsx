@@ -234,6 +234,31 @@ interface AccountSecurityViewProps {
  * The signed-in user's own sign-in security: app passwords, two-factor and passkeys.
  * Open to every role (scan B21); the API routes only need a session and act on the caller.
  */
+/**
+ * Rename one application password or passkey. Never throws: a non-JSON answer
+ * (a proxy or server error page) or a network failure comes back as a plain
+ * message the screen can show, instead of silence.
+ */
+export async function renameSignInMethod(
+  kind: 'app-passwords' | 'passkeys',
+  id: string,
+  name: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ ok: true; warning: string | null } | { ok: false; message: string }> {
+  try {
+    const res = await fetchFn(`/api/v1/auth/${kind}/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    const json = (await res.json()) as { success: boolean; data?: { warning?: string }; error?: { message?: string } };
+    if (!res.ok || !json.success) return { ok: false, message: json.error?.message ?? 'Could not rename it.' };
+    return { ok: true, warning: json.data?.warning ?? null };
+  } catch (err) {
+    return { ok: false, message: plainErrorMessage(err, 'Could not rename it. Check your connection and try again.') };
+  }
+}
+
 export function AccountSecurityView({ user, settings }: AccountSecurityViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [appPasswords, setAppPasswords] = useState<AppPasswordItem[]>([]);
@@ -293,17 +318,12 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
       confirmText: 'Rename',
     });
     if (!next?.trim() || next.trim() === current) return;
-    const res = await fetch(`/api/v1/auth/${kind}/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: next.trim() }),
-    });
-    const json = (await res.json()) as { success: boolean; data?: { warning?: string }; error?: { message?: string } };
-    if (!res.ok || !json.success) {
-      setError(json.error?.message ?? 'Could not rename it.');
+    const result = await renameSignInMethod(kind, id, next.trim());
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
-    setError(json.data?.warning ?? null);
+    setError(result.warning);
     await loadData();
   };
 

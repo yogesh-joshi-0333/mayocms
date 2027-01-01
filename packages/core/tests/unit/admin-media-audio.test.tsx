@@ -31,7 +31,8 @@ describe('admin media library audio', () => {
     // No DOM here: guard the two parts that make the window clickable (a .glass card would trap a fixed child).
     const src = readFileSync(resolve(import.meta.dirname, '../../src/admin/components/MediaLibraryModal.tsx'), 'utf8');
     expect(src).toMatch(/createPortal\([\s\S]*document\.body\s*\)/);
-    expect(src).toContain("e.key === 'Escape'");
+    // Escape, the focus trap and focus return come from ModalKeys inside the dialog.
+    expect(src).toContain('<ModalKeys onClose={onClose} askBeforeClose={false} />');
     expect(src).toContain('role="dialog"');
   });
 });

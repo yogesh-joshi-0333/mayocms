@@ -1459,45 +1459,48 @@ export function authRouter(): Router {
         return;
       }
 
-      // A takeover keeps no password chosen by the sign-up: whoever opens the mailed link sets a new one.
-      if (sameEmail) passwordHash = await hashPassword(randomBytes(32).toString('base64url'));
-      const id = sameEmail?.id ?? randomUUID();
-      const fields = {
-        username: parsed.data.username,
-        passwordHash,
-        displayName: parsed.data.displayName,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-      await execRun(
-        sameEmail
-          ? db.update(users).set(fields).where(eq(users.id, id))
-          : db.insert(users).values({ id, email: normalizedEmail, roleId: 'subscriber', status: 'pending', ...fields })
-      );
-
-      void pluginEngine.hooks.emit('user_register', {
-        userId: id,
-        username: parsed.data.username,
-        email: normalizedEmail,
-        roleId: 'subscriber',
-      });
-      await recordAudit(db, { actorId: null, action: 'user.registered', targetType: 'user', targetId: id, details: { username: parsed.data.username } });
-
-      const siteTitle = (
-        await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'brand_name')))
-      )?.value ?? (
-        await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_title')))
-      )?.value;
-      // Issues a fresh token and voids any earlier one for this account. The token row is
-      // written before answering (on a slower database, MariaDB/PostgreSQL, a fire-and-forget
-      // insert could land after a resend and void the newer link, or not exist yet when the
-      // account is next looked at); only the mail itself goes in the background, so waiting
-      // for the mail server still cannot show which addresses are already registered.
-      await (sameEmail
-        ? createInvite(db, { id, email: normalizedEmail, displayName: parsed.data.displayName }, { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle, signup: true, backgroundMail: true })
-        : sendEmailVerification(db, { id, email: normalizedEmail, displayName: parsed.data.displayName }, { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle, backgroundMail: true })
-      ).catch((err: unknown) => authLogger.error({ err }, 'Sending a verification email failed'));
+      // Answer before the writes, exactly like the taken/reserved branch above: doing the
+      // insert, audit row and token first made a new address measurably slower than a taken
+      // one, which showed which addresses are registered. The writes still run in order in
+      // the background, so the mailed link is only sent after its token row is stored; if
+      // they fail, the address can simply sign up again.
       accepted();
+      void (async () => {
+        // A takeover keeps no password chosen by the sign-up: whoever opens the mailed link sets a new one.
+        if (sameEmail) passwordHash = await hashPassword(randomBytes(32).toString('base64url'));
+        const id = sameEmail?.id ?? randomUUID();
+        const fields = {
+          username: parsed.data.username,
+          passwordHash,
+          displayName: parsed.data.displayName,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        await execRun(
+          sameEmail
+            ? db.update(users).set(fields).where(eq(users.id, id))
+            : db.insert(users).values({ id, email: normalizedEmail, roleId: 'subscriber', status: 'pending', ...fields })
+        );
+
+        void pluginEngine.hooks.emit('user_register', {
+          userId: id,
+          username: parsed.data.username,
+          email: normalizedEmail,
+          roleId: 'subscriber',
+        });
+        await recordAudit(db, { actorId: null, action: 'user.registered', targetType: 'user', targetId: id, details: { username: parsed.data.username } });
+
+        const siteTitle = (
+          await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'brand_name')))
+        )?.value ?? (
+          await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_title')))
+        )?.value;
+        // Issues a fresh token and voids any earlier one for this account, then mails it.
+        await (sameEmail
+          ? createInvite(db, { id, email: normalizedEmail, displayName: parsed.data.displayName }, { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle, signup: true, backgroundMail: true })
+          : sendEmailVerification(db, { id, email: normalizedEmail, displayName: parsed.data.displayName }, { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle, backgroundMail: true })
+        ).catch((err: unknown) => authLogger.error({ err }, 'Sending a verification email failed'));
+      })().catch((err: unknown) => authLogger.error({ err }, 'Creating a registered account failed'));
     }
   );
 

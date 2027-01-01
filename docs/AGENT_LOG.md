@@ -8444,3 +8444,27 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - The Customise preview only works with `?mayo_preview`; `app.ts` sends requests that come from a preview page back into the preview. Other pages stay unframeable.
 - Open: signing in, registering or opening the account page inside the preview still shows an empty frame.
 - Verified by: `customizer-preview.test.ts`, `admin-fetch-all.test.ts`, and the three screens walked in the browser.
+
+## 2027-01-01 — review follow-ups from the combined batch and admin rounds
+- `mayo db:switch` to PostgreSQL (and logical-backup restore there) copies an empty `variants_json`/`config_json` as `{}` instead of failing on PostgreSQL's NOT NULL columns.
+- Public sign-up answers before the account/audit/token writes, like the taken-name branch, so response time cannot show which addresses are registered; the writes still run in order and the mailed link is sent after its token row is stored.
+- Admin content lists gain Date and Published columns, so oldest-first and recently-published sorts are reachable from column titles (pressing Date flips newest/oldest); renaming an application password or passkey now explains a non-JSON or network failure instead of doing nothing.
+- Verified: each fix has a test that failed before it; targeted unit/integration files pass (db-switch JSON 4, register timing + enumeration 3, content list 21, rename 6), server and admin typecheck clean, lint on changed files 0 errors (2 pre-existing warnings). The db:switch integration file skips locally without a server database; full proof is CI.
+## 2027-01-01 — backup/restore and fresh-install acceptance (local)
+- Ran the whole flow on this machine: fresh install, second user, 2 posts, 1 page, media upload and settings change; `backup:create`/`list`/`verify`, whole-site `backup:bundle` + `bundle-check`; restored the bundle into a second clean install (`backup:bundle-restore` then `backup:restore`) and verified users, posts, pages, media and settings matched the source exactly, the source admin could sign in and the clean install's admin could not. Packaged install smoke (`scripts/e2e-install.mjs`: pack, scaffold, install from tarball, setup, login, `/admin`, `/`, health) and `scripts/backup-rto-smoke.mjs` also passed.
+- Fix: `backup:bundle` without a passphrase said "Keep the passphrase safe" even though the bundle was not locked; it now warns the bundle is readable by anyone who gets it, and the passphrase line only appears for locked bundles. New CLI test failed before the fix and passes after.
+- Not checked: PostgreSQL/MySQL restore, Windows/macOS, encrypted-bundle restore into a clean install (locked bundle creation is covered by the new test; bundle crypto round-trip by existing unit tests), supervisor/updater start path, Docker/hosting deploys.
+
+## 2027-01-01 — beta release gate reconciled with the code
+- Added `docs/BETA-RELEASE-GATE.md`: controlled beta scope, trusted extensions only, known limitations (Astro themes run unsandboxed in the main process, plugin sandbox not hardened or externally audited, payments test-keys-only), an evidence table of implemented areas, genuinely unfinished/unproven items, and go/no-go rules.
+- `docs/TASKS.md`: R2 (all seven plugin-platform items) and R10 (plugin rest-and-retry) moved to "Done recently" with file evidence in the gate doc; W11 corrected (Razorpay one-time payments are built, not proven on a real account). Still open from R2: refund events from gateway webhooks.
+- `AGENTS.md`: corrected the external-audit line to match `SECURITY.md` (no external audit yet).
+- Verified: every evidence row checked against the named source and test files in this tree; docs-only change, no code touched. Not verified: live demo state, CI state, real payment accounts.
+- Still open: version bump/tag, green CI on the release commit, freeze QA proof, name/logo use policy (maintainer decision).
+
+## 2027-01-01 — keyboard accessibility: modal focus, mobile sidebar, setup wizard
+- Media library window and both full-screen visual editors now use `ModalKeys`: focus starts inside (visual editors on Close), Tab stays inside, Escape closes, focus returns to the opener. `ModalKeys` gained `askBeforeClose={false}` for dialogs where typing loses nothing (media search) or close already asks about unsaved work (visual editors), so Escape never asks twice.
+- Mobile sidebar: closed drawer is `max-lg:invisible` (visibility delay keeps the slide-out), so keyboard and screen reader users no longer tab through the off-canvas nav; opening focuses "Close sidebar", closing returns focus to "Open sidebar" when focus was inside.
+- Setup wizard: `<main>` landmark, `aria-current="step"` on the active step, `role="alert"` on the submit error, and focus moves to the new step heading on Continue/Back (not first load).
+- Verified: 4 new source tests in `admin-a11y-landmarks` failed before the fix; targeted unit tests pass (9 files, 59 tests, incl. dialog/media/nav/phone/visual-editor/setup); admin typecheck clean; eslint on changed files 0 errors; `build:admin` passes and the generated CSS contains the `max-lg:invisible` and visibility-delay rules. Full suite and axe e2e are CI proof.
+- Still open / not checked: real screen readers, Firefox/Safari, dark-theme axe, keyboard-only setup and media upload end to end in a browser.
