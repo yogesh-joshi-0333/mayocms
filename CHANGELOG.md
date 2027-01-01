@@ -74,6 +74,10 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - API: a known `/api/v1` address called with the wrong method answers 405 `METHOD_NOT_ALLOWED` with an `Allow` header (unknown addresses stay 404), and the OpenAPI description now documents the status codes handlers actually send (202/204/400/401/403/404/409/412/413/422/429), not only 200/201
 
 ### Fixed
+- Import of Markdown files: lists inside lists, pictures with a title or inside a sentence, plain web addresses, line breaks, backslash characters and bold inside italic come through as written; the first heading is no longer repeated under the same title; a file name like `2024-05-06-my-post.md` gives the date and address; very long broken files no longer hold up the site
+- Import of CSV files: dates written day first (15/03/2024) are read, a date that is not understood is reported and the post stays a draft, and blank lines inside a cell keep separate paragraphs. The report says how many posts arrived as drafts
+- Import of Ghost exports: links and pictures that use Ghost's own address are kept, the report says which posts need their picture files, and highlighted notes stay one line; feed titles that were encoded twice are read as words
+- Post types: adding, moving or deleting a field no longer undoes settings that were typed but not saved yet
 - Customise: following a link or searching inside the preview keeps the preview open instead of leaving it blank
 - Menus, parent page, linked posts and records, categories and tags: pickers offer every item, not only the first 100 or 500, and a menu link to an older post is no longer called "not published / deleted"; long lists can be searched
 - Categories and tags: the edit form opens in view, a row can be dragged to the last place, and deleting, merging and "delete unused" say what happened
