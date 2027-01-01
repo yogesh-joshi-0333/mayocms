@@ -38,8 +38,8 @@ export type ThemeRoute = {
   /** Archive pages (`?page=N`): which page this is, and whether an older one exists. */
   page?: number;
   hasNextPage?: boolean;
-  archive?: { slug: string; pluralName: string; description: string | null };
-  term?: { taxonomy: string; slug: string; name: string };
+  archive?: { slug: string; pluralName: string; description: string | null; seoTitle?: string | null; seoDescription?: string | null };
+  term?: { taxonomy: string; slug: string; name: string; seoTitle?: string | null; seoDescription?: string | null; canonicalUrl?: string | null; seoRobots?: string | null };
   /** Author archive only: who it is (public fields only, never an email). */
   author?: { username: string; name: string; avatarUrl: string | null };
   /** A date archive (`/2026/12`): the period it lists. */
@@ -449,11 +449,17 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
           taxonomy: taxSlug,
           slug: res.term.slug,
           name: res.term.name,
+          seoTitle: res.term.seoTitle,
+          seoDescription: res.term.seoDescription,
+          canonicalUrl: res.term.canonicalUrl,
+          seoRobots: res.term.seoRobots,
         },
         archive: {
           slug: segments[0],
           pluralName: `${segments[0] === 'category' ? 'Category' : 'Tag'}: ${res.term.name}`,
           description: res.term.description,
+          seoTitle: res.term.seoTitle,
+          seoDescription: res.term.seoDescription,
         },
         posts: res.items.slice(0, perPage),
         page,

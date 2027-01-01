@@ -152,10 +152,21 @@ export async function inactivePluginsWithPrivacyHooks(
 /** Cookies and browser storage core itself uses; themes/plugins may add their own. */
 export const BROWSER_DATA_INVENTORY = [
   { key: 'mayo_consent', where: 'cookie', purpose: 'The visitor cookie-consent choice (accepted/declined), about six months.' },
-  { key: 'mayo_session', where: 'cookie', purpose: 'Sign-in session for signed-in users (httpOnly).' },
+  { key: 'mayo_consent_categories', where: 'cookie', purpose: 'Which optional cookie categories the visitor allowed, about six months.' },
+  { key: 'mayo_session', where: 'cookie', purpose: 'Sign-in session for signed-in users (httpOnly; the name follows SESSION_COOKIE_NAME when the host set one).' },
+  { key: 'mayo_visitor', where: 'cookie', purpose: 'Random visitor id, only on pages/routes of a plugin allowed one (for example a shop cart), 30 days.' },
+  { key: 'mayo_pw_<postId>', where: 'cookie', purpose: 'Proof this browser unlocked one password-protected post (one cookie per post).' },
   { key: 'mayo.sidebar', where: 'localStorage', purpose: 'Admin sidebar open/collapsed preference.' },
+  { key: 'mayo:draft:<postType>:<postId>', where: 'localStorage', purpose: 'Unsaved editor copy kept in this browser so a reload or lost sign-in does not lose the writing (dropped on save, sign-out, or after 14 days).' },
+  { key: 'mayo.betaNoticeDismissed', where: 'localStorage', purpose: 'That the admin beta notice was dismissed.' },
+  { key: 'mayo.adminView', where: 'localStorage', purpose: 'Chosen admin view/layout preference.' },
+  { key: 'mayo-admin-language', where: 'localStorage', purpose: 'Chosen admin language.' },
+  { key: 'mayo.dismissedUpdate.<version>', where: 'localStorage', purpose: 'That an update notice for that version was dismissed.' },
+  { key: 'mayo.dismissedUpdateResult.<status>.<version>', where: 'localStorage', purpose: 'That an update-result notice was dismissed.' },
   { key: 'mayo.hiddenNotices', where: 'sessionStorage', purpose: 'Admin notices dismissed for this browser session.' },
   { key: 'mayo:saved-message', where: 'sessionStorage', purpose: 'One-line "saved" message shown after returning to the editor.' },
+  { key: 'mayo.returnTo', where: 'sessionStorage', purpose: 'Admin page to return to after signing in.' },
+  { key: 'mayo:setup-draft', where: 'sessionStorage', purpose: 'Setup wizard fields kept while installing (never the password); removed when setup finishes.' },
 ];
 
 export async function exportPersonalData(db: MayoDB, email: string, actorId: string | null = null): Promise<PersonalDataExport> {

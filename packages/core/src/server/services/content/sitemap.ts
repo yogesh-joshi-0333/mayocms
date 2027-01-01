@@ -350,9 +350,13 @@ export const NEWS_SITEMAP_MAX = 1_000;
  */
 export async function newsSitemapXml(siteUrl: string, siteTitle: string, now: Date = new Date()): Promise<string> {
   const { db } = getDatabase();
-  const { posts } = schemaFor(db);
+  const { posts, siteSettings } = schemaFor(db);
   const since = new Date(now.getTime() - NEWS_SITEMAP_HOURS * 3_600_000).toISOString();
-  const rows = await execAll(
+  // Same listing rules as the main sitemap (tasks 116/117): a noindex post,
+  // or a post type the owner left out of the sitemap, stays out here too.
+  const excludedRow = await execGet(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'sitemap_excluded_post_types'))).catch(() => null);
+  const postTypeExcluded = parseSitemapExcludedPostTypes(excludedRow?.value).includes('post');
+  const rows = postTypeExcluded ? [] : await execAll(
     db
       .select({ slug: posts.slug, title: posts.title, publishedAt: posts.publishedAt, locale: posts.locale })
       .from(posts)
@@ -362,6 +366,7 @@ export async function newsSitemapXml(siteUrl: string, siteTitle: string, now: Da
           eq(posts.postTypeSlug, 'post'),
           ne(posts.visibility, 'members'),
           ne(posts.visibility, 'password'),
+          or(isNull(posts.seoRobots), notLike(posts.seoRobots, '%noindex%')),
           isNotNull(posts.publishedAt),
           gte(posts.publishedAt, since),
           lte(posts.publishedAt, now.toISOString())

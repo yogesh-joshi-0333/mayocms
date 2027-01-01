@@ -15,6 +15,8 @@ declare namespace App {
     mayoNext?: string;
     /** Canonical address a plugin page asked for (checked, same-site), from getRouteSeo(). */
     mayoCanonical?: string;
+    /** Head title override (a term archive's SEO title, task 116), from getRouteSeo(). */
+    mayoTitle?: string;
     /** Per-post robots value (task 116), from getRouteSeo(). */
     mayoRobots?: string;
     /** Picture for shared links of a plugin page, from getRouteSeo(). */

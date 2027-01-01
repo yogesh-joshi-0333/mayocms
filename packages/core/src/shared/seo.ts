@@ -383,15 +383,40 @@ export function contentSignal(allowIndexing = true, aiCrawlersAllowed = true): s
  * when media is downloaded. Same two owner switches as robots.txt, so the files can
  * never disagree; a request well-behaved tools obey, not a lock.
  */
-export function aiTxt(allowIndexing = true, aiCrawlersAllowed = true): string {
+export function aiTxt(allowIndexing = true, aiCrawlersAllowed = true, blockedAiCrawlers: string[] = []): string {
   const allowed = allowIndexing && aiCrawlersAllowed;
-  return [
+  const lines = [
     '# ai.txt — whether this site may be used to train or feed AI models.',
     '# Mirrors the owner settings that also write robots.txt.',
     'User-Agent: *',
     allowed ? 'Allow: /' : 'Disallow: /',
     '',
-  ].join('\n');
+  ];
+  // Crawlers blocked one by one (task 128) are named here too, so ai.txt
+  // never invites a crawler robots.txt turned away.
+  if (allowed) {
+    for (const bot of AI_CRAWLERS.filter((name) => blockedAiCrawlers.includes(name))) {
+      lines.push(`User-Agent: ${bot}`, 'Disallow: /', '');
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * True when this user agent is an AI crawler the owner turned away (task 128):
+ * every known one when the general switch is off, or the ones blocked one by
+ * one. The name must stand alone (not inside another word), so a lookalike
+ * agent string is not mistaken for the crawler. A request, not a lock: a
+ * crawler can claim any name, exactly as with robots.txt.
+ */
+export function isBlockedAiCrawler(
+  userAgent: string | undefined,
+  aiCrawlersAllowed = true,
+  blockedAiCrawlers: string[] = []
+): boolean {
+  if (!userAgent) return false;
+  const blocked = !aiCrawlersAllowed ? AI_CRAWLERS : AI_CRAWLERS.filter((bot) => blockedAiCrawlers.includes(bot));
+  return blocked.some((bot) => new RegExp(`(?<![A-Za-z0-9])${bot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`, 'i').test(userAgent));
 }
 
 export function robotsTxt(siteUrl: string, allowIndexing = true, aiCrawlersAllowed = true, blockedAiCrawlers: string[] = []): string {

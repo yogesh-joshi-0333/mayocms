@@ -8,7 +8,7 @@ import type {
 } from '../../../src/server/services/content/public-content-service';
 
 interface Props {
-  archive: { slug: string; pluralName: string; description: string | null };
+  archive: { slug: string; pluralName: string; description: string | null; seoTitle?: string | null; seoDescription?: string | null };
   items: PublicPostDTO[];
   page?: number;
   hasNextPage?: boolean;
@@ -27,8 +27,8 @@ const empty =
 ---
 
 <ThemeLayout
-  title={archive.pluralName}
-  description={archive.description || settings.siteTagline}
+  title={archive.seoTitle || archive.pluralName}
+  description={archive.seoDescription || archive.description || settings.siteTagline}
   type={archive.slug === 'author' ? 'profile' : 'website'}
 >
   {designed ? (

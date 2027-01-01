@@ -385,7 +385,7 @@ export async function getPublishedPostsByTerm(
   taxonomySlug: string,
   termSlug: string,
   options: { limit?: number; offset?: number; type?: string; locale?: string } = {}
-): Promise<{ term: { name: string; slug: string; description: string | null } | null; items: PublicPostDTO[] }> {
+): Promise<{ term: { name: string; slug: string; description: string | null; seoTitle: string | null; seoDescription: string | null; canonicalUrl: string | null; seoRobots: string | null } | null; items: PublicPostDTO[] }> {
   const { db } = getDatabase(getDbPath());
   const { mediaAssets, posts, postTerms, terms, users } = schemaFor(db);
   const termRow = await execGet(
@@ -465,7 +465,7 @@ export async function getPublishedPostsByTerm(
   );
 
   return {
-    term: { name: termRow.name, slug: termRow.slug, description: termRow.description },
+    term: { name: termRow.name, slug: termRow.slug, description: termRow.description, seoTitle: termRow.seoTitle ?? null, seoDescription: termRow.seoDescription ?? null, canonicalUrl: termRow.canonicalUrl ?? null, seoRobots: termRow.seoRobots ?? null },
     items,
   };
 }
