@@ -8430,3 +8430,10 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - `rawTokens()` in `no-code-routes.ts` is the only list of tokens that may print raw HTML in a view. A `_html` token is left out when the model has a field with that name.
 - The required star: a `label` with a child of class `text-red-400` keeps the style sheet from adding a second one.
 - Open: repeating rows made in the admin have text columns only; other column types come from a model file or the API. SQLite drops zeros at the end of a decimal.
+
+## 2027-01-01 — core flows, sixth round: custom fields on the site
+- `services/content/shown-fields.ts` turns custom field values into labels and safe HTML, for the default theme and for themes (`getShownFields`). `services/content/value-html.ts` holds the parts shared with no-code routes.
+- A date field is a day without a time zone: format it in UTC, or visitors west of it see the day before.
+- Free themes print the list with `Fields.astro`; `skip` leaves out fields the theme shows itself (Cadence: `audio`).
+- Every function exported by `theme-api.ts` needs a line in the theme pages of the docs site; `reference-docs.test.ts` checks it.
+- Verified by: `shown-fields.test.ts`, and a post with every field type written in the admin and read in the default theme, Press, MAC and Cadence (desktop and 390 px).

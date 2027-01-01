@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { CustomFieldDefinition } from '../types';
+import { isPictureUrl } from '../../shared/picture-url';
 
 const input = 'w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs';
 
@@ -102,6 +103,27 @@ function JsonInput({ field, value, onChange }: Pick<Props, 'field' | 'value' | '
   );
 }
 
+/** What was chosen: the picture, or the file's name (a `media` field stores only the id). */
+function ChosenFile({ value }: { value: string }) {
+  const [asset, setAsset] = useState<{ id: string; url: string } | null>(null);
+  const isId = /^[\w-]{10,}$/.test(value);
+  useEffect(() => {
+    if (!isId) return;
+    let live = true;
+    void fetch(`/api/v1/media/${value}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { data?: { id: string; url: string } } | null) => live && setAsset(j?.data ?? null))
+      .catch(() => live && setAsset(null));
+    return () => {
+      live = false;
+    };
+  }, [value, isId]);
+  const url = isId ? (asset?.id === value ? asset.url : '') : value;
+  const picture: boolean = isPictureUrl(url);
+  if (!url) return null;
+  return picture ? <img src={url} alt="" className="h-10 w-12 rounded object-cover shrink-0" /> : <span className="text-xs text-slate-300 truncate max-w-[40%]">{url.split('/').pop()}</span>;
+}
+
 export function CustomFieldInput({ field, value, onChange, onBrowseMedia }: Props) {
   const id = `cf-${field.fieldKey}`;
   const str = value === undefined || value === null ? '' : String(value);
@@ -139,7 +161,8 @@ export function CustomFieldInput({ field, value, onChange, onBrowseMedia }: Prop
     case 'image':
     case 'media':
       return (
-        <div className="flex gap-2">
+        <div className="flex gap-2 items-center">
+          <ChosenFile value={str} />
           <input id={id} type="text" value={str} onChange={(e) => onChange(e.target.value)} placeholder={field.fieldType === 'image' ? '/uploads/...' : 'Media asset ID'} className={`flex-1 ${input}`} />
           <button type="button" onClick={onBrowseMedia} className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">
             Browse

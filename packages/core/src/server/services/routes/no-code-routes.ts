@@ -18,7 +18,6 @@ import { getSiteDir } from '../../config/paths.js';
 import { optionalAuth } from '../../middleware/auth.js';
 import { createRateLimiter } from '../../middleware/rate-limit.js';
 import { getDefaultSettings, getPost, renderContent } from '../../theme-api.js';
-import { isPictureUrl } from '../../../shared/picture-url.js';
 import { formatSiteDate, formatSiteDateTime, siteInputToIso, type SiteDateSettings } from '../../../shared/site-date.js';
 import { renderView } from '../../site-app.js';
 import { getDeveloperRoutePatterns, patternsOverlap, routeShapeKey } from './developer-patterns.js';
@@ -33,7 +32,8 @@ import { getDbSharedState } from '../shared/shared-state.js';
 import { isReservedPath, RedirectError, validateRedirectTarget } from '../content/redirect-service.js';
 import { sanitizePluginHtml } from '../content/html-sanitizer.js';
 import { getRouteAction } from '../plugins/route-actions.js';
-import { escapeHtml, sanitizeHref } from '../content/tiptap-html.js';
+import { escapeHtml } from '../content/tiptap-html.js';
+import { addressHtml, rowsHtml } from '../content/value-html.js';
 import { SchemaError } from '../schema/schema-service.js';
 import {
   canAccessModel,
@@ -370,23 +370,6 @@ function rawTokens(model: ModelDefinition): (key: string) => boolean {
   return (key) => raw.has(key);
 }
 
-/** A picture, file, web address or e-mail address as HTML. */
-function valueHtml(type: string, value: string, about: string): string {
-  if (!value) return '';
-  const href = type === 'email' ? `mailto:${value}` : sanitizeHref(value);
-  if (href === '#') return escapeHtml(value);
-  if (type === 'media' && isPictureUrl(value)) return `<img src="${escapeHtml(href)}" alt="${escapeHtml(about)}" loading="lazy">`;
-  return `<a href="${escapeHtml(href)}" rel="noopener noreferrer">${escapeHtml(type === 'media' ? value.split('/').pop()! : value)}</a>`;
-}
-
-/** Repeating rows as a small table. */
-function rowsHtml(columns: NonNullable<ModelDefinition['fields'][number]['subFields']>, rows: Array<Record<string, unknown>>): string {
-  if (rows.length === 0) return '';
-  const cell = (v: unknown) => escapeHtml(typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v ?? ''));
-  const head = columns.map((c) => `<th scope="col">${escapeHtml(c.label)}</th>`).join('');
-  return `<table><thead><tr>${head}</tr></thead><tbody>${rows.map((row) => `<tr>${columns.map((c) => `<td>${cell(row[c.name])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-}
-
 /** The template used when a route has no view: `{{field}}` tokens (escaped), `{{{field}}}` only for richtext, pictures and links. */
 export function defaultTemplate(action: RouteAction, model: ModelDefinition | null): string {
   if (action === 'page') return '<article>\n  <h1>{{title}}</h1>\n  {{{html}}}\n</article>\n';
@@ -479,7 +462,7 @@ function viewData(model: ModelDefinition, rec: ModelRecord, hidden: Set<string>,
       out[`${f.name}_html`] ??= rowsHtml(f.subFields ?? [], rows);
     } else if (Array.isArray(v)) out[f.name] = v.join(', ');
     else out[f.name] = v;
-    if (SHOWN_AS_HTML.has(f.type)) out[`${f.name}_html`] ??= valueHtml(f.type, String(out[f.name] ?? ''), String(rec[titleField(model)] ?? ''));
+    if (f.type === 'media' || f.type === 'url' || f.type === 'email') out[`${f.name}_html`] ??= addressHtml(f.type, String(out[f.name] ?? ''), String(rec[titleField(model)] ?? ''));
   }
   return out;
 }

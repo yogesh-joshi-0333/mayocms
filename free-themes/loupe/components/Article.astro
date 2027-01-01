@@ -8,6 +8,7 @@
 import Base from '../layouts/Base.astro';
 import Band from './Band.astro';
 import Blocks from './shared/Blocks.astro';
+import Fields from './shared/Fields.astro';
 import Comments from './shared/Comments.astro';
 import MembersLock from './shared/MembersLock.astro';
 import Tile from './Tile.astro';
@@ -71,6 +72,7 @@ const more = isPost
       <div class="wrap story">
         <div class="prose">
           {post.locked ? <MembersLock /> : <Blocks blocks={body} />}
+          <Fields post={post} />
         </div>
         {after && <div class="slot-after-content" set:html={after} />}
         {isPost && <Comments postId={post.id} />}

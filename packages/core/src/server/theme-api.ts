@@ -40,6 +40,7 @@ import { getFormByIdOrSlug } from '../plugins/form-builder/form-service.js';
 import { sanitizeHeadHtml, sanitizePluginHtml } from './services/content/html-sanitizer.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { renderSlot, type SlotPostInput } from './services/plugins/site-slots.js';
+import { getShownFields as shownFields, type ShownField } from './services/content/shown-fields.js';
 export { getPluginData, getPluginPart } from './services/plugins/theme-data.js';
 export { hasPluginPage } from './services/plugins/plugin-pages.js';
 import {
@@ -135,6 +136,12 @@ export interface ThemePost {
 }
 
 export type ThemeComment = PublicCommentDTO;
+
+/** The filled-in custom fields of a post (none while it is locked), each with its label and its value as safe HTML. */
+export async function getShownFields(post: Pick<ThemePost, 'type' | 'fields' | 'locked'>): Promise<ShownField[]> {
+  return post.locked ? [] : shownFields(post.type, post.fields);
+}
+export type { ShownField };
 
 export interface GetPostsQuery {
   type?: string;

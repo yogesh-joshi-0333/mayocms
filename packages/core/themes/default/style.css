@@ -100,6 +100,19 @@ h3.ap-heading { font-size: 1.25rem; }
 .ap-callout-title { font-weight: 600; margin-bottom: 0.25rem; }
 .ap-callout a { color: inherit; }
 main hr { margin: 2rem 0; border: 0; border-top: 1px solid #cbd5e1; }
+/* Custom fields under a post. */
+.mayo-fields { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid #e2e8f0; }
+.mayo-fields h2 { margin-bottom: 0.75rem; font-size: 1rem; font-weight: 700; color: #0f172a; }
+.mayo-fields dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: 0.75rem; margin: 0; }
+.mayo-fields .mayo-field-wide { grid-column: 1 / -1; }
+.mayo-fields dd { margin: 0.15rem 0 0; overflow-wrap: anywhere; }
+.mayo-fields dd img { display: block; max-width: 100%; max-height: 24rem; width: auto; height: auto; border-radius: 0.5rem; }
+.mayo-fields :is(th, td) { padding: 0.2rem 1.25rem 0.2rem 0; text-align: left; }
+.mayo-fields dl > div { padding: 0.75rem; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; }
+.mayo-fields dt { font-size: 0.8rem; color: #64748b; }
+.mayo-fields dd { font-size: 0.95rem; color: #0f172a; }
+.mayo-fields dd a { color: var(--mayo-accent-text, #2563eb); }
+
 .mayo-details { margin: 1rem 0; padding: 0.75rem 1.1rem; border: 1px solid #e2e8f0; border-radius: 10px; color: #334155; }
 .mayo-details summary { cursor: pointer; font-weight: 600; color: #0f172a; }
 .mayo-details[open] summary { margin-bottom: 0.5rem; }
