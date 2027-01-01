@@ -12,6 +12,17 @@ export interface GenericReportView {
   errors: Array<{ item: string; error: string }>;
 }
 
+/** The server's limit for one import file (`routes/tools.ts`, `routes/import-generic.ts`). */
+const IMPORT_FILE_MAX_MB = 25;
+
+/** Why these files cannot be sent, or null. Said before a long upload that the server would refuse. */
+export function importFileProblem(files: ReadonlyArray<{ name: string; size: number }>): string | null {
+  const big = files.find((f) => f.size > IMPORT_FILE_MAX_MB * 1024 * 1024);
+  return big
+    ? `${big.name} is ${Math.ceil(big.size / 1024 / 1024)} MB; one file can be ${IMPORT_FILE_MAX_MB} MB at most. Export the old site in parts (for example by date) and import them one after another: posts already here are skipped.`
+    : null;
+}
+
 export function describeGenericReport(report: GenericReportView): string {
   const skipped = report.skippedDuplicates ?? 0;
   if (report.preview) {
@@ -61,9 +72,10 @@ export function GenericImportCard() {
 
   const run = async (preview: boolean) => {
     if (files.length === 0) return;
-    setBusy(true);
-    setError(null);
+    setError(importFileProblem(files));
     setReport(null);
+    if (importFileProblem(files)) return;
+    setBusy(true);
     try {
       const form = new FormData();
       for (const f of files) form.append('files', f);

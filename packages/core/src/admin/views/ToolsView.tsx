@@ -14,7 +14,7 @@ import { SiteHealthCard } from '../components/SiteHealthCard';
 import { DatabaseDiagnosticsCard } from '../components/DatabaseDiagnosticsCard';
 import { SupportBundleCard } from '../components/SupportBundleCard';
 import { MaintenanceCard } from '../components/MaintenanceCard';
-import { GenericImportCard } from '../components/GenericImportCard';
+import { GenericImportCard, importFileProblem } from '../components/GenericImportCard';
 import { CapabilityNote, useHosting } from '../hooks-hosting';
 import { adminDateTime } from '../admin-dates';
 
@@ -267,9 +267,13 @@ export function ToolsView({ settings, isSuperAdmin = false, search = '' }: Tools
   const handleFileImport = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setImporting(true);
-    setImportError(null);
+    setImportError(importFileProblem([file]));
     setImportReport(null);
+    if (importFileProblem([file])) {
+      e.target.value = '';
+      return;
+    }
+    setImporting(true);
     setProgress(null);
     const timer = window.setInterval(() => void readImportState().then((s) => s?.running && setProgress(s)), 1000);
 
