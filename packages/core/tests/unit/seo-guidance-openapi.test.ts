@@ -38,6 +38,49 @@ describe('SEO guidance (task 129): plain checks, no score', () => {
     expect(g.preview.description.endsWith('…')).toBe(true);
     expect(g.checks.find((c) => c.id === 'description')?.status).toBe('warn');
   });
+
+  it('previews the title cut where search results cut it, on one line', () => {
+    const g = seoGuidance({
+      title: `A very long title about\n  growing tomatoes   in small gardens and on sunny balconies`,
+      slug: 'tomatoes', headings: [2], internalLinks: 1,
+    });
+    expect(g.preview.title.length).toBeLessThanOrEqual(61);
+    expect(g.preview.title.endsWith('…')).toBe(true);
+    expect(g.preview.title).not.toMatch(/\s{2,}|\n/);
+    expect(g.checks.find((c) => c.id === 'title')?.status).toBe('warn');
+  });
+
+  it('warns on a Heading 1 in the text: the page title already is the h1', () => {
+    const g = seoGuidance({
+      title: 'Post', slug: 'post', headings: [1, 2], internalLinks: 1,
+    });
+    const headings = g.checks.find((c) => c.id === 'headings');
+    expect(headings?.status).toBe('warn');
+    expect(headings?.fix).toMatch(/Heading 2/);
+  });
+
+  it('does not call junk heading levels or link counts ok', () => {
+    const g = seoGuidance({
+      title: 'Post', slug: 'post', headings: [0], internalLinks: Number.NaN,
+    });
+    expect(g.checks.find((c) => c.id === 'headings')?.status).toBe('warn');
+    expect(g.checks.find((c) => c.id === 'internal-links')?.status).toBe('warn');
+  });
+
+  it('a decorative picture needs no alt text; a described one still counts', () => {
+    const g = seoGuidance({
+      title: 'Post', slug: 'post', headings: [2], internalLinks: 1,
+      images: [{ alt: '', decorative: true }, { alt: 'A cat' }],
+    });
+    expect(g.checks.find((c) => c.id === 'image-alt')?.status).toBe('ok');
+    const missing = seoGuidance({
+      title: 'Post', slug: 'post', headings: [2], internalLinks: 1,
+      images: [{ alt: '', decorative: true }, { alt: '' }],
+    });
+    const check = missing.checks.find((c) => c.id === 'image-alt');
+    expect(check?.status).toBe('warn');
+    expect(check?.message).toContain('1 of 1');
+  });
 });
 
 describe('SEO model helpers (task 116)', () => {

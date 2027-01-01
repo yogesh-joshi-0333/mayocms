@@ -49,6 +49,24 @@ describe('canonicalHostRedirect (task 119)', () => {
       .toBe('https://example.com/a');
   });
 
+  it('moves the trailing-dot and explicit-default-port spellings of the same host', () => {
+    // example.com. and example.com:443 are the canonical host itself, not a
+    // second copy to serve; the www spellings move like the plain twin.
+    expect(canonicalHostRedirect(site, { protocol: 'https', host: 'example.com.', path: '/a', search: '' }))
+      .toBe('https://example.com/a');
+    expect(canonicalHostRedirect(site, { protocol: 'https', host: 'www.example.com.', path: '/a', search: '?x=1' }))
+      .toBe('https://example.com/a?x=1');
+    expect(canonicalHostRedirect(site, { protocol: 'https', host: 'example.com:443', path: '/a', search: '' }))
+      .toBe('https://example.com/a');
+    expect(canonicalHostRedirect(site, { protocol: 'https', host: 'www.example.com:443', path: '/a', search: '' }))
+      .toBe('https://example.com/a');
+    expect(canonicalHostRedirect(site, { protocol: 'http', host: 'www.example.com:80', path: '/a', search: '' }))
+      .toBe('https://example.com/a');
+    // A non-default port is another service and stays alone.
+    expect(canonicalHostRedirect(site, { protocol: 'https', host: 'www.example.com:8443', path: '/a', search: '' })).toBeNull();
+    expect(canonicalHostRedirect(site, { protocol: 'https', host: 'example.com..', path: '/a', search: '' })).toBeNull();
+  });
+
   it('keeps a non-default canonical port and matches the twin on the same port', () => {
     expect(canonicalHostRedirect('https://example.com:8443', { protocol: 'https', host: 'www.example.com:8443', path: '/a', search: '' }))
       .toBe('https://example.com:8443/a');

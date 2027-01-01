@@ -95,8 +95,8 @@ export async function isMemberViewer(viewer: ThemeViewer = {}): Promise<boolean>
   return (await viewerSession(viewer)) !== null;
 }
 
-/** The viewer's role and permissions, or null when anonymous. */
-export async function viewerUser(viewer: ThemeViewer = {}): Promise<{ roleId: string; permissions: string[] } | null> {
+/** The viewer's id, role and permissions, or null when anonymous. */
+export async function viewerUser(viewer: ThemeViewer = {}): Promise<{ id?: string; roleId: string; permissions: string[] } | null> {
   if (viewer.user !== undefined) return viewer.user;
   return (await viewerSession(viewer))?.user ?? null;
 }
@@ -311,7 +311,18 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
     } else {
       const wanted = url.searchParams.get('id');
       const who = wanted ? await viewerUser(viewer) : null;
-      if (wanted && who?.permissions.includes('posts:update')) previewId = wanted;
+      // Same rule as minting a preview link: only someone who may edit this
+      // post (its author, or a posts:edit-others holder) may preview it by id.
+      // posts:update alone would let a contributor read every author's drafts.
+      if (wanted && who?.permissions.includes('posts:update')) {
+        const { posts: postsTable } = schemaFor(db);
+        const row = await execGet(
+          db.select({ authorId: postsTable.authorId }).from(postsTable).where(eq(postsTable.id, wanted))
+        );
+        if (row && (who.id === row.authorId || who.roleId === 'super-admin' || who.permissions.includes('posts:edit-others'))) {
+          previewId = wanted;
+        }
+      }
     }
     if (revoked) {
       return { kind: '404', status: 410, locale: activeLocale, preview: true };

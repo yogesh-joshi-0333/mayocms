@@ -10,6 +10,7 @@ import { getSiteDir } from '../config/paths.js';
 import { getDatabase } from '../db/client.js';
 import { AuthError, verifyCredentials } from '../services/auth/auth-service.js';
 import { API_VERSION } from '../http/api-version.js';
+import { getSharedState } from '../services/shared/shared-state.js';
 
 /**
  * Credentials (app passwords, passkeys, two-factor) are managed from a signed-in browser session only, never
@@ -33,12 +34,40 @@ export function signedInOnly(req: Request, res: Response, next: NextFunction): v
  * a stolen or left-open session must not be enough to plant a lasting way back in. A wrong password answers 403
  * (not 401, which would look like an expired session).
  */
+/**
+ * Wrong current-password guesses are budgeted per account, not only per
+ * address: a stolen session guessing from many addresses must not get a
+ * fresh budget each time. Ten failures in fifteen minutes pauses every
+ * credential change for the account; a correct password clears the count.
+ */
+export const MAX_CONFIRM_PASSWORD_FAILURES = 10;
+const CONFIRM_FAILURE_WINDOW_MS = 15 * 60_000;
+const CONFIRM_FAILURE_SPACE = 'rl:confirm-password-failures';
+
+/** Checks the current password for `user`, counting failures against the account budget. */
+export async function verifyCurrentPassword(user: { id: string; username: string }, password: string): Promise<void> {
+  const state = getSharedState();
+  const failures = (await state.counts(CONFIRM_FAILURE_SPACE, [user.id])).get(user.id) ?? 0;
+  if (failures >= MAX_CONFIRM_PASSWORD_FAILURES) {
+    throw new AuthError('RATE_LIMITED', 'Too many wrong-password attempts for this account. Please try again in 15 minutes.', 429);
+  }
+  const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+  try {
+    await verifyCredentials(db, { identifier: user.username, password });
+  } catch (err) {
+    if (err instanceof AuthError && err.httpStatus === 401) {
+      await state.hit(CONFIRM_FAILURE_SPACE, user.id, CONFIRM_FAILURE_WINDOW_MS);
+    }
+    throw err;
+  }
+  await state.take(CONFIRM_FAILURE_SPACE, user.id);
+}
+
 export async function confirmCurrentPassword(req: Request): Promise<void> {
   const parsed = z.object({ password: z.string().min(1).max(200) }).safeParse(req.body);
   if (!parsed.success) throw new AuthError('PASSWORD_REQUIRED', 'Enter your current password to continue.', 403);
-  const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
   try {
-    await verifyCredentials(db, { identifier: req.userSession!.user.username, password: parsed.data.password });
+    await verifyCurrentPassword(req.userSession!.user, parsed.data.password);
   } catch (err) {
     if (err instanceof AuthError && err.httpStatus === 401) throw new AuthError('PASSWORD_INCORRECT', 'That password is not correct.', 403);
     throw err;

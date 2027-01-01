@@ -964,9 +964,11 @@ export function toolsRouter(): Router {
   });
 
   /**
-   * POST /api/v1/tools/cache/purge { paths? }: no paths clears every cached
-   * page (and tells other servers through the shared version); paths clears
-   * only those pages. Audited as cache.purged (field names only).
+   * POST /api/v1/tools/cache/purge { paths?, tags? }: neither clears every
+   * cached page (and tells other servers through the shared version); paths
+   * clears only those pages; tags clears only copies carrying one of those
+   * Cache-Tags (task 122, e.g. `post:hello`, `type:post`). Audited as
+   * cache.purged (field names only).
    */
   router.post('/cache/purge', requirePermission('settings:manage'), (req: Request, res: Response) => {
     const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
@@ -977,22 +979,32 @@ export function toolsRouter(): Router {
           .min(1)
           .max(100)
           .optional(),
+        // A tag is one Cache-Tag value: no spaces or commas (the header's separators).
+        tags: z.array(z.string().trim().min(1).max(200).regex(/^[^\s,]+$/, 'A tag is one word, like post:hello.')).min(1).max(100).optional(),
       })
       .strict()
       .safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'paths must be 1-100 page paths starting with /.', httpStatus: 400 },
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'paths must be 1-100 page paths starting with /; tags must be 1-100 Cache-Tags like post:hello.',
+          httpStatus: 400,
+        },
         meta,
       });
       return;
     }
-    const paths = parsed.data.paths;
-    const dropped = paths ? publicRouteCache.invalidatePaths(paths) : publicRouteCache.invalidateAll();
+    const { paths, tags } = parsed.data;
+    const dropped =
+      paths || tags
+        ? (paths ? publicRouteCache.invalidatePaths(paths) : 0) + (tags ? publicRouteCache.invalidateTags(tags) : 0)
+        : publicRouteCache.invalidateAll();
+    const scope = paths && tags ? 'paths+tags' : paths ? 'paths' : tags ? 'tags' : 'all';
     res.status(200).json({
       success: true,
-      data: { dropped, scope: paths ? 'paths' : 'all', cache: publicRouteCache.stats() },
+      data: { dropped, scope, cache: publicRouteCache.stats() },
       meta,
     });
   });

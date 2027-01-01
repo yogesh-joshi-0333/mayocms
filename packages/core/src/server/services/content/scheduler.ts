@@ -126,8 +126,6 @@ export async function expireDuePosts(db: MayoDB, nowIso: string = new Date().toI
       await clearPostExpiry(db, row.key.slice('post_expiry:'.length));
       continue;
     }
-    // A corrupt/foreign action value must never be written as a status.
-    if (expiry.action !== 'draft' && expiry.action !== 'archived') { await clearPostExpiry(db, row.key.slice('post_expiry:'.length)); continue; }
     const id = row.key.slice('post_expiry:'.length);
     const changed = await execUpdateReturning(
       db.update(posts)
@@ -157,9 +155,6 @@ export async function expireDuePosts(db: MayoDB, nowIso: string = new Date().toI
       actorId: null,
       source: 'scheduler',
     });
-    const conn = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
-    if (conn.dialect === 'sqlite') deletePostFromFts(conn.sqlite!, changed.id);
-    void pluginEngine.hooks.emit('save_post', { postId: changed.id, postTypeSlug: changed.postTypeSlug, status: expiry.action, isNew: false, actorId: null, source: 'scheduler' });
     expired += 1;
   }
   if (expired > 0) publicRouteCache.invalidateAll();

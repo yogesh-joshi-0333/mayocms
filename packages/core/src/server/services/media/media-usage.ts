@@ -59,7 +59,7 @@ async function assetAddressIds(db: MayoDB, mediaId: string): Promise<string[]> {
 
 /** Every place that references the asset, by scanning content (the authoritative answer). */
 async function scanMediaReferrers(db: MayoDB, mediaId: string): Promise<MediaReferrer[]> {
-  const { posts, postCustomFields, siteSettings } = schemaFor(db);
+  const { posts, postCustomFields, siteSettings, menus, terms, users } = schemaFor(db);
   const out: MediaReferrer[] = [];
   const seen = new Set<string>();
   const push = (referrer: MediaReferrer) => {
@@ -112,6 +112,24 @@ async function scanMediaReferrers(db: MayoDB, mediaId: string): Promise<MediaRef
     push({ kind: 'setting', id: s.key, label: s.key });
   }
 
+  const menuRows = await execAll(
+    db.select({ id: menus.id, name: menus.name, items: menus.itemsJson }).from(menus)
+      .where(or(...needles.map((n) => like(menus.itemsJson, n))))
+  );
+  for (const m of menuRows) if (mentions(m.items)) push({ kind: 'menu', id: m.id, label: m.name });
+
+  const termRows = await execAll(
+    db.select({ id: terms.id, name: terms.name, description: terms.description }).from(terms)
+      .where(or(...needles.map((n) => like(terms.description, n))))
+  );
+  for (const t of termRows) if (mentions(t.description)) push({ kind: 'term', id: t.id, label: t.name });
+
+  const avatarRows = await execAll(
+    db.select({ id: users.id, name: users.displayName, avatar: users.avatarUrl }).from(users)
+      .where(or(...needles.map((n) => like(users.avatarUrl, n))))
+  );
+  for (const u of avatarRows) if (mentions(u.avatar)) push({ kind: 'avatar', id: u.id, label: u.name });
+
   return out.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
 }
 
@@ -135,7 +153,7 @@ async function writeUsageRows(db: MayoDB, rows: UsageRow[]): Promise<void> {
  * table. Returns how many rows and distinct assets the index now holds.
  */
 export async function rebuildMediaUsageIndex(db: MayoDB): Promise<{ rows: number; assets: number }> {
-  const { mediaAssets, mediaUsage, posts, postCustomFields, siteSettings } = schemaFor(db);
+  const { mediaAssets, mediaUsage, posts, postCustomFields, siteSettings, menus, terms, users } = schemaFor(db);
   const now = new Date().toISOString();
   const byKey = new Map<string, UsageRow>();
   const add = (mediaId: string, kind: MediaReferrer['kind'], referrerId: string, label: string) => {
@@ -176,6 +194,16 @@ export async function rebuildMediaUsageIndex(db: MayoDB): Promise<{ rows: number
   for (const s of settingRows) {
     if (s.key === 'import_progress') continue;
     scan(s.value, 'setting', s.key, s.key);
+  }
+
+  for (const m of await execAll(db.select({ id: menus.id, name: menus.name, items: menus.itemsJson }).from(menus))) {
+    scan(m.items, 'menu', m.id, m.name);
+  }
+  for (const t of await execAll(db.select({ id: terms.id, name: terms.name, description: terms.description }).from(terms))) {
+    scan(t.description, 'term', t.id, t.name);
+  }
+  for (const u of await execAll(db.select({ id: users.id, name: users.displayName, avatar: users.avatarUrl }).from(users))) {
+    scan(u.avatar, 'avatar', u.id, u.name);
   }
 
   const rows = [...byKey.values()];

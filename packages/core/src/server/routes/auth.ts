@@ -14,7 +14,7 @@ import { isEmailConfigured } from '../services/email/mailer.js';
 import { notifyCredentialChange } from '../services/auth/credential-notice.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { secureCookie } from '../config/secure-cookie.js';
-import { confirmCurrentPassword, signedInOnly } from '../middleware/credential-guards.js';
+import { confirmCurrentPassword, scopedCredentialRefused, signedInOnly } from '../middleware/credential-guards.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import {
   changeEmail,
@@ -42,7 +42,7 @@ import {
   redeemLoginTicket,
 } from '../services/auth/totp-service.js';
 import { getPublicSiteSettings } from '../services/content/public-content-service.js';
-import { and, eq, ne, sql, isNull } from 'drizzle-orm';
+import { and, eq, ne, or, sql, isNull } from 'drizzle-orm';
 import { execGet, execRun, execAll } from '../db/async-adapter.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -121,8 +121,33 @@ async function checkLoginRateLimit(ip: string, identifier?: string): Promise<boo
   }
   if (identifier) {
     const normalized = identifier.trim().toLowerCase();
-    if (normalized && !(await consumeRateLimitKey(`acct:${normalized}`, maxAttempts, now))) {
-      return false;
+    if (normalized) {
+      // One account, one budget: a guess counts against the username AND the
+      // email address alike (clearLoginFailures clears both), so alternating
+      // the two names cannot double the guesses. An unknown name counts only
+      // as typed, and the answer is the same either way.
+      const keys = new Set([normalized]);
+      try {
+        const { db } = getDatabase(getDbPath());
+        const { users } = schemaFor(db);
+        const account = await execGet(
+          db
+            .select({ username: users.username, email: users.email })
+            .from(users)
+            .where(or(sql`lower(${users.email}) = ${normalized}`, sql`lower(${users.username}) = ${normalized}`))
+        );
+        if (account) {
+          keys.add(account.username.trim().toLowerCase());
+          keys.add(account.email.trim().toLowerCase());
+        }
+      } catch {
+        // No database yet (before install): the typed name still counts.
+      }
+      let allowed = true;
+      for (const key of keys) {
+        if (key && !(await consumeRateLimitKey(`acct:${key}`, maxAttempts, now))) allowed = false;
+      }
+      if (!allowed) return false;
     }
   }
   return true;
@@ -411,7 +436,7 @@ export function authRouter(): Router {
     }
   });
 
-  router.get('/totp', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/totp', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const userId = req.userSession!.user.id;
     const enabled = await isTotpEnabled(db, userId);
@@ -672,7 +697,7 @@ export function authRouter(): Router {
     (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()] ?? '';
 
 /** Counts of the signed-in person's sign-in methods (no secrets), for My account. */
-  router.get('/security-summary', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/security-summary', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'private, no-store');
     const { db } = getDatabase(getDbPath());
     const userId = req.userSession!.user.id;
@@ -699,7 +724,7 @@ export function authRouter(): Router {
   });
 
   /** Active sessions for the signed-in user. */
-  router.get('/sessions', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/sessions', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response) => {
     const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
     if (!params) return sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
     const { db } = getDatabase(getDbPath());
@@ -714,7 +739,7 @@ export function authRouter(): Router {
    * Failed attempts are recorded under the typed identifier, so both the
    * email and the username are looked up and de-duplicated.
    */
-  router.get('/login-history', requireAuth(), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/login-history', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response, next: NextFunction) => {
     const limitRaw = req.query.limit === undefined ? '20' : String(req.query.limit);
     const limit = Number(limitRaw);
     const result = req.query.result === undefined ? 'all' : String(req.query.result);
@@ -764,7 +789,7 @@ export function authRouter(): Router {
    * changes and admin actions on their account. Safe fields only; an
    * application password can read its owner's events like the sign-in history.
    */
-  router.get('/security-events', requireAuth(), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/security-events', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response, next: NextFunction) => {
     const limitRaw = req.query.limit === undefined ? 20 : Number(req.query.limit);
     if (!Number.isInteger(limitRaw) || limitRaw < 1 || limitRaw > 100) {
       return fail(res, new AuthError('VALIDATION_ERROR', 'Use limit 1-100.', 400), next);
@@ -1122,7 +1147,7 @@ export function authRouter(): Router {
   /**
    * Passkeys (WebAuthn) endpoints
    */
-  router.get('/passkeys', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/passkeys', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
     if (!params) return sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
@@ -1136,7 +1161,7 @@ export function authRouter(): Router {
   });
 
   /** One of your own passkeys (name and dates only; no credential id or counter). */
-  router.get('/passkeys/:id', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/passkeys/:id', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const { passkeys } = schemaFor(db);
     const row = await execGet(
@@ -1511,7 +1536,8 @@ export function authRouter(): Router {
    * POST /api/v1/auth/verify-email
    * Activates a pending member account using the emailed verification token.
    */
-  router.post('/verify-email', async (req: Request, res: Response, next: NextFunction) => {
+  // A mailed-link token, like password reset: guessing it is rate limited per address.
+  router.post('/verify-email', createRateLimiter({ name: 'verify-email', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response, next: NextFunction) => {
     const parsedBody = z.object({ token: z.string().trim().min(1).max(500) }).strict().safeParse(req.body);
     const token = parsedBody.success ? parsedBody.data.token : '';
     if (!token) {
@@ -1585,7 +1611,7 @@ export function authRouter(): Router {
    * cancel it (the mailed link dies). Pending sign-ups are excluded: their
    * verification link is how they activate, not an email change.
    */
-  router.get('/email/pending', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/email/pending', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const { passwordResetTokens, users } = schemaFor(db);
     const user = req.userSession!.user;
@@ -1652,7 +1678,7 @@ export function authRouter(): Router {
    */
   // Guessing the current password through this route is limited like the other password checks.
   const profileLimiter = createRateLimiter({ name: 'profile-password', max: () => Math.min(10, getEnvConfig().PUBLIC_RATE_LIMIT_MAX), windowMs: 60_000 });
-  router.patch('/profile', requireAuth(), async (req: Request, res: Response, next: NextFunction) => {
+  router.patch('/profile', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response, next: NextFunction) => {
     // The password changes (and ending every application password happens)
     // from a signed-in browser only, never with an application password.
     if (

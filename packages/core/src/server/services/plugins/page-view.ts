@@ -28,6 +28,31 @@ export function referrerHostOf(referer: string | undefined): string | null {
   }
 }
 
+/** A host name for comparing two addresses of the same site: no port, no `www.`, no trailing dot. */
+function siteHostName(host: string | undefined): string | null {
+  if (!host) return null;
+  try {
+    const name = new URL(`http://${host.trim()}`).hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, '');
+    return name || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The linking site's host, or null when there is none — including a link from
+ * this site itself. Moving between a site's own pages is not a visit from
+ * another site, so visitor stats must not list the site as its own referrer
+ * (or count the view under an "other site" source). The `www.` and bare
+ * addresses of the site are the same site; a subdomain is another site.
+ */
+export function externalReferrerHost(referer: string | undefined, ownHost: string | undefined): string | null {
+  const referrerHost = referrerHostOf(referer);
+  if (!referrerHost) return null;
+  const own = siteHostName(ownHost);
+  return own && siteHostName(referrerHost) === own ? null : referrerHost;
+}
+
 /**
  * A visitor who sent Do Not Track (`DNT: 1`) or Global Privacy Control (`Sec-GPC: 1`)
  * asked not to be counted: the `page_view` hook (and therefore visitor stats) stays silent
@@ -59,7 +84,7 @@ export function pageViewMiddleware() {
       return;
     }
     const path = req.path;
-    const referrerHost = referrerHostOf(req.get('referer'));
+    const referrerHost = externalReferrerHost(req.get('referer'), req.get('host'));
     res.once('finish', () => {
       if (res.statusCode !== 200) return;
       if (!String(res.getHeader('content-type') ?? '').includes('text/html')) return;

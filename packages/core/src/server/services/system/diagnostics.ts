@@ -238,18 +238,25 @@ export function getOpsChecks(input: OpsCheckInput): SecurityCheck[] {
   const add = (name: string, status: SecurityCheck['status'], detail: string) => out.push({ name, status, detail });
   if (!input.jobs) {
     add('jobs', 'warn', 'The job queue could not be read.');
-  } else if (input.jobs.dead > 0) {
-    add('jobs', 'warn', `${input.jobs.dead} background job(s) failed permanently (dead). Review them under Admin -> Tools -> Jobs; retry or delete them there.`);
-  } else if (input.jobs.failed > 0) {
-    add('jobs', 'warn', `${input.jobs.failed} background job(s) failed and are waiting to retry.`);
-  } else if (
-    input.oldestPendingAgeSeconds !== null &&
-    input.oldestPendingAgeSeconds !== undefined &&
-    input.oldestPendingAgeSeconds > OLDEST_PENDING_WARN_SECONDS
-  ) {
-    add('jobs', 'warn', `The oldest pending job is ${Math.floor(input.oldestPendingAgeSeconds / 60)} minutes old. Is a worker or the cron address running?`);
   } else {
-    add('jobs', 'ok', input.jobs.pending > 0 ? `${input.jobs.pending} job(s) pending, none failed.` : 'No failed or stuck jobs.');
+    // Name every problem in the one jobs line: dead jobs must not hide a
+    // stuck queue (no worker running) behind them.
+    const problems: string[] = [];
+    if (input.jobs.dead > 0) {
+      problems.push(`${input.jobs.dead} background job(s) failed permanently (dead). Review them under Admin -> Tools -> Jobs; retry or delete them there.`);
+    }
+    if (input.jobs.failed > 0) {
+      problems.push(`${input.jobs.failed} background job(s) failed and are waiting to retry.`);
+    }
+    if (
+      input.oldestPendingAgeSeconds !== null &&
+      input.oldestPendingAgeSeconds !== undefined &&
+      input.oldestPendingAgeSeconds > OLDEST_PENDING_WARN_SECONDS
+    ) {
+      problems.push(`The oldest pending job is ${Math.floor(input.oldestPendingAgeSeconds / 60)} minutes old. Is a worker or the cron address running?`);
+    }
+    if (problems.length) add('jobs', 'warn', problems.join(' '));
+    else add('jobs', 'ok', input.jobs.pending > 0 ? `${input.jobs.pending} job(s) pending, none failed.` : 'No failed or stuck jobs.');
   }
   if (!input.backupsAvailable) {
     add('backup', 'ok', 'Backups are handled by your host or database provider.');

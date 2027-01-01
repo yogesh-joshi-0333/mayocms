@@ -49,11 +49,17 @@ function absolute(href: string, siteUrl: string): string | null {
 /** Link destination: angle-bracket form when it carries spaces or parentheses. */
 const destination = (url: string): string => (/[\s()]/.test(url) ? `<${url.replace(/>/g, '%3E')}>` : url);
 
-function inline(nodes: TipTapNode[] | undefined, siteUrl: string, depth: number): string {
+function inline(nodes: TipTapNode[] | undefined, siteUrl: string, depth: number, notes: string[] = []): string {
   if (!Array.isArray(nodes) || depth > MAX_DEPTH) return '';
   return nodes
     .map((node, i) => {
       if (node.type === 'hardBreak') return '  \n';
+      if (node.type === 'footnote') {
+        const note = typeof node.attrs?.note === 'string' ? node.attrs.note.trim().slice(0, 2000) : '';
+        if (!note) return '';
+        notes.push(note.replace(/\s*\n\s*/g, ' '));
+        return `[^${notes.length}]`;
+      }
       if (typeof node.text === 'string') {
         let text = escapeMd(node.text);
         const marks = Array.isArray(node.marks) ? node.marks : [];
@@ -73,13 +79,13 @@ function inline(nodes: TipTapNode[] | undefined, siteUrl: string, depth: number)
         return text;
       }
       // Two paragraphs on one line (a table cell) keep a space between them.
-      if (Array.isArray(node.content)) return (i > 0 && node.type === 'paragraph' ? ' ' : '') + inline(node.content, siteUrl, depth + 1);
+      if (Array.isArray(node.content)) return (i > 0 && node.type === 'paragraph' ? ' ' : '') + inline(node.content, siteUrl, depth + 1, notes);
       return '';
     })
     .join('');
 }
 
-function listItems(list: TipTapNode, siteUrl: string, depth: number, ordered: boolean): string {
+function listItems(list: TipTapNode, siteUrl: string, depth: number, ordered: boolean, notes: string[] = []): string {
   const items = Array.isArray(list.content) ? list.content : [];
   const start = Number(list.attrs?.start ?? 1) || 1;
   return items
@@ -89,15 +95,15 @@ function listItems(list: TipTapNode, siteUrl: string, depth: number, ordered: bo
       for (const child of Array.isArray(item.content) ? item.content : []) {
         if (child.type === 'bulletList' || child.type === 'orderedList') {
           parts.push(
-            listItems(child, siteUrl, depth + 1, child.type === 'orderedList')
+            listItems(child, siteUrl, depth + 1, child.type === 'orderedList', notes)
               .split('\n')
               .map((line) => `  ${line}`)
               .join('\n')
           );
         } else if (child.type === 'paragraph') {
-          parts.push(escapeLineStart(inline(child.content, siteUrl, depth + 1)));
+          parts.push(escapeLineStart(inline(child.content, siteUrl, depth + 1, notes)));
         } else {
-          const rendered = block(child, siteUrl, depth + 1);
+          const rendered = block(child, siteUrl, depth + 1, notes);
           if (rendered) parts.push(rendered);
         }
       }
@@ -107,12 +113,12 @@ function listItems(list: TipTapNode, siteUrl: string, depth: number, ordered: bo
     .join('\n');
 }
 
-function tableMd(table: TipTapNode, siteUrl: string, depth: number): string {
+function tableMd(table: TipTapNode, siteUrl: string, depth: number, notes: string[] = []): string {
   const rows = (Array.isArray(table.content) ? table.content : []).filter((r) => r.type === 'tableRow');
   const cellsOf = (row: TipTapNode) =>
     (Array.isArray(row.content) ? row.content : [])
       .filter((c) => c.type === 'tableCell' || c.type === 'tableHeader')
-      .map((cell) => inline(cell.content, siteUrl, depth + 1).replace(/\|/g, '\\|').replace(/\n/g, ' ').trim());
+      .map((cell) => inline(cell.content, siteUrl, depth + 1, notes).replace(/\|/g, '\\|').replace(/\n/g, ' ').trim());
   if (rows.length === 0) return '';
   const grid = rows.map(cellsOf);
   const width = Math.max(...grid.map((r) => r.length), 1);
@@ -121,27 +127,27 @@ function tableMd(table: TipTapNode, siteUrl: string, depth: number): string {
   return [line(head!), `| ${Array.from({ length: width }, () => '---').join(' | ')} |`, ...body.map(line)].join('\n');
 }
 
-function block(node: TipTapNode, siteUrl: string, depth: number): string {
+function block(node: TipTapNode, siteUrl: string, depth: number, notes: string[] = []): string {
   if (!node || depth > MAX_DEPTH) return '';
   const attrs = node.attrs ?? {};
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
   switch (node.type) {
     case 'heading': {
       const level = Math.min(Math.max(Number(attrs.level ?? 2) || 2, 1), 6);
-      const text = inline(node.content, siteUrl, depth + 1).trim();
+      const text = inline(node.content, siteUrl, depth + 1, notes).trim();
       return text ? `${'#'.repeat(level)} ${text}` : '';
     }
     case 'paragraph': {
-      const text = inline(node.content, siteUrl, depth + 1).trim();
+      const text = inline(node.content, siteUrl, depth + 1, notes).trim();
       return text ? escapeLineStart(text) : '';
     }
     case 'blockquote':
     case 'callout': {
       const inner = (Array.isArray(node.content) ? node.content : [])
-        .map((child) => block(child, siteUrl, depth + 1))
+        .map((child) => block(child, siteUrl, depth + 1, notes))
         .filter(Boolean)
         .join('\n\n');
-      const text = inner || inline(node.content, siteUrl, depth + 1).trim();
+      const text = inner || inline(node.content, siteUrl, depth + 1, notes).trim();
       return text
         ? text
             .split('\n')
@@ -150,9 +156,9 @@ function block(node: TipTapNode, siteUrl: string, depth: number): string {
         : '';
     }
     case 'bulletList':
-      return listItems(node, siteUrl, depth + 1, false);
+      return listItems(node, siteUrl, depth + 1, false, notes);
     case 'orderedList':
-      return listItems(node, siteUrl, depth + 1, true);
+      return listItems(node, siteUrl, depth + 1, true, notes);
     case 'codeBlock': {
       const code = extractPlainText(node).replace(/\n$/, '');
       const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)));
@@ -162,9 +168,9 @@ function block(node: TipTapNode, siteUrl: string, depth: number): string {
     case 'horizontalRule':
       return '---';
     case 'details':
-      return [`**${escapeMd(str(attrs.summary) || 'Show more')}**`, ...(Array.isArray(node.content) ? node.content : []).map((child) => block(child, siteUrl, depth + 1))].filter(Boolean).join('\n\n');
+      return [`**${escapeMd(str(attrs.summary) || 'Show more')}**`, ...(Array.isArray(node.content) ? node.content : []).map((child) => block(child, siteUrl, depth + 1, notes))].filter(Boolean).join('\n\n');
     case 'table':
-      return tableMd(node, siteUrl, depth + 1);
+      return tableMd(node, siteUrl, depth + 1, notes);
     case 'image': {
       const url = absolute(str(attrs.src), siteUrl);
       if (!url) return '';
@@ -198,19 +204,38 @@ function block(node: TipTapNode, siteUrl: string, depth: number): string {
       const items = Array.isArray(attrs.items) ? attrs.items : [];
       return items.map((t) => escapeMd(String(t))).filter(Boolean).join('\n\n');
     }
+    case 'video':
+    case 'audio': {
+      const url = absolute(str(attrs.src), siteUrl);
+      if (!url) return '';
+      const label = escapeMd(str(attrs.title).trim() || `Open the ${node.type} file`);
+      return `[${label}](${destination(url)})`;
+    }
+    case 'beforeAfter': {
+      const alt = str(attrs.alt).trim();
+      const side = (rawUrl: unknown, rawLabel: unknown, fallback: string) => {
+        const url = absolute(str(rawUrl), siteUrl);
+        if (!url) return '';
+        const name = str(rawLabel).trim() || fallback;
+        return `![${escapeMd(alt ? `${alt} (${name.toLowerCase()})` : name)}](${destination(url)})`;
+      };
+      return [side(attrs.beforeUrl, attrs.beforeLabel, 'Before'), side(attrs.afterUrl, attrs.afterLabel, 'After')]
+        .filter(Boolean)
+        .join('\n\n');
+    }
     case 'embed': {
       const url = absolute(str(attrs.url) || str(attrs.src), siteUrl);
       return url ? `[${escapeMd(str(attrs.title) || url)}](${destination(url)})` : '';
     }
     case 'doc':
       return (Array.isArray(node.content) ? node.content : [])
-        .map((child) => block(child, siteUrl, depth + 1))
+        .map((child) => block(child, siteUrl, depth + 1, notes))
         .filter(Boolean)
         .join('\n\n');
     default:
       // Forms, design and plugin blocks have no Markdown form; unknown text blocks keep their words.
       if (node.type === 'pluginForm' || node.type === 'design' || node.type === 'rawHtml' || node.type === 'serverHtml') return '';
-      return Array.isArray(node.content) ? inline(node.content, siteUrl, depth + 1).trim() : '';
+      return Array.isArray(node.content) ? inline(node.content, siteUrl, depth + 1, notes).trim() : '';
   }
 }
 
@@ -219,10 +244,14 @@ export function blocksToMarkdown(blocks: string | TipTapNode[], siteUrl: string)
   try {
     const parsed = (typeof blocks === 'string' ? JSON.parse(blocks) : blocks) as TipTapNode[];
     if (!Array.isArray(parsed)) return '';
-    return parsed
-      .map((node) => block(node, siteUrl, 0))
+    const notes: string[] = [];
+    const body = parsed
+      .map((node) => block(node, siteUrl, 0, notes))
       .filter(Boolean)
       .join('\n\n');
+    if (notes.length === 0) return body;
+    const definitions = notes.map((note, i) => `[^${i + 1}]: ${escapeMd(note)}`).join('\n');
+    return body ? `${body}\n\n${definitions}` : definitions;
   } catch {
     return '';
   }
