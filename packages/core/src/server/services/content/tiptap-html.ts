@@ -158,8 +158,8 @@ function renderListItemAt(item: TipTapNode, depth: number, ctx?: FootnoteContext
   if (depth > MAX_RENDER_DEPTH) return '';
   if (!Array.isArray(item.content)) return escapeHtml(extractPlainText(item));
   return item.content
-    .map((child) => {
-      if (child.type === 'paragraph') return renderInlineAt(child.content, depth + 1, ctx);
+    .map((child, i, all) => {
+      if (child.type === 'paragraph') return paragraphGap(all[i - 1]) + renderInlineAt(child.content, depth + 1, ctx);
       if (child.type === 'bulletList') {
         return `<ul class="ap-ul">${(child.content ?? []).map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ul>`;
       }
@@ -178,10 +178,13 @@ export function renderInlineHtml(nodes?: TipTapNode[], shared?: FootnoteContext)
   return ctx.notes.length ? `${html}${footnoteSectionHtml(ctx)}` : html;
 }
 
+/** Between two paragraphs drawn inside one element (a quote, a list item, a callout): an empty line, or their words run together. */
+const paragraphGap = (previous: TipTapNode | undefined): string => (previous?.type === 'paragraph' ? '<br /><br />' : '');
+
 function renderInlineAt(nodes: TipTapNode[] | undefined, depth: number, ctx?: FootnoteContext): string {
   if (!Array.isArray(nodes) || depth > MAX_RENDER_DEPTH) return '';
   return nodes
-    .map((node) => {
+    .map((node, i) => {
       if (node.type === 'hardBreak') return '<br />';
       if (node.type === 'footnote') {
         const note = typeof node.attrs?.note === 'string' ? node.attrs.note.trim().slice(0, 2000) : '';
@@ -208,7 +211,7 @@ function renderInlineAt(nodes: TipTapNode[] | undefined, depth: number, ctx?: Fo
         return html;
       }
       if (Array.isArray(node.content)) {
-        if (node.type === 'paragraph') return renderInlineAt(node.content, depth + 1, ctx);
+        if (node.type === 'paragraph') return paragraphGap(nodes[i - 1]) + renderInlineAt(node.content, depth + 1, ctx);
         if (node.type === 'bulletList') {
           return `<ul class="ap-ul">${node.content.map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ul>`;
         }

@@ -82,7 +82,7 @@ const nextPath = safeLocalPath(Astro.url.searchParams.get('next'), '/account');
       </p>
       {settings.registrationOpen && (
         <p style="font-size: 0.85rem; color: #64748b;">
-          Need an account? <a href="/register" style="color: var(--mayo-accent-text, #2563eb);">Create account</a>
+          Need an account? <a href={Astro.url.searchParams.has('next') ? `/register?next=${encodeURIComponent(nextPath)}` : '/register'} style="color: var(--mayo-accent-text, #2563eb);">Create account</a>
         </p>
       )}
     </form>

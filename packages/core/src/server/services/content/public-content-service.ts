@@ -7,10 +7,10 @@
  */
 
 import { join } from 'node:path';
-import { and, asc, count, desc, eq, inArray, like, ne, notInArray, or, sql, type SQL, isNull, lte } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, ne, notInArray, or, sql, type SQL, isNull, lte } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
-import { feedSummary, searchPublished } from './search-service.js';
+import { feedSummary, searchPublished, showsText, TEXT_SEARCH_CANDIDATES } from './search-service.js';
 import { currentPublicPath, getLocaleConfig, localizePath, splitLocale } from './i18n-service.js';
 import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
@@ -644,9 +644,9 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
       }));
   }
 
-  const pattern = `%${q}%`;
+  const pattern = `%${q.replace(/[!%_]/g, '!$&')}%`;
 
-  const rows = await execAll(
+  const candidates = await execAll(
     db
       .select({
         id: posts.id,
@@ -678,14 +678,14 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
           eq(posts.status, 'published'),
           eq(posts.visibility, 'public'),
           notFuture(posts),
-          or(like(posts.title, pattern), like(posts.excerpt, pattern), like(posts.contentBlocks, pattern)),
+          sql`(${posts.title} LIKE ${pattern} ESCAPE '!' OR ${posts.excerpt} LIKE ${pattern} ESCAPE '!' OR ${posts.contentBlocks} LIKE ${pattern} ESCAPE '!')`,
           inLocale
         )
       )
       .orderBy(desc(posts.publishedAt))
-      .limit(limit)
-      .offset(offset)
+      .limit(TEXT_SEARCH_CANDIDATES)
   );
+  const rows = candidates.filter((r) => showsText(r, q)).slice(offset, offset + limit);
 
   const fields = await customFieldsFor(rows);
   const embedsGlobal = await globalEmbedsClickToLoad(db);

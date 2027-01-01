@@ -8416,3 +8416,11 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Free themes draw what they do not style themselves through `renderBlockHtml()`. The look of those blocks is in `free-themes/_shared/public/plugins.css`; MAC keeps its own in `theme.css`.
 - Dialog fields have the id `mayo-dialog-field-<name>`; without the prefix a field called "title" took the id of the dialog's title.
 - Verified by: see the pull request.
+
+## 2027-01-01 — core flows, fourth round: search, mail, import
+- `importer/html-entities.ts` `decodeHtml()` is the one place that turns written entities into characters. `parseInlineHtml()` leaves out every tag it does not know and keeps the text.
+- `classicText()` (`wxr-content.ts`) gives text from the old WordPress editor its line breaks and captions before it is parsed. It must run before shortcode marks are removed.
+- Import code stays linear: do not read the end of a text that is still growing (`endsWith` on it made 40,000 broken tags take 6 s instead of 0.2 s). `import-old-content.test.ts` has a time check.
+- Search words: punctuation becomes a space (`queryWords()`), for the search index and for the snippet.
+- Open: links around imported pictures are dropped (picture blocks have no link); imported columns arrive one under another; centred text arrives left-aligned.
+- Verified by: unit and integration tests per part, and a real export imported through the admin and read on the site.

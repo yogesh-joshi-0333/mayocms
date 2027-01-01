@@ -112,6 +112,12 @@ describe('core r19 public/SEO16: AI signals, offline worker, discovery headers, 
     expect(html).toContain('Signal Site');
   });
 
+  it('keeps the page someone came from between sign-up and sign-in, and only a page of this site', async () => {
+    const link = async (next: string) => /href="(\/login[^"]*)"/.exec((await (await fetch(`${baseUrl}/register?next=${encodeURIComponent(next)}`)).text()).replace(/<(header|footer)[\s\S]*?<\/\1>/g, ''))?.[1];
+    expect(await link('/post/members-only')).toBe('/login?next=%2Fpost%2Fmembers-only');
+    expect(await link('/\\evil.example')).toBe('/login');
+  });
+
   it('answers the guessed sitemap, sign-in, admin and touch-icon addresses', async () => {
     for (const path of ['/wp-sitemap.xml', '/sitemap_index.xml', '/sitemap-index.xml']) {
       const res = await fetch(`${baseUrl}${path}`, { redirect: 'manual' });

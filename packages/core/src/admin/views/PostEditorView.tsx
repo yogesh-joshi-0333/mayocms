@@ -752,6 +752,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
               <input id="post-editor-title"
                 type="text"
                 required
+                autoFocus={!postId}
                 value={title}
                 maxLength={250}
                 onChange={(e) => setTitle(e.target.value)}

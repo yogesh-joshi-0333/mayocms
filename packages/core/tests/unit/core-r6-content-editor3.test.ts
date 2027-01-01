@@ -116,6 +116,8 @@ describe('editor text tools', () => {
     expect(counts.characters).toBeGreaterThan(10);
     expect(counts.readingMinutes).toBe(1);
     expect(countEditorText([])).toEqual({ words: 0, characters: 0, readingMinutes: 0 });
+    // Spaces at the edges and in a row count once, an emoji is one character.
+    expect(countEditorText([para('  a 🌿   b ')])).toMatchObject({ words: 3, characters: 5 });
   });
 
   it('replace-all is case-aware, keeps marks, does not mutate the input, counts matches', () => {

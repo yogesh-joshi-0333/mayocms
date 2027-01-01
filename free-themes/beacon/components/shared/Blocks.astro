@@ -74,7 +74,7 @@ const h = (level: unknown) => Math.min(6, Math.max(2, Number(level) || 2));
         return (
           <blockquote class="blk-quote">
             {(block.content ?? []).some((c) => c.type === 'paragraph')
-              ? (block.content ?? []).map((c) => <p set:html={renderInlineHtml(c.content, footnotes)} />)
+              ? (block.content ?? []).map((c) => (c.type === 'paragraph' ? <p set:html={renderInlineHtml(c.content, footnotes)} /> : <Fragment set:html={renderInlineHtml([c], footnotes)} />))
               : <p set:html={renderInlineHtml(block.content, footnotes)} />}
           </blockquote>
         );

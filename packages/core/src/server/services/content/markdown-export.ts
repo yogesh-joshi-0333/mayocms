@@ -52,7 +52,7 @@ const destination = (url: string): string => (/[\s()]/.test(url) ? `<${url.repla
 function inline(nodes: TipTapNode[] | undefined, siteUrl: string, depth: number): string {
   if (!Array.isArray(nodes) || depth > MAX_DEPTH) return '';
   return nodes
-    .map((node) => {
+    .map((node, i) => {
       if (node.type === 'hardBreak') return '  \n';
       if (typeof node.text === 'string') {
         let text = escapeMd(node.text);
@@ -72,7 +72,8 @@ function inline(nodes: TipTapNode[] | undefined, siteUrl: string, depth: number)
         }
         return text;
       }
-      if (Array.isArray(node.content)) return inline(node.content, siteUrl, depth + 1);
+      // Two paragraphs on one line (a table cell) keep a space between them.
+      if (Array.isArray(node.content)) return (i > 0 && node.type === 'paragraph' ? ' ' : '') + inline(node.content, siteUrl, depth + 1);
       return '';
     })
     .join('');
@@ -160,6 +161,8 @@ function block(node: TipTapNode, siteUrl: string, depth: number): string {
     }
     case 'horizontalRule':
       return '---';
+    case 'details':
+      return [`**${escapeMd(str(attrs.summary) || 'Show more')}**`, ...(Array.isArray(node.content) ? node.content : []).map((child) => block(child, siteUrl, depth + 1))].filter(Boolean).join('\n\n');
     case 'table':
       return tableMd(node, siteUrl, depth + 1);
     case 'image': {

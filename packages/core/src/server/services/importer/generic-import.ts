@@ -23,6 +23,7 @@ import { sanitizeHref } from '../content/tiptap-html.js';
 import { slugifyImportedSlug, slugifyText } from '../slugify.js';
 import { createRecord, getModel, recordSchema, type ModelActor } from '../schema/model-service.js';
 import { parseGutenbergToTipTap } from './gutenberg-parser.js';
+import { decodeHtml } from './html-entities.js';
 
 export type GenericImportFormat = 'csv' | 'json' | 'markdown' | 'rss' | 'ghost' | 'html';
 export type GenericStatus = 'draft' | 'pending' | 'published' | 'private' | 'scheduled' | 'archived';
@@ -84,7 +85,7 @@ function bodyToBlocks(body: string): Array<Record<string, unknown>> {
   const text = body.trim();
   if (!text) return [];
   if (/<[a-z][^>]*>/i.test(text)) {
-    // The block parser keeps unknown tags as text; script/style/frame bodies must not survive even as text.
+    // The block parser keeps the text inside unknown tags; script/style/frame bodies must not survive even as text.
     const clean = text.replace(/<(script|style|iframe|object|embed|form)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
     return parseGutenbergToTipTap(clean) as unknown as Array<Record<string, unknown>>;
   }
@@ -456,22 +457,6 @@ export function parseGhostExport(jsonText: string): GenericPost[] {
 // ---------------------------------------------------------------------------
 // HTML / Medium export (one post per file)
 // ---------------------------------------------------------------------------
-
-const HTML_ENTITIES: Record<string, string> = {
-  ...XML_ENTITIES, nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“',
-  hellip: '…', mdash: '—', ndash: '–', copy: '©', reg: '®', trade: '™',
-  eacute: 'é', agrave: 'à', ccedil: 'ç', ouml: 'ö', uuml: 'ü', auml: 'ä',
-};
-
-function decodeHtml(raw: string): string {
-  return raw.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, ent: string) => {
-    if (ent[0] === '#') {
-      const code = ent[1] === 'x' || ent[1] === 'X' ? Number.parseInt(ent.slice(2), 16) : Number.parseInt(ent.slice(1), 10);
-      return Number.isFinite(code) && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-    }
-    return HTML_ENTITIES[ent.toLowerCase()] ?? whole;
-  });
-}
 
 function htmlText(html: string): string {
   return decodeHtml(stripTags(html)).replace(/\s+/g, ' ').trim();

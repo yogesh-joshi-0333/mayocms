@@ -1,11 +1,14 @@
 ---
 import ThemeLayout from '../../../themes/default/layouts/ThemeLayout.astro';
 import { getPublicSiteSettings } from '../../server/services/content/public-content-service';
+import { safeLocalPath } from '../../shared/safe-local-path';
 
 const settings = await getPublicSiteSettings();
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 Astro.locals.mayoRobots = 'noindex, nofollow';
+const nextPath = safeLocalPath(Astro.url.searchParams.get('next'), '');
+const loginHref = nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : '/login';
 ---
 
 <ThemeLayout title="Create Account" description="Sign up for a member account">
@@ -17,7 +20,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
     {!settings.registrationOpen ? (
       <div style="margin-top: 1rem;">
         <p class="ap-p">Public registration is currently closed.</p>
-        <a href="/login" style="color: var(--mayo-accent-text, #2563eb); font-weight: 600;">
+        <a href={loginHref} style="color: var(--mayo-accent-text, #2563eb); font-weight: 600;">
           Sign in to an existing account
         </a>
       </div>
@@ -95,7 +98,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
         </button>
         <p data-mayo-register-status role="status" style="font-size: 0.88rem; display: none;"></p>
         <p style="font-size: 0.85rem; color: #64748b;">
-          Already have an account? <a href="/login" style="color: var(--mayo-accent-text, #2563eb);">Sign in</a>
+          Already have an account? <a href={loginHref} style="color: var(--mayo-accent-text, #2563eb);">Sign in</a>
         </p>
       </form>
     )}

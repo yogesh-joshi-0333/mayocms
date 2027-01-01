@@ -74,17 +74,19 @@ describe('forms (G1, G3) and user invitations (G2)', () => {
       fields: [
         { key: 'name', label: 'Name', type: 'text', required: true },
         { key: 'msg', label: 'Message', type: 'textarea', required: false },
+        { key: 'mail', label: 'Email', type: 'email', required: false },
       ],
     });
     expect(created.status).toBe(201);
 
     outbox.length = 0;
-    expect((await send('POST', '/api/v1/forms/leads/submit', { name: 'Ada', msg: 'Hello there' }, false)).status).toBe(200);
+    expect((await send('POST', '/api/v1/forms/leads/submit', { name: 'Ada', msg: 'Hello there', mail: 'ada@example.com' }, false)).status).toBe(200);
     await waitFor(() => outbox.length > 0);
     expect(outbox[0]).toMatchObject({ to: 'owner@example.com' });
     expect(outbox[0]!.subject).toContain('Leads');
     expect(outbox[0]!.text).toContain('Name: Ada');
     expect(outbox[0]!.text).toContain('Message: Hello there');
+    expect(outbox[0]!.replyTo).toBe('ada@example.com');
 
     mailFails = true;
     expect((await send('POST', '/api/v1/forms/leads/submit', { name: 'Bob' }, false)).status).toBe(200);

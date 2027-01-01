@@ -5,6 +5,8 @@
  */
 
 import { normalizeEmbedUrl } from '../content/embeds.js';
+import { sanitizeHref } from '../content/tiptap-html.js';
+import { decodeHtml } from './html-entities.js';
 
 export interface TipTapMark {
   type: string;
@@ -17,13 +19,6 @@ export interface TipTapNode {
   content?: TipTapNode[];
   text?: string;
   marks?: TipTapMark[];
-}
-
-const NAMED_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' };
-
-/** Decodes in one pass, so `&amp;lt;` (an escaped `&lt;`) stays `&lt;` instead of becoming `<`. */
-function decodeEntities(text: string): string {
-  return text.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => NAMED_ENTITIES[name] ?? '');
 }
 
 /**
@@ -59,33 +54,41 @@ function pairedTags(html: string, names: string, selfClosing = false): RegExpMat
 }
 
 function stripTags(html: string): string {
-  return decodeEntities(html.replace(/<[^<>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+  return decodeHtml(html.replace(/<[^<>]+>/g, ' ').replace(/\s+/g, ' ').trim());
 }
 
-function isSafeHref(href: string): boolean {
-  const trimmed = href.trim().toLowerCase();
-  return (
-    trimmed.startsWith('http://') ||
-    trimmed.startsWith('https://') ||
-    trimmed.startsWith('/') ||
-    trimmed.startsWith('#') ||
-    trimmed.startsWith('mailto:')
-  );
+/** The value of the first `name="..."` in some markup; the other kind of quote may stand inside it (`alt="Anna's garden"`). */
+function attrOf(html: string, name: string): string {
+  const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(html);
+  return decodeHtml(m?.[1] ?? m?.[2] ?? '').trim();
+}
+
+/** The address as the site can use it, or '' for one it would not link to (`javascript:`, a path without `/`). */
+function importedHref(raw: string | undefined): string {
+  const href = (raw ?? '').trim().replace(/^\/\//, 'https://');
+  return href === '#' || sanitizeHref(href) !== '#' ? href : '';
 }
 
 /**
- * Parses inline HTML (`<strong>`, `<em>`, `<code>`, `<s>`, `<a href="...">`) into TipTap text nodes.
+ * Parses inline HTML (`<strong>`, `<em>`, `<u>`, `<code>`, `<s>`, `<a href="...">`) into TipTap text nodes.
+ * Any other tag (`<span>`, `<sup>`, `<font>`) is left out and its text kept.
  */
 export function parseInlineHtml(html: string): TipTapNode[] {
   const nodes: TipTapNode[] = [];
-  const tokenRe = /<(\/?)(strong|b|em|i|code|s|del|a|br)(\s+[^<>]*)?>|([^<]+)/gi;
+  const tokenRe = /<(\/?)([a-z][a-z0-9-]*)(\s[^<>]*)?\/?>|([^<]+|<)/gi;
   const activeMarks: TipTapMark[] = [];
+  let atGap = false; // kept here: reading the end of a growing text every time is slow
 
   for (const match of html.matchAll(tokenRe)) {
     const [, closing, rawTag, attrsStr, textChunk] = match;
     if (textChunk !== undefined) {
-      const text = decodeEntities(textChunk.replace(/\s+/g, ' '));
-      if (text) {
+      const last = nodes.at(-1);
+      // White space counts once, and not at all at the start of a line.
+      const text = decodeHtml(textChunk.replace(/\s+/g, ' ').replace(/^ /, atGap ? '' : ' '));
+      if (text) atGap = text.endsWith(' ');
+      if (last?.type === 'text' && JSON.stringify(last.marks ?? []) === JSON.stringify(activeMarks)) {
+        last.text += text; // a tag without a meaning here does not split the text
+      } else if (text) {
         const node: TipTapNode = { type: 'text', text };
         if (activeMarks.length > 0) {
           node.marks = activeMarks.map((m) => ({ ...m }));
@@ -98,6 +101,7 @@ export function parseInlineHtml(html: string): TipTapNode[] {
     const tag = (rawTag ?? '').toLowerCase();
     if (tag === 'br') {
       nodes.push({ type: 'hardBreak' });
+      atGap = true;
       continue;
     }
 
@@ -106,9 +110,9 @@ export function parseInlineHtml(html: string): TipTapNode[] {
         ? 'bold'
         : tag === 'em' || tag === 'i'
           ? 'italic'
-          : tag === 's' || tag === 'del'
+          : tag === 's' || tag === 'del' || tag === 'strike'
             ? 'strike'
-            : tag === 'u'
+            : tag === 'u' || tag === 'ins'
               ? 'underline'
               : tag === 'code'
                 ? 'code'
@@ -125,9 +129,8 @@ export function parseInlineHtml(html: string): TipTapNode[] {
         }
       }
     } else if (markType === 'link') {
-      const hrefMatch = (attrsStr ?? '').match(/href=["']([^"']+)["']/i);
-      const href = hrefMatch?.[1] ?? '';
-      if (isSafeHref(href)) {
+      const href = importedHref(attrOf(attrsStr ?? '', 'href'));
+      if (href) {
         activeMarks.push({ type: 'link', attrs: { href } });
       }
     } else {
@@ -138,8 +141,14 @@ export function parseInlineHtml(html: string): TipTapNode[] {
   return nodes;
 }
 
-/** Drops the white space at the start and end of a run of inline nodes (the newlines around block markup). */
-function trimInline(nodes: TipTapNode[]): TipTapNode[] {
+/** Drops the white space and line breaks at the start and end of a run of inline nodes (the newlines around block markup). */
+function trimInline(all: TipTapNode[]): TipTapNode[] {
+  const blank = (n: TipTapNode) => n.type === 'hardBreak' || (n.type === 'text' && !n.text?.trim());
+  let from = 0;
+  let to = all.length;
+  while (from < to && blank(all[from]!)) from++;
+  while (to > from && blank(all[to - 1]!)) to--;
+  const nodes = all.slice(from, to);
   const first = nodes[0];
   if (first?.type === 'text') first.text = first.text!.trimStart();
   const last = nodes.at(-1);
@@ -167,6 +176,8 @@ function stripComments(html: string): string {
 
 interface Element {
   tag: string;
+  /** The opening tag as written. */
+  open: string;
   start: number;
   end: number;
   inner: string;
@@ -178,16 +189,16 @@ interface Element {
  */
 function topLevelElements(html: string, names: string): Element[] {
   const re = new RegExp(`<(/)?(${names})(?:\\s[^<>]*)?>`, 'gi');
-  const stack: { tag: string; start: number; innerStart: number }[] = [];
+  const stack: { tag: string; open: string; start: number; innerStart: number }[] = [];
   const found: Element[] = [];
   for (const m of html.matchAll(re)) {
     if (!m[1]) {
-      stack.push({ tag: m[2]!.toLowerCase(), start: m.index, innerStart: m.index + m[0].length });
+      stack.push({ tag: m[2]!.toLowerCase(), open: m[0], start: m.index, innerStart: m.index + m[0].length });
       continue;
     }
     const open = stack.pop();
     if (open && stack.length === 0) {
-      found.push({ tag: open.tag, start: open.start, end: m.index + m[0].length, inner: html.slice(open.innerStart, m.index) });
+      found.push({ tag: open.tag, open: open.open, start: open.start, end: m.index + m[0].length, inner: html.slice(open.innerStart, m.index) });
     }
   }
   return found;
@@ -204,6 +215,23 @@ function without(html: string, elements: Element[]): string {
   return out + html.slice(pos);
 }
 
+/** A list with its first number, when that is not 1 (`<ol start="4">`). */
+function listNode(ordered: boolean, openingTag: string, content: TipTapNode[]): TipTapNode {
+  if (!ordered) return { type: 'bulletList', content };
+  const start = Number(/\sstart\s*=\s*["']?(-?\d{1,9})\b/i.exec(openingTag)?.[1] ?? 1);
+  return { type: 'orderedList', ...(start === 1 ? {} : { attrs: { start } }), content };
+}
+
+/** The paragraphs and lists of a quote, its source as the last line; anything else in it (a picture) follows the quote. */
+function quoteNodes(html: string): TipTapNode[] {
+  const plain = stripComments(html);
+  const inner = (topLevelElements(plain, 'blockquote')[0]?.inner ?? plain).replace(/<cite[^<>]*>\s*[—–-]?\s*/gi, '<p>— ').replace(/<\/cite>/gi, '</p>');
+  const blocks = parseHtmlFragmentToNodes(inner).map((b) => (b.type === 'heading' ? { type: 'paragraph', content: b.content } : b));
+  const inQuote = (b: TipTapNode) => ['paragraph', 'bulletList', 'orderedList'].includes(b.type);
+  const quoted = blocks.filter(inQuote);
+  return [...(quoted.length > 0 ? [{ type: 'blockquote', content: quoted }] : []), ...blocks.filter((b) => !inQuote(b))];
+}
+
 /** Converts the `<li>` items of a list into TipTap list items; a list inside an item stays nested in it. */
 function parseListItems(innerHtml: string, depth = 0): TipTapNode[] {
   const items: TipTapNode[] = [];
@@ -213,21 +241,39 @@ function parseListItems(innerHtml: string, depth = 0): TipTapNode[] {
     const content: TipTapNode[] = [inline.length > 0 ? { type: 'paragraph', content: inline } : { type: 'paragraph' }];
     for (const list of nested) {
       const sub = parseListItems(list.inner, depth + 1);
-      if (sub.length > 0) content.push({ type: list.tag === 'ol' ? 'orderedList' : 'bulletList', content: sub });
+      if (sub.length > 0) content.push(listNode(list.tag === 'ol', list.open, sub));
     }
     if (inline.length > 0 || content.length > 1) items.push({ type: 'listItem', content });
   }
   return items;
 }
 
-/** Plain text split into paragraphs at blank lines (classic-editor text has no `<p>` tags). */
+/** Text outside any known block, split into paragraphs at blank lines (classic-editor text has no `<p>` tags) and at boxes like `<div>`. */
 function textParagraphs(html: string): TipTapNode[] {
   const nodes: TipTapNode[] = [];
-  for (const chunk of html.split(/\n[ \t\r]*\n/)) {
-    const text = stripTags(chunk);
-    if (text) nodes.push({ type: 'paragraph', content: [{ type: 'text', text }] });
+  for (const chunk of html.split(/\n[ \t\r]*\n|<\/?(?:address|article|aside|center|dd|div|dl|dt|figcaption|figure|footer|form|header|main|nav|section)(?:\s[^<>]*)?>/i)) {
+    const inline = trimInline(parseInlineHtml(chunk));
+    if (inline.some((n) => n.type === 'text')) nodes.push({ type: 'paragraph', content: inline });
   }
   return nodes;
+}
+
+/** The first picture in some markup. The site shows the description under a picture, so a caption takes its place. */
+function imageNode(html: string, address = ''): TipTapNode | null {
+  const src = importedHref(attrOf(html, 'src') || address);
+  const caption = stripTags(pairedTags(html, 'figcaption')[0]?.[3] ?? '');
+  return src ? { type: 'image', attrs: { src, alt: caption || attrOf(html, 'alt') } } : null;
+}
+
+/** The caption of something without a place for one here (a table): a paragraph under it. */
+function captionParagraph(html: string): TipTapNode[] {
+  const inline = trimInline(parseInlineHtml(pairedTags(html, 'figcaption|caption')[0]?.[3] ?? ''));
+  return inline.length > 0 ? [{ type: 'paragraph', content: inline }] : [];
+}
+
+/** Every picture inside a run of text: a picture is a block here, so it follows the paragraph it stood in. */
+function picturesIn(html: string): TipTapNode[] {
+  return [...html.matchAll(/<img\s[^<>]*>/gi)].flatMap(([img]) => imageNode(img) ?? []);
 }
 
 function spanOf(attrs: string, name: string): number {
@@ -257,17 +303,14 @@ export function parseTableHtml(html: string): TipTapNode | null {
 
 /** A video/audio block from imported markup: only a safe src survives, caption becomes the title. */
 function mediaFileNode(kind: 'video' | 'audio', html: string, attrs: Record<string, unknown> = {}): TipTapNode | null {
-  const src =
-    (typeof attrs.src === 'string' && attrs.src) ||
-    html.match(new RegExp(`<${kind}[^<>]*\\ssrc=["']([^"']+)["']`, 'i'))?.[1] ||
-    html.match(/<source[^<>]*\ssrc=["']([^"']+)["']/i)?.[1] ||
-    '';
-  if (!src || !isSafeHref(src)) return null;
+  // The file is on the player itself or on a <source> inside it: the first one either way.
+  const src = importedHref((typeof attrs.src === 'string' && attrs.src) || attrOf(html, 'src'));
+  if (!src) return null;
   const caption = stripTags(html.match(/<figcaption[^<>]*>([\s\S]*?)<\/figcaption>/i)?.[1] ?? '');
   const node: TipTapNode = { type: kind, attrs: { src, title: caption.slice(0, 200) } };
   if (kind === 'video') {
-    const poster = html.match(/<video[^<>]*\sposter=["']([^"']+)["']/i)?.[1] ?? '';
-    if (poster && isSafeHref(poster)) node.attrs!.poster = poster;
+    const poster = importedHref(attrOf(html, 'poster'));
+    if (poster) node.attrs!.poster = poster;
   }
   return node;
 }
@@ -306,23 +349,16 @@ function parseHtmlFragmentToNodes(html: string): TipTapNode[] {
         nodes.push({ type: 'heading', attrs: { level }, content: inline });
       }
     } else if (tag === 'p') {
-      const inline = parseInlineHtml(inner);
+      const inline = trimInline(parseInlineHtml(inner));
       if (inline.length > 0) {
         nodes.push({ type: 'paragraph', content: inline });
       }
-      // A picture is a block here, so one inside the paragraph follows it.
-      for (const [img] of inner.matchAll(/<img\s[^<>]*>/gi)) nodes.push(...parseHtmlFragmentToNodes(img));
+      nodes.push(...picturesIn(inner));
     } else if (tag === 'blockquote') {
-      const text = stripTags(inner);
-      if (text) {
-        nodes.push({
-          type: 'blockquote',
-          content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
-        });
-      }
+      nodes.push(...quoteNodes(inner));
     } else if (tag === 'pre') {
       const codeMatch = pairedTags(inner, 'code')[0];
-      const rawCode = decodeEntities(codeMatch ? codeMatch[3] ?? '' : inner).trim();
+      const rawCode = decodeHtml(codeMatch ? codeMatch[3] ?? '' : inner).trim();
       if (rawCode) {
         nodes.push({
           type: 'codeBlock',
@@ -332,14 +368,11 @@ function parseHtmlFragmentToNodes(html: string): TipTapNode[] {
     } else if (tag === 'ul' || tag === 'ol') {
       const listItems = parseListItems(inner);
       if (listItems.length > 0) {
-        nodes.push({
-          type: tag === 'ol' ? 'orderedList' : 'bulletList',
-          content: listItems,
-        });
+        nodes.push(listNode(tag === 'ol', match[0].slice(0, match[0].indexOf('>') + 1), listItems));
       }
     } else if (tag === 'table' || (tag === 'figure' && /<table[\s>]/i.test(inner))) {
       const table = parseTableHtml(inner);
-      if (table) nodes.push(table);
+      if (table) nodes.push(table, ...captionParagraph(inner));
     } else if (tag === 'details') {
       nodes.push(detailsNode(inner));
     } else if (tag === 'video' || tag === 'audio') {
@@ -348,16 +381,8 @@ function parseHtmlFragmentToNodes(html: string): TipTapNode[] {
     } else if (tag === 'hr') {
       nodes.push({ type: 'horizontalRule' });
     } else if (tag === 'img' || tag === 'figure') {
-      const imgSource = tag === 'img' ? match[0] : inner;
-      const srcMatch = imgSource.match(/src=["']([^"']+)["']/i);
-      const altMatch = imgSource.match(/alt=["']([^"']*)["']/i);
-      const src = srcMatch?.[1] ?? '';
-      if (src && isSafeHref(src)) {
-        nodes.push({
-          type: 'image',
-          attrs: { src, alt: decodeEntities(altMatch?.[1] ?? '') },
-        });
-      }
+      const image = imageNode(tag === 'img' ? match[0] : inner);
+      if (image) nodes.push(image);
     }
   }
 
@@ -371,12 +396,13 @@ function parseHtmlFragmentToNodes(html: string): TipTapNode[] {
  * into an array of structured TipTap JSON nodes.
  */
 export function parseGutenbergToTipTap(rawContent: string): TipTapNode[] {
-  const trimmed = rawContent.trim();
+  // A script's text is not something to read.
+  const trimmed = without(rawContent, topLevelElements(rawContent, 'script|style')).trim();
   if (!trimmed) return [];
 
   // Fast path: classic HTML without Gutenberg block comments
   if (!trimmed.includes('<!-- wp:')) {
-    const parsed = parseHtmlFragmentToNodes(trimmed);
+    const parsed = parseHtmlFragmentToNodes(stripComments(trimmed)); // `<!--more-->` and other notes in the text
     if (parsed.length > 0) return parsed;
     const fallback = stripTags(trimmed);
     return fallback ? [{ type: 'paragraph', content: [{ type: 'text', text: fallback }] }] : [];
@@ -495,40 +521,49 @@ function renderBlock(source: string, block: Block, nodes: TipTapNode[]): void {
     if (inline.length > 0) {
       nodes.push({ type: 'paragraph', content: inline });
     }
+    nodes.push(...picturesIn(innerHtml));
     return;
   }
   if (blockName === 'image') {
-    const srcMatch = innerHtml.match(/src=["']([^"']+)["']/i);
-    const altMatch = innerHtml.match(/alt=["']([^"']*)["']/i);
-    const src = srcMatch?.[1] ?? (typeof attrs.url === 'string' ? attrs.url : '');
-    if (src && isSafeHref(src)) {
-      nodes.push({
-        type: 'image',
-        attrs: { src, alt: decodeEntities(altMatch?.[1] ?? '') },
-      });
+    const image = imageNode(innerHtml, typeof attrs.url === 'string' ? attrs.url : '');
+    if (image) nodes.push(image);
+    return;
+  }
+  if (blockName === 'gallery') {
+    const images = picturesIn(innerHtml).map((n) => ({ url: n.attrs!.src, alt: n.attrs!.alt }));
+    if (images.length > 0) {
+      nodes.push({ type: 'gallery', attrs: { images } });
+      return;
     }
+  }
+  if (blockName === 'button') {
+    const label = stripTags(innerHtml);
+    const url = importedHref(attrOf(innerHtml, 'href'));
+    if (label && url) nodes.push({ type: 'button', attrs: { label, url, style: /\bis-style-outline\b/.test(innerHtml) ? 'outline' : 'primary' } });
+    else if (label) nodes.push({ type: 'paragraph', content: [{ type: 'text', text: label }] });
+    return;
+  }
+  if (blockName === 'file') {
+    // The name of the file, as a link; the second link is only its download button.
+    const link = topLevelElements(innerHtml, 'a')[0];
+    const inline = link ? parseInlineHtml(`${link.open}${link.inner}</a>`) : [];
+    if (inline.length > 0) nodes.push({ type: 'paragraph', content: inline });
     return;
   }
   if (blockName === 'table') {
     const table = parseTableHtml(innerHtml);
     if (table) {
-      nodes.push(table);
+      nodes.push(table, ...captionParagraph(innerHtml));
       return;
     }
   }
   if (blockName === 'quote' || blockName === 'pullquote') {
-    const text = stripTags(innerHtml);
-    if (text) {
-      nodes.push({
-        type: 'blockquote',
-        content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
-      });
-    }
+    nodes.push(...quoteNodes(innerHtml));
     return;
   }
   if (blockName === 'code') {
     const codeMatch = pairedTags(innerHtml, 'code')[0];
-    const rawCode = decodeEntities(codeMatch ? codeMatch[3] ?? '' : stripTags(innerHtml)).trim();
+    const rawCode = decodeHtml(codeMatch ? codeMatch[3] ?? '' : stripTags(innerHtml)).trim();
     if (rawCode) {
       nodes.push({ type: 'codeBlock', content: [{ type: 'text', text: rawCode }] });
     }
@@ -541,17 +576,17 @@ function renderBlock(source: string, block: Block, nodes: TipTapNode[]): void {
     const ordered = attrs.ordered === true || outer?.tag === 'ol';
     const listItems = parseListItems(outer ? outer.inner : html);
     if (listItems.length > 0) {
-      nodes.push({
-        type: ordered ? 'orderedList' : 'bulletList',
-        content: listItems,
-      });
+      nodes.push(listNode(ordered, outer?.open ?? '', listItems));
     }
     return;
   }
 
   if (blockName === 'details') {
     const inner: TipTapNode[] = [];
-    if (block.children.length > 0) renderRange(source, block.innerStart, block.innerEnd, block.children, inner);
+    // The summary is the title of the block, not its first paragraph.
+    const afterSummary = innerHtml.search(/<\/summary>/i);
+    const from = block.innerStart + (afterSummary < 0 ? 0 : afterSummary + '</summary>'.length);
+    if (block.children.length > 0) renderRange(source, from, block.innerEnd, block.children, inner);
     nodes.push(detailsNode(innerHtml, inner.length > 0 ? inner : undefined));
     return;
   }
@@ -563,8 +598,9 @@ function renderBlock(source: string, block: Block, nodes: TipTapNode[]): void {
   if (blockName === 'embed') {
     const url = typeof attrs.url === 'string' ? attrs.url : stripTags(innerHtml);
     if (normalizeEmbedUrl(url)) {
-      nodes.push({ type: 'embed', attrs: { url, title: '' } });
-    } else if (url && isSafeHref(url)) {
+      const title = stripTags(pairedTags(innerHtml, 'figcaption')[0]?.[3] ?? '').slice(0, 200);
+      nodes.push({ type: 'embed', attrs: { url, title } });
+    } else if (importedHref(url)) {
       // Not an allow-listed provider: keep it as a plain link, never a frame.
       nodes.push({
         type: 'paragraph',
