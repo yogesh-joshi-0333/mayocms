@@ -8479,3 +8479,10 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Editor: after an insert dialog the editor's own `focus()` waits for the next frame, so letters typed before it went to the old cursor and were lost. `insertChain` and the block edit now call `editor.view.focus()` first. The browser test delays frames by 250 ms; it fails without the fix.
 - Jobs: `recoverStaleJobs` ran two updates before every job even with nothing to recover; three workers deadlocked on MySQL. It now writes only when there is something to recover, inside `execTransaction`, which tries again after a deadlock.
 - Learned: an intermittent browser failure was a real fault, not a slow machine. Delay the frame in the test to make it happen every time.
+
+## 2027-01-01 — CI: one deciding check, database suites in shards, full run every night
+- `pr-gate` waits for every job and fails on a failed or cancelled one; before, the 4 test shards (`suite`) were not a required check of `main`. Older required names stay, `postgres`, `mysql` and `mariadb` now report the result of the sharded `database` job.
+- The whole suite still runs on each database server (3, 4 and 2 shards). A smaller database-only selection was considered and not taken: both timing faults found today came from tests about sign-up and jobs, which it would have left out.
+- A push to `main` runs lint, build, typecheck and the 4 shards; everything else runs nightly instead of weekly and after every merge. Free theme changes now start the browser tests.
+- Not done on purpose: sharing one build between shards (a build is 20 to 26 seconds) and a browser cache (the install is usually 15 to 25 seconds).
+- Verified by: the scope script run locally for 12 kinds of change; times before: a pull request with database changes 13 to 18 minutes, without 4 to 5, a push to `main` 14 to 17.
