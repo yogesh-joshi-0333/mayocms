@@ -4,6 +4,9 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ## [Unreleased]
 
+### Fixed
+- Creating or updating a post now rejects an unknown field (for example sending `content` instead of `contentBlocks`) with a clear 400, instead of accepting it and silently saving an empty body
+
 ### Security
 - The request log no longer stores passwords, session cookies, `Authorization`/`Cookie` headers or request bodies. The access-log serializer kept the whole request object, so a real sign-in wrote the password and the live `mayo_session` cookie into the log on every request (and made each line tens of KB). It now keeps only method, redacted URL, redacted query and the status code. If you ran an earlier build, treat its logs as sensitive: rotate any exposed passwords and sign sessions out
 

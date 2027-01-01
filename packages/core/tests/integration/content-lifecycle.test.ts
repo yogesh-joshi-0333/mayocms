@@ -79,6 +79,17 @@ describe('content lifecycle: full revisions, autosave, lock, scheduled change, e
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
+  it('rejects an unknown field instead of silently dropping the body', async () => {
+    // Sending `content` (the wrong name for `contentBlocks`) used to return 201 with an empty
+    // post — silent data loss. The create/update schemas are strict now.
+    const bad = await send('POST', '/api/v1/content/post', { title: 'Wrong field', slug: 'wrong-field', status: 'published', content: 'this body uses the wrong field name' });
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(bad.json)).toMatch(/[Uu]nknown field|content/);
+    // A correct payload still works.
+    const good = await send('POST', '/api/v1/content/post', { title: 'Right field', slug: 'right-field', status: 'published', contentBlocks: [{ type: 'paragraph', attrs: { text: 'ok' } }] });
+    expect(good.status).toBe(201);
+  });
+
   it('revision snapshot keeps excerpt, SEO, terms; restore brings them back; compare shows field changes', async () => {
     const cat = (await send('POST', '/api/v1/taxonomies/category/terms', { name: 'News', slug: 'news' })).json.data.term;
     const post = await makePost('snap', { excerpt: 'old excerpt', seoTitle: 'Old SEO', seoDescription: 'old desc', termIds: [cat.id], isSticky: true });
