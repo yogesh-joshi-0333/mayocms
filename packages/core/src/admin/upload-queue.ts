@@ -28,6 +28,14 @@ export function markUpload(items: UploadItem[], id: string, patch: Partial<Uploa
     : item));
 }
 
+/**
+ * Adding more files: finished uploads leave the list, but failed and
+ * cancelled ones stay so they can still be retried (task 64).
+ */
+export function mergeUploadQueue(existing: UploadItem[], added: UploadItem[]): UploadItem[] {
+  return [...existing.filter((item) => item.status !== 'done'), ...added];
+}
+
 /** The next file to upload, or null when the queue is drained. */
 export function nextQueued(items: UploadItem[]): UploadItem | null {
   return items.find((item) => item.status === 'queued') ?? null;
