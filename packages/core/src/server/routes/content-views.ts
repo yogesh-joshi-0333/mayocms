@@ -5,11 +5,12 @@
  * keep views; a view is only ever visible to its owner.
  */
 
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { getDatabase } from '../db/client.js';
 import { API_VERSION } from '../http/api-version.js';
 import { requireAnyPermission } from '../middleware/auth.js';
 import {
+  SavedViewValidationError,
   createSavedView,
   deleteSavedView,
   listSavedViews,
@@ -35,23 +36,29 @@ export function contentViewsRouter(): Router {
   });
 
   // POST /api/v1/content-views — save { name, postType, query } as a view.
-  router.post('/', mayWrite, async (req: Request, res: Response) => {
+  router.post('/', mayWrite, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const view = await createSavedView(getDatabase().db, req.userSession!.user.id, req.body ?? {});
       return res.status(201).json({ success: true, data: { view }, meta: meta() });
     } catch (err) {
-      return bad(res, err instanceof Error ? err.message : 'The view could not be saved.');
+      // Only a validation refusal is the client's to read; a database or
+      // other server fault goes to the error handler, detail and all.
+      if (err instanceof SavedViewValidationError) return bad(res, err.message);
+      return next(err);
     }
   });
 
   // PATCH /api/v1/content-views/:id — rename a view and/or replace its filters.
-  router.patch('/:id', mayWrite, async (req: Request, res: Response) => {
+  router.patch('/:id', mayWrite, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const view = await updateSavedView(getDatabase().db, req.userSession!.user.id, String(req.params.id), req.body ?? {});
       if (!view) return bad(res, 'View not found.', 404);
       return res.status(200).json({ success: true, data: { view }, meta: meta() });
     } catch (err) {
-      return bad(res, err instanceof Error ? err.message : 'The view could not be saved.');
+      // Only a validation refusal is the client's to read; a database or
+      // other server fault goes to the error handler, detail and all.
+      if (err instanceof SavedViewValidationError) return bad(res, err.message);
+      return next(err);
     }
   });
 

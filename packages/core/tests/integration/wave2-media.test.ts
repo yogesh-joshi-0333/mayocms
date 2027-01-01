@@ -62,7 +62,7 @@ describe('wave2 media backend', () => {
     const url = `/uploads/2027/01/${id}.webp`;
     await execRun(db().insert(mediaAssets).values({
       id, fileName: `2027/01/${id}.webp`, originalName: 'hero.webp',
-      mimeType: 'image/webp', fileSize: 10, uploadedBy: adminId,
+      mimeType: 'image/webp', fileSize: 10, variantsJson: '{}', uploadedBy: adminId, // variantsJson: NOT NULL on Postgres only
     }));
     await execRun(db().insert(menus).values({
       id: randomUUID(), name: 'Main', slug: 'wave2-main', location: 'header',

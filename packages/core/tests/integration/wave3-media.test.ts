@@ -164,7 +164,7 @@ describe('wave3 media backend', () => {
       const id = randomUUID();
       await execRun(db().insert(mediaAssets).values({
         id, fileName: `2027/01/${id}.webp`, originalName: `wave3-trash-${i}.webp`,
-        mimeType: 'image/webp', fileSize: 10, uploadedBy: adminId,
+        mimeType: 'image/webp', fileSize: 10, variantsJson: '{}', uploadedBy: adminId, // variantsJson: NOT NULL on Postgres only
         deletedAt: new Date(Date.UTC(2027, 0, 1, 0, i)).toISOString(),
       }));
     }

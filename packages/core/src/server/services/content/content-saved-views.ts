@@ -16,6 +16,14 @@ import { execGet, execRun } from '../../db/async-adapter.js';
 
 export const MAX_SAVED_VIEWS_PER_USER = 50;
 
+/** A refusal the admin may see as-is; anything else is a server fault, not a message for the client. */
+export class SavedViewValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SavedViewValidationError';
+  }
+}
+
 export interface ContentSavedView {
   id: string;
   name: string;
@@ -49,23 +57,23 @@ export function validateSavedViewInput(input: { name?: unknown; postType?: unkno
   query: Record<string, string>;
 } {
   const name = typeof input?.name === 'string' ? input.name.trim() : '';
-  if (!name || name.length > 80) throw new Error('Give the view a name of at most 80 characters.');
+  if (!name || name.length > 80) throw new SavedViewValidationError('Give the view a name of at most 80 characters.');
   const postType = typeof input?.postType === 'string' ? input.postType.trim() : '';
-  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(postType)) throw new Error('Choose which post type this view is for.');
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(postType)) throw new SavedViewValidationError('Choose which post type this view is for.');
   if (typeof input.query !== 'object' || input.query === null || Array.isArray(input.query)) {
-    throw new Error('A view needs its list filters, like { "status": "draft" }.');
+    throw new SavedViewValidationError('A view needs its list filters, like { "status": "draft" }.');
   }
   const query: Record<string, string> = {};
   for (const [key, raw] of Object.entries(input.query as Record<string, unknown>)) {
     const rule = QUERY_RULES[key];
-    if (!rule) throw new Error(`"${key}" is not a content-list filter a view can save.`);
+    if (!rule) throw new SavedViewValidationError(`"${key}" is not a content-list filter a view can save.`);
     const value = typeof raw === 'string' ? raw.trim() : typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : '';
     if (!value || value.length > 200 || !rule(value)) {
-      throw new Error(`The "${key}" filter value is not one the content list accepts.`);
+      throw new SavedViewValidationError(`The "${key}" filter value is not one the content list accepts.`);
     }
     query[key] = value;
   }
-  if (Object.keys(query).length === 0) throw new Error('A view needs at least one list filter.');
+  if (Object.keys(query).length === 0) throw new SavedViewValidationError('A view needs at least one list filter.');
   return { name, postType, query };
 }
 
@@ -105,7 +113,7 @@ async function writeViews(db: MayoDB, userId: string, views: ContentSavedView[])
 
 function assertNameFree(views: ContentSavedView[], name: string, postType: string, exceptId?: string): void {
   if (views.some((v) => v.id !== exceptId && v.postType === postType && v.name.toLowerCase() === name.toLowerCase())) {
-    throw new Error(`A view named "${name}" already exists for this post type.`);
+    throw new SavedViewValidationError(`A view named "${name}" already exists for this post type.`);
   }
 }
 
@@ -122,7 +130,7 @@ export async function createSavedView(
   const { name, postType, query } = validateSavedViewInput(input);
   const views = await readViews(db, userId);
   if (views.length >= MAX_SAVED_VIEWS_PER_USER) {
-    throw new Error(`At most ${MAX_SAVED_VIEWS_PER_USER} views can be saved. Delete one first.`);
+    throw new SavedViewValidationError(`At most ${MAX_SAVED_VIEWS_PER_USER} views can be saved. Delete one first.`);
   }
   assertNameFree(views, name, postType);
   const now = new Date().toISOString();

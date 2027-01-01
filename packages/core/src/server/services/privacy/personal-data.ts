@@ -5,7 +5,8 @@
  * password/token hashes or TOTP secrets), comments, form submissions holding that exact address,
  * authored posts and uploads (names only), sign-in sessions and credential names — and lets
  * plugins add their own data through the `privacy_export_data` filter. Erasure anonymises the
- * account, its comments and its editorial notes (the words stay, the person goes), deletes matching form submissions,
+ * account, its comments and its editorial notes (the words stay, the person goes), deletes matching form submissions
+ * and their stored uploads (the retention purge below does the same for old submissions),
  * revokes sessions and credentials, then fires `privacy_erase` so plugins erase what they hold.
  * Both actions are written to the audit log without the email address itself.
  */
@@ -23,6 +24,7 @@ import {
 } from '../../db/schema.js';
 
 import { pluginEngine } from '../plugins/plugin-engine.js';
+import { deletePluginFile, isValidPluginFileName } from '../plugins/plugin-files.js';
 import { recordAudit } from '../audit/audit-log-service.js';
 import { anonymiseLifecycleUser, lifecycleDataOfUser } from '../content/content-lifecycle.js';
 
@@ -78,6 +80,42 @@ async function matchingSubmissions(db: MayoDB, email: string) {
       ipAddress: row.ipAddress,
       createdAt: row.createdAt,
     }));
+}
+
+/** The private folder form uploads live in (form-builder's stored files). */
+const FORM_FILES_SLUG = 'form-builder';
+
+/**
+ * Stored upload names belonging to these submissions: a value naming its own
+ * submission (`<submissionId>-…`) is one of the form builder's generated
+ * names; anything else in the data is never treated as a file name, so a
+ * typed value cannot point erasure at another submission's file. Read before
+ * the rows go; the files themselves are removed only after the delete has
+ * committed, so a rolled-back delete never loses a file its row still names.
+ */
+function storedFormFileNames(submissions: Array<{ id: string; data: unknown }>): string[] {
+  const names = new Set<string>();
+  const walk = (id: string, value: unknown): void => {
+    if (typeof value === 'string') {
+      if (value.startsWith(`${id}-`) && isValidPluginFileName(value)) names.add(value);
+    } else if (Array.isArray(value)) {
+      for (const item of value) walk(id, item);
+    } else if (value && typeof value === 'object') {
+      for (const item of Object.values(value)) walk(id, item);
+    }
+  };
+  for (const submission of submissions) walk(submission.id, submission.data);
+  return [...names];
+}
+
+function deleteStoredFormFiles(names: string[], siteDir?: string): void {
+  for (const name of names) {
+    try {
+      deletePluginFile(FORM_FILES_SLUG, name, siteDir);
+    } catch {
+      // Already gone or not ours to remove; the rows are deleted either way.
+    }
+  }
 }
 
 async function matchingComments(db: MayoDB, email: string, userId: string | null) {
@@ -263,7 +301,7 @@ export interface EraseResult {
 export async function erasePersonalData(
   db: MayoDB,
   email: string,
-  options: { actorId?: string | null } = {},
+  options: { actorId?: string | null; siteDir?: string } = {},
 ): Promise<EraseResult> {
   const user = await findUser(db, email);
   if (user && options.actorId && user.id === options.actorId) {
@@ -287,6 +325,7 @@ export async function erasePersonalData(
   const sessionRows = userId
     ? await execAll(db.select({ id: sessions.id }).from(sessions).where(eq(sessions.userId, userId)))
     : [];
+  const storedFiles = storedFormFileNames(submissions);
 
   await execTransaction(db, async (tx) => {
     if (commentRows.length) {
@@ -303,6 +342,9 @@ export async function erasePersonalData(
       await execRun(tx.delete(passkeys).where(eq(passkeys.userId, userId)));
       await execRun(tx.delete(userTotp).where(eq(userTotp.userId, userId)));
       await anonymiseLifecycleUser(tx, userId, DELETED_NAME);
+      // Saved content-list views are the person's own settings row.
+      const settings = schemaFor(db).siteSettings;
+      await execRun(tx.delete(settings).where(eq(settings.key, `content_saved_views:${userId}`)));
       await execRun(tx.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, userId)));
       await execRun(tx.update(users).set({
         username: `deleted-${userId.slice(0, 8)}`,
@@ -316,6 +358,9 @@ export async function erasePersonalData(
       }).where(eq(users.id, userId)));
     }
   });
+
+  // The rows are gone for good now, so their stored uploads go too.
+  deleteStoredFormFiles(storedFiles, options.siteDir);
 
   // Plugins erase what they hold; awaited so the answer means it is done.
   const pluginFailures = await pluginEngine.hooks.emitReporting('privacy_erase', { email: norm(email), userId });
@@ -336,13 +381,25 @@ export async function erasePersonalData(
   return result;
 }
 
-/** Deletes form submissions older than `days` (0 or less keeps everything). Returns how many went. */
-export async function purgeOldFormSubmissions(db: MayoDB, days: number, now: Date = new Date()): Promise<number> {
+/**
+ * Deletes form submissions older than `days` (0 or less keeps everything),
+ * with their stored uploads. Returns how many went.
+ */
+export async function purgeOldFormSubmissions(db: MayoDB, days: number, now: Date = new Date(), siteDir?: string): Promise<number> {
   if (!Number.isFinite(days) || days <= 0) return 0;
   const cutoff = new Date(now.getTime() - Math.floor(days) * 86_400_000).toISOString();
-  const old = await execAll(db.select({ id: formSubmissions.id }).from(formSubmissions).where(lt(formSubmissions.createdAt, cutoff)));
+  const old = await execAll(
+    db.select({ id: formSubmissions.id, dataJson: formSubmissions.dataJson })
+      .from(formSubmissions).where(lt(formSubmissions.createdAt, cutoff)),
+  );
   if (!old.length) return 0;
+  const storedFiles = storedFormFileNames(old.map((row) => {
+    let data: unknown = null;
+    try { data = JSON.parse(row.dataJson); } catch { data = row.dataJson; }
+    return { id: row.id, data };
+  }));
   await execRun(db.delete(formSubmissions).where(inArray(formSubmissions.id, old.map((r) => r.id))));
+  deleteStoredFormFiles(storedFiles, siteDir);
   return old.length;
 }
 
