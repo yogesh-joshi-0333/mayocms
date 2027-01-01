@@ -1,6 +1,7 @@
 import { brandStyle, plainErrorMessage } from '../ui';
 import { confirmDialog } from '../components/Dialog';
 import { useEffect, useState, type FormEvent } from 'react';
+import { confirmLeave, useUnsavedGuard } from '../editor/unsaved-guard';
 import { ArrowDown, ArrowUp, Check, Layers, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { fieldOptions } from '../components/CustomFieldInput';
 import { IconPicker } from '../post-type-icons';
@@ -91,8 +92,11 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
   const [editField, setEditField] = useState<{ id: string; label: string; required: boolean; list: string } | null>(null);
 
   const activeType = postTypes.find((t) => t.slug === selectedSlug) ?? postTypes[0] ?? null;
+  const guard = useUnsavedGuard(JSON.stringify(typeDraft), typeDraft !== null);
   useEffect(() => {
-    setTypeDraft(activeType ? { ...activeType } : null);
+    const draft = activeType ? { ...activeType } : null;
+    setTypeDraft(draft);
+    guard.markSaved(JSON.stringify(draft));
     setEditField(null);
     // Only another type resets the form: adding or moving a field must not undo settings that are still being typed.
   }, [activeType?.id]);
@@ -112,16 +116,18 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
   const handleCreatePostType = async (e: FormEvent) => {
     e.preventDefault();
     setCreatingType(true);
+    // Settings that are still being typed stay open instead of giving way to the new type.
+    const keepOpen = guard.isDirty();
     await run(async () => {
       await api('/api/v1/schema/post-types', 'POST', { slug, singularName, pluralName, description, icon: newIcon });
       setShowNewTypeModal(false);
-      setSelectedSlug(slug);
+      if (!keepOpen) setSelectedSlug(slug);
       setSingularName('');
       setPluralName('');
       setSlug('');
       setDescription('');
       setTouched({ plural: false, slug: false });
-    }, 'Post type created. Add fields to it below.');
+    }, keepOpen ? 'Post type created. Save the settings below, then open it in the list to add fields.' : 'Post type created. Add fields to it below.');
     setCreatingType(false);
   };
 
@@ -135,12 +141,17 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
     }, `Deleted "${cpt.pluralName}".`);
   };
 
+  const openType = async (cpt: CustomPostType) => {
+    if (cpt.id !== activeType?.id && (await confirmLeave())) setSelectedSlug(cpt.slug);
+  };
+
   const handleSaveType = () => {
     if (!typeDraft) return;
+    const saved = JSON.stringify(typeDraft);
     const { singularName: s, pluralName: p, description: d, icon, menuPosition, hasArchive, supportsEditor, supportsThumbnail, supportsExcerpt } = typeDraft;
     void run(
-      () =>
-        api(`/api/v1/schema/post-types/${typeDraft.id}`, 'PATCH', {
+      async () => {
+        await api(`/api/v1/schema/post-types/${typeDraft.id}`, 'PATCH', {
           singularName: s,
           pluralName: p,
           description: d,
@@ -150,7 +161,9 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
           supportsEditor,
           supportsThumbnail,
           supportsExcerpt,
-        }),
+        });
+        guard.markSaved(saved);
+      },
       'Post type settings saved.'
     );
   };
@@ -235,7 +248,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
             const isBuiltin = cpt.slug === 'post' || cpt.slug === 'page';
             return (
               <div key={cpt.id} className={`flex items-center gap-2 p-1 rounded-md border transition ${isSelected ? 'border-slate-600 bg-white shadow-sm' : 'border-slate-800/80 bg-slate-950/40 hover:border-slate-700'}`}>
-                <button type="button" aria-current={isSelected ? 'true' : undefined} onClick={() => setSelectedSlug(cpt.slug)} className="flex-1 min-w-0 text-left p-2">
+                <button type="button" aria-current={isSelected ? 'true' : undefined} onClick={() => void openType(cpt)} className="flex-1 min-w-0 text-left p-2">
                   <span className="block text-sm font-semibold text-slate-100 truncate">
                     {cpt.pluralName} {isBuiltin && <span className="text-[11px] font-normal text-slate-400">(built-in)</span>}
                   </span>

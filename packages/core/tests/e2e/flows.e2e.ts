@@ -339,6 +339,27 @@ test('the design editor keeps unsaved work when "Use for" is ticked or a save is
   expect(outside).toEqual([]);
 });
 
+test('settings of a post type are not lost by opening another one', async ({ page }) => {
+  await page.goto('/admin/schema');
+  await waitForAdmin(page);
+  const types = page.getByRole('navigation', { name: 'Post types' });
+  const text = page.locator('#type-description');
+  await types.getByRole('button', { name: /^Posts/ }).click();
+  await text.fill('Typed but not saved');
+  await types.getByRole('button', { name: /^Pages/ }).click();
+  const question = page.getByRole('alertdialog', { name: 'Unsaved changes' });
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(text).toHaveValue('Typed but not saved');
+
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Post type settings saved.')).toBeVisible();
+  await types.getByRole('button', { name: /^Pages/ }).click(); // saved: no question
+  await expect(page.locator('#type-settings')).toContainText('Pages');
+  await expect(question).toHaveCount(0);
+  await types.getByRole('button', { name: /^Posts/ }).click();
+  await expect(text).toHaveValue('Typed but not saved');
+});
+
 test('a model form opens in view, says by the Save button why it failed, and asks before typed work is lost', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 });
   await page.goto('/admin/models');

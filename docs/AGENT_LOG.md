@@ -8532,3 +8532,11 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - A push to `main` runs lint, build, typecheck and the 4 shards; everything else runs nightly instead of weekly and after every merge. Free theme changes now start the browser tests.
 - Not done on purpose: sharing one build between shards (a build is 20 to 26 seconds) and a browser cache (the install is usually 15 to 25 seconds).
 - Verified by: the scope script run locally for 12 kinds of change; times before: a pull request with database changes 13 to 18 minutes, without 4 to 5, a push to `main` 14 to 17.
+
+## 2027-01-01 — open pull requests finished, and four known faults of the core
+- The six open pull requests of the day went in after repairs: the AI crawler switch hides `/llms.txt` from everyone again, and a toolbar button keeps its visible words as its name.
+- Search inside words (`findInText` in `search-service.ts`) reads in steps of 200 until the page is full, at most 2000 stored matches; before, it read only the 200 newest.
+- `@tiptap/extension-table` was pinned to 3.35.0 while the other editor packages could move: a clean install got two versions and `npm sbom` refused (`ESBOMPROBLEMS`). Same range for all now; reproduced and checked with two clean installations.
+- Learned: an `aria-label` replaces the visible text of a button. A longer explanation belongs in `title`.
+- Verified by: `search-text-paging`, `a11y-audit`, `editor-package-range` (all failed before), the browser flow "settings of a post type are not lost by opening another one".
+- Still open: a very large import slows the site for about 3 seconds; the Customise preview shows login and account pages blank.

@@ -219,13 +219,33 @@ function sanitizeFtsQuery(raw: string): string {
   return queryWords(raw).map((t) => `"${t}"*`).join(' ');
 }
 
-/** Posts read for a search the index cannot answer. shortcut: later matches are not found; raise it when a site needs more. */
-export const TEXT_SEARCH_CANDIDATES = 200;
+/** Posts read at a time for a search the index cannot answer, and at most how many of these steps. */
+const TEXT_STEP = 200;
+const TEXT_STEPS = 10;
 
 /** True when a visitor can read the searched text in the post. The stored blocks also hold names like "paragraph". */
 export function showsText(post: { title: string; excerpt: string | null; contentBlocks: string }, query: string): boolean {
   const wanted = query.trim().toLowerCase();
   return [post.title, post.excerpt ?? '', extractPlainTextFromBlocks(post.contentBlocks)].some((text) => text.toLowerCase().includes(wanted));
+}
+
+/**
+ * The first `needed` posts whose readable text holds the query. `read` gives the posts whose stored text holds it, newest
+ * first; some of those only match a block name, so it goes on reading until there are enough.
+ * shortcut: stops after 2000 stored matches, so a word that is also a block name cannot read a whole large site.
+ */
+export async function findInText<T extends { title: string; excerpt: string | null; contentBlocks: string }>(
+  read: (limit: number, offset: number) => Promise<T[]>,
+  query: string,
+  needed: number
+): Promise<T[]> {
+  const found: T[] = [];
+  for (let step = 0; step < TEXT_STEPS && found.length < needed; step++) {
+    const rows = await read(TEXT_STEP, step * TEXT_STEP);
+    found.push(...rows.filter((row) => showsText(row, query)));
+    if (rows.length < TEXT_STEP) break;
+  }
+  return found.slice(0, needed);
 }
 
 /**
