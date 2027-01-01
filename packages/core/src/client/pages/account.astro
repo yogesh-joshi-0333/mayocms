@@ -50,7 +50,7 @@ const settings = await getPublicSiteSettings();
           type="text"
           required
           value={session.user.displayName}
-          style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+          style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem;"
         />
       </div>
       <div>
@@ -62,7 +62,7 @@ const settings = await getPublicSiteSettings();
           name="currentPassword"
           type="password"
           autocomplete="current-password"
-          style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+          style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem;"
         />
       </div>
       <div>
@@ -74,8 +74,13 @@ const settings = await getPublicSiteSettings();
           name="newPassword"
           type="password"
           autocomplete="new-password"
-          style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+          aria-describedby="acc-new-pw-help"
+          minlength={8}
+          style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem;"
         />
+        <p id="acc-new-pw-help" style="font-size: 0.8rem; color: #64748b; margin-top: 0.25rem;">
+          At least 8 characters, with an uppercase letter, a lowercase letter and a number.
+        </p>
       </div>
       <button
         type="submit"
@@ -88,6 +93,9 @@ const settings = await getPublicSiteSettings();
   </section>
 
   <script>
+    import { addShowPasswordButtons } from '../scripts/show-password';
+
+    addShowPasswordButtons();
     const form = document.querySelector<HTMLFormElement>('form[data-mayo-profile]');
     const statusEl = document.querySelector<HTMLElement>('[data-mayo-profile-status]');
     form?.addEventListener('submit', async (e) => {
@@ -115,7 +123,7 @@ const settings = await getPublicSiteSettings();
         const json = await res.json();
         if (res.ok && json.success) {
           show(true, payload.newPassword ? 'Saved. Your password is changed.' : 'Profile updated.');
-          for (const box of form.querySelectorAll<HTMLInputElement>('input[type="password"]')) box.value = '';
+          for (const box of form.querySelectorAll<HTMLInputElement>('input[name$="Password"]')) box.value = '';
         } else {
           show(false, json.error?.message || 'Update failed.');
         }

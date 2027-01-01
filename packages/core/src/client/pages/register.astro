@@ -39,7 +39,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
             required
             minlength={3}
             maxlength={30}
-            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem;"
           />
         </div>
         <div>
@@ -53,7 +53,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
             autocomplete="name"
             required
             maxlength={100}
-            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem;"
           />
         </div>
         <div>
@@ -66,7 +66,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
             type="email"
             autocomplete="email"
             required
-            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem;"
           />
         </div>
         <div>
@@ -81,7 +81,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
             aria-describedby="reg-password-help"
             required
             minlength={8}
-            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem;"
           />
           <p id="reg-password-help" style="font-size: 0.8rem; color: #64748b; margin-top: 0.25rem;">
             At least 8 characters, with an uppercase letter, a lowercase letter and a number.
@@ -103,6 +103,9 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
 
   {settings.registrationOpen && (
     <script>
+      import { addShowPasswordButtons } from '../scripts/show-password';
+
+      addShowPasswordButtons();
       const form = document.querySelector<HTMLFormElement>('form[data-mayo-register]');
       const statusEl = document.querySelector<HTMLElement>('[data-mayo-register-status]');
       form?.addEventListener('submit', async (e) => {

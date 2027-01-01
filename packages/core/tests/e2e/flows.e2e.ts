@@ -17,6 +17,24 @@ test('log in through the admin login form', async ({ browser }) => {
   await context.close();
 });
 
+test('public sign-in: the password can be shown, and is hidden again on sending', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  await page.goto('/login');
+  const password = page.locator('#login-password');
+  await page.getByLabel('Username or Email').fill(ADMIN.email);
+  await password.fill('not-the-password');
+  await page.getByRole('button', { name: 'Show password' }).click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(password).toHaveAttribute('type', 'password');
+  await password.fill(ADMIN.password);
+  await password.press('Enter');
+  await expect(page).toHaveURL(/\/account$/);
+  await context.close();
+});
+
 test('create and publish a post with a table (keyboard), then see it on the site', async ({ page }) => {
   await page.goto('/admin/content/post/new');
   await waitForAdmin(page);
