@@ -5,7 +5,7 @@ import { isReservedPath } from '../../src/server/services/content/redirect-servi
 import { CONSENT_SCRIPT_PATH } from '../../src/server/services/plugins/consent.js';
 import { CORE_ROUTES, listAllRoutes } from '../../src/server/services/routes/route-table.js';
 import { claimPluginPage, listPluginPages, releasePluginPages } from '../../src/server/services/plugins/plugin-pages.js';
-import { setDeveloperRoutePatterns } from '../../src/server/services/routes/developer-patterns.js';
+import { patternCovers, patternsOverlap, setDeveloperRoutePatterns } from '../../src/server/services/routes/developer-patterns.js';
 
 // Task 147: one route table across core, developer, no-code and plugin pages,
 // with conflicts, plus a reserved-path contract for every core mount.
@@ -213,7 +213,7 @@ describe('listAllRoutes', () => {
       noCodeRoutes: [
         { method: 'GET', path: '/products/:id', action: 'show' },
         { method: 'GET', path: '/cart', action: 'page' },
-        { method: 'GET', path: '/about-team', action: 'page' },
+        { method: 'GET', path: '/pages/about-team', action: 'page' },
       ] as never,
     });
     const byPath = (path: string, source: string) => table.items.find((r) => r.path === path && r.source === source);
@@ -231,6 +231,116 @@ describe('listAllRoutes', () => {
   it('a plugin page cannot claim a path a developer route already answers', () => {
     setDeveloperRoutePatterns([{ method: 'GET', path: '/courses/:slug' }]);
     expect(claimPluginPage('/courses/:id', 'table-test')).toMatch(/already|developer/i);
+    // A literal under the broader developer pattern is answered first too.
+    expect(claimPluginPage('/courses/intro', 'table-test')).toMatch(/already|developer/i);
     expect(claimPluginPage('/courses', 'table-test')).toBeNull();
+  });
+
+  it('a where pattern lets a plugin page claim addresses the developer route falls through on', () => {
+    setDeveloperRoutePatterns([
+      { method: 'GET', path: '/courses/:id', where: { id: { source: '[0-9]+', flags: '' } } },
+    ]);
+    expect(claimPluginPage('/courses/intro', 'table-test')).toBeNull();
+    releasePluginPages('table-test');
+    expect(claimPluginPage('/courses/42', 'table-test')).toMatch(/already|developer/i);
+  });
+
+  it('a broader earlier pattern shadows a narrower later route, not only the same shape', async () => {
+    setDeveloperRoutePatterns([
+      { method: 'GET', path: '/pages/:slug' },
+      { method: 'GET', path: '/docs/*splat' },
+      { method: 'GET', path: '/items/:id?' },
+    ]);
+    expect(claimPluginPage('/cart', 'table-test')).toBeNull();
+    const table = await listAllRoutes({
+      noCodeRoutes: [
+        { method: 'GET', path: '/pages/about-team', action: 'page' },
+        { method: 'GET', path: '/docs/:page', action: 'page' },
+        { method: 'GET', path: '/items', action: 'page' },
+        { method: 'GET', path: '/items/featured', action: 'page' },
+      ] as never,
+    });
+    const byPath = (path: string, source: string) => table.items.find((r) => r.path === path && r.source === source);
+    expect(byPath('/pages/about-team', 'no-code')?.shadowedBy).toContain('/pages/:slug');
+    expect(byPath('/docs/:page', 'no-code')?.shadowedBy).toContain('/docs/*splat');
+    expect(byPath('/items', 'no-code')?.shadowedBy).toContain('/items/:id?');
+    expect(byPath('/items/featured', 'no-code')?.shadowedBy).toContain('/items/:id?');
+    expect(byPath('/cart', 'plugin')?.shadowedBy).toBeUndefined();
+    expect(table.conflicts.map((r) => r.path)).toEqual(expect.arrayContaining(['/pages/about-team', '/docs/:page', '/items', '/items/featured']));
+  });
+
+  it('a broader no-code pattern shadows a plugin page it answers first', async () => {
+    expect(claimPluginPage('/cart', 'table-test')).toBeNull();
+    const table = await listAllRoutes({ noCodeRoutes: [{ method: 'GET', path: '/:slug', action: 'page' }] as never });
+    const plugin = table.items.find((r) => r.path === '/cart' && r.source === 'plugin');
+    expect(plugin?.shadowedBy).toContain('/:slug');
+  });
+
+  it('a narrower earlier route only overlaps a broader later route', async () => {
+    setDeveloperRoutePatterns([{ method: 'GET', path: '/about' }]);
+    const table = await listAllRoutes({ noCodeRoutes: [{ method: 'GET', path: '/:slug', action: 'page' }] as never });
+    const entry = table.items.find((r) => r.path === '/:slug' && r.source === 'no-code');
+    expect(entry?.shadowedBy).toBeUndefined();
+    expect(entry?.overlaps?.join(' ')).toContain('/about');
+  });
+
+  it('core parameter routes shadow the literal addresses they answer', async () => {
+    setDeveloperRoutePatterns([
+      { method: 'GET', path: '/hello.md' },
+      { method: 'GET', path: '/category/news/feed.xml' },
+    ]);
+    const table = await listAllRoutes();
+    const byPath = (path: string) => table.items.find((r) => r.path === path && r.source === 'developer');
+    expect(byPath('/hello.md')?.shadowedBy).toContain('/:slug.md');
+    expect(byPath('/category/news/feed.xml')?.shadowedBy).toContain('/category/:slug/feed.xml');
+  });
+
+  it('no-code and plugin routes are listed in the order they are served', async () => {
+    // Saved/claimed param-first, but both routers try literal segments first.
+    expect(claimPluginPage('/shop/:slug', 'table-test')).toBeNull();
+    expect(claimPluginPage('/shop/cart', 'table-test')).toBeNull();
+    const table = await listAllRoutes({
+      noCodeRoutes: [
+        { method: 'GET', path: '/:slug', action: 'page' },
+        { method: 'GET', path: '/about', action: 'page' },
+      ] as never,
+    });
+    const noCode = table.items.filter((r) => r.source === 'no-code');
+    expect(noCode.map((r) => r.path)).toEqual(['/about', '/:slug']);
+    expect(noCode.every((r) => !r.shadowedBy)).toBe(true);
+    const plugin = table.items.filter((r) => r.source === 'plugin');
+    expect(plugin.map((r) => r.path)).toEqual(['/shop/cart', '/shop/:slug']);
+  });
+
+  it('a where pattern narrows a developer route in the conflict report', async () => {
+    setDeveloperRoutePatterns([
+      { method: 'GET', path: '/items/:id', where: { id: { source: '[0-9]+', flags: '' } } },
+    ]);
+    const table = await listAllRoutes({
+      noCodeRoutes: [
+        { method: 'GET', path: '/items/blue', action: 'page' },
+        { method: 'GET', path: '/items/42', action: 'page' },
+      ] as never,
+    });
+    const byPath = (path: string) => table.items.find((r) => r.path === path && r.source === 'no-code');
+    // A slug falls through the where gate, so the no-code route still runs.
+    expect(byPath('/items/blue')?.shadowedBy).toBeUndefined();
+    expect(byPath('/items/blue')?.overlaps?.join(' ') ?? '').not.toContain('/items/:id');
+    expect(byPath('/items/42')?.shadowedBy).toContain('/items/:id');
+  });
+
+  it('constrained and suffixed params only overlap addresses they can match', () => {
+    expect(patternsOverlap('/a/:id(\\d+)', '/a/abc')).toBe(false);
+    expect(patternsOverlap('/a/:id(\\d+)', '/a/42')).toBe(true);
+    expect(patternsOverlap('/a/:id(\\d+)/edit', '/a/42/delete')).toBe(false);
+    expect(patternsOverlap('/:slug.md', '/hello.txt')).toBe(false);
+    expect(patternsOverlap('/:slug.md', '/hello.md')).toBe(true);
+    expect(patternCovers('/items/:id?', '/items')).toBe(true);
+    expect(patternCovers('/items{/:id}', '/items')).toBe(true);
+    expect(patternCovers('/items{/:id}', '/items/featured')).toBe(true);
+    expect(patternsOverlap('/items{/:id}', '/items')).toBe(true);
+    expect(patternCovers('/items', '/items/:id?')).toBe(false);
+    expect(patternCovers('/:slug', '/about')).toBe(true);
+    expect(patternCovers('/about', '/:slug')).toBe(false);
   });
 });

@@ -7,6 +7,9 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { eq } from 'drizzle-orm';
+import { execRun } from '../../src/server/db/async-adapter.js';
+import { users } from '../../src/server/db/schema.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { setMailTransport, type MailMessage } from '../../src/server/services/email/mailer.js';
 import {
@@ -152,6 +155,38 @@ describe('notification centre (tasks 79/80)', () => {
     await notify(db(), { userIds: [ids.owner!], category: 'system', title: 'Backup failed again' });
     expect(sent.length).toBe(before);
     expect((await list('owner', '?unread=1')).data.unread).toBeGreaterThan(0);
+  });
+
+  it('instant email waits as a digest while no mail server is configured, then delivers', async () => {
+    const prevSmtp = process.env.SMTP_HOST;
+    delete process.env.SMTP_HOST;
+    setMailTransport(null);
+    try {
+      const before = sent.length;
+      const result = await notify(db(), { userIds: [ids.writer!], category: 'jobs', title: 'Queued while mail was off' });
+      expect(result.created).toBe(1);
+      expect(result.emailed).toBe(0);
+      expect(sent.length).toBe(before);
+      // Mail gets configured later: the waiting notice is delivered, not lost.
+      setMailTransport(async (m) => { sent.push(m); return { sent: true }; });
+      const digest = await sendNotificationDigests(db());
+      expect(digest.sent).toBe(1);
+      expect(sent[before]!.to).toBe('writer@n.test');
+      expect(sent[before]!.text).toContain('Queued while mail was off');
+    } finally {
+      setMailTransport(async (m) => { sent.push(m); return { sent: true }; });
+      if (prevSmtp === undefined) delete process.env.SMTP_HOST;
+      else process.env.SMTP_HOST = prevSmtp;
+    }
+  });
+
+  it('an unsubscribe link for a deleted account is refused, not a server error', async () => {
+    await send('owner', 'POST', '/api/v1/users', { username: 'gone', email: 'gone@n.test', displayName: 'G', password: 'SuperSecret123!', roleId: 'author' });
+    await login('gone');
+    const url = new URL(await unsubscribeUrl(db(), ids.gone!, 'system'));
+    await execRun(db().delete(users).where(eq(users.id, ids.gone!)));
+    const res = await send('', 'GET', `${url.pathname}${url.search}`);
+    expect(res.status).toBe(400);
   });
 
   it('anonymous callers cannot read the bell or preferences', async () => {

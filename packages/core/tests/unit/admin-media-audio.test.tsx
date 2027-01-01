@@ -34,5 +34,12 @@ describe('admin media library audio', () => {
     // Escape, the focus trap and focus return come from ModalKeys inside the dialog.
     expect(src).toContain('<ModalKeys onClose={onClose} askBeforeClose={false} />');
     expect(src).toContain('role="dialog"');
+    // Above the admin sidebar (z-40) and toolbar (z-20), below the question dialogs (z-[100]).
+    expect(src).toContain('z-50');
+    // A window taller than the screen scrolls from its top: centring it with flex clips the top away.
+    expect(src).not.toContain('items-center justify-center p-4 overflow-y-auto');
+    expect(src).toContain('m-auto');
+    // Double-clicking a picture puts it in, like every other picture picker.
+    expect(src).toContain('onDoubleClick');
   });
 });

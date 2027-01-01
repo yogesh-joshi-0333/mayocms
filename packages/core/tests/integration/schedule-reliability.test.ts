@@ -5,11 +5,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
+import { randomUUID } from 'node:crypto';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
+import { execGet, execRun } from '../../src/server/db/async-adapter.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
-import { getScheduleFailure, publishDueScheduledPosts } from '../../src/server/services/content/scheduler.js';
-import { revokePreviewLinks } from '../../src/server/services/content/preview-service.js';
+import { expireDuePosts, getPostExpiry, getScheduleFailure, publishDueScheduledPosts, setPostExpiry } from '../../src/server/services/content/scheduler.js';
+import { createPreviewToken, revokePreviewLinks, verifyPreviewToken } from '../../src/server/services/content/preview-service.js';
 import { pluginEngine } from '../../src/server/services/plugins/plugin-engine.js';
 
 describe('scheduling reliability and revocable previews', () => {
@@ -168,5 +170,79 @@ describe('scheduling reliability and revocable previews', () => {
     // posts:update alone (a contributor) must not preview another author's draft.
     expect((await resolveRoute(byId, { user: { roleId: 'contributor', permissions: ['posts:update'] } })).status).toBe(404);
     expect((await resolveRoute(byId, { user: { roleId: 'subscriber', permissions: [] } })).status).toBe(404);
+  });
+
+  it('a full batch of blocked posts does not starve newer due posts', async () => {
+    const { posts, siteSettings, users } = schemaFor(db());
+    const admin = await execGet(db().select({ id: users.id }).from(users));
+    const base = Date.parse('2026-01-01T00:00:00.000Z');
+    const row = (slug: string, atMs: number) => ({
+      id: randomUUID(), postTypeSlug: 'post', title: slug, slug, contentBlocks: '[]',
+      authorId: admin!.id, status: 'scheduled' as const,
+      publishedAt: new Date(atMs).toISOString(),
+      createdAt: new Date(atMs).toISOString(), updatedAt: new Date(atMs).toISOString(),
+    });
+    // 100 oldest due posts all need attention (a full batch), then one healthy due post.
+    const blocked = Array.from({ length: 100 }, (_, i) => row(`blocked-${i}`, base + i * 1000));
+    const healthy = row('healthy-after-blocked', base + 200_000);
+    await execRun(db().insert(posts).values([...blocked, healthy]));
+    const failureRows = blocked.map((p) => ({
+      key: `schedule_state:${p.id}`,
+      value: JSON.stringify({ attempts: 4, error: 'boom', nextAttemptAt: null, needsAttention: true }),
+      isPublic: false,
+    }));
+    await execRun(db().insert(siteSettings).values(failureRows));
+    expect(await publishDueScheduledPosts(db(), '2026-01-02T00:00:00.000Z')).toBe(1);
+    expect(await statusOf(healthy.id)).toBe('published');
+    expect(await statusOf(blocked[0]!.id)).toBe('scheduled');
+  });
+
+  it('a due post by an inactive author is never flipped to published, even briefly', async () => {
+    const { posts, users } = schemaFor(db());
+    const admin = await execGet(db().select().from(users));
+    const authorId = randomUUID();
+    await execRun(db().insert(users).values({
+      ...admin!, id: authorId, username: 'gone-author', email: 'gone@example.com',
+      displayName: 'Gone Author', wpId: null, status: 'suspended',
+    }));
+    const id = randomUUID();
+    const stamp = '2026-02-01T00:00:00.000Z';
+    await execRun(db().insert(posts).values({
+      id, postTypeSlug: 'post', title: 'gone-author-post', slug: 'gone-author-post',
+      contentBlocks: '[]', authorId, status: 'scheduled', publishedAt: stamp,
+      createdAt: stamp, updatedAt: stamp,
+    }));
+    expect(await publishDueScheduledPosts(db(), '2026-02-02T00:00:00.000Z')).toBe(0);
+    const { eq } = await import('drizzle-orm');
+    const after = await execGet(db().select().from(posts).where(eq(posts.id, id)));
+    expect(after?.status).toBe('scheduled');
+    // Untouched row: it was checked before any publish flip, not flipped and reverted.
+    expect(after?.updatedAt).toBe(stamp);
+    expect(after?.publishedAt).toBe(stamp);
+    expect(await getScheduleFailure(db(), id)).toMatchObject({ attempts: 1, needsAttention: false });
+  });
+
+  it('one post whose expiry hook fails does not stop the rest of the expiry sweep', async () => {
+    const first = await create('expiry-first', new Date().toISOString(), 'published');
+    const second = await create('expiry-second', new Date().toISOString(), 'published');
+    await setPostExpiry(db(), first, { at: '2026-06-01T00:00:00.000Z', action: 'draft' });
+    await setPostExpiry(db(), second, { at: '2026-06-01T00:00:00.000Z', action: 'archived' });
+    pluginEngine.hooks.on<{ postId: string; source?: string }>('transition_post_status', (p) => {
+      if (p.postId === first && p.source === 'scheduler') throw new Error('expiry hook exploded');
+    }, 10, 'expiry-hook-test');
+    expect(await expireDuePosts(db(), '2026-06-02T00:00:00.000Z')).toBe(2);
+    expect(await statusOf(first)).toBe('draft');
+    expect(await statusOf(second)).toBe('archived');
+    expect(await getPostExpiry(db(), second)).toBeNull();
+  });
+
+  it('concurrent preview revokes each move the epoch, and only the newest links work', async () => {
+    const id = await create('preview-race', new Date().toISOString(), 'draft');
+    const before = await createPreviewToken(db(), id);
+    const epochs = await Promise.all([revokePreviewLinks(db(), id), revokePreviewLinks(db(), id)]);
+    expect([...epochs].sort()).toEqual([1, 2]);
+    expect(await verifyPreviewToken(db(), before)).toBeNull();
+    const after = await createPreviewToken(db(), id);
+    expect(await verifyPreviewToken(db(), after)).toBe(id);
   });
 });

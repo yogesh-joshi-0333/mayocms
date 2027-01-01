@@ -43,6 +43,12 @@ describe('admin on a phone', () => {
     expect(layout).toContain('<span className="hidden sm:inline">Sign Out</span>');
   });
 
+  it('closes the phone drawer when the brand goes to the dashboard', () => {
+    const layout = read('components/AdminLayout.tsx');
+    const brand = layout.slice(layout.indexOf("onNavigate('/admin')") - 200, layout.indexOf("onNavigate('/admin')") + 120);
+    expect(brand).toContain('setSidebarOpen(false)');
+  });
+
   it('scrolls every admin table sideways inside its card instead of the page', () => {
     for (const file of adminSources().filter((f) => f.endsWith('.tsx'))) {
       const src = readFileSync(file, 'utf8');

@@ -73,7 +73,9 @@ describe('round 4 editor/media', () => {
 
   it('inserter entries come from the registry and every insertable block renders', () => {
     expect(INSERTABLE_BLOCKS.map((b) => b.id)).toEqual([
-      'heading', 'list', 'quote', 'image', 'gallery', 'hero', 'columns', 'button', 'callout', 'table', 'embed', 'form',
+      'heading', 'list', 'numbered', 'quote', 'image', 'gallery', 'video', 'audio', 'beforeAfter',
+      'hero', 'columns', 'button', 'callout', 'table', 'details', 'divider', 'toc',
+      'embed', 'form', 'footnote', 'code',
     ]);
     for (const item of INSERTABLE_BLOCKS) expect(BLOCK_TYPES).toContain(item.blockType);
     const html = blocksToHtml([
