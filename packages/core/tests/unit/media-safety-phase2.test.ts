@@ -168,6 +168,12 @@ describe('compressed PDF streams: dictionary-aware scanning', () => {
     expect(pdfUnscannableReason(mixed)).toMatch(/cannot open/);
     const empty = pdfWithStream('/Type /ObjStm /N 1 /First 4 /Filter []', hidden);
     expect(pdfUnscannableReason(empty)).toMatch(/cannot open/);
+    // A malformed token before /Filter must not hide it: the dictionary
+    // cannot be read to its end, so the stream is reported, not plain.
+    const malformed = pdfWithStream('/Type /ObjStm /N 1 /First 4 ) /Filter /FlateDecode', hidden);
+    expect(pdfUnscannableReason(malformed)).toMatch(/cannot open/);
+    const malformedParms = pdfWithStream('/Type /ObjStm /Filter /FlateDecode ) /DecodeParms << /Predictor 12 >>', hidden);
+    expect(pdfUnscannableReason(malformedParms)).toMatch(/cannot open/);
     // A plain object stream (no /Filter at all) is still read by the raw scan.
     const plain = pdfWithStream('/Type /ObjStm /N 1 /First 4', Buffer.from('6 0 << /Type /Catalog >>'));
     expect(scanPdfActiveContent(plain)).toEqual({ actions: [], unscannable: null });

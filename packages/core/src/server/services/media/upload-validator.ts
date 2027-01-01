@@ -185,14 +185,18 @@ function skipPdfValue(text: string, at: number): number {
  * are values, never keys, so a `/Filter` spelled inside one cannot stand in for the real
  * entry. Keys are name-unescaped; values stay raw for the caller to read strictly.
  */
-function dictEntries(dict: string): Map<string, string[]> {
+function dictEntries(dict: string): { entries: Map<string, string[]>; complete: boolean } {
   const entries = new Map<string, string[]>();
   let i = skipPdfSpace(dict, 0);
-  if (!dict.startsWith('<<', i)) return entries;
+  if (!dict.startsWith('<<', i)) return { entries, complete: false };
   i += 2;
   while (i < dict.length) {
     i = skipPdfSpace(dict, i);
-    if (dict.startsWith('>>', i) || dict[i] !== '/') break;
+    // Complete only when the closing >> is reached: stopping at a token that
+    // cannot be read means later keys (/Filter, /DecodeParms) were not seen,
+    // and treating them as absent would wave a packed stream through as plain.
+    if (dict.startsWith('>>', i)) return { entries, complete: true };
+    if (dict[i] !== '/') break;
     const keyEnd = skipPdfValue(dict, i);
     if (keyEnd === -1) break;
     const key = unescapePdfNames(dict.slice(i + 1, keyEnd));
@@ -204,7 +208,7 @@ function dictEntries(dict: string): Map<string, string[]> {
     entries.set(key, values);
     i = valueEnd;
   }
-  return entries;
+  return { entries, complete: false };
 }
 
 /** The values inside an array literal, or null when it cannot be read as plain values. */
@@ -257,8 +261,15 @@ function decodeParmsProblem(entries: Map<string, string[]>): string | null {
   for (const parm of parms) {
     if (parm === 'null') continue;
     if (!parm.startsWith('<<')) return 'an object stream uses decode parameters Mayo cannot check';
-    const predictor = dictEntries(parm).get('Predictor');
-    if (!predictor) continue;
+    const parsed = dictEntries(parm);
+    if (!parsed.complete) return 'an object stream uses decode parameters Mayo cannot check';
+    const predictor = parsed.entries.get('Predictor');
+    if (!predictor) {
+      if (/\/Predictor(?![A-Za-z0-9])/.test(unescapePdfNames(parm))) {
+        return 'an object stream uses predictor rows Mayo cannot check';
+      }
+      continue;
+    }
     if (predictor.length !== 1 || !/^\d+$/.test(predictor[0]!.trim()) || Number(predictor[0]) > 1) {
       return 'an object stream uses predictor rows Mayo cannot check';
     }
@@ -288,7 +299,7 @@ function scanPdfStreams(buffer: Buffer): PdfStreamScan {
     const dictEnd = skipDictionary(text, i);
     if (dictEnd === -1) { i += 2; continue; }
     const dict = unescapePdfNames(text.slice(i, dictEnd));
-    const entries = dictEntries(text.slice(i, dictEnd));
+    const { entries, complete: dictComplete } = dictEntries(text.slice(i, dictEnd));
     i = dictEnd;
     // A stream is a dictionary, then whitespace/comments, then the stream keyword and an
     // end-of-line. Anything else is an ordinary dictionary.
@@ -332,6 +343,17 @@ function scanPdfStreams(buffer: Buffer): PdfStreamScan {
       /\/ObjStm(?![A-Za-z0-9])/.test(dict) ||
       (/\/N(?![A-Za-z0-9])\s+\d+/.test(dict) && /\/First(?![A-Za-z0-9])\s+\d+/.test(dict));
     if (!isObjectStream) continue;
+    if (
+      !dictComplete ||
+      (/\/Filter(?![A-Za-z0-9])/.test(dict) && !entries.has('Filter')) ||
+      (/\/DecodeParms(?![A-Za-z0-9])/.test(dict) && !entries.has('DecodeParms'))
+    ) {
+      // The dictionary could not be read to its end, or a packing key is
+      // spelled in it but was not parsed: how the bytes are packed is not
+      // known, so the stream must not pass as stored plain.
+      unscannable ??= 'an object stream uses a compression Mayo cannot open';
+      continue;
+    }
     const filters = streamFilters(entries);
     if (filters === null) {
       // A /Filter is present but not a plain name list (an indirect reference
