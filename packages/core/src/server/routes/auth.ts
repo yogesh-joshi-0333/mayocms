@@ -14,7 +14,7 @@ import { isEmailConfigured } from '../services/email/mailer.js';
 import { notifyCredentialChange } from '../services/auth/credential-notice.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { secureCookie } from '../config/secure-cookie.js';
-import { confirmCurrentPassword, scopedCredentialRefused, signedInOnly } from '../middleware/credential-guards.js';
+import { confirmCurrentPassword, scopedCredentialRefused, signedInOnly, verifyCurrentPassword } from '../middleware/credential-guards.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import {
   changeEmail,
