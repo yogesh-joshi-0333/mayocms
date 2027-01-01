@@ -20,6 +20,7 @@ import { mustEnrolMfa } from '../services/auth/mfa-policy.js';
 import { getSiteDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
 import { createRateLimiter } from './rate-limit.js';
+import { getSharedState } from '../services/shared/shared-state.js';
 
 /** Per-credential budget: one leaked or looping token cannot spend the whole site's capacity. */
 const credentialLimiter = createRateLimiter({
@@ -89,6 +90,46 @@ export function refuseUntilMfa(res: Response): void {
   });
 }
 
+
+/**
+ * Failed credential guesses per address: the success budget above never
+ * counted failures, so application passwords and API tokens could be guessed
+ * without limit (each guess a database lookup). Thirty failures in fifteen
+ * minutes from one address pauses credential sign-in from that address,
+ * like the login budget; a browser session is unaffected.
+ */
+export const MAX_CREDENTIAL_FAILURES = 30;
+const CREDENTIAL_FAILURE_WINDOW_MS = 15 * 60_000;
+
+async function verifyCredentialHeader(
+  req: Request,
+  db: MayoDB
+): Promise<{ user: CredentialUser | null; throttled: boolean }> {
+  const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
+  const state = getSharedState();
+  const failures = (await state.counts('rl:credential-failures', [ip])).get(ip) ?? 0;
+  if (failures >= MAX_CREDENTIAL_FAILURES) return { user: null, throttled: true };
+  const header = req.headers.authorization;
+  const user = header?.startsWith('Basic ')
+    ? await verifyBasicAuthAppPassword(db, header, req.ip)
+    : await verifyBearerApiToken(db, header, req.ip);
+  if (!user) await state.hit('rl:credential-failures', ip, CREDENTIAL_FAILURE_WINDOW_MS);
+  return { user, throttled: false };
+}
+
+function refuseThrottledCredential(res: Response): void {
+  res.setHeader('Retry-After', String(CREDENTIAL_FAILURE_WINDOW_MS / 1000));
+  res.status(429).json({
+    success: false,
+    error: {
+      code: 'RATE_LIMITED',
+      message: 'Too many failed sign-in attempts from this address. Please try again in 15 minutes.',
+      httpStatus: 429,
+    },
+    meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+  });
+}
+
 function extractSessionCookie(req: Request): string | undefined {
   const cookies = req.cookies as Record<string, string | undefined> | undefined;
   return cookies?.[getSessionCookieName()];
@@ -120,9 +161,9 @@ export function optionalAuth(): RequestHandler {
 
       if (req.headers.authorization?.startsWith('Basic ') || isBearerApiTokenHeader(req.headers.authorization)) {
         const { db } = getDatabase(getDbPath());
-        const basicUser = req.headers.authorization?.startsWith('Basic ')
-          ? await verifyBasicAuthAppPassword(db, req.headers.authorization, req.ip)
-          : await verifyBearerApiToken(db, req.headers.authorization, req.ip);
+        // Throttled: the credential is not even checked; the visitor stays
+        // anonymous here instead of the whole public page answering 429.
+        const { user: basicUser } = await verifyCredentialHeader(req, db);
         if (basicUser && !(await mfaEnrolmentPending(req, db, basicUser))) req.userSession = appPasswordSession(req, basicUser);
         if (refuseAiWrite(req, res)) return;
         if (basicUser) { await credentialLimiter(req, res, next); return; }
@@ -141,9 +182,11 @@ export function requireAuth(): RequestHandler {
       const authHeader = req.headers.authorization;
       if (authHeader?.startsWith('Basic ') || isBearerApiTokenHeader(authHeader)) {
         const { db } = getDatabase(getDbPath());
-        const basicUser = authHeader?.startsWith('Basic ')
-          ? await verifyBasicAuthAppPassword(db, authHeader, req.ip)
-          : await verifyBearerApiToken(db, authHeader, req.ip);
+        const { user: basicUser, throttled } = await verifyCredentialHeader(req, db);
+        if (throttled) {
+          refuseThrottledCredential(res);
+          return;
+        }
         if (basicUser) {
           if (await mfaEnrolmentPending(req, db, basicUser)) {
             refuseUntilMfa(res);

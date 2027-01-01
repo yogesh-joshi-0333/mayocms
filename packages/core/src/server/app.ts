@@ -1576,6 +1576,12 @@ export async function createApp(config: AppConfig): Promise<Express> {
         // A visitor holding a post-unlock cookie may be shown a body nobody else may see: never read or store the cache for them.
         const hasPostUnlock = (req.headers.cookie ?? '').includes('mayo_pw_');
         if (req.method !== 'GET' || req.path.startsWith('/_astro') || Boolean(sessionCookie) || hasPostUnlock || currentRoutedPage()) {
+          // Signed-in / post-unlock pages differ per visitor (task 121): say so
+          // outright, or a shared cache may keep this copy by heuristic. A
+          // downstream private/no-store header (preview, members) still wins.
+          if ((req.method === 'GET' || req.method === 'HEAD') && !req.path.startsWith('/_astro') && (sessionCookie || hasPostUnlock)) {
+            if (!res.getHeader('cache-control')) res.setHeader('Cache-Control', 'private, no-store');
+          }
           next();
           return;
         }

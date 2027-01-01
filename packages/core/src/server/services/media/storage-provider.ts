@@ -70,6 +70,25 @@ export interface StorageObjectHead {
   etag: string | null;
 }
 
+/**
+ * A storage key is a plain relative path of named segments. `.`/`..`/empty
+ * segments, backslashes and control characters are refused on every storage,
+ * so a key can never climb out of the uploads folder, the S3 prefix or the
+ * Blob store, and the written object and its public address always agree.
+ */
+function cleanStorageKey(key: string): string {
+  const segments = key.replace(/^\/+/, '').split('/');
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..' || /[\\\u0000-\u001f\u007f]/.test(seg))) {
+    throw new Error(`Invalid storage key '${key}': escapes uploads root.`);
+  }
+  return segments.join('/');
+}
+
+/** The key as URL path segments (`#`, `?`, spaces etc. cannot cut the address short). */
+function encodeStorageKey(key: string): string {
+  return cleanStorageKey(key).split('/').map(encodeURIComponent).join('/');
+}
+
 export class LocalStorageProvider implements StorageProvider {
   private readonly rootDir: string;
 
@@ -78,8 +97,7 @@ export class LocalStorageProvider implements StorageProvider {
   }
 
   private resolveKeyPath(key: string): string {
-    const cleanKey = key.replace(/^\/+/, '');
-    const fullPath = resolve(this.rootDir, cleanKey);
+    const fullPath = resolve(this.rootDir, cleanStorageKey(key));
     if (!fullPath.startsWith(this.rootDir + sep)) {
       throw new Error(`Invalid storage key '${key}': escapes uploads root.`);
     }
@@ -107,7 +125,7 @@ export class LocalStorageProvider implements StorageProvider {
   }
 
   getPublicUrl(key: string): string {
-    return `/uploads/${key.replace(/^\/+/, '')}`;
+    return `/uploads/${encodeStorageKey(key)}`;
   }
 }
 
@@ -173,8 +191,9 @@ export class S3StorageProvider implements StorageProvider {
 
   private buildObjectUrl(key: string): URL {
     const base = this.config.endpoint.replace(/\/+$/, '');
-    const cleanKey = normalizePrefix(this.config.keyPrefix) + key.replace(/^\/+/, '');
-    return new URL(`${base}/${this.config.bucket}/${cleanKey}`);
+    const prefix = normalizePrefix(this.config.keyPrefix);
+    const encodedPrefix = prefix ? `${prefix.slice(0, -1).split('/').map(encodeURIComponent).join('/')}/` : '';
+    return new URL(`${base}/${this.config.bucket}/${encodedPrefix}${encodeStorageKey(key)}`);
   }
 
   private signHeaders(
@@ -285,7 +304,7 @@ export class S3StorageProvider implements StorageProvider {
       throw new Error('Presigned link expiry must be a whole number of seconds between 1 and 604800 (7 days).');
     }
     const endpoint = new URL(this.config.endpoint.replace(/\/+$/, ''));
-    const cleanKey = normalizePrefix(this.config.keyPrefix) + key.replace(/^\/+/, '');
+    const cleanKey = normalizePrefix(this.config.keyPrefix) + cleanStorageKey(key);
     const canonicalPath =
       endpoint.pathname.replace(/\/+$/, '') +
       '/' +
@@ -396,9 +415,10 @@ export class VercelBlobStorageProvider implements StorageProvider {
   }
 
   async putObject(key: string, body: Buffer, contentType: string): Promise<string> {
+    const cleanKey = cleanStorageKey(key);
     const { put } = await this.loadClient();
     // Same key, same address, as on the other storages.
-    await put(key.replace(/^\/+/, ''), body, { access: 'public', contentType, addRandomSuffix: false, allowOverwrite: true });
+    await put(cleanKey, body, { access: 'public', contentType, addRandomSuffix: false, allowOverwrite: true });
     return this.getPublicUrl(key);
   }
 
@@ -423,11 +443,13 @@ function blobPublicUrl(storeId: string, key: string): string {
   // Only store-name characters may reach the host: a mistyped ID with
   // dots or slashes must not move media addresses to another host.
   const host = storeId.replace(/^store_/, '').toLowerCase().replace(/[^a-z0-9-]/g, '');
-  return `https://${host}.public.blob.vercel-storage.com/${key.replace(/^\/+/, '')}`;
+  return `https://${host}.public.blob.vercel-storage.com/${encodeStorageKey(key)}`;
 }
 
 function s3PublicUrl(config: Pick<S3StorageConfig, 'endpoint' | 'bucket' | 'publicUrl' | 'keyPrefix'>, key: string): string {
-  const cleanKey = normalizePrefix(config.keyPrefix) + key.replace(/^\/+/, '');
+  const prefix = normalizePrefix(config.keyPrefix);
+  const encodedPrefix = prefix ? `${prefix.slice(0, -1).split('/').map(encodeURIComponent).join('/')}/` : '';
+  const cleanKey = encodedPrefix + encodeStorageKey(key);
   if (config.publicUrl) {
     return `${config.publicUrl.replace(/\/+$/, '')}/${cleanKey}`;
   }
@@ -441,13 +463,20 @@ function s3PublicUrl(config: Pick<S3StorageConfig, 'endpoint' | 'bucket' | 'publ
  * Needs no credentials, so listing media never fails on an S3 setting that only uploads use.
  */
 export function mediaPublicUrl(rawKey: string): string {
-  const key = rawKey.replace(/^\/+/, '').split('/').map((seg) => { try { return encodeURIComponent(decodeURIComponent(seg)); } catch { return encodeURIComponent(seg); } }).join('/');
+  const key = rawKey.replace(/^\/+/, '').split('/').map((seg) => {
+    if (seg === '.' || seg === '..') return seg.replace(/\./g, '%2E');
+    try { return encodeURIComponent(decodeURIComponent(seg)); } catch { return encodeURIComponent(seg); }
+  }).join('/');
   const env = getEnvConfig();
   if (env.MEDIA_BASE_URL) return `${env.MEDIA_BASE_URL.replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`;
-  if (env.STORAGE_PROVIDER === 'vercel-blob' && env.BLOB_STORE_ID) return blobPublicUrl(env.BLOB_STORE_ID, key);
+  // The storage address builders encode the raw key themselves; passing the
+  // already-encoded key would double-encode spaces and the like.
+  if (env.STORAGE_PROVIDER === 'vercel-blob' && env.BLOB_STORE_ID) {
+    try { return blobPublicUrl(env.BLOB_STORE_ID, rawKey); } catch { /* fall through to the local address */ }
+  }
   if (env.STORAGE_PROVIDER === 's3' && (env.S3_PUBLIC_URL || (env.S3_ENDPOINT && env.S3_BUCKET))) {
     try {
-      return s3PublicUrl({ endpoint: env.S3_ENDPOINT, bucket: env.S3_BUCKET, publicUrl: env.S3_PUBLIC_URL || undefined, keyPrefix: env.S3_KEY_PREFIX }, key);
+      return s3PublicUrl({ endpoint: env.S3_ENDPOINT, bucket: env.S3_BUCKET, publicUrl: env.S3_PUBLIC_URL || undefined, keyPrefix: env.S3_KEY_PREFIX }, rawKey);
     } catch {
       // A malformed S3_ENDPOINT: fall back to the local address rather than break every page.
     }

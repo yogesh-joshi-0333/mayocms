@@ -61,7 +61,7 @@ See [Users and roles](/docs/basics/users-and-roles/).
 
 ## Rate limits
 
-Password sign-in is limited per IP address and per account (`LOGIN_RATE_LIMIT_MAX`). Comments, forms, passkey sign-in, two-factor codes, registration, setup and password reset are limited per IP address by `PUBLIC_RATE_LIMIT_MAX`. Search and signed-out model API requests use `SEARCH_RATE_LIMIT_MAX`. AI clients are limited per application password by `AI_RATE_LIMIT_MAX` and `AI_RATE_LIMIT_DAILY_MAX`.
+Password sign-in is limited per IP address and per account (`LOGIN_RATE_LIMIT_MAX`; guessing by username and by email shares the one account budget). Failed application-password and API-token sign-ins are limited per IP address, and wrong current-password entries when changing credentials are limited per account. Comments, forms, passkey sign-in, two-factor codes, registration, setup, password reset and email verification are limited per IP address by `PUBLIC_RATE_LIMIT_MAX`. A scoped API token can only use its scopes: personal account routes (notifications, sessions, profile) refuse scoped tokens. Search and signed-out model API requests use `SEARCH_RATE_LIMIT_MAX`. AI clients are limited per application password by `AI_RATE_LIMIT_MAX` and `AI_RATE_LIMIT_DAILY_MAX`.
 
 :::caution[Behind a proxy]
 Set `TRUST_PROXY` when Mayo runs behind Nginx, Caddy or a load balancer. Without it, all visitors appear to have the proxy's IP address and share one limit. Leave it empty when Mayo is reachable directly, or clients could fake their address.

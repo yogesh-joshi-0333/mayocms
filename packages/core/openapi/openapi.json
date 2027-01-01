@@ -18904,6 +18904,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "412": {
+            "description": "Precondition failed (stale If-Match). Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }

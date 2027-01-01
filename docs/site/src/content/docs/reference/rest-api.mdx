@@ -147,17 +147,21 @@ All under `/api/v1/webhooks` with `settings:manage`. Events must come from the v
 
 **Events** (the registry; `*` subscribes to all of them): `save_post`, `transition_post_status`, `deleted_post`, `record_created`, `record_updated`, `record_deleted`, `wp_login`, `user_register`, `add_attachment`, `activated_plugin`, `deactivated_plugin`, `comment_post`, `form_submitted`, `wp_logout`, `switch_theme`, `webhook:test`. The body is `{ id, event, timestamp, data }`; `id` is the delivery id (also the `X-Mayo-Delivery` header), stable across retries of that delivery, so receivers can de-duplicate. `form_submitted` carries only `{ form, submissionId }` — what visitors typed stays on the site. Finished deliveries are kept in the log for 30 days, then purged by a daily job.
 
-**Verifying a delivery** (Node.js): check the signature over the raw body before trusting it, and reject old timestamps.
+**Verifying a delivery** (Node.js): check the signature over the raw body before trusting it, and reject old timestamps. During the 24 hours after a secret rotation, pass the old secret as `previousSecret` too: Mayo then also signs with it, in `X-Mayo-Signature-Previous-256`, so a receiver that has not switched yet keeps verifying.
 
 ```js
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-function verify(secret, headers, rawBody) {
+function verify(secret, headers, rawBody, previousSecret) {
   const timestamp = headers['x-mayo-timestamp'];
   if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
-  const expected = 'sha256=' + createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
-  const given = headers['x-mayo-signature-256'] ?? '';
-  return given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+  const signedWith = (key, header) => {
+    if (!key) return false;
+    const expected = 'sha256=' + createHmac('sha256', key).update(`${timestamp}.${rawBody}`).digest('hex');
+    const given = headers[header] ?? '';
+    return given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+  };
+  return signedWith(secret, 'x-mayo-signature-256') || signedWith(previousSecret, 'x-mayo-signature-previous-256');
 }
 ```
 

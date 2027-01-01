@@ -153,7 +153,7 @@ export function modelsRouter(): Router {
       const etag = etagOf(data);
       res.set('ETag', etag);
       if (etagMatches(req.header('if-none-match'), etag)) { res.status(304).end(); return; }
-      res.json({ success: true, data, meta: meta() });
+      res.json({ success: true, data, meta: { ...meta(), pagination: data.pagination } });
     })
   );
 

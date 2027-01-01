@@ -7,7 +7,7 @@ Privacy-friendly visitor counts for your Mayo site: how many times each public p
 Mayo tells the plugin when a person opens a public page (the `page_view` action). Mayo has already left out search engines and other bots, link previews, prefetches, the admin, the API and pages that were not found. The plugin only ever gets:
 
 - the page address, without the query string (`/blog/hello`, not `/blog/hello?utm_source=…`),
-- the host of the site that linked to it, if any (`news.example.com`).
+- the host of the site that linked to it, if any (`news.example.com`). A link from your own site does not count as a linking site, so moving between your own pages is never listed as one.
 
 It keeps one count per day (UTC) for: all views, each page, each linking site (`www.` removed). Up to 500 pages and 200 sites per day are listed; past that, views are added to "(other pages)" or "(other sites)", so made-up addresses cannot fill your database.
 
@@ -24,14 +24,14 @@ Only users who may manage settings can see it.
 | Setting | Default |
 |---|---|
 | Keep the counts for this many days (7 to 730) | 90 |
-| Do not count links from these sites (one host per line, e.g. your own address) | empty |
+| Do not count links from these sites (one host per line, e.g. another address of yours) | empty |
 
 Older days are removed once an hour.
 
 ## Set up
 
 1. Admin → Plugins → upload `mayo-page-counts.zip` and approve its permissions.
-2. Optional: add your own site's host under **Do not count links from these sites**, so moving between your own pages is not listed as a linking site.
+2. Optional: add another address of yours (for example a subdomain) under **Do not count links from these sites** if links from it should not be listed as a linking site either.
 
 ## Permissions
 

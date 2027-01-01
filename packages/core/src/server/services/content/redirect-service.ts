@@ -908,6 +908,10 @@ export async function importRedirectsCsv(db: MayoDB, csv: string, dryRun: boolea
   const report: RedirectImportReport = { dryRun, total: rows.length, created: 0, createdPaths: [], createdRegex: 0, errors: [] };
   const seen = new Set<string>();
   const pending: LoopCandidate[] = [];
+  // A dry run creates nothing, so the regex cap must count the rules already
+  // stored plus the ones earlier rows of this file would add — the same total
+  // the real import (createRedirect -> assertRegexRoom) enforces row by row.
+  let storedRegex: number | null = null;
   const cell = (row: string[], name: string, position: number): string =>
     (row[columns ? (columns[name] ?? -1) : position] ?? '').trim();
   for (let i = 0; i < rows.length; i++) {
@@ -938,8 +942,13 @@ export async function importRedirectsCsv(db: MayoDB, csv: string, dryRun: boolea
         if (await execGet(db.select({ id: redirects.id }).from(redirects).where(eq(redirects.fromPath, key)))) {
           throw new RedirectError('REDIRECT_EXISTS', `A redirect from '${key}' already exists.`, 409);
         }
-        if (isRegex && pending.filter((r) => r.isRegex).length >= MAX_REGEX_REDIRECTS) {
-          throw new RedirectError('REGEX_LIMIT', `At most ${MAX_REGEX_REDIRECTS} regex redirects can exist; delete one first.`, 400);
+        if (isRegex) {
+          if (storedRegex === null) {
+            storedRegex = (await execAll(db.select({ id: redirects.id }).from(redirects).where(eq(redirects.isRegex, true)))).length;
+          }
+          if (storedRegex + pending.filter((r) => r.isRegex).length >= MAX_REGEX_REDIRECTS) {
+            throw new RedirectError('REGEX_LIMIT', `At most ${MAX_REGEX_REDIRECTS} regex redirects can exist; delete one first.`, 400);
+          }
         }
         await assertNoLoop(db, { fromPath: key, toUrl: target, isRegex }, undefined, pending);
         pending.push({ fromPath: key, toUrl: target, isRegex });

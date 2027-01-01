@@ -427,16 +427,16 @@ export function contentDynamicRouter(): Router {
       return;
     }
     // Refusals name the offending filter in error.details (task 140), like fields= above.
-    const badFilter: { path: string; message: string } | null =
-      !LIST_STATUSES.includes(requestedStatus) ? { path: 'status', message: 'Unknown status filter.' }
-      : !LIST_SORTS.includes(sortField) ? { path: 'sort', message: 'Unknown sort field. Use createdAt, updatedAt, publishedAt, title or menuOrder.' }
-      : !['asc', 'desc'].includes(sortOrder) ? { path: 'order', message: 'Unknown sort order. Use asc or desc.' }
-      : requestedLocale && !LOCALE_CODE_RE.test(requestedLocale) ? { path: 'locale', message: 'Invalid locale code.' }
-      : stickyRaw && !['1', '0', 'true', 'false'].includes(stickyRaw) ? { path: 'sticky', message: 'sticky must be 1 or 0.' }
-      : visibilityRaw && !['public', 'members', 'password'].includes(visibilityRaw) ? { path: 'visibility', message: 'Unknown visibility filter. Use public, members or password.' }
-      : fromRaw && !fromBound ? { path: 'from', message: 'from must be a date or date-time.' }
-      : toRaw && !toBound ? { path: 'to', message: 'to must be a date or date-time.' }
-      : fromBound && toBound && fromBound > toBound ? { path: 'from', message: 'from must not be after to.' }
+    const badFilter: { path: string; code: string; message: string } | null =
+      !LIST_STATUSES.includes(requestedStatus) ? { path: 'status', code: 'unknown_status', message: 'Unknown status filter.' }
+      : !LIST_SORTS.includes(sortField) ? { path: 'sort', code: 'unknown_sort', message: 'Unknown sort field. Use createdAt, updatedAt, publishedAt, title or menuOrder.' }
+      : !['asc', 'desc'].includes(sortOrder) ? { path: 'order', code: 'unknown_order', message: 'Unknown sort order. Use asc or desc.' }
+      : requestedLocale && !LOCALE_CODE_RE.test(requestedLocale) ? { path: 'locale', code: 'invalid_locale', message: 'Invalid locale code.' }
+      : stickyRaw && !['1', '0', 'true', 'false'].includes(stickyRaw) ? { path: 'sticky', code: 'invalid_sticky', message: 'sticky must be 1 or 0.' }
+      : visibilityRaw && !['public', 'members', 'password'].includes(visibilityRaw) ? { path: 'visibility', code: 'unknown_visibility', message: 'Unknown visibility filter. Use public, members or password.' }
+      : fromRaw && !fromBound ? { path: 'from', code: 'invalid_date', message: 'from must be a date or date-time.' }
+      : toRaw && !toBound ? { path: 'to', code: 'invalid_date', message: 'to must be a date or date-time.' }
+      : fromBound && toBound && fromBound > toBound ? { path: 'from', code: 'invalid_range', message: 'from must not be after to.' }
       : null;
     if (badFilter) {
       res.status(400).json({
@@ -591,7 +591,7 @@ export function contentDynamicRouter(): Router {
         pagination: { total, page, limit, totalPages },
         sort: { field: sortField, order: sortOrder },
       },
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION, pagination: { total, page, limit, totalPages } },
     });
   });
 
@@ -1981,6 +1981,9 @@ export function contentDynamicRouter(): Router {
       found.db.select({ id: users.id, displayName: users.displayName, email: users.email, status: users.status }).from(users).where(eq(users.id, parsed.data.assigneeId))
     );
     if (!assignee) return badRequest(res, 'That person does not exist.');
+    // The picker only offers active people; a direct call must not assign
+    // work to a suspended account that can never sign in to do it.
+    if (assignee.status !== 'active') return badRequest(res, 'That person is not an active user, so this cannot be assigned to them.');
     const assignment = {
       assigneeId: assignee.id,
       assigneeName: assignee.displayName,

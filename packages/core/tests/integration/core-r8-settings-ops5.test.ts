@@ -101,6 +101,19 @@ describe('core r8 settings/ops5 routes', () => {
     expect(one.json.data).toMatchObject({ dropped: 1, scope: 'paths' });
     expect(publicRouteCache.get('/post/other')).not.toBeNull();
 
+    // Purge by Cache-Tag (task 122): the tags pages are served with must be
+    // purgeable through the API, dropping only the tagged copies.
+    publicRouteCache.set('/post/hello', {
+      html: '<p>hi</p>', statusCode: 200, contentType: 'text/html', tags: ['page', 'post:hello', 'type:post'],
+    });
+    expect((await call('POST', '/tools/cache/purge', { tags: [] })).status).toBe(400);
+    expect((await call('POST', '/tools/cache/purge', { tags: ['bad tag'] })).status).toBe(400);
+    const byTag = await call('POST', '/tools/cache/purge', { tags: ['post:hello'] });
+    expect(byTag.status).toBe(200);
+    expect(byTag.json.data).toMatchObject({ dropped: 1, scope: 'tags' });
+    expect(publicRouteCache.get('/post/hello')).toBeNull();
+    expect(publicRouteCache.get('/post/other')).not.toBeNull();
+
     const all = await call('POST', '/tools/cache/purge', {});
     expect(all.json.data.scope).toBe('all');
     expect(all.json.data.cache.entries).toBe(0);
@@ -108,7 +121,7 @@ describe('core r8 settings/ops5 routes', () => {
     const { db } = getDatabase(dbPath);
     const { auditLog } = schemaFor(db);
     const rows = await execAll(db.select().from(auditLog).where(eq(auditLog.action, 'cache.purged')));
-    expect(rows.length).toBe(2);
+    expect(rows.length).toBe(3);
   });
 
   it('recurring jobs: list, bring forward, queue when missing, refuse others', async () => {

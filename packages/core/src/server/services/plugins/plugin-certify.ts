@@ -17,6 +17,7 @@ import { join, resolve } from 'node:path';
 import { checkPluginPackage } from './package-check.js';
 import { PluginManifestSchema, type PluginManifest } from './plugin-loader.js';
 import { reservedPluginSlugMessage } from './plugin-reserved.js';
+import { DEFAULT_PERMISSIONS } from '../installer/seeder.js';
 
 export type CertifyStatus = 'pass' | 'warn' | 'fail';
 export interface CertifyCheck {
@@ -150,6 +151,27 @@ export function certifyPluginPackage(dirArg: string): PluginCertifyReport {
       unbound.length
         ? `Secrets without "hosts" (${unbound.map((s) => s.name).join(', ')}): bind each {{secret:name}} to the exact hosts it may be sent to.`
         : 'Every secret is bound to its hosts.'
+    );
+  }
+  // A widget gated on a permission nobody holds (a typo, say) is invisible
+  // to everyone but super-admins (task 155): warn, since another plugin
+  // could provide that capability on a given site.
+  const widgetPermissions = (m.dashboardWidgets ?? []).map((w) => w.permission).filter((perm): perm is string => Boolean(perm));
+  if (widgetPermissions.length) {
+    const known = new Set<string>([
+      ...DEFAULT_PERMISSIONS.map((perm) => perm.id),
+      ...(m.capabilities ?? []).map((cap) => `${m.slug}:${cap.name}`),
+    ]);
+    const unknown = widgetPermissions.filter(
+      (perm) => !known.has(perm) && !/^model:[a-z0-9-]+:(read|create|update|delete|publish|all)$/.test(perm)
+    );
+    add(
+      'widget-permissions',
+      'permissions',
+      unknown.length ? 'warn' : 'pass',
+      unknown.length
+        ? `Dashboard widget permission(s) ${unknown.join(', ')} are not a core permission or this plugin's own capability: only super-admins see the card unless another plugin provides that permission. Check for a typo.`
+        : 'Every dashboard widget permission is a core permission or this plugin\'s own capability.'
     );
   }
   const undocumentedHooks = [...(m.provides?.actions ?? []), ...(m.provides?.filters ?? [])].filter((h) => typeof h === 'string' || !h.description);
