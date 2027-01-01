@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, Search, TriangleAlert } from 'lucide-react';
 import { groupInserterItems, type InserterItem, type MissingAlt } from './editor-a11y';
+import { adminDateTime } from '../admin-dates';
 
 /**
  * The editor's side panels: the block inserter (categories and search), the List View outline
@@ -182,6 +183,50 @@ export function MissingAltPanel({
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+export interface ScheduleFailure {
+  attempts: number;
+  error: string;
+  nextAttemptAt: string | null;
+  needsAttention: boolean;
+}
+
+/**
+ * Why a scheduled post did not publish (task 60): the failure the scheduler recorded,
+ * shown where the author works instead of only in the API, with a way to retry now.
+ */
+export function ScheduleFailurePanel({
+  failure,
+  onRetry,
+}: {
+  failure: ScheduleFailure | null;
+  onRetry: () => void;
+}) {
+  if (!failure) return null;
+  return (
+    <div role="alert" className="rounded-3xl glass p-5 space-y-2 border border-red-500/40">
+      <h2 className="text-sm font-semibold text-red-200 flex items-center gap-2">
+        <TriangleAlert className="w-4 h-4" aria-hidden="true" />
+        This scheduled post did not publish
+      </h2>
+      <p className="text-xs text-slate-300">
+        {failure.attempts === 1 ? '1 try' : `${failure.attempts} tries`} so far. Last error: {failure.error}
+      </p>
+      <p className="text-xs text-slate-300">
+        {failure.needsAttention || !failure.nextAttemptAt
+          ? 'It will not try again on its own. Fix the cause, then try again.'
+          : `It will try again on its own at ${adminDateTime(failure.nextAttemptAt)}.`}
+      </p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="text-xs text-red-200 underline hover:text-red-100"
+      >
+        Try again now
+      </button>
     </div>
   );
 }
