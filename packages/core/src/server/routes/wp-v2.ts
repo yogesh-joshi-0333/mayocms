@@ -47,6 +47,7 @@ import { canAccessModel, getModel, getRecord, listRecords, publishedOnlyFor, WP_
 import { can } from '../services/auth/policy.js';
 import { slugifyText } from '../services/slugify.js';
 import { ensureTermsPermission, ensureTermWpId, wouldCreateTermCycle } from '../services/content/term-service.js';
+import { isDefaultCategory } from '../services/content/default-category.js';
 import { checkPostReferences } from './content-dynamic.js';
 import { unsupportedWpRoute, wpDiscoveryRoutes } from './wp-compat.js';
 
@@ -859,6 +860,7 @@ export function wpJsonRouter(): Router {
       });
       if (!result.ok) {
         if (result.reason === 'disabled') wpError(res, 403, 'rest_comment_closed', 'Comments are currently closed.');
+        else if (result.reason === 'closed') wpError(res, 403, 'rest_comment_closed', 'Comments are closed on this post.');
         else if (result.reason === 'parent-invalid') wpError(res, 400, 'rest_invalid_param', 'You can only reply to an approved comment on this post.');
         else wpError(res, 404, 'rest_post_invalid_id', 'Invalid post ID.');
         return;
@@ -1444,6 +1446,10 @@ export function wpJsonRouter(): Router {
       const { db } = getDatabase(getDbPath());
       const term = await findTerm(db, String(req.params.id));
       if (!term) { wpError(res, 404, 'rest_term_invalid', 'Term does not exist.'); return; }
+      if (await isDefaultCategory(db, term)) {
+        wpError(res, 403, 'rest_cannot_delete', 'This is the default post category. Pick another default in Settings → Reading first.');
+        return;
+      }
       const previous = await formatTerm(db, term);
       await execTransaction(db, async (tx) => {
         // Children move up to the deleted term's parent; post links go with it.

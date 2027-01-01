@@ -26,7 +26,7 @@ import {
   sendEmailVerification,
   verifyEmailToken,
 } from '../services/auth/password-reset.js';
-import { hashPassword, verifyPassword } from '../services/auth/password.js';
+import { hashPassword } from '../services/auth/password.js';
 import {
   beginTotpSetup,
   disableTotp,
@@ -401,6 +401,17 @@ export function authRouter(): Router {
   };
   const ok = (res: Response, data: unknown) =>
     res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+
+  /**
+   * Making, rotating or extending a credential that signs in without a
+   * two-factor code waits until a listed role has enrolled, like creating
+   * an application password already did. True when the answer was sent.
+   */
+  const refuseCredentialUntilMfa = async (req: Request, res: Response): Promise<boolean> => {
+    if (!(await mustEnrolMfa(getDatabase(getDbPath()).db, req.userSession!.user))) return false;
+    refuseUntilMfa(res);
+    return true;
+  };
 
   /** Second login step: ticket from POST /login + 6-digit code → session. */
   router.post('/login/totp', totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
@@ -801,7 +812,7 @@ export function authRouter(): Router {
       listAudit(db, { actorId: user.id, newest: true, limit: fetchLimit }),
       listAudit(db, { targetId: user.id, newest: true, limit: fetchLimit }),
     ]);
-    const prefixes = ['auth.', 'account.', 'app_password.', 'passkey.', 'user.'];
+    const prefixes = ['auth.', 'account.', 'app_password.', 'api_token.', 'passkey.', 'user.'];
     const seen = new Set<number>();
     const items = [...mine, ...onMe]
       .filter((e) => prefixes.some((prefix) => e.action.startsWith(prefix)))
@@ -911,10 +922,7 @@ export function authRouter(): Router {
    */
   router.post('/app-passwords', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
     try {
-      if (await mustEnrolMfa(getDatabase(getDbPath()).db, req.userSession!.user)) {
-        refuseUntilMfa(res);
-        return;
-      }
+      if (await refuseCredentialUntilMfa(req, res)) return;
       await confirmCurrentPassword(req);
     } catch (err) {
       fail(res, err, next);
@@ -987,6 +995,7 @@ export function authRouter(): Router {
    */
   router.post('/app-passwords/:id/rotate', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
     try {
+      if (await refuseCredentialUntilMfa(req, res)) return;
       await confirmCurrentPassword(req);
     } catch (err) {
       fail(res, err, next);
@@ -1019,6 +1028,7 @@ export function authRouter(): Router {
       res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Give your current password and days from 1 to 3650.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
     }
+    if (await refuseCredentialUntilMfa(req, res)) return;
     try {
       await confirmCurrentPassword(req);
     } catch (err) {
@@ -1086,6 +1096,7 @@ export function authRouter(): Router {
   /** Rotate an application password or API token: old secret dies at once. */
   const rotateCredential = async (req: Request, res: Response, next: NextFunction) => {
     try {
+      if (await refuseCredentialUntilMfa(req, res)) return;
       await confirmCurrentPassword(req);
     } catch (err) {
       fail(res, err, next);
@@ -1108,6 +1119,7 @@ export function authRouter(): Router {
   });
   router.post('/api-tokens', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
     try {
+      if (await refuseCredentialUntilMfa(req, res)) return;
       await confirmCurrentPassword(req);
     } catch (err) {
       fail(res, err, next);
@@ -1744,7 +1756,16 @@ export function authRouter(): Router {
       updates.avatarUrl = avatar === '' ? null : avatar;
     }
     if (parsed.data.newPassword !== undefined) {
-      if (!parsed.data.currentPassword || !(await verifyPassword(existing.passwordHash, parsed.data.currentPassword))) {
+      // The same per-account budget as every other current-password check:
+      // guessing here must not be a way around it from many addresses.
+      try {
+        if (!parsed.data.currentPassword) throw new AuthError('INVALID_PASSWORD', 'Current password is incorrect.', 403);
+        await verifyCurrentPassword(existing, parsed.data.currentPassword);
+      } catch (err) {
+        if (err instanceof AuthError && err.httpStatus === 429) {
+          res.status(429).json({ success: false, error: { code: err.code, message: err.message, httpStatus: 429 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+          return;
+        }
         res.status(403).json({
           success: false,
           error: { code: 'INVALID_PASSWORD', message: 'Current password is incorrect.', httpStatus: 403 },

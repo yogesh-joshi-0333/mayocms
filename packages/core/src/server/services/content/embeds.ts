@@ -50,13 +50,13 @@ export function normalizeEmbedUrl(raw: unknown): NormalizedEmbed | null {
 
   if (host === 'youtu.be') {
     const id = u.pathname.slice(1);
-    return YOUTUBE_ID.test(id) ? youtube(id) : null;
+    return YOUTUBE_ID.test(id) ? youtube(id, youtubeStartSeconds(u)) : null;
   }
-  if (host === 'www.youtube.com' || host === 'youtube.com' || host === 'www.youtube-nocookie.com' || host === 'youtube-nocookie.com') {
+  if (['www.youtube.com', 'youtube.com', 'm.youtube.com', 'music.youtube.com', 'www.youtube-nocookie.com', 'youtube-nocookie.com'].includes(host)) {
     const watch = u.pathname === '/watch' ? (u.searchParams.get('v') ?? '') : '';
     const embed = u.pathname.match(/^\/(?:embed|shorts|live)\/([^/]+)$/)?.[1] ?? '';
     const id = watch || embed;
-    return YOUTUBE_ID.test(id) ? youtube(id) : null;
+    return YOUTUBE_ID.test(id) ? youtube(id, youtubeStartSeconds(u)) : null;
   }
   if (host === 'vimeo.com' || host === 'www.vimeo.com') {
     const m = u.pathname.match(/^\/([0-9]+)(?:\/([^/]+))?$/);
@@ -97,8 +97,23 @@ export function normalizeEmbedUrl(raw: unknown): NormalizedEmbed | null {
   return null;
 }
 
-function youtube(id: string): NormalizedEmbed {
-  return { url: `https://www.youtube-nocookie.com/embed/${id}`, host: 'www.youtube-nocookie.com', provider: 'youtube' };
+/**
+ * The start time a pasted YouTube link names (`t=90`, `t=1m30s`, `start=45`),
+ * in whole seconds, or undefined. Only a plain bounded number survives, so
+ * nothing else from the query string reaches the frame; a link shared at a
+ * moment in the video still opens at that moment (tasks 72/73).
+ */
+function youtubeStartSeconds(u: URL): number | undefined {
+  const raw = u.searchParams.get('t') ?? u.searchParams.get('start') ?? '';
+  const m = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+  if (!m || (!m[1] && !m[2] && !m[3])) return undefined;
+  const seconds = Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0);
+  return seconds > 0 && seconds <= 7 * 24 * 3600 ? seconds : undefined;
+}
+
+function youtube(id: string, startSeconds?: number): NormalizedEmbed {
+  const start = startSeconds ? `?start=${startSeconds}` : '';
+  return { url: `https://www.youtube-nocookie.com/embed/${id}${start}`, host: 'www.youtube-nocookie.com', provider: 'youtube' };
 }
 function vimeo(id: string, hash?: string): NormalizedEmbed {
   // Without the hash an unlisted video refuses to play in the frame.
@@ -152,7 +167,7 @@ export function oembedEndpointFor(raw: unknown): string | null {
   const embed = normalizeEmbedUrl(raw);
   if (!embed) return null;
   if (embed.provider === 'youtube') {
-    const id = embed.url.split('/').pop()!;
+    const id = new URL(embed.url).pathname.split('/').pop()!;
     return `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}&format=json`;
   }
   if (embed.provider === 'vimeo') {

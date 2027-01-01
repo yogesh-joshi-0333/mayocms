@@ -5,6 +5,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Breaking
+- A wrong current password on turning off two-factor sign-in or making new recovery codes now answers 403 `PASSWORD_INCORRECT` instead of 401, like the other credential changes
 - Scoped API tokens can no longer use owner-only personal routes (notifications and their preferences, sessions, login history, security events/summary, passkeys, pending email, profile): they answer 403 `TOKEN_SCOPE`; use a signed-in session for those. Failed application-password/API-token guesses are now throttled per address, so an integration that keeps sending a revoked credential can use up the budget for others behind the same address for a while — fix the credential instead of retrying it
 - `GET /api/v1/content/:type?status=all` and the `all` count leave out items in the trash; ask for them with `status=trash`
 - Find and replace changes only the text readers see, no longer other values inside a block, and keeps a revision of each changed post
@@ -82,6 +83,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - A change sent while the PostgreSQL or MySQL server is down is answered at once with "The database does not answer"; before, the page waited without end
 - The admin shows the reason the server gives when it refuses a change, on 14 more screens (menus, quick draft, languages, privacy, jobs, maintenance, folders, routes, passkeys and others). Cancelling an email change no longer says "cancelled" when it was refused
 - The menu editor says which item is wrong ("Menu item 2: Label is required."). A link from an email that was cut off or used already says so, and a wrong password while turning off two-factor sign-in says "That password is not correct."
+- PostgreSQL rejected a media upload that had no variants data: `media_assets.variants_json` was `NOT NULL` only on PostgreSQL, unlike SQLite and MySQL. A new migration makes it nullable on PostgreSQL too (no change on the other engines)
 - A site made with `create-mayo` uses the same safe version of `domutils` as this repository, so `npm audit` shows no high finding on a new site
 - The start of the server no longer prints lines of the `.env` reader
 - A wrong link, database or file now gets a clear answer instead of "internal server error": a broken `%` code in an address (400), a database address that does not answer during setup (the wizard checks it on Continue), a damaged ZIP, a damaged backup, a busy database, a full disk and a folder Mayo may not write to. A page that cannot be made shows a short error page instead of a blank one.
@@ -437,6 +439,12 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ### Security
 - The broken-link checker never probes private, loopback, localhost or `.local` addresses (including redirect targets), strips credentials from checked and stored addresses, treats 408/425/429/5xx answers as temporary, and names redirect loops; replace refuses unsafe targets and is audited with counts only
+- Your own security events (`GET /api/v1/auth/security-events`) now include API-token creation, rotation and revocation, which were audited but filtered out of that list
+- A Bearer API token can no longer be extended through the application-password extend route, which allowed pushing its expiry years past the 365-day token cap; it answers 404 there, like a missing application password
+- Wrong current passwords on the profile password-change route now count toward the same per-account budget as credential changes (10 failures in 15 minutes), instead of only a per-address limit
+- Two-factor rule (`mfa_required_roles`): creating an API token, rotating an application password or API token, and extending an application password now also wait until the person has set up two-factor, like creating an application password already did (403 `MFA_ENROLMENT_REQUIRED`)
+- A non-super-admin with `users:manage` can no longer change the two-factor rule for a role stronger than their own (for example removing `super-admin` from `mfa_required_roles`); it answers 403 `PRIVILEGE_ESCALATION` and saves nothing
+- Five wrong codes against a pending two-factor setup now cancel that setup (counted per account, not per address); starting setup again needs the current password, as before
 
 ### Upgrade notes
 - Back up first. Database migrations run on upgrade: 0026 (404 log), 0027 (embeds), 0028 (auth expiry), 0029 (job unique keys), 0030 (idempotency keys) and 0031 (media trash), on SQLite, PostgreSQL and MySQL

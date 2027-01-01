@@ -269,6 +269,9 @@ export function digestSubject(brand: string, count: number): string {
   return `Your ${name} digest (${count} update${count === 1 ? '' : 's'})`;
 }
 
+/** One digest email never carries more than this many updates; the rest stay waiting for the next run. */
+const DIGEST_MAX_PER_EMAIL = 50;
+
 export async function sendNotificationDigests(db: MayoDB): Promise<{ people: number; sent: number; failed: number }> {
   const { notifications, users } = schemaFor(db);
   const waiting = await execAll(
@@ -276,7 +279,7 @@ export async function sendNotificationDigests(db: MayoDB): Promise<{ people: num
       id: notifications.id, userId: notifications.userId, category: notifications.category,
       title: notifications.title, body: notifications.body, link: notifications.link,
     }).from(notifications).where(eq(notifications.emailState, 'digest'))
-      .orderBy(notifications.createdAt),
+      .orderBy(notifications.createdAt, notifications.id),
   ) as Array<{ id: string; userId: string; category: string; title: string; body: string; link: string | null }>;
   const byUser = new Map<string, typeof waiting>();
   for (const row of waiting) byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), row]);
@@ -302,6 +305,9 @@ export async function sendNotificationDigests(db: MayoDB): Promise<{ people: num
       } else rows.push(row);
     }
     if (rows.length === 0) continue;
+    // A long outage must not turn into one enormous email: send the oldest
+    // updates now and leave the rest in 'digest' for the next run.
+    rows.splice(DIGEST_MAX_PER_EMAIL);
     const lines = rows.flatMap((r) => [`• ${r.title}`, ...(r.body ? [`  ${r.body}`] : []), ...(r.link ? [`  ${base}${r.link}`] : [])]);
     const categories = [...new Set(rows.map((r) => r.category))].filter(isNotificationCategory);
     const unsubscribes = await Promise.all(categories.map(async (c) => `Stop ${c} emails: ${await unsubscribeUrl(db, userId, c)}`));

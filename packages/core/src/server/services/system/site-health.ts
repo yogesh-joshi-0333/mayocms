@@ -5,6 +5,7 @@
  */
 
 import { isSupportedNode } from '../shared/node-version.js';
+import { BACKUP_FUTURE_TOLERANCE_MS } from './diagnostics.js';
 
 export type SiteHealthStatus = 'ok' | 'warn' | 'fail';
 
@@ -85,12 +86,20 @@ export function evaluateSiteHealth(i: SiteHealthInput): SiteHealthCheck[] {
   else if (i.backupIntervalHours === 0) add('backup', 'ok', 'Scheduled backups are turned off in Settings; make backups by hand under Tools.');
   else if (!i.lastBackupAt) add('backup', 'warn', 'No backup has been made yet.', `${DOCS}admin/tools/`);
   else {
-    const ageDays = (now.getTime() - new Date(i.lastBackupAt).getTime()) / 86_400_000;
+    const backupMs = Date.parse(i.lastBackupAt);
+    const ageMs = now.getTime() - backupMs;
+    const ageDays = ageMs / 86_400_000;
     const alertDays = i.backupAgeAlertDays ?? DEFAULT_BACKUP_MAX_AGE_DAYS;
     const intervalOverdue = (i.backupIntervalHours ?? 0) > 0 && ageDays * 24 > (i.backupIntervalHours ?? 0) * 2;
     const tooOld = intervalOverdue || (alertDays > 0 && ageDays > alertDays);
-    add('backup', tooOld ? 'warn' : 'ok',
-      tooOld ? `The last backup is ${Math.floor(ageDays)} days old.` : 'A recent backup exists.', tooOld ? `${DOCS}admin/tools/` : undefined);
+    if (!Number.isFinite(backupMs)) {
+      add('backup', 'warn', 'The date of the last backup cannot be read, so its age is unknown. Make a backup under Tools.', `${DOCS}admin/tools/`);
+    } else if (ageMs < -BACKUP_FUTURE_TOLERANCE_MS) {
+      add('backup', 'warn', 'The last backup is dated in the future, so its age cannot be trusted. Check the server clock.', `${DOCS}admin/tools/`);
+    } else {
+      add('backup', tooOld ? 'warn' : 'ok',
+        tooOld ? `The last backup is ${Math.floor(ageDays)} days old.` : 'A recent backup exists.', tooOld ? `${DOCS}admin/tools/` : undefined);
+    }
   }
 
   if (i.database) {

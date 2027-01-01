@@ -489,16 +489,16 @@ export function parseGenericImport(
 }
 
 // ---------------------------------------------------------------------------
-// Zip archives (a folder of Markdown posts, a Medium-style export without the HTML)
+// Zip archives (a folder of Markdown posts, a Medium export of HTML posts)
 // ---------------------------------------------------------------------------
 
 const ZIP_MAX_ENTRIES = 500;
 const ZIP_MAX_ENTRY_BYTES = 5 * 1024 * 1024;
 const ZIP_MAX_TOTAL_BYTES = 25 * 1024 * 1024;
-const ZIP_IMPORTABLE = /\.(md|markdown|csv|json|xml|rss|atom)$/i;
+const ZIP_IMPORTABLE = /\.(md|markdown|csv|json|xml|rss|atom|html|htm)$/i;
 
 /**
- * Posts from a zip archive: every Markdown/CSV/JSON/feed/Ghost entry is parsed on its
+ * Posts from a zip archive: every Markdown/CSV/JSON/feed/Ghost/HTML entry is parsed on its
  * own, in name order so numbering is the same on every run. Entries are only read in
  * memory (never written to disk, so a crafted name cannot escape anywhere); images and
  * other files are ignored, a zip inside the zip is reported, and the entry/size caps
@@ -523,6 +523,12 @@ export function parseGenericZipImport(buffer: Buffer): {
   let files = 0;
   let totalBytes = 0;
   const sorted = [...entries].sort((a, b) => a.entryName.localeCompare(b.entryName));
+  // A Medium export is a zip of HTML: the stories live under posts/, while
+  // profile/, bookmarks/, claps/ and friends are account pages, not posts.
+  // When posts/ HTML exists, only it is imported; a plain folder of HTML
+  // pages (no posts/) imports every page.
+  const inPostsFolder = (name: string) => name.replace(/\\/g, '/').split('/').slice(0, -1).includes('posts');
+  const hasPostsHtml = sorted.some((e) => !e.isDirectory && /\.html?$/i.test(e.entryName) && inPostsFolder(e.entryName));
   for (const entry of sorted) {
     const name = entry.entryName.replace(/\\/g, '/');
     const base = name.split('/').pop() ?? '';
@@ -532,6 +538,7 @@ export function parseGenericZipImport(buffer: Buffer): {
       continue;
     }
     if (!ZIP_IMPORTABLE.test(base)) continue;
+    if (hasPostsHtml && /\.html?$/i.test(base) && !inPostsFolder(name)) continue;
     const size = entry.header.size;
     if (size > ZIP_MAX_ENTRY_BYTES) {
       errors.push({ item: name, error: 'This file is larger than 5 MB and was skipped.' });
@@ -546,7 +553,7 @@ export function parseGenericZipImport(buffer: Buffer): {
       const content = entry.getData().toString('utf8');
       const format = detectGenericFormat(content, base);
       if (!format) {
-        errors.push({ item: name, error: 'This file was not recognised as Markdown, CSV, JSON, a feed or a Ghost export.' });
+        errors.push({ item: name, error: 'This file was not recognised as Markdown, CSV, JSON, HTML, a feed or a Ghost export.' });
         continue;
       }
       const parsed = parseGenericImport(content, format, base);
@@ -558,7 +565,7 @@ export function parseGenericZipImport(buffer: Buffer): {
     }
   }
   if (files === 0 && errors.length === 0) {
-    throw new Error('No Markdown, CSV, JSON, feed or Ghost files were found in this zip.');
+    throw new Error('No Markdown, CSV, JSON, HTML, feed or Ghost files were found in this zip.');
   }
   return { posts, errors, files };
 }

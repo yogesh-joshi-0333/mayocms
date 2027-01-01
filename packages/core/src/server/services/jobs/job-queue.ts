@@ -152,6 +152,7 @@ class JobTimeoutError extends Error {
 const retryPolicies = new Map<string, number[]>();
 
 export function setJobRetryPolicy(type: string, delaysMs: number[]): void {
+  assertValidJobType(type);
   const clean = delaysMs.filter((d) => Number.isFinite(d)).map((d) => Math.min(7 * 24 * 60 * 60 * 1000, Math.max(0, Math.floor(d))));
   if (clean.length === 0) retryPolicies.delete(type);
   else retryPolicies.set(type, clean);
@@ -180,10 +181,13 @@ export function listJobRetryPolicies(): Array<{ type: string; delaysMs: number[]
  * default, the old fixed cap). A nonsense cap falls back to 60 seconds.
  */
 export function jobBackoffMs(type: string, attempt: number, capMs: number = 60_000): number {
+  // Attempts are 1-based; a damaged count must still give a real wait,
+  // never NaN (which would make the next run time throw when stored).
+  const tries = Number.isFinite(attempt) ? Math.max(1, Math.floor(attempt)) : 1;
   const policy = retryPolicies.get(type);
-  if (policy) return policy[Math.min(attempt, policy.length) - 1] ?? 0;
+  if (policy) return policy[Math.min(tries, policy.length) - 1] ?? 0;
   const cap = Number.isFinite(capMs) && capMs > 0 ? capMs : 60_000;
-  return Math.min(cap, Math.pow(2, attempt) * 1000);
+  return Math.min(cap, Math.pow(2, tries) * 1000);
 }
 
 const SECRET_KEY =

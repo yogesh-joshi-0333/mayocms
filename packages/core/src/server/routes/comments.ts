@@ -28,7 +28,6 @@ import { answerNotModified, ifMatchOk } from '../http/etag.js';
 import { cursorLinkHeader, decodeCursor, encodeCursor } from '../http/cursor.js';
 import { cleanAuthorUrl, commentAuthorUrls, deleteCommentAuthorUrl, saveCommentAuthorUrl } from '../services/content/comment-author-url.js';
 import { recordAudit } from '../services/audit/audit-log-service.js';
-import { getCommentsOpen } from '../services/content/content-lifecycle.js';
 
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
@@ -384,22 +383,14 @@ export function commentsRouter(): Router {
       const [status, code, message] =
         result.reason === 'disabled'
           ? [403, 'COMMENTS_DISABLED', 'Comments are currently closed.']
+          : result.reason === 'closed'
+            ? [403, 'COMMENTS_CLOSED', 'Comments are closed on this post.']
           : result.reason === 'parent-invalid'
             ? [400, 'VALIDATION_ERROR', 'You can only reply to an approved comment on this post.']
             : [404, 'POST_NOT_FOUND', 'Post not found.'];
       res.status(status).json({
         success: false,
         error: { code, message, httpStatus: status },
-        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
-      });
-      return;
-    }
-    if (!(await getCommentsOpen(db, parsed.data.postId))) {
-      // The service already saved it; a closed post must not keep it.
-      await execRun(db.delete(comments).where(eq(comments.id, result.comment.id)));
-      res.status(403).json({
-        success: false,
-        error: { code: 'COMMENTS_CLOSED', message: 'Comments are closed on this post.', httpStatus: 403 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
@@ -638,10 +629,9 @@ export function commentsRouter(): Router {
       });
       return;
     }
-    await execRun(db.delete(comments).where(eq(comments.id, id)));
+    // deleteComment already removed the row, fired delete_comment and dropped
+    // the cached post page; only the author-URL side row is left to clear.
     await deleteCommentAuthorUrl(db, id);
-    fireHook('delete_comment', { commentId: id, postId: gone.postId });
-    if (gone.status === 'approved') await invalidateCommentPost(gone.postId);
 
     res.status(200).json({
       success: true,

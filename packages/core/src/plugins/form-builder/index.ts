@@ -8,7 +8,9 @@
 import { fireHook } from '../../server/services/plugins/core-hooks.js';
 import { createRateLimiter } from '../../server/middleware/rate-limit.js';
 import { getEnvConfig } from '../../server/config/env.js';
+import { createReadStream, statSync } from 'node:fs';
 import { join } from 'node:path';
+import multer from 'multer';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getDatabase } from '../../server/db/client.js';
@@ -18,15 +20,20 @@ import {
   createForm,
   deleteForm,
   FORM_FIELD_TYPES,
+  FORM_FILE_MAX_BYTES,
+  FORM_FILE_MAX_FIELDS,
   FormError,
   getFormByIdOrSlug,
   listForms,
   countFormSubmissions,
   listFormSubmissions,
+  resolveFormSubmissionFile,
   submissionsToCsv,
   submitForm,
   updateForm,
+  type FormUpload,
 } from './form-service.js';
+import { fixUploadFileName } from '../../server/services/media/upload-name.js';
 import { eq } from 'drizzle-orm';
 import { execGet } from '../../server/db/async-adapter.js';
 import { plugins } from '../../server/db/schema.js';
@@ -71,6 +78,10 @@ const FieldsSchema = z
         ctx.addIssue({ code: 'custom', path: [i, 'options'], message: `Field '${field.label}' cannot have choices: only a dropdown or a choice (radio) can.` });
       }
     });
+    // One submission must stay bounded: a handful of private uploads, not a hundred.
+    if (fields.filter((f) => f.type === 'file').length > FORM_FILE_MAX_FIELDS) {
+      ctx.addIssue({ code: 'custom', path: [], message: `A form can have at most ${FORM_FILE_MAX_FIELDS} file fields.` });
+    }
   });
 
 // A slug is looked up beside the form id, so it must not look like one (UUID),
@@ -352,6 +363,39 @@ export function createFormsRouter(): Router {
     });
   });
 
+  // A stored upload is private: only a forms manager can download it, always
+  // as an attachment of no claimed type, so it can never render on the site.
+  router.get(
+    '/:id/submissions/:submissionId/files/:fieldKey',
+    requirePermission('forms:manage'),
+    async (req: Request, res: Response) => {
+      if (refuseQuery(req, res)) return;
+      const { db } = getDatabase(getDbPath());
+      const file = await resolveFormSubmissionFile(
+        db,
+        String(req.params.id),
+        String(req.params.submissionId),
+        String(req.params.fieldKey)
+      );
+      privateAnswer(res);
+      if (!file) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'FORM_FILE_NOT_FOUND', message: 'That uploaded file was not found.', httpStatus: 404 },
+          meta: meta(),
+        });
+        return;
+      }
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+      res.setHeader('Content-Length', String(statSync(file.path).size));
+      const stream = createReadStream(file.path);
+      stream.on('error', () => res.destroy());
+      stream.pipe(res);
+    }
+  );
+
   /**
    * POST /api/v1/forms/:formId/submit
    * Public endpoint with Honeypot spam protection.
@@ -359,6 +403,47 @@ export function createFormsRouter(): Router {
   router.post('/:formId/submit', createRateLimiter({ name: 'forms', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { db } = getDatabase(getDbPath());
+      // A form with a file field posts multipart; everything else keeps the
+      // JSON / url-encoded body the app already parsed. The multipart caps
+      // mirror the service: a few files of a few MB, bounded text fields.
+      let files: Record<string, FormUpload> | undefined;
+      if (req.is('multipart/form-data')) {
+        files = await new Promise<Record<string, FormUpload>>((resolve, reject) => {
+          multer({
+            storage: multer.memoryStorage(),
+            limits: {
+              fileSize: FORM_FILE_MAX_BYTES,
+              files: FORM_FILE_MAX_FIELDS,
+              fields: 101,
+              fieldSize: 64 * 1024,
+              fieldNameSize: 100,
+              parts: 120,
+            },
+          }).any()(req, res, (err?: unknown) => {
+            if (err) {
+              const code = (err as { code?: string }).code;
+              reject(
+                code === 'LIMIT_FILE_SIZE'
+                  ? new FormError('VALIDATION_ERROR', `An uploaded file is too large (at most ${Math.round(FORM_FILE_MAX_BYTES / (1024 * 1024))} MB).`, 413)
+                  : new FormError('VALIDATION_ERROR', 'The form could not be read. Please check the fields and files and try again.', 400)
+              );
+              return;
+            }
+            const out: Record<string, FormUpload> = {};
+            for (const part of (req.files as Express.Multer.File[] | undefined) ?? []) {
+              // A file input left empty arrives as a part with no name: that
+              // is "no file chosen", not an upload.
+              if (!part.originalname) continue;
+              if (out[part.fieldname]) {
+                reject(new FormError('VALIDATION_ERROR', `Field '${part.fieldname}' takes one file only.`, 400));
+                return;
+              }
+              out[part.fieldname] = { originalName: fixUploadFileName(part.originalname), bytes: part.buffer };
+            }
+            resolve(out);
+          });
+        });
+      }
       if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
         throw new FormError('VALIDATION_ERROR', 'A submission must be an object of field values.', 400);
       }
@@ -366,6 +451,7 @@ export function createFormsRouter(): Router {
       const result = await submitForm(db, {
         formIdOrSlug: String(req.params.formId),
         payload,
+        files,
         ipAddress: req.ip ?? req.socket.remoteAddress,
       });
       // Visitors' stored data only (no stray keys, no honeypot, nothing for
@@ -397,9 +483,16 @@ export function createFormsRouter(): Router {
   return router;
 }
 
-/** A classic HTML form post from a browser (a visual-editor form widget, no JavaScript). */
+/**
+ * A classic HTML form post from a browser (a visual-editor form widget, no
+ * JavaScript): the browser asks for HTML by name. An API client sending
+ * multipart with a generic Accept gets the JSON answer, not a thank-you page.
+ */
 function isBrowserFormPost(req: Request): boolean {
-  return Boolean(req.is('application/x-www-form-urlencoded')) && Boolean(req.accepts(['html', 'json']) === 'html');
+  return (
+    Boolean(req.is('application/x-www-form-urlencoded') || req.is('multipart/form-data')) &&
+    (req.get('accept') ?? '').includes('text/html')
+  );
 }
 
 /** Same-site page to go back to (never an open redirect). */

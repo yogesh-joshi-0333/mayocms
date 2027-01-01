@@ -5,7 +5,7 @@
  */
 
 import { createHash, createHmac } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { getEnvConfig } from '../../config/env.js';
 import { storageContentDisposition } from './upload-headers.js';
@@ -114,16 +114,59 @@ export class LocalStorageProvider implements StorageProvider {
     return fullPath;
   }
 
-  async putObject(key: string, body: Buffer, _contentType: string): Promise<string> {
+  /**
+   * The lexical check above is not enough on local disk: a symlink (or a
+   * Windows junction) planted inside uploads would carry a clean key to a
+   * file outside it. Every existing component of the key — folders and the
+   * file itself — must really live under the uploads root. The root itself
+   * may be a symlink (a common way to put uploads on another disk); its real
+   * place is the boundary. Missing components end the walk: they cannot be
+   * links, and a put creates them as plain folders afterwards.
+   */
+  private async assertRealPathInside(key: string): Promise<string> {
     const dest = this.resolveKeyPath(key);
+    let realRoot: string;
+    try {
+      realRoot = await realpath(this.rootDir);
+    } catch {
+      return dest; // No uploads folder yet: nothing exists to escape through.
+    }
+    const inside = (p: string): boolean => {
+      const norm = (v: string) => (process.platform === 'win32' ? v.toLowerCase() : v);
+      return norm(p) === norm(realRoot) || norm(p).startsWith(norm(realRoot) + sep);
+    };
+    let cur = this.rootDir;
+    for (const segment of cleanStorageKey(key).split('/')) {
+      cur = resolve(cur, segment);
+      let stat;
+      try {
+        stat = await lstat(cur);
+      } catch {
+        break;
+      }
+      // A broken link cannot be shown to stay inside, so it is refused too:
+      // writing through it would create its outside target.
+      if (stat.isSymbolicLink() && !inside(await realpath(cur).catch(() => ''))) {
+        throw new Error(`Invalid storage key '${key}': escapes uploads root.`);
+      }
+    }
+    return dest;
+  }
+
+  async putObject(key: string, body: Buffer, _contentType: string): Promise<string> {
+    // Check before mkdir: creating folders through a planted link would
+    // already write outside uploads. Check again after, for the folders
+    // just made and the file about to be overwritten.
+    const dest = await this.assertRealPathInside(key);
     await mkdir(dirname(dest), { recursive: true });
+    await this.assertRealPathInside(key);
     await writeFile(dest, body);
     return this.getPublicUrl(key);
   }
 
   async getObject(key: string): Promise<Buffer> {
     try {
-      return await readFile(this.resolveKeyPath(key));
+      return await readFile(await this.assertRealPathInside(key));
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`Storage object '${key}' not found.`);
       throw err;
@@ -131,7 +174,7 @@ export class LocalStorageProvider implements StorageProvider {
   }
 
   async deleteObject(key: string): Promise<void> {
-    await rm(this.resolveKeyPath(key), { force: true });
+    await rm(await this.assertRealPathInside(key), { force: true });
   }
 
   getPublicUrl(key: string): string {

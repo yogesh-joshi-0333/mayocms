@@ -23,6 +23,7 @@ export interface EditorPattern {
   blocks: Array<Record<string, unknown>>;
   createdBy: string | null;
   createdAt: string;
+  updatedAt?: string;
 }
 
 /** Checks a create request; throws with a plain message the admin can show. */
@@ -103,6 +104,34 @@ export async function createEditorPattern(
   };
   await writePatterns(db, [...patterns, pattern]);
   return pattern;
+}
+
+/**
+ * Renames a pattern and/or replaces its blocks (same validation as create).
+ * Null when there is no such pattern; throws with a plain message on a name
+ * another pattern already uses or blocks the validator refuses.
+ */
+export async function updateEditorPattern(
+  db: MayoDB,
+  id: string,
+  input: { name?: unknown; blocks?: unknown },
+): Promise<EditorPattern | null> {
+  const patterns = await readPatterns(db);
+  const current = patterns.find((p) => p.id === id);
+  if (!current) return null;
+  if (input?.name === undefined && input?.blocks === undefined) {
+    throw new Error('Give a new name, new blocks, or both.');
+  }
+  const { name, blocks } = validatePatternInput({
+    name: input.name === undefined ? current.name : input.name,
+    blocks: input.blocks === undefined ? current.blocks : input.blocks,
+  });
+  if (patterns.some((p) => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
+    throw new Error(`A pattern named "${name}" already exists.`);
+  }
+  const updated: EditorPattern = { ...current, name, blocks, updatedAt: new Date().toISOString() };
+  await writePatterns(db, patterns.map((p) => (p.id === id ? updated : p)));
+  return updated;
 }
 
 export async function deleteEditorPattern(db: MayoDB, id: string): Promise<boolean> {

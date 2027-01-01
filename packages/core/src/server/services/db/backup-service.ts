@@ -184,7 +184,19 @@ function backupTimeMs(item: BackupInfo): number {
   const m = /(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})(?:-(\d{3})Z)?/.exec(item.fileName);
   if (m) {
     const ms = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!, +(m[7] ?? 0));
-    if (Number.isFinite(ms)) return ms;
+    // Date.UTC rolls an impossible stamp (month 13, Feb 29 in a plain year)
+    // into a real later date; only a stamp that round-trips is the backup's
+    // clock, otherwise the file time below is the honest one.
+    const d = new Date(ms);
+    if (
+      Number.isFinite(ms) &&
+      d.getUTCFullYear() === +m[1]! &&
+      d.getUTCMonth() === +m[2]! - 1 &&
+      d.getUTCDate() === +m[3]! &&
+      d.getUTCHours() === +m[4]! &&
+      d.getUTCMinutes() === +m[5]! &&
+      d.getUTCSeconds() === +m[6]!
+    ) return ms;
   }
   const ms = Date.parse(item.createdAt);
   return Number.isFinite(ms) ? ms : 0;

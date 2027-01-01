@@ -249,6 +249,7 @@ export function modelsRouter(): Router {
   /**
    * POST /api/v1/models/:model/batch: up to 100 create/update/delete operations in one call.
    * Each operation is permission-checked and reported on its own; one failure does not stop the rest.
+   * Update/delete operations may carry `ifMatch` (the record ETag they read).
    */
   router.post(
     '/:model/batch',
@@ -271,7 +272,7 @@ export function modelsRouter(): Router {
       const canPublish = canAccessModel(model, user, 'publish');
       const results: unknown[] = [];
       for (const raw of operations) {
-        const op = (raw ?? {}) as { op?: unknown; id?: unknown; data?: unknown };
+        const op = (raw ?? {}) as { op?: unknown; id?: unknown; data?: unknown; ifMatch?: unknown };
         try {
           if (op.op !== 'create' && op.op !== 'update' && op.op !== 'delete') {
             throw new SchemaError('VALIDATION_ERROR', 'Each operation needs op: "create", "update" or "delete".', 400);
@@ -279,16 +280,22 @@ export function modelsRouter(): Router {
           if (!canAccessModel(model, user, op.op)) {
             throw new SchemaError(user ? 'AUTH_FORBIDDEN' : 'AUTH_UNAUTHORIZED', `Insufficient permissions. Required: ${modelPermission(model.slug, op.op)}`, user ? 403 : 401);
           }
+          // Per-operation If-Match (task 141): the ETag the caller read for
+          // this record; a stale one fails this operation with 412 only.
+          if (op.ifMatch !== undefined && typeof op.ifMatch !== 'string') {
+            throw new SchemaError('VALIDATION_ERROR', 'ifMatch must be the ETag string from reading the record.', 400);
+          }
+          const ifMatch = typeof op.ifMatch === 'string' ? op.ifMatch : undefined;
           if (op.op === 'create') {
             results.push({ ok: true, data: await createRecord(getDatabase(), model.slug, op.data, { canPublish, actor: user ?? null }) });
           } else {
             if (typeof op.id !== 'string' || !op.id) throw new SchemaError('VALIDATION_ERROR', 'This operation needs the record id.', 400);
             if (op.op === 'update') {
-              const record = await updateRecord(getDatabase(), model.slug, op.id, op.data, { canPublish, actor: user ?? null });
+              const record = await updateRecord(getDatabase(), model.slug, op.id, op.data, { canPublish, actor: user ?? null, ifMatch });
               if (!record) throw new SchemaError('RECORD_NOT_FOUND', 'Record not found.', 404);
               results.push({ ok: true, data: record });
             } else {
-              if (!(await deleteRecord(getDatabase(), model.slug, op.id, { actor: user ?? null }))) {
+              if (!(await deleteRecord(getDatabase(), model.slug, op.id, { actor: user ?? null, ifMatch }))) {
                 throw new SchemaError('RECORD_NOT_FOUND', 'Record not found.', 404);
               }
               results.push({ ok: true, data: { deleted: true, id: op.id } });

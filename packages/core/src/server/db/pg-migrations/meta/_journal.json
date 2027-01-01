@@ -232,6 +232,13 @@
       "when": 1800489600000,
       "tag": "0032_menu_order",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1800576000000,
+      "tag": "0033_media_variants_nullable",
+      "breakpoints": true
     }
   ]
 }
