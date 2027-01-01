@@ -4,6 +4,9 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ## [Unreleased]
 
+### Security
+- The request log no longer stores passwords, session cookies, `Authorization`/`Cookie` headers or request bodies. The access-log serializer kept the whole request object, so a real sign-in wrote the password and the live `mayo_session` cookie into the log on every request (and made each line tens of KB). It now keeps only method, redacted URL, redacted query and the status code. If you ran an earlier build, treat its logs as sensitive: rotate any exposed passwords and sign sessions out
+
 ### Breaking
 - A wrong current password on turning off two-factor sign-in or making new recovery codes now answers 403 `PASSWORD_INCORRECT` instead of 401, like the other credential changes
 - Scoped API tokens can no longer use owner-only personal routes (notifications and their preferences, sessions, login history, security events/summary, passkeys, pending email, profile): they answer 403 `TOKEN_SCOPE`; use a signed-in session for those. Failed application-password/API-token guesses are now throttled per address, so an integration that keeps sending a revoked credential can use up the budget for others behind the same address for a while — fix the credential instead of retrying it
