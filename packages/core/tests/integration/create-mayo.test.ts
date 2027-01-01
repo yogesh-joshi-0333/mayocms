@@ -56,6 +56,9 @@ describe('create-mayo CLI', () => {
     expect(readFileSync(join(siteA, '.npmrc'), 'utf8')).toContain('engine-strict=true');
     expect(readFileSync(join(siteA, 'mayo.config.ts'), 'utf8')).toContain("import { defineConfig } from 'mayocms';");
     expect(pkg.allowScripts).toEqual({ 'better-sqlite3': true, argon2: true });
+    // A new site must not get an older version of a package than the repository allows itself.
+    const repo = JSON.parse(readFileSync(new URL('../../../../package.json', import.meta.url), 'utf8')) as { overrides: unknown };
+    expect(pkg.overrides).toEqual(repo.overrides);
     expect(pkg.private).toBe(true);
     expect(pkg.scripts.start).toBe('mayo start');
     expect(pkg.scripts.migrate).toBe('mayo migrate');

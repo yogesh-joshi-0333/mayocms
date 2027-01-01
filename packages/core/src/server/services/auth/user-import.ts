@@ -6,6 +6,7 @@
  * credential fields are refused per row, never imported.
  */
 
+import { plainValidationMessage } from '../../http/validation-message.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -125,7 +126,7 @@ export async function importUsers(
     }
     const parsed = RowSchema.safeParse(raw);
     if (!parsed.success) {
-      fail('error', 'VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Invalid row.');
+      fail('error', 'VALIDATION_ERROR', plainValidationMessage(parsed.error.issues, 'Invalid row.'));
       continue;
     }
     const email = parsed.data.email.toLowerCase();

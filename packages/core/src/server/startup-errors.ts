@@ -4,11 +4,24 @@
  * instead of a stack trace.
  */
 
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ConfigError } from './config/env.js';
+import { knownDatabaseError } from './db/database-url.js';
+import { getLockFilePath, isSystemInstalled } from './services/installer/health-check.js';
 import { isNativeModuleMismatch, NATIVE_MODULE_MISMATCH_MESSAGE } from './middleware/error-handler.js';
 
-export function formatStartupError(err: unknown, ctx: { siteDir: string; port?: number }): string {
+/** Stops a start that would make a new, empty database for a site that is already set up: no one could sign in. */
+export function assertDatabaseFileKept(siteDir: string, databasePath: string): void {
+  if (databasePath === ':memory:' || !isSystemInstalled(siteDir)) return;
+  if (statSync(databasePath, { throwIfNoEntry: false })?.size) return;
+  throw new Error(
+    `this site is set up, but its database file ${databasePath} is missing or empty. Put it back, for example from ${join(siteDir, 'data', 'backups')}. ` +
+      `To set up a new, empty site instead, delete ${getLockFilePath(siteDir)}.`
+  );
+}
+
+export function formatStartupError(err: unknown, ctx: { siteDir: string; port?: number; databasePath?: string; databaseServer?: boolean }): string {
   if (err instanceof ConfigError) {
     return [
       err.source
@@ -29,5 +42,13 @@ export function formatStartupError(err: unknown, ctx: { siteDir: string; port?: 
   if (isNativeModuleMismatch(err)) {
     return `Mayo could not start: ${NATIVE_MODULE_MISMATCH_MESSAGE}`;
   }
+  if (/^SQLITE_(NOTADB|CORRUPT|CANTOPEN)/.test(code ?? '')) {
+    const file = ctx.databasePath ?? 'data/mayo.db';
+    return code!.startsWith('SQLITE_CANTOPEN')
+      ? `Mayo could not start: the database file ${file} cannot be opened. Check that it is a file and that Mayo may read and write its folder.`
+      : `Mayo could not start: the database file ${file} is damaged or is not a database. Put a good copy back, for example from ${join(ctx.siteDir, 'data', 'backups')}.`;
+  }
+  const database = ctx.databaseServer ? knownDatabaseError(err) : null;
+  if (database) return `Mayo could not start: ${database} The address is DATABASE_URL in ${join(ctx.siteDir, '.env')} or your environment variables.`;
   return `Mayo could not start: ${err instanceof Error ? err.message : String(err)}`;
 }

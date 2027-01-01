@@ -28,9 +28,16 @@ export function applyDatabaseUrlAlias(env: Env = process.env): string | null {
 
 /** A connection error in plain words, with what to do. Never repeats the address or the password. */
 export function explainDatabaseError(err: unknown): string {
-  const e = err as { code?: string; message?: string } | null;
-  const code = String(e?.code ?? '');
-  const text = String(e?.message ?? err ?? '');
+  return knownDatabaseError(err) ?? 'Mayo could not connect to the database. Check the connection string.';
+}
+
+/** The same for an error that may be something else: null when it is not one of the known connection errors. */
+export function knownDatabaseError(err: unknown): string | null {
+  // The reason can sit inside a failed query, or in a list when a host name has several addresses.
+  const all: unknown[] = [];
+  for (let e = err as { cause?: unknown; errors?: unknown[] } | null | undefined; e && all.length < 6; e = (e.errors?.[0] ?? e.cause) as typeof e) all.push(e);
+  const code = all.map((e) => (e as { code?: unknown }).code ?? '').join(' ');
+  const text = all.map((e) => String((e as { message?: unknown }).message ?? e)).join(' ');
   const has = (re: RegExp): boolean => re.test(text) || re.test(code);
   if (has(/password authentication failed|Access denied for user|ER_ACCESS_DENIED|28P01|28000/i)) {
     return 'The database refused the user name or password. Copy the connection string again from the database page.';
@@ -53,7 +60,10 @@ export function explainDatabaseError(err: unknown): string {
   if (has(/does not exist|Unknown database|3D000|ER_BAD_DB_ERROR/i)) {
     return 'The database name in the connection string does not exist. Create it, or correct the name.';
   }
-  return 'Mayo could not connect to the database. Check the connection string.';
+  if (has(/terminated unexpectedly|closed the connection|PROTOCOL_CONNECTION_LOST|ECONNRESET/i)) {
+    return 'Something at the database address closed the connection. Check that the host and port belong to the database.';
+  }
+  return null;
 }
 
 /** True on hosts whose disk is lost between runs (Vercel, AWS Lambda/Amplify), where SQLite cannot work. */

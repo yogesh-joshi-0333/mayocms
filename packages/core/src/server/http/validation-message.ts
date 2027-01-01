@@ -11,6 +11,9 @@ const LABELS: Record<string, string> = {
   password: 'Password',
   siteTitle: 'Site title',
   timezone: 'Time zone',
+  authorName: 'Name',
+  authorEmail: 'Email',
+  authorUrl: 'Website',
 };
 
 /** Caller-controlled text (a field name, an unknown key) shown back safely and briefly. */
@@ -34,16 +37,23 @@ const TYPE_WORDS: Record<string, string> = {
   date: 'a date',
 };
 
-export function plainIssueMessage(issue: ZodIssue): string {
+/** `name` is for a value checked on its own, which has no field name. */
+export function plainIssueMessage(issue: ZodIssue, name?: string): string {
   if (!issue || typeof issue !== 'object') return 'The form: check the values and try again.';
-  const who = label(Array.isArray(issue.path) ? issue.path : []);
+  const who = name ?? label(Array.isArray(issue.path) ? issue.path : []);
   const i = issue as ZodIssue & {
     origin?: string;
     minimum?: number | bigint;
     maximum?: number | bigint;
     format?: string;
     expected?: string;
+    keys?: string[];
+    values?: unknown[];
   };
+  if (issue.code === 'unrecognized_keys') return `Unknown field: ${shown((i.keys ?? []).join(', '))}.`;
+  if (issue.code === 'invalid_value' && i.values?.length && /^Invalid/.test(issue.message)) {
+    return `${who} must be one of: ${shown(i.values.join(', '), 300)}.`;
+  }
   if (issue.code === 'too_small') {
     if (i.origin === 'string') {
       return Number(i.minimum) <= 1 ? `${who} is required.` : `${who} must be at least ${i.minimum} characters.`;
@@ -63,8 +73,10 @@ export function plainIssueMessage(issue: ZodIssue): string {
     const word = i.expected ? TYPE_WORDS[i.expected] : undefined;
     return word ? `${who} must be ${word}.` : `${who} has the wrong kind of value.`;
   }
+  if (issue.code === 'invalid_format' && /^Invalid string/.test(issue.message)) return `${who} has the wrong format.`;
   const message = typeof issue.message === 'string' ? shown(issue.message) : '';
-  if (!message) return `${who}: check the value and try again.`;
+  if (!message || message === 'Invalid input') return `${who}: check the value and try again.`;
+  if (name) return message;
   return /^[A-Z]/.test(message) && !/^Invalid/.test(message) ? message : `${who}: ${message}`;
 }
 

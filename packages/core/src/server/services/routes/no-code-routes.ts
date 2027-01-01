@@ -7,6 +7,7 @@
  * With MAYO_SHARED_STATE=db a version counter tells the other servers to rebuild too.
  */
 
+import { plainValidationMessage } from '../../http/validation-message.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
@@ -229,7 +230,7 @@ async function validateRoute(conn: DatabaseConnection, input: unknown, actor: Mo
   if (!parsed.success) {
     throw new SchemaError(
       'VALIDATION_ERROR',
-      parsed.error.issues[0]?.message ?? 'Invalid route.',
+      plainValidationMessage(parsed.error.issues, 'Invalid route.'),
       400,
       parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))
     );

@@ -1343,6 +1343,12 @@ export async function createApp(config: AppConfig): Promise<Express> {
       next();
       return;
     }
+    try {
+      decodeURIComponent(req.path);
+    } catch (err) {
+      next(err); // a broken % code: 400, not a redirect to an address that is broken in another way
+      return;
+    }
     const search = req.originalUrl.includes('?') ? `?${req.originalUrl.split('?').slice(1).join('?')}` : '';
     const target = canonicalPathRedirect(req.path, search);
     if (target) {

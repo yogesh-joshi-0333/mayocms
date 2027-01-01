@@ -1,0 +1,19 @@
+---
+// Shown when a page cannot be made, for example when the database fails. It asks the database for nothing.
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex, follow');
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>500 — Something went wrong</title>
+  </head>
+  <body>
+    <main>
+      <h1>Something went wrong</h1>
+      <p>Please try again in a moment, or go to the <a href="/">home page</a>.</p>
+    </main>
+  </body>
+</html>

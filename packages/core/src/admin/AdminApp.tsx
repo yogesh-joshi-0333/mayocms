@@ -81,6 +81,8 @@ export function AdminApp() {
   const [models, setModels] = useState<AccessibleModel[]>([]);
   const [pluginAdmin, setPluginAdmin] = useState<PluginAdminData>({ menus: [], pages: {} });
   const [booting, setBooting] = useState(true);
+  /** The settings or the account did not arrive. Going on with the default settings would let a Save overwrite the real ones. */
+  const [bootFailed, setBootFailed] = useState(false);
 
   /** The content types did not arrive: their screens then offer a retry instead of "Page not found". */
   const [typesFailed, setTypesFailed] = useState(false);
@@ -158,7 +160,7 @@ export function AdminApp() {
   // Signed out, the API returns only the public settings; reload after sign-in to get the rest.
   const loadSettings = useCallback(async (settingsRes?: Response) => {
     const res = settingsRes ?? (await fetch('/api/v1/settings'));
-    if (!res.ok) { await drain(res); return; }
+    if (!res.ok) { await drain(res); throw new Error(`The settings did not load (${res.status}).`); }
     const settingsJson = (await res.json()) as {
       success: boolean;
       data?: SiteBrandingSettings;
@@ -171,6 +173,7 @@ export function AdminApp() {
 
   const bootstrap = useCallback(async () => {
     setBooting(true);
+    setBootFailed(false);
     try {
       const [settingsRes, meRes] = await Promise.all([
         fetch('/api/v1/settings'),
@@ -193,12 +196,15 @@ export function AdminApp() {
         }
       } else {
         await drain(meRes);
+        if (meRes.status >= 500) throw new Error(`The account did not load (${meRes.status}).`);
         setUser(null);
         if (!PUBLIC_ADMIN_PATHS.has(window.location.pathname)) {
           rememberReturnPath(window.location.pathname + window.location.search);
           navigate('/admin/login');
         }
       }
+    } catch {
+      setBootFailed(true);
     } finally {
       setBooting(false);
     }
@@ -210,7 +216,7 @@ export function AdminApp() {
 
   const handleLoginSuccess = async (loggedInUser: AdminUser) => {
     setUser(loggedInUser);
-    await Promise.all([loadSettings(), loadPostTypes()]);
+    await Promise.all([loadSettings().catch(() => setBootFailed(true)), loadPostTypes()]);
     navigate(takeReturnPath() ?? '/admin');
   };
 
@@ -245,6 +251,14 @@ export function AdminApp() {
       <div className="min-h-dvh flex items-center justify-center text-slate-400">
         <Loader2 className="w-7 h-7 animate-spin text-blue-500" />
       </div>
+    );
+  }
+
+  if (bootFailed) {
+    return (
+      <main className="min-h-dvh flex items-center justify-center p-4">
+        <LoadErrorState what="site settings" onRetry={() => void bootstrap()} />
+      </main>
     );
   }
 

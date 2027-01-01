@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { listenWithPortPrompt, parsePort } from '../../src/server/listen.js';
-import { formatStartupError } from '../../src/server/startup-errors.js';
+import { assertDatabaseFileKept, formatStartupError } from '../../src/server/startup-errors.js';
 import { ConfigError } from '../../src/server/config/env.js';
 import { runCli } from '../../src/server/cli.js';
 import { checkForUpdate, getMayoVersion } from '../../src/server/services/system/system-info.js';
@@ -73,6 +73,31 @@ describe('item 13 + port option: choosing a port', () => {
     expect(cfg).toContain('--port 5000');
     const busy = formatStartupError(Object.assign(new Error('x'), { code: 'EADDRINUSE' }), { siteDir: '/srv/site', port: 4444 });
     expect(busy).toContain('port 4444 is already in use');
+  });
+});
+
+describe('a database that cannot be used at start', () => {
+  const ctx = { siteDir: '/srv/site', databasePath: '/srv/site/data/mayo.db' };
+  it('says which file is broken and what to do', () => {
+    const e = (code: string) => formatStartupError(Object.assign(new Error('x'), { code }), ctx);
+    expect(e('SQLITE_NOTADB')).toMatch(/mayo\.db is damaged or is not a database.*backups/);
+    expect(e('SQLITE_CANTOPEN_ISDIR')).toMatch(/mayo\.db cannot be opened/);
+  });
+  it('does not start an installed site on a new, empty database', () => {
+    const site = mkdtempSync(join(tmpdir(), 'mayo-nodb-'));
+    const db = join(site, 'data', 'mayo.db');
+    mkdirSync(join(site, 'data'));
+    expect(() => assertDatabaseFileKept(site, db)).not.toThrow();
+    writeFileSync(join(site, 'data', 'installed.lock'), '{}');
+    expect(() => assertDatabaseFileKept(site, db)).toThrow(/mayo\.db is missing or empty.*installed\.lock/);
+    writeFileSync(db, 'x');
+    expect(() => assertDatabaseFileKept(site, db)).not.toThrow();
+    rmSync(site, { recursive: true, force: true });
+  });
+  it('explains a server database that does not answer, and keeps other errors as they are', () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:5432'), { code: 'ECONNREFUSED' });
+    expect(formatStartupError(refused, { ...ctx, databaseServer: true })).toMatch(/Nothing answered at the database address.*DATABASE_URL in /);
+    expect(formatStartupError(new Error('migration 0007 failed'), { ...ctx, databaseServer: true })).toBe('Mayo could not start: migration 0007 failed');
   });
 });
 

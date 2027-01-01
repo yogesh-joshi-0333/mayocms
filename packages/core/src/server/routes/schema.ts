@@ -5,6 +5,7 @@
  * Related: TASK-302, FR-CPT-001, FR-CPT-002
  */
 
+import { plainValidationMessage } from '../http/validation-message.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -218,7 +219,7 @@ export function schemaRouter(): Router {
           success: false,
           error: {
             code: 'VALIDATION_ERROR',
-            message: 'Invalid post type definition.',
+            message: plainValidationMessage(parsed.error.issues, 'Invalid post type definition.'),
             details: parsed.error.issues.map((i) => ({
               path: i.path.join('.'),
               message: i.message,
@@ -326,7 +327,7 @@ export function schemaRouter(): Router {
           success: false,
           error: {
             code: 'VALIDATION_ERROR',
-            message: 'Invalid custom field definition.',
+            message: plainValidationMessage(parsed.error.issues, 'Invalid custom field definition.'),
             details: parsed.error.issues.map((i) => ({
               path: i.path.join('.'),
               message: i.message,

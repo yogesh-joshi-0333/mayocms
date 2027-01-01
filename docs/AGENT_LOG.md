@@ -8540,3 +8540,11 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Learned: an `aria-label` replaces the visible text of a button. A longer explanation belongs in `title`.
 - Verified by: `search-text-paging`, `a11y-audit`, `editor-package-range` (all failed before), the browser flow "settings of a post type are not lost by opening another one".
 - Still open: a very large import slows the site for about 3 seconds; the Customise preview shows login and account pages blank.
+
+## 2027-01-01 — wrong input on a fresh install: start, setup, sign-in, every API address, files, rights, browser
+- Method: `npm pack`, a clean site made from the package, then only wrong input: 21 wrong start settings and databases, 30 setup and sign-in cases, 3721 refused requests over 433 API addresses, about 190 cases for content, people, files, themes, plugins, imports and backups, a locked and a broken database, and the browser with a failing server on the admin pages.
+- Fixed at the shared places: `toClientError` and `serverTrouble` in `error-handler.ts`, `knownDatabaseError` in `database-url.ts` (looks into `cause` and `errors`), `assertDatabaseFileKept` and the database words in `startup-errors.ts`, `plainIssueMessage` for every refused form, `500.astro` instead of a blank page, `bootFailed` in `AdminApp.tsx`.
+- Learned: a fallback to default values after a failed load is a way to lose data as soon as the screen has a Save button. Show a retry instead.
+- Learned: drivers put the real reason of a connection error in `cause` or `AggregateError.errors`; reading only `err.code` gives the general sentence.
+- Verified by: `database-url`, `error-handler-client-errors`, `validation-message`, `startup-and-health`, `setup-failed-server-db`, `login-ip-limit`, `create-mayo`, the browser flow "when the site settings do not load".
+- Still open: the start of the server takes 12 to 19 seconds on a slow Windows computer; not looked into.

@@ -7,6 +7,7 @@
  * Related: TASK-602, FR-PLUGIN-001
  */
 
+import { plainIssueMessage } from '../../http/validation-message.js';
 import { PluginAdminSchema } from './plugin-admin-pages.js';
 import { CapabilitiesSchema } from './plugin-capabilities.js';
 import { PluginRolesSchema, setUserPluginRole } from './plugin-roles.js';
@@ -566,7 +567,7 @@ export async function installPluginFromZip(
     if (!parsed.success) {
       throw new PluginError(
         'INVALID_PLUGIN_MANIFEST',
-        `Invalid plugin.json: ${parsed.error.issues.map((i) => i.message).join(', ')}`
+        `Invalid plugin.json: ${parsed.error.issues.map((i) => plainIssueMessage(i)).join(' ')}`
       );
     }
 

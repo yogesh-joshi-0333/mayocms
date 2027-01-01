@@ -8,6 +8,7 @@
  * or a stolen login there costs the whole server) and payment settings including PAYMENTS_CURRENCIES (environment only, docs/payments.md).
  */
 
+import { plainIssueMessage, plainValidationMessage } from '../../http/validation-message.js';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { z } from 'zod';
@@ -403,7 +404,7 @@ function planGroupSave(
     const value = String(sent).trim() || defaultOf(field.key);
     const shape = EnvSchema.shape[field.key].safeParse(value);
     // An empty value whose default is empty means "automatic" (LOG_LEVEL): the env shape has no empty member.
-    const problem = /[\r\n\0]/.test(value) ? 'Enter one line.' : !value && defaultOf(field.key) === '' ? null : !shape.success ? (shape.error.issues[0]?.message ?? 'Invalid value.') : value ? (value === defaultOf(field.key) ? null : (field.check?.(value) ?? null)) : null;
+    const problem = /[\r\n\0]/.test(value) ? 'Enter one line.' : !value && defaultOf(field.key) === '' ? null : !shape.success ? plainIssueMessage(shape.error.issues[0]!, 'The value') : value ? (value === defaultOf(field.key) ? null : (field.check?.(value) ?? null)) : null;
     if (problem) throw new ToolError('VALIDATION_ERROR', `${field.label} (${field.key}): ${problem}`, 422, false, [{ path: field.key, message: problem }]);
     values[field.key] = field.key === 'SITE_URL' ? new URL(value).origin : value;
   }
@@ -429,7 +430,7 @@ export async function saveServerSettings(groupId: string, input: unknown): Promi
   const group = SERVER_SETTING_GROUPS.find((g) => g.id === groupId);
   if (!group) throw new ToolError('NOT_FOUND', 'There is no such group of settings.', 404);
   const parsed = Input.safeParse(input);
-  if (!parsed.success) throw new ToolError('VALIDATION_ERROR', 'Invalid settings.', 422, false, parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+  if (!parsed.success) throw new ToolError('VALIDATION_ERROR', plainValidationMessage(parsed.error.issues, 'Invalid settings.'), 422, false, parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
   const stored = await readStored();
   const { values, secrets } = planGroupSave(group, stored, getEnvConfig(), parsed.data.values);
   const next: Stored = { values: { ...stored.values }, secrets };
@@ -553,7 +554,7 @@ export async function replaceSavedServerSettings(values: Record<string, string>)
       if (raw !== undefined && isLocked(group, field.key)) skippedLocked.push(field.key);
       const value = (raw === undefined || isLocked(group, field.key) ? defaultOf(field.key) : raw.trim()) || defaultOf(field.key);
       const shape = EnvSchema.shape[field.key].safeParse(value);
-      const problem = /[\r\n\0]/.test(value) ? 'Enter one line.' : !value && defaultOf(field.key) === '' ? null : !shape.success ? (shape.error.issues[0]?.message ?? 'Invalid value.') : value === defaultOf(field.key) ? null : (field.check?.(value) ?? null);
+      const problem = /[\r\n\0]/.test(value) ? 'Enter one line.' : !value && defaultOf(field.key) === '' ? null : !shape.success ? plainIssueMessage(shape.error.issues[0]!, 'The value') : value === defaultOf(field.key) ? null : (field.check?.(value) ?? null);
       if (problem) throw new ToolError('VALIDATION_ERROR', `${field.label} (${field.key}): ${problem}`, 422, false, [{ path: field.key, message: problem }]);
       mine[field.key] = field.key === 'SITE_URL' ? new URL(value).origin : value;
       if (mine[field.key] !== defaultOf(field.key) && !isLocked(group, field.key)) nextValues[field.key] = mine[field.key]!;

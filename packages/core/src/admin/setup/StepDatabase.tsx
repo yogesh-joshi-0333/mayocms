@@ -192,7 +192,7 @@ export function StepDatabase({
                     </button>
                   </div>
                   {errors.databaseUrl && (
-                    <p className="text-xs text-red-400 mt-1">{errors.databaseUrl}</p>
+                    <p role="alert" className="text-xs text-red-400 mt-1">{errors.databaseUrl}</p>
                   )}
                 </div>
 

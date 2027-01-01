@@ -65,7 +65,10 @@ describe('login attempts per address', () => {
       for (let k = 0; k < 3 && !blocked; k++) {
         const res = await login(`user${round * 3 + k + 1}`, 'guess-wrong-1');
         wrongGuesses++;
-        if (res.status === 429) blocked = true;
+        if (res.status === 429) {
+          blocked = true;
+          expect(res.headers.get('retry-after')).toBe('900');
+        }
       }
       if (!blocked) await login('user0', 'Password123!'); // the attacker's own account
     }

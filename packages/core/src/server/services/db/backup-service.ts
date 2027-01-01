@@ -81,7 +81,7 @@ export function verifySqliteBackupIntegrity(backupPath: string): void {
     if (err instanceof BackupError) throw err;
     throw new BackupError(
       'BACKUP_CORRUPT',
-      err instanceof Error ? err.message : 'Unable to open backup as SQLite database.',
+      'This backup file is damaged or is not a Mayo backup. Choose another one.',
       400
     );
   } finally {

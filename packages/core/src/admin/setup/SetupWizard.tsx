@@ -198,7 +198,22 @@ export function SetupWizard() {
       }
       setErrors({});
     }
-    setStep((s) => Math.min(5, s + 1));
+    if (step === 2 && formData.databaseType !== 'sqlite' && !health?.configuredDatabase) {
+      // A database that does not answer is said here, not after every other step is filled in.
+      setSubmitting(true);
+      const res = await fetch('/api/v1/setup/test-db', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Mayo-Setup-Token': formData.setupCode },
+        body: JSON.stringify({ databaseType: formData.databaseType, databaseUrl: formData.databaseUrl.trim() }),
+      }).catch(() => null);
+      const json = (await res?.json().catch(() => null)) as { error?: { message?: string } } | null;
+      setSubmitting(false);
+      if (!res?.ok) {
+        setErrors({ databaseUrl: json?.error?.message ?? 'Could not check the database. Is Mayo still running?' });
+        return;
+      }
+    }
+    setStep(Math.min(5, step + 1));
   };
 
   /** Test email to the admin address, with the setup code; the server only uses its own configured mail server. */
@@ -400,10 +415,10 @@ export function SetupWizard() {
             <button
               type="button"
               onClick={() => void handleNext()}
-              disabled={healthLoading}
+              disabled={healthLoading || submitting}
               className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 transition"
             >
-              Continue <ArrowRight className="w-4 h-4" />
+              {submitting ? 'Checking…' : 'Continue'} <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
             <button

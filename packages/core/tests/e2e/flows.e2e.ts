@@ -297,6 +297,16 @@ test('change the site colour in Customise and see it on the site', async ({ page
   expect(html.toLowerCase()).toContain(colour);
 });
 
+test('when the site settings do not load, the admin offers a retry instead of a form with default values', async ({ page }) => {
+  await page.route('**/api/v1/settings', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"success":false}' }));
+  await page.goto('/admin/settings');
+  await expect(page.getByText('Mayo could not load your site settings.')).toBeVisible();
+  await expect(page.getByLabel('Site Title')).toHaveCount(0);
+  await page.unroute('**/api/v1/settings');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByLabel('Site Title')).not.toHaveValue('mayo');
+});
+
 test('switch on a plugin with a long permission list on a small screen', async ({ page }) => {
   const zip = new AdmZip();
   zip.addFile('e2e-long/plugin.json', Buffer.from(JSON.stringify({

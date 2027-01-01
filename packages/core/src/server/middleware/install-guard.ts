@@ -58,7 +58,7 @@ export function installGuard(): RequestHandler {
           success: false,
           error: {
             code: 'SYSTEM_NOT_INSTALLED',
-            message: 'mayo has not been installed yet. Please complete the setup wizard.',
+            message: 'Mayo has not been installed yet. Please complete the setup wizard.',
             httpStatus: 503,
           },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },

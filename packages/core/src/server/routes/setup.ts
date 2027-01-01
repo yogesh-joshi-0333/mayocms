@@ -38,7 +38,7 @@ import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { setTelemetryEnabled, telemetryForcedOff } from '../services/system/telemetry.js';
 import { API_VERSION } from '../http/api-version.js';
 import { allSiteKindPlans, saveSiteKind, SITE_KINDS } from '../services/installer/site-kinds.js';
-import { explainDatabaseError, hostKeepsNoFiles, SQLITE_NOT_HERE } from '../db/database-url.js';
+import { explainDatabaseError, hostKeepsNoFiles, knownDatabaseError, SQLITE_NOT_HERE } from '../db/database-url.js';
 import { plainValidationMessage } from '../http/validation-message.js';
 import { sendMail } from '../services/email/mailer.js';
 import { isValidLogoUrl, LOGO_URL_MESSAGE } from '../../shared/logo-url.js';
@@ -145,7 +145,7 @@ function setupGuard(req: Request, res: Response, next: NextFunction): void {
   if (isSystemInstalled(baseDir)) {
     res.status(403).json({
       success: false,
-      error: { code: 'SETUP_LOCKED', message: 'mayo is already installed. Setup is locked.', httpStatus: 403 },
+      error: { code: 'SETUP_LOCKED', message: 'Mayo is already installed. Setup is locked.', httpStatus: 403 },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
     return;
@@ -224,7 +224,7 @@ export function setupRouter(): Router {
           success: false,
           error: {
             code: 'SETUP_LOCKED',
-            message: 'mayo is already installed. Setup is locked.',
+            message: 'Mayo is already installed. Setup is locked.',
             httpStatus: 403,
           },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
@@ -238,7 +238,7 @@ export function setupRouter(): Router {
           success: false,
           error: {
             code: 'VALIDATION_ERROR',
-            message: 'Invalid database test request.',
+            message: plainValidationMessage(parsed.error.issues, 'Invalid database test request.'),
             httpStatus: 400,
           },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
@@ -380,7 +380,7 @@ export function setupRouter(): Router {
         success: false,
         error: {
           code: 'SETUP_LOCKED',
-          message: 'mayo is already installed. Setup is locked.',
+          message: 'Mayo is already installed. Setup is locked.',
           httpStatus: 403,
         },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
@@ -424,7 +424,7 @@ export function setupRouter(): Router {
       res.status(release ? 403 : 409).json({
         success: false,
         error: release
-          ? { code: 'SETUP_LOCKED', message: 'mayo is already installed. Setup is locked.', httpStatus: 403 }
+          ? { code: 'SETUP_LOCKED', message: 'Mayo is already installed. Setup is locked.', httpStatus: 403 }
           : { code: 'INSTALL_IN_PROGRESS', message: 'Another installation is running. Wait for it to finish.', httpStatus: 409 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
@@ -531,7 +531,9 @@ export function setupRouter(): Router {
         if (existsSync(`${dbPath}-shm`)) rmSync(`${dbPath}-shm`, { force: true });
       }
       release();
-      next(error);
+      // A wrong address or password is the visitor's to correct, not a fault of the server.
+      const reason = serverType ? knownDatabaseError(error) : null;
+      next(reason ? Object.assign(new Error(reason), { httpStatus: 400, code: 'DATABASE_CONNECTION_FAILED' }) : error);
     }
   });
 
@@ -557,7 +559,7 @@ export function setupRouter(): Router {
           success: false,
           error: {
             code: 'SETUP_LOCKED',
-            message: 'mayo is already installed. Setup is locked.',
+            message: 'Mayo is already installed. Setup is locked.',
             httpStatus: 403,
           },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
@@ -648,7 +650,7 @@ export function setupRouter(): Router {
       if (!release || isSystemInstalled(baseDir)) {
         release?.();
         return fail(release ? 403 : 409, release ? 'SETUP_LOCKED' : 'INSTALL_IN_PROGRESS',
-          release ? 'mayo is already installed. Setup is locked.' : 'Another installation is running. Wait for it to finish.');
+          release ? 'Mayo is already installed. Setup is locked.' : 'Another installation is running. Wait for it to finish.');
       }
       try {
         const transfer = await import('../services/db/site-transfer.js');

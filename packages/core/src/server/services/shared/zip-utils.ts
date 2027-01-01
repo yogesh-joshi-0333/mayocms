@@ -71,7 +71,12 @@ export function extractPackageZip(
     throw new ZipSecurityError('INVALID_ZIP_FILE', 'Uploaded file is not a valid ZIP archive.');
   }
 
-  const zip = new AdmZip(buffer);
+  let zip: AdmZip;
+  try {
+    zip = new AdmZip(buffer);
+  } catch {
+    throw new ZipSecurityError('INVALID_ZIP_FILE', 'The ZIP file is damaged or incomplete. Download or make it again.');
+  }
   const entries = zip.getEntries().filter((e) => !e.isDirectory);
 
   if (entries.length === 0) {
