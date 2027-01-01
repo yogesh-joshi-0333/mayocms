@@ -1,4 +1,4 @@
-import { brandStyle, failureMessage } from '../ui';
+import { brandStyle, counted, failureMessage } from '../ui';
 import { formatSiteDate } from '../../shared/site-date';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
@@ -71,17 +71,28 @@ export function contentListQuery(status: string, search: string, page: number, s
   return params.toString();
 }
 
-/** Bulk actions a role may use; the API checks each item again. */
-export function bulkActionsFor(perms: { canEdit: boolean; canDelete: boolean }): Array<{ value: string; label: string }> {
+/**
+ * Bulk actions a role may use; the API checks each item again. With the statuses of the selected
+ * rows, only the actions that change at least one of them are offered.
+ */
+export function bulkActionsFor(perms: { canEdit: boolean; canDelete: boolean }, statuses?: string[]): Array<{ value: string; label: string }> {
+  const has = (status: string) => !statuses || statuses.includes(status);
+  const hasOther = (status: string) => !statuses || statuses.some((s) => s !== status);
+  if (statuses?.length && !hasOther('trash')) {
+    return [
+      ...(perms.canEdit ? [{ value: 'restore', label: 'Restore from trash' }] : []),
+      ...(perms.canDelete ? [{ value: 'delete', label: 'Delete for good' }] : []),
+    ];
+  }
   return [
     ...(perms.canEdit ? [
-      { value: 'publish', label: 'Publish' },
-      { value: 'unpublish', label: 'Move to draft' },
-      { value: 'archive', label: 'Archive' },
-      { value: 'unarchive', label: 'Unarchive (to draft)' },
-      { value: 'pending', label: 'Submit for review' },
-      { value: 'private', label: 'Make private' },
-      { value: 'restore', label: 'Restore from trash' },
+      ...(hasOther('published') ? [{ value: 'publish', label: 'Publish' }] : []),
+      ...(hasOther('draft') ? [{ value: 'unpublish', label: 'Move to draft' }] : []),
+      ...(hasOther('archived') ? [{ value: 'archive', label: 'Archive' }] : []),
+      ...(has('archived') ? [{ value: 'unarchive', label: 'Unarchive (to draft)' }] : []),
+      ...(hasOther('pending') ? [{ value: 'pending', label: 'Submit for review' }] : []),
+      ...(hasOther('private') ? [{ value: 'private', label: 'Make private' }] : []),
+      ...(has('trash') ? [{ value: 'restore', label: 'Restore from trash' }] : []),
       { value: 'stick', label: 'Stick to the top' },
       { value: 'unstick', label: 'Unstick' },
       { value: 'visibility:public', label: 'Make public' },
@@ -159,7 +170,7 @@ export function ContentListPager({ page, totalPages, total, onPage }: ContentLis
   return (
     <nav aria-label="Pages" className="flex items-center justify-between gap-3 text-sm text-slate-400">
       <span>
-        Page {page} of {totalPages} ({total} items)
+        Page {page} of {totalPages} ({counted(total, 'item')})
       </span>
       <div className="flex gap-2">
         <button type="button" className={buttonClass} disabled={page <= 1} onClick={() => onPage(page - 1)}>
@@ -368,11 +379,13 @@ export function ContentListView({
     } else setError(await failureMessage(res, 'Failed to restore the item.'));
   };
 
-  const bulkActions = bulkActionsFor({ canEdit, canDelete });
+  // Rows chosen by "select all matching" may be on other pages: then every action stays on offer.
+  const selectedRows = items.filter((i) => selected.includes(i.id));
+  const bulkActions = bulkActionsFor({ canEdit, canDelete }, selectedRows.length === selected.length ? selectedRows.map((i) => i.status) : undefined);
   const runBulk = async () => {
-    const action = bulkAction || bulkActions[0]?.value;
-    if (!action || selected.length === 0) return;
-    const label = bulkActions.find((a) => a.value === action)?.label ?? action;
+    const chosen = bulkActions.find((a) => a.value === bulkAction);
+    if (!chosen || selected.length === 0) return;
+    const { value: action, label } = chosen;
     const sure = await confirmDialog({
       title: `${label}: ${selected.length} item${selected.length === 1 ? '' : 's'}?`,
       message: action === 'delete' ? 'They cannot be restored after this.' : undefined,
@@ -390,8 +403,9 @@ export function ContentListView({
       return;
     }
     const json = (await res.json()) as { data: { ok: number; failed: number; results: Array<{ id: string; ok: boolean; error?: string }> } };
-    setBulkResult(bulkResultSummary(json.data.results));
+    setBulkResult(`${label}: ${bulkResultSummary(json.data.results)}`);
     setSelected([]);
+    setBulkAction('');
     await loadPosts();
   };
 
@@ -631,6 +645,11 @@ export function ContentListView({
                     >
                       {statusLabel(item.status)}
                     </span>
+                    {(item.visibility === 'password' || item.visibility === 'members') && (
+                      <span className="block mt-1 text-xs text-slate-400">
+                        {item.visibility === 'password' ? 'Password protected' : 'Members only'}
+                      </span>
+                    )}
                   </td>
                   <td className="px-2.5 sm:px-5 py-3.5 text-slate-300 hidden md:table-cell">{item.author.displayName}</td>
                   <td className="px-2.5 sm:px-5 py-3.5 text-slate-400 text-xs whitespace-nowrap hidden md:table-cell">

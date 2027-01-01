@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Loader2, Save, X } from 'lucide-react';
 import type { Editor } from 'grapesjs';
+import { BusyButton } from '../components/BusyButton';
 import { confirmDialog } from '../components/Dialog';
 import { brandStyle, plainErrorMessage } from '../ui';
 import type { MediaAsset } from '../types';
+import { useUnsavedGuard } from './unsaved-guard';
 
 export interface DesignValue {
   id: string;
@@ -23,9 +25,8 @@ interface DesignEditorProps {
   widgets?: Record<string, string>;
   /** Stylesheets of the live site, so the canvas looks like the real page. */
   siteStyles?: string[];
-  /** Keep the editor open after saving (full-page tab). */
-  stayOpenOnSave?: boolean;
-  onSave: (value: DesignValue) => void;
+  /** Resolves to false when nothing was stored (cancelled or failed), so the edits still count as unsaved. */
+  onSave: (value: DesignValue) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -55,6 +56,10 @@ const I = {
   site: icon('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>'),
 };
 
+/** Neutral stand-ins for the sample blocks: inline, so no visitor's browser asks another site for them. */
+const SAMPLE_PICTURE = 'data:image/webp;base64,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';
+const SAMPLE_PERSON = 'data:image/webp;base64,UklGRj4CAABXRUJQVlA4IDICAADQKACdASosASwBPtFoslGoJqUipBxoGQAaCWlu4XPxB8JvlfmzxoA40g9YFlA1AEHrZ4jbvb9I4JQSeq0WFyygagCD1gWUDUAQesCygagB8sLr1Fr1ZK7QKcK8J9nKRLo9Hx/OyMkY3IBKkOupQr8DfARq4i5ZQNOWzHHA05Q194xgCD1gV5r9OVLGY9ki9dBpWYpJn/gWkWx2yxroPWBZPZofCNDQ2b45oe9EDtvUTFhcsog+7hdI6lam1P//AcxacGoAieJi9nZTbRMWFyygSPH62RxZ80PBufqzF5m373ipEyCWfS28TFhciYCY8F+jL5SkAwiXV7XDQRB7JHXRLw+8PszemLGlcA60PmEMw1ABax/1mJngIPVGwh5FT2UGBgjIeLgAoj0fHtGqi9tM5jOS6202RIIGoAfQNxVIEDPcHymYVUAQeX4pYe0gAAD+/krDVrHp/hVlvDSWsen8aHriEwGZEBqPcZwhycb9xgrQ/bv9T6IVsjinKNLrZPTe+pnTeu1lN7yWHv9xds7GFqbC+oBSBBv6rRdu2EyR1VpZ+Pl7E+7IwPjxs754JJ8KC5aIoje2PyajlUA0l3WbMsJHnPIt15r89RWbwF0iQRuiQlBsm3hti8NY0vD7Rpxc/pbXn+xMp24KLTDej/zn0Lc2GAOu2d6bzfHzMQLSfmjM4HkOlK7oXT/Sj0OFQOJgfB/+Qqkm4oWr+y3EmDoBD9RPbLkFgnh1sOUaDJ64AAAA';
+
 /** Elementor-style element library. Layout/Basic/Sections are plain HTML; Post/Site are live widgets. */
 export const BLOCKS: BlockDef[] = [
   { id: 'section', label: 'Section', category: 'Layout', media: I.section, content: '<section class="m-section"><h2>Section title</h2><p>Write something here.</p></section>' },
@@ -73,12 +78,12 @@ export const BLOCKS: BlockDef[] = [
   { id: 'quote', label: 'Quote', category: 'Basic', media: I.quote, content: '<blockquote class="m-quote"><p>"A memorable quote goes here."</p><footer>Name, Company</footer></blockquote>' },
 
   { id: 'hero', label: 'Hero', category: 'Sections', media: I.hero, content: '<section class="m-hero"><h1>Big headline that says what you do</h1><p>One sentence about the value you bring.</p><a class="m-btn" href="/contact">Get in touch</a></section>' },
-  { id: 'hero-split', label: 'Hero with image', category: 'Sections', media: I.hero, content: '<section class="m-section m-row m-center"><div class="m-col"><h1>Headline next to an image</h1><p>Explain your offer in a sentence or two.</p><a class="m-btn" href="/contact">Start now</a></div><div class="m-col"><img class="m-rounded" src="https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=900" alt="Team at work"></div></section>' },
+  { id: 'hero-split', label: 'Hero with image', category: 'Sections', media: I.hero, content: `<section class="m-section m-row m-center"><div class="m-col"><h1>Headline next to an image</h1><p>Explain your offer in a sentence or two.</p><a class="m-btn" href="/contact">Start now</a></div><div class="m-col"><img class="m-rounded" src="${SAMPLE_PICTURE}" alt="Team at work"></div></section>` },
   { id: 'features', label: 'Features', category: 'Sections', media: I.star, content: '<section class="m-section"><h2 class="m-center-text">Why choose us</h2><div class="m-row"><div class="m-card"><h3>Fast</h3><p>Explain the benefit.</p></div><div class="m-card"><h3>Secure</h3><p>Explain the benefit.</p></div><div class="m-card"><h3>Simple</h3><p>Explain the benefit.</p></div></div></section>' },
-  { id: 'image-text', label: 'Image + text', category: 'Sections', media: I.cols, content: '<section class="m-section m-row m-center"><div class="m-col"><img class="m-rounded" src="https://images.unsplash.com/photo-1559028012-481c04fa702d?w=900" alt="Project"></div><div class="m-col"><h2>Tell your story</h2><p>Use this section to explain a service, a project or your process.</p></div></section>' },
+  { id: 'image-text', label: 'Image + text', category: 'Sections', media: I.cols, content: `<section class="m-section m-row m-center"><div class="m-col"><img class="m-rounded" src="${SAMPLE_PICTURE}" alt="Project"></div><div class="m-col"><h2>Tell your story</h2><p>Use this section to explain a service, a project or your process.</p></div></section>` },
   { id: 'stats', label: 'Numbers', category: 'Sections', media: I.stats, content: '<section class="m-section"><div class="m-row m-center-text"><div class="m-col"><p class="m-stat">120+</p><p>Projects</p></div><div class="m-col"><p class="m-stat">98%</p><p>Happy clients</p></div><div class="m-col"><p class="m-stat">12</p><p>Years</p></div></div></section>' },
   { id: 'pricing', label: 'Pricing', category: 'Sections', media: I.price, content: '<section class="m-section"><h2 class="m-center-text">Pricing</h2><div class="m-row"><div class="m-card m-center-text"><h3>Starter</h3><p class="m-stat">$19</p><ul class="m-list"><li>1 site</li><li>Email support</li></ul><a class="m-btn" href="/contact">Choose</a></div><div class="m-card m-center-text m-featured"><h3>Pro</h3><p class="m-stat">$49</p><ul class="m-list"><li>5 sites</li><li>Priority support</li></ul><a class="m-btn" href="/contact">Choose</a></div><div class="m-card m-center-text"><h3>Agency</h3><p class="m-stat">$99</p><ul class="m-list"><li>Unlimited sites</li><li>Phone support</li></ul><a class="m-btn" href="/contact">Choose</a></div></div></section>' },
-  { id: 'team', label: 'Team', category: 'Sections', media: I.team, content: '<section class="m-section"><h2 class="m-center-text">Our team</h2><div class="m-row m-center-text"><div class="m-col"><img class="m-avatar" src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=300" alt="Team member"><h3>Name</h3><p>Role</p></div><div class="m-col"><img class="m-avatar" src="https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=300" alt="Team member"><h3>Name</h3><p>Role</p></div><div class="m-col"><img class="m-avatar" src="https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=300" alt="Team member"><h3>Name</h3><p>Role</p></div></div></section>' },
+  { id: 'team', label: 'Team', category: 'Sections', media: I.team, content: `<section class="m-section"><h2 class="m-center-text">Our team</h2><div class="m-row m-center-text"><div class="m-col"><img class="m-avatar" src="${SAMPLE_PERSON}" alt="Team member"><h3>Name</h3><p>Role</p></div><div class="m-col"><img class="m-avatar" src="${SAMPLE_PERSON}" alt="Team member"><h3>Name</h3><p>Role</p></div><div class="m-col"><img class="m-avatar" src="${SAMPLE_PERSON}" alt="Team member"><h3>Name</h3><p>Role</p></div></div></section>` },
   { id: 'testimonial', label: 'Testimonial', category: 'Sections', media: I.quote, content: '<section class="m-section m-center-text"><blockquote class="m-quote"><p>"Working with them was a pleasure. Highly recommended."</p><footer>Name, Company</footer></blockquote></section>' },
   { id: 'faq', label: 'FAQ', category: 'Sections', media: I.faq, content: '<section class="m-section"><h2>Frequently asked questions</h2><details class="m-faq"><summary>What do you offer?</summary><p>Answer the question here.</p></details><details class="m-faq"><summary>How long does it take?</summary><p>Answer the question here.</p></details><details class="m-faq"><summary>How much does it cost?</summary><p>Answer the question here.</p></details></section>' },
   { id: 'cta', label: 'Call to action', category: 'Sections', media: I.button, content: '<section class="m-cta"><h2>Ready to start?</h2><p>Tell visitors what to do next.</p><a class="m-btn" href="/contact">Contact us</a></section>' },
@@ -98,8 +103,8 @@ export const BLOCKS: BlockDef[] = [
   { id: 'w-menu', label: 'Menu', category: 'Site', media: I.list, content: '<nav class="m-menu" data-mayo-widget="site-menu"></nav>' },
   { id: 'w-recent', label: 'Recent posts', category: 'Site', media: I.list, content: '<div class="m-recent" data-mayo-widget="recent-posts"></div>' },
   { id: 'w-cart', label: 'Cart link', category: 'Site', media: I.list, content: '<div class="m-cart" data-mayo-widget="cart"></div>' },
-  { id: 'w-header', label: 'Header bar', category: 'Site', media: I.section, content: '<header class="m-header"><div data-mayo-widget="site-logo"></div><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>' },
-  { id: 'w-footer', label: 'Footer bar', category: 'Site', media: I.section, content: '<footer class="m-footer"><p data-mayo-widget="site-title"></p><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© Your company. All rights reserved.</p></footer>' },
+  { id: 'w-header', label: 'Header bar', category: 'Site', media: I.section, content: '<header class="m-header"><a class="m-brand" href="/" data-mayo-widget="site-logo"></a><nav aria-label="Main" class="m-menu" data-mayo-widget="site-menu"></nav></header>' },
+  { id: 'w-footer', label: 'Footer bar', category: 'Site', media: I.section, content: '<footer class="m-footer"><nav aria-label="Footer" class="m-menu" data-mayo-widget="site-menu"></nav><p>© <span data-mayo-widget="site-title"></span>. All rights reserved.</p></footer>' },
   { id: 'w-form', label: 'Form', category: 'Basic', media: I.list, content: '<div class="m-form" data-mayo-widget="form" data-mayo-form=""></div>' },
   { id: 'w-shortcode', label: 'Shortcode', category: 'Basic', media: I.list, content: '<div class="m-shortcode" data-mayo-widget="shortcode" data-mayo-shortcode=""></div>' },
   { id: 'w-section', label: 'Saved section', category: 'Basic', media: I.section, content: '<div class="m-saved-section" data-mayo-widget="section" data-mayo-section=""></div>' },
@@ -131,10 +136,13 @@ export const BLOCK_CSS = `
 .m-faq{border:1px solid #e4e4e7;border-radius:10px;padding:14px 18px;margin:10px 0}
 .m-faq summary{font-weight:600;cursor:pointer}
 .m-meta{color:#71717a;font-size:14px}
-.m-menu a{margin-right:16px;text-decoration:none}
+.m-menu a{margin-right:16px;text-decoration:none;color:inherit}
+.m-brand{font-weight:700;font-size:18px;text-decoration:none;color:inherit}
 .m-recent ul{padding-left:18px;line-height:1.9}
+.m-recent a{color:inherit}
+.m-side h2{font-size:18px;margin:24px 0 8px}
 img{max-width:100%;height:auto}
-.m-header{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:18px 32px;border-bottom:1px solid #e4e4e7;background:#fff}
+.m-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;padding:18px 32px;border-bottom:1px solid #e4e4e7;background:#fff}
 .m-header img{max-height:44px;width:auto}
 .m-footer{padding:40px 32px;text-align:center;background:#111113;color:#e4e4e7}
 .m-footer a{color:#e4e4e7}
@@ -148,10 +156,10 @@ img{max-width:100%;height:auto}
 
 /** Starting layouts for the site-wide Theme Builder parts. */
 export const PART_STARTERS: Record<string, string> = {
-  _header: '<header class="m-header"><div data-mayo-widget="site-logo"></div><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>',
-  _footer: '<footer class="m-footer"><p data-mayo-widget="site-title"></p><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© Your company. All rights reserved.</p></footer>',
-  _sidebar: '<aside class="m-section"><h2>About</h2><p data-mayo-widget="site-tagline"></p><h2>Recent posts</h2><div data-mayo-widget="recent-posts"></div></aside>',
-  '_after-post': '<section class="m-section"><h2>Keep reading</h2><div data-mayo-widget="recent-posts"></div></section>',
+  _header: '<header class="m-header"><a class="m-brand" href="/" data-mayo-widget="site-logo"></a><nav aria-label="Main" class="m-menu" data-mayo-widget="site-menu"></nav></header>',
+  _footer: '<footer class="m-footer"><nav aria-label="Footer" class="m-menu" data-mayo-widget="site-menu"></nav><p>© <span data-mayo-widget="site-title"></span>. All rights reserved.</p></footer>',
+  _sidebar: '<aside class="m-side"><h2>About</h2><p data-mayo-widget="site-tagline"></p><h2>Recent posts</h2><div class="m-recent" data-mayo-widget="recent-posts"></div></aside>',
+  '_after-post': '<section class="m-section"><h2>Keep reading</h2><div class="m-recent" data-mayo-widget="recent-posts"></div></section>',
   _archive: '<section class="m-section"><h1 data-mayo-widget="archive-title"></h1><div class="m-grid" data-mayo-widget="posts-grid"></div></section>',
   // Plugin pages: the page title and the plugin's own part (the post-content widget), no author or date.
   '_view-product': '<section class="m-section"><h1 data-mayo-widget="post-title"></h1><div data-mayo-widget="post-content"></div></section>',
@@ -164,9 +172,16 @@ export const PART_STARTERS: Record<string, string> = {
 /** Default layout for a new single-post / page template. */
 export const TEMPLATE_STARTER = `<section class="m-section"><div data-mayo-widget="post-categories" class="m-meta"></div><h1 data-mayo-widget="post-title"></h1><p class="m-meta">By <span data-mayo-widget="post-author"></span> · <span data-mayo-widget="post-date"></span></p><img data-mayo-widget="post-featured-image" class="m-rounded" alt=""><div data-mayo-widget="post-content"></div></section>`;
 
+/** `post-featured-image` → "Featured image", as the element list names it. */
+const WIDGET_LABELS = new Map(BLOCKS.flatMap((b) => {
+  const widgets = typeof b.content === 'string' ? [...b.content.matchAll(/data-mayo-widget="([a-z-]+)"/g)] : [];
+  return widgets.length === 1 ? [[widgets[0]![1]!, b.label] as const] : [];
+}));
+
 const CANVAS_CSS = `
+.mayo-submenu{display:inline-block;vertical-align:top;margin-right:16px}
 [data-mayo-widget]{outline:1px dashed rgba(139,92,246,.6);outline-offset:2px;min-height:18px}
-[data-mayo-widget]:empty::before{content:attr(data-mayo-widget);color:#8b5cf6;font:500 12px system-ui;opacity:.8}
+[data-mayo-widget]:empty::before{content:attr(data-mayo-label);color:#8b5cf6;font:500 12px system-ui;opacity:.8}
 img[data-mayo-widget]:not([src]),img[data-mayo-widget][src=""]{display:block;min-height:160px;background:#f5f3ff}
 `;
 
@@ -179,6 +194,7 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const guard = useUnsavedGuard(dirty ? 'changed' : 'saved', true);
 
   useEffect(() => {
     let cancelled = false;
@@ -239,6 +255,7 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
             view: {
               onRender({ el }: { el: HTMLElement }) {
                 const name = el.getAttribute('data-mayo-widget') ?? '';
+                el.setAttribute('data-mayo-label', WIDGET_LABELS.get(name) ?? name);
                 if (name === 'shortcode') {
                   const code = (el.getAttribute('data-mayo-shortcode') ?? '').trim();
                   el.innerHTML = code
@@ -277,9 +294,12 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
           width: 'auto',
           fromElement: false,
           storageManager: false,
+          telemetry: false, // the library would send usage data to its maker
           cssIcons: '', // no Font Awesome from a CDN (CSP); own icons in grapes-icons.css
           plugins: [widgetPlugin],
           assetManager: { assets, upload: false },
+          // A click adds the element too: dragging is hard on a touch pad and impossible on a phone.
+          blockManager: { appendOnClick: true },
           deviceManager: {
             devices: [
               { id: 'desktop', name: 'Desktop', width: '' },
@@ -319,20 +339,22 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
     // Load once per open (the parent remounts with a key to switch designs).
   }, []);
 
-  const save = () => {
+  const save = async () => {
     const editor = editorRef.current;
     if (!editor) return;
-    onSave({
+    setDirty(false); // before the request, so an edit made while it runs is unsaved again
+    const stored = await onSave({
       id: value.id,
       html: editor.getHtml(),
       css: editor.getCss({ avoidProtected: true }) ?? '',
       project: editor.getProjectData() as unknown as Record<string, unknown>,
     });
-    setDirty(false);
+    if (!stored) setDirty(true);
   };
 
   const close = async () => {
     if (dirty && !(await confirmDialog({ title: 'Close without saving?', message: 'Your changes to this design are lost.', confirmText: 'Discard', danger: true }))) return;
+    guard.forget();
     onClose();
   };
 
@@ -341,13 +363,13 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-slate-800">
         <div className="min-w-0">
           <h2 className="text-sm font-bold text-slate-100 truncate">{title}</h2>
-          <p className="text-[11px] text-slate-400">Drag elements from the right panel. Click anything to edit text and style. Purple outlines are live content.</p>
+          <p className="text-[11px] text-slate-400">Click or drag an element from the right panel to add it. Click anything on the page to edit text and style. Purple outlines are live content.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {toolbar}
-          <button type="button" onClick={save} disabled={loading || !!error} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold text-white disabled:opacity-50" style={brandStyle(adminColor)}>
+          <BusyButton onClick={save} disabled={loading || !!error} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold text-white disabled:opacity-50" style={brandStyle(adminColor)}>
             <Save className="w-3.5 h-3.5" aria-hidden="true" /> Save
-          </button>
+          </BusyButton>
           <button type="button" onClick={() => void close()} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800" aria-label="Close visual editor">
             <X className="w-4 h-4" />
           </button>

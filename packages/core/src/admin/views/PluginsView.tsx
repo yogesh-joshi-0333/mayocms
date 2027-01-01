@@ -1,3 +1,4 @@
+import { NumberInput } from '../components/NumberInput';
 import { confirmDialog } from '../components/Dialog';
 import { ScanAdvisoryNote } from '../components/ScanNotice';
 import { brandStyle, plainErrorMessage } from '../ui';
@@ -567,13 +568,12 @@ export function PluginsView({ settings }: PluginsViewProps) {
                       />
                     )}
                     {field.type === 'number' && (
-                      <input
+                      <NumberInput
                         id={inputId}
-                        type="number"
                         value={Number(val ?? 0)}
                         min={field.min}
                         max={field.max}
-                        onChange={(e) => setSettingsValues({ ...settingsValues, [field.key]: Number(e.target.value) })}
+                        onChange={(n) => setSettingsValues({ ...settingsValues, [field.key]: n })}
                         className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                       />
                     )}

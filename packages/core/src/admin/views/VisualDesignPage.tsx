@@ -29,6 +29,9 @@ function newDesignId(): string {
   return `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/** A template that was never designed. Its first save puts it to use unless the box is unticked first. */
+export const isNewTemplate = (t: Pick<Template, 'html' | 'project'> | null): boolean => !t || (!t.html && !t.project);
+
 const isOwnLayout = (b: Block) => b.type === 'design' && b.attrs?.layout === 'full';
 
 function labels(postType: string) {
@@ -72,6 +75,7 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
   const [postTitle, setPostTitle] = useState('');
   const [publicUrl, setPublicUrl] = useState<string | null>(null);
   const [template, setTemplate] = useState<Template | null>(null);
+  const [useTemplate, setUseTemplate] = useState(true);
   const [canTemplate, setCanTemplate] = useState(true);
   const [widgets, setWidgets] = useState<Record<string, string>>({});
   const [siteStyles, setSiteStyles] = useState<string[] | null>(null);
@@ -100,6 +104,7 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
         if (tplRes.ok) tpl = ((await tplRes.json()) as { data: { template: Template } }).data.template;
         else setCanTemplate(false);
         setTemplate(tpl);
+        setUseTemplate(isNewTemplate(tpl) || Boolean(tpl?.enabled));
 
         let list: Block[] = [];
         if (postRes) {
@@ -135,7 +140,8 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
       else setValue(starter());
     }
     setEditorKey((k) => k + 1);
-  }, [mode, ready, blocks, template, postType]);
+    // Not on `template` or `blocks`: a rebuild after each save or tick would drop newer edits and the undo steps.
+  }, [mode, ready, postType]);
 
   const notifyEditorTab = () => {
     try {
@@ -149,20 +155,18 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
 
   const saved = (text: string) => setStatus({ kind: 'ok', text: `${text} (${new Date().toLocaleTimeString()})` });
 
-  const save = async (next: DesignValue) => {
+  const save = async (next: DesignValue): Promise<boolean> => {
     setStatus(null);
     try {
       if (mode === 'template') {
-        // The first save of a new template switches it on; later saves keep the user's choice.
-        const isNew = !template || (!template.html && !template.project);
-        const enabled = isNew ? true : template.enabled;
+        const enabled = useTemplate;
         if (enabled) {
           const go = await confirmDialog({
             title: `Change ${L.all}?`,
-            message: `This design is used for ${L.all}, not only this one. Pages that have their own design keep it.`,
+            message: `Visitors see this design on ${L.all} as soon as it is saved. Pages that have their own design keep it.`,
             confirmText: 'Save for all',
           });
-          if (!go) return;
+          if (!go) return false;
         }
         const body = { enabled, html: next.html, css: next.css, project: next.project };
         const res = await fetch(`/api/v1/design/templates/${encodeURIComponent(postType)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -186,17 +190,21 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
         notifyEditorTab();
         saved(`Saved. Only this ${L.one} uses this design`);
       }
+      return true;
     } catch (err) {
       setStatus({ kind: 'error', text: plainErrorMessage(err, 'Something went wrong. Try again.') });
+      return false;
     }
   };
 
   const toggleTemplate = async (enabled: boolean) => {
-    const t = template ?? { enabled, html: PART_STARTERS[postType] ?? TEMPLATE_STARTER, css: BLOCK_CSS, project: null };
-    const body = { ...t, enabled };
+    // Nothing is stored yet: the choice goes with the first save.
+    if (!template || isNewTemplate(template)) return setUseTemplate(enabled);
+    const body = { ...template, enabled };
     const res = await fetch(`/api/v1/design/templates/${encodeURIComponent(postType)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (res.ok) {
       setTemplate(body);
+      setUseTemplate(enabled);
       saved(enabled ? `The template is now used for ${L.all}` : `The template is off: ${L.all} use the theme's layout`);
     } else setStatus({ kind: 'error', text: 'Only admins can switch the template on or off.' });
   };
@@ -264,7 +272,7 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
       )}
       {mode === 'template' && canTemplate && (
         <label className="flex items-center gap-1.5 text-xs text-slate-300" title={`When off, ${L.all} use the theme's own layout`}>
-          <input type="checkbox" checked={template?.enabled ?? false} onChange={(e) => void toggleTemplate(e.target.checked)} />
+          <input type="checkbox" checked={useTemplate} onChange={(e) => void toggleTemplate(e.target.checked)} />
           Use for {L.all}
         </label>
       )}
@@ -293,8 +301,7 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
         toolbar={toolbar}
         widgets={widgets}
         siteStyles={siteStyles}
-        stayOpenOnSave
-        onSave={(v) => void save(v)}
+        onSave={save}
         onClose={close}
       />
       {status && (

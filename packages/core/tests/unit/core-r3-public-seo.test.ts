@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { feedSummary } from '../../src/server/services/content/feed.js';
+import { feedSummary } from '../../src/server/services/content/search-service.js';
 import { withPreservedQuery } from '../../src/server/services/content/redirect-service.js';
 import { slugWords, suggestionScore } from '../../src/server/services/content/not-found-suggestions.js';
 
@@ -10,6 +10,10 @@ describe('feed summary, redirect query, suggestion scoring', () => {
     expect(feedSummary(' Own excerpt ', blocks)).toBe('Own excerpt');
     expect(feedSummary(null, blocks)).toBe('Hello wide world of feeds');
     expect(feedSummary('', 'not json')).toBe('');
+    // A bold word keeps its comma, a word half in bold stays one word, and two blocks never run together.
+    const p = (...parts: string[]) => ({ type: 'paragraph', content: parts.map((text) => ({ type: 'text', text })) });
+    const marked = JSON.stringify([p('Fresh ', 'plants', ', every day'), { type: 'bulletList', content: [{ type: 'listItem', content: [p('un', 'potted')] }, { type: 'listItem', content: [p('potted')] }] }]);
+    expect(feedSummary(null, marked)).toBe('Fresh plants, every day unpotted potted');
     const long = JSON.stringify([{ type: 'paragraph', content: [{ type: 'text', text: 'word '.repeat(100) }] }]);
     const cut = feedSummary(null, long, 50);
     expect(cut.length).toBeLessThanOrEqual(51);

@@ -157,6 +157,7 @@ function listBundledThemes(activeSlug: string, skip: Set<string>): InstalledThem
 
 import { ThemeError } from './theme-error.js';
 import { isMemberViewer, lockPostsForViewer, pluginPageUser } from './route-resolver.js';
+import { currentRoutedPage, routedPagePost } from '../routes/themed-page.js';
 import { resolvePluginPage } from '../plugins/plugin-pages.js';
 import { renderSlot } from '../plugins/site-slots.js';
 
@@ -1090,7 +1091,7 @@ export async function handleCustomThemeRequest(
       const body = layout.hasContentSlot ? blocksToHtml((await withFormsRendered(layout.contentBlocks)) as TipTapNode[], { embedsClickToLoad: post.embedsClickToLoad !== false }) : '';
       return `<article class="mayo-designed">${layout.before}${body}${layout.after}</article>${after}`;
     }
-    return `<article>${title}${blocksToHtml(post.contentBlocks as TipTapNode[], { embedsClickToLoad: post.embedsClickToLoad !== false })}</article>${after}`;
+    return `<article>${title}${blocksToHtml((await withFormsRendered(post.contentBlocks as Array<Record<string, unknown>>)) as TipTapNode[], { embedsClickToLoad: post.embedsClickToLoad !== false })}</article>${after}`;
   };
 
   const segments = req.path.split('/').filter(Boolean);
@@ -1104,7 +1105,14 @@ export async function handleCustomThemeRequest(
   /** Head tags from a plugin page's checked SEO (S4), printed inside </head> below. */
   let seoHead = '';
 
-  if (segments.length === 1 && segments[0] === 'search') {
+  const routed = currentRoutedPage();
+  if (routed) {
+    // A page from Admin → Routes answers this address: the theme only draws the frame around it.
+    res.setHeader('Cache-Control', 'private, no-store');
+    templateFile = existsSync(join(theme.directory, 'post.html')) ? 'post.html' : 'index.html';
+    pageTitle = routed.title;
+    contentHtml = await postArticleHtml(routedPagePost(routed, req.path));
+  } else if (segments.length === 1 && segments[0] === 'search') {
     const query = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
     const results = await searchPublishedPosts(query);
     templateFile = existsSync(join(theme.directory, 'archive.html')) ? 'archive.html' : 'index.html';
@@ -1143,7 +1151,7 @@ export async function handleCustomThemeRequest(
           ? 'archive.html'
           : 'index.html';
         pageTitle = archive.pluralName;
-        const items = await getPublishedPosts(archive.slug, 50);
+        const items = await getPublishedPosts(archive.slug, 50, 0, { locale: await getDefaultLocale() });
         contentHtml = items
           .map(
             (p) =>

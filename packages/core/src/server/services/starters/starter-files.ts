@@ -138,7 +138,7 @@ export function starterAstroThemeFiles(slug: string): Record<string, string> {
   return {
     'theme.json': `${JSON.stringify(manifest, null, 2)}\n`,
     'layouts/Base.astro': `---
-import { getMenu, getSite } from 'mayocms/theme';
+import { getMenu, getSite, renderWidgets } from 'mayocms/theme';
 import MayoHead from 'mayocms/theme/components/MayoHead.astro';
 import MayoFooter from 'mayocms/theme/components/MayoFooter.astro';
 
@@ -152,6 +152,8 @@ interface Props {
 
 const site = await getSite();
 const menu = await getMenu('header');
+const sidebar = await renderWidgets('sidebar');
+const footerWidgets = await renderWidgets('footer');
 const { title = site.title, description = site.tagline, type = 'website', publishedAt, authorName } = Astro.props;
 ---
 <!doctype html>
@@ -182,12 +184,19 @@ const { title = site.title, description = site.tagline, type = 'website', publis
             ))}
           </ul>
         </nav>
+        <form class="site-search" action="/search" method="get" role="search">
+          <input type="search" name="q" placeholder="Search..." aria-label="Search this site" />
+        </form>
       </div>
     </header>
-    <main class="container">
-      <slot />
-    </main>
+    <div class:list={['container', sidebar && 'with-sidebar']}>
+      <main>
+        <slot />
+      </main>
+      {sidebar && <aside aria-label="Sidebar" set:html={sidebar} />}
+    </div>
     <footer class="container site-footer">
+      {footerWidgets && <div class="footer-widgets" set:html={footerWidgets} />}
       <p>{site.title} — Powered by Mayo</p>
       <MayoFooter />
     </footer>
@@ -210,13 +219,71 @@ const site = await getSite();
   {post.excerpt && <p>{post.excerpt}</p>}
 </article>
 `,
+    'components/Comments.astro': `---
+import { formatSiteDate, getComments, getSite, threadComments } from 'mayocms/theme';
+
+interface Props {
+  postId: string;
+  /** Whether visitors may write (post.commentsOpen). */
+  open: boolean;
+}
+
+const { postId, open } = Astro.props;
+const site = await getSite();
+const comments = threadComments(await getComments(postId, { cookie: Astro.request.headers.get('cookie') }));
+---
+{(open || comments.length > 0) && (
+  <section class="comments" id="comments">
+    <h2>Comments ({comments.length})</h2>
+    {comments.map(({ comment, depth }) => (
+      <article class="comment" id={\`comment-\${comment.id}\`} style={\`margin-left: \${depth * 1.5}rem;\`}>
+        <p><strong>{comment.authorName}</strong> <time datetime={comment.createdAt}>{formatSiteDate(comment.createdAt, site)}</time></p>
+        <p>{comment.content}</p>
+      </article>
+    ))}
+    {open && (
+      <form class="comment-form" data-comment-form={postId}>
+        <h3>Leave a comment</h3>
+        <label>Name <input type="text" name="authorName" required maxlength="100" autocomplete="name" /></label>
+        <label>Email (not shown) <input type="email" name="authorEmail" required autocomplete="email" /></label>
+        <label>Comment <textarea name="content" rows="4" required></textarea></label>
+        <input class="hp" type="text" name="_hp" tabindex="-1" autocomplete="off" aria-hidden="true" />
+        <button type="submit">Post comment</button>
+        <p role="status" data-comment-status></p>
+      </form>
+    )}
+  </section>
+)}
+
+<script>
+  document.querySelectorAll<HTMLFormElement>('form[data-comment-form]').forEach((form) => {
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const status = form.querySelector<HTMLElement>('[data-comment-status]');
+      const say = (text: string) => { if (status) status.textContent = text; };
+      try {
+        const res = await fetch('/api/v1/comments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), postId: form.dataset.commentForm }),
+        });
+        const json = await res.json();
+        say(res.ok ? json.data.message : json.error?.message ?? 'Could not post your comment.');
+        if (res.ok) form.reset();
+      } catch {
+        say('Could not reach the site. Check your connection and try again.');
+      }
+    });
+  });
+</script>
+`,
     'templates/index.astro': `---
 import { getPosts, getSite } from 'mayocms/theme';
 import Base from '../layouts/Base.astro';
 import PostCard from '../components/PostCard.astro';
 
 const site = await getSite();
-const posts = await getPosts({ limit: 6 });
+const posts = await getPosts({ type: 'post', limit: 6 });
 ---
 <Base title={site.title} description={site.tagline}>
   <section class="hero">
@@ -231,6 +298,7 @@ const posts = await getPosts({ limit: 6 });
     'templates/single.astro': `---
 import { formatSiteDate, getPost, getSite, renderContent } from 'mayocms/theme';
 import Base from '../layouts/Base.astro';
+import Comments from '../components/Comments.astro';
 
 const { post: routePost, route } = Astro.props as {
   post?: { slug: string; postTypeSlug?: string; title?: string };
@@ -267,6 +335,7 @@ const signIn = \`/login?next=\${encodeURIComponent(Astro.url.pathname)}\`;
   ) : (
     <p>Post not found.</p>
   )}
+  {post && !post.locked && <Comments postId={post.id} open={post.commentsOpen ?? false} />}
 </Base>
 `,
     'templates/page.astro': `---
@@ -357,10 +426,70 @@ body {
   line-height: 1.6;
 }
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 .container {
-  max-width: 820px;
+  width: 100%;
+  max-width: 1040px;
   margin: 0 auto;
-  padding: 1rem 1.25rem;
+  padding: 1.25rem;
+}
+
+.with-sidebar {
+  display: grid;
+  gap: 2rem;
+}
+
+@media (min-width: 860px) {
+  .with-sidebar {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+}
+
+main {
+  min-width: 0;
+}
+
+main a,
+aside a {
+  color: var(--accent);
+}
+
+aside ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+main img {
+  max-width: 100%;
+  height: auto;
+}
+
+h1 {
+  line-height: 1.2;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.tagline,
+time {
+  color: var(--muted);
+}
+
+.hero {
+  margin-bottom: 1.5rem;
+}
+
+.prose {
+  margin-top: 1.25rem;
+  max-width: 70ch;
+}
+
+.prose > * + * {
+  margin-top: 1rem;
 }
 
 .site-header {
@@ -371,7 +500,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
 }
 
 .brand {
@@ -383,9 +513,89 @@ body {
 .nav-list {
   list-style: none;
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
   margin: 0;
   padding: 0;
+}
+
+.nav-list ul {
+  list-style: none;
+  padding-left: 0.75rem;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #8b929e;
+  border-radius: 8px;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  width: auto;
+}
+
+.mayo-form {
+  max-width: 36rem;
+}
+
+.mayo-form fieldset {
+  margin: 1rem 0;
+  padding: 0;
+  border: 0;
+}
+
+.site-search input {
+  width: 160px;
+}
+
+.comments {
+  margin-top: 2.5rem;
+}
+
+.comment {
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.comment p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.comment-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.mayo-form button,
+.comment-form button {
+  justify-self: start;
+  font: inherit;
+  font-weight: 600;
+  padding: 0.6rem 1.25rem;
+  border: 1px solid var(--text);
+  border-radius: 8px;
+  background: var(--text);
+  color: #fff;
+  cursor: pointer;
+}
+
+.hp {
+  position: absolute;
+  left: -9999px;
+}
+
+.footer-widgets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1.5rem;
 }
 
 .nav-list a {

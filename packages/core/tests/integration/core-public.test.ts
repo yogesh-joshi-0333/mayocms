@@ -139,6 +139,26 @@ describe('core public: llms.txt, conditional GET, API ETag, consent categories',
     expect(anon).toContain('"choice":null');
   });
 
+  it('lists show the start of a public post without an excerpt, never the text of a locked one', async () => {
+    const body = (text: string) => [{ type: 'paragraph', content: [{ type: 'text', text }] }];
+    for (const post of [
+      { title: 'No excerpt', slug: 'no-excerpt', contentBlocks: body('Starts with violets') },
+      { title: 'For members', slug: 'for-members', visibility: 'members', contentBlocks: body('Secret orchids') },
+      { title: 'With password', slug: 'with-password', visibility: 'password', password: 'open-sesame', contentBlocks: body('Secret tulips') },
+    ]) {
+      expect((await send('POST', '/api/v1/content/post', { ...post, status: 'published' })).status).toBe(201);
+    }
+    const { getPublishedPostsByAuthor, getPublishedPosts } = await import('../../src/server/services/content/public-content-service.js');
+    const author = await getPublishedPostsByAuthor('admin');
+    const posts = [...(await getPublishedPosts()), ...(author?.items ?? [])];
+    const excerpts = (slug: string) => [...new Set(posts.filter((p) => p.slug === slug).map((p) => p.excerpt))];
+    expect(excerpts('no-excerpt')).toEqual(['Starts with violets']);
+    expect(excerpts('open-news')).toEqual(['Short note']);
+    expect(excerpts('for-members').filter(Boolean)).toEqual([]);
+    expect(excerpts('with-password').filter(Boolean)).toEqual([]);
+    expect(posts.some((p) => p.slug === 'for-members')).toBe(true);
+  });
+
   it('hides llms.txt and marks sitemap/feed noindex when indexing is off', async () => {
     const settings = ((await (await send('GET', '/api/v1/settings')).json()) as { data: Record<string, unknown> }).data;
     expect((await send('PUT', '/api/v1/settings', { ...settings, blogPublic: false })).status).toBe(200);

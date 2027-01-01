@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { getEnvConfig } from '../../config/env.js';
 import { isServiceDiscoveryPath, isAuthDiscoveryPath } from '../../../shared/seo.js';
 import { schemaFor, type MayoDB } from '../../db/client.js';
@@ -1097,10 +1097,22 @@ export async function listNotFound(db: MayoDB, limit = 100) {
   // settings:manage, so visitors cannot use it to force writes. A failed flush still lists
   // what is stored.
   await flushNotFoundLog(db).catch(() => {});
-  const { notFoundLog } = schemaFor(db);
-  return execAll(
+  const { notFoundLog, posts } = schemaFor(db);
+  const rows = await execAll(
     db.select().from(notFoundLog).orderBy(desc(notFoundLog.hits), desc(notFoundLog.lastSeenAt)).limit(Math.min(Math.max(limit, 1), 500))
   );
+  if (rows.length === 0) return rows;
+  // An address that has a live page by now is not missing any more: a redirect made from it
+  // would hide that page from visitors.
+  const slugs = rows.map((r) => {
+    const last = r.path.split('/').pop() ?? '';
+    try { return decodeURIComponent(last); } catch { return last; }
+  });
+  const live = await execAll(
+    db.select({ type: posts.postTypeSlug, slug: posts.slug }).from(posts).where(and(inArray(posts.slug, slugs), eq(posts.status, 'published')))
+  );
+  const livePaths = new Set(live.map((p) => postPublicPath(p.type, p.slug)));
+  return rows.filter((r) => !livePaths.has(r.path));
 }
 
 /** Drops one log line (a redirect now covers it, or the owner dismissed it), buffered or stored. */

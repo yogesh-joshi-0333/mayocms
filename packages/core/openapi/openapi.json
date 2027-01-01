@@ -7366,7 +7366,7 @@
         "x-permissions": [
           "media:delete",
           "media:read",
-          "posts:read"
+          "posts:create"
         ]
       }
     },
@@ -7699,7 +7699,7 @@
         ],
         "x-permissions": [
           "media:read",
-          "posts:read"
+          "posts:create"
         ]
       },
       "post": {
@@ -8015,7 +8015,7 @@
         "x-permissions": [
           "media:delete",
           "media:read",
-          "posts:read"
+          "posts:create"
         ]
       }
     },
@@ -8108,7 +8108,7 @@
         ],
         "x-permissions": [
           "media:read",
-          "posts:read"
+          "posts:create"
         ]
       },
       "patch": {
@@ -8512,7 +8512,7 @@
         ],
         "x-permissions": [
           "media:read",
-          "posts:read"
+          "posts:create"
         ]
       }
     },

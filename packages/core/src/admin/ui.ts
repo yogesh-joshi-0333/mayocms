@@ -6,6 +6,9 @@ import { accentStyle } from '../shared/contrast';
 
 export const brandStyle = accentStyle;
 
+/** `1 page`, `3 pages`, `2 matches` (with 'es'). */
+export const counted = (n: number, word: string, plural = 's'): string => `${n} ${word}${n === 1 ? '' : plural}`;
+
 /** Preset admin colours: single colours and two-colour mixes. Each keeps 4.5:1 button text. */
 export const ADMIN_PRESETS: Array<{ label: string; value: string }> = [
   { label: 'Graphite', value: '#111113' },
@@ -71,4 +74,11 @@ export async function failureMessage(res: Response, fallback: string): Promise<s
     // Not JSON (a proxy error page, an empty body): use the fallback.
   }
   return fallback;
+}
+
+/** `ref` for a form that opens below a list: brings it into view and puts the cursor in its first box. */
+export function showOpenedForm(form: HTMLElement | null): void {
+  if (!form) return;
+  form.scrollIntoView({ block: 'start' });
+  form.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true });
 }

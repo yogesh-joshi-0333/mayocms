@@ -800,6 +800,7 @@ export async function deliverWebhookJob(
     await execRun(db.update(webhookDeliveries)
       .set({
         status: 'failed',
+        responseStatus: null, // an answer to an earlier try says nothing about this one
         responseBody: msg.slice(0, 1000),
         attempts,
       })

@@ -99,6 +99,10 @@ describe('B4: members registration, email verification, profile, and members-onl
 
     // Public /register and /login pages render 200
     expect((await fetch(`${baseUrl}/register`)).status).toBe(200);
+    const login = await (await fetch(`${baseUrl}/login`)).text();
+    expect(login).toContain('href="/admin/reset-password"');
+    // A recovery code is 14 characters with its dashes; the box must take it.
+    expect(Number(/id="login-code"[^>]*maxlength="(\d+)"/.exec(login)?.[1])).toBeGreaterThanOrEqual(14);
     expect((await fetch(`${baseUrl}/login`)).status).toBe(200);
 
     // Weak password rejected
@@ -188,6 +192,13 @@ describe('B4: members registration, email verification, profile, and members-onl
     // Can log in with new password
     const newLogin = await send('POST', '/api/v1/auth/login', { email: 'alice', password: 'NewMemberPass456!' }, '');
     expect(newLogin.status).toBe(200);
+
+    // A public member is no editor: no media library, and no numbers about comments, people or the server.
+    const newCookie = (newLogin.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const asAlice = (path: string) => fetch(`${baseUrl}/api/v1${path}`, { headers: { Cookie: newCookie } });
+    expect((await asAlice('/media')).status).toBe(403);
+    const numbers = ((await (await asAlice('/tools/dashboard-stats')).json()) as { data: Record<string, unknown> }).data;
+    expect(Object.keys(numbers).sort()).toEqual(['pages', 'posts']);
   });
 
   it('protects members-only posts on public pages and never leaks full content in search, sitemap, or REST APIs', async () => {

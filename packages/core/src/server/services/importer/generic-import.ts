@@ -9,6 +9,7 @@
  * so scripts and unsafe links never reach the stored blocks.
  */
 
+import { stripTags } from '../../../shared/strip-tags.js';
 import { createHash, randomUUID } from 'node:crypto';
 import AdmZip from 'adm-zip';
 import type Database from 'better-sqlite3';
@@ -72,10 +73,6 @@ function toIso(raw: unknown): string | null {
 function splitList(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.map((v) => String(v).trim()).filter(Boolean).slice(0, 50);
   return String(raw ?? '').split(/[;,|]/).map((v) => v.trim()).filter(Boolean).slice(0, 50);
-}
-
-function stripTags(html: string): string {
-  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 /** A body that is HTML becomes blocks through the WordPress-import parser; plain text becomes paragraphs. */
@@ -673,7 +670,7 @@ export interface ImportSlugCandidate {
 
 function importFingerprint(post: ImportSlugCandidate): string {
   return createHash('sha256')
-    .update(JSON.stringify([post.title, post.excerpt ?? null, post.contentBlocks]))
+    .update(JSON.stringify([post.title, post.excerpt?.replace(/\s+/g, '') ?? null, post.contentBlocks]))
     .digest('hex');
 }
 

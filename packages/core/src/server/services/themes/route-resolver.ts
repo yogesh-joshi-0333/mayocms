@@ -1,3 +1,4 @@
+import { currentRoutedPage, routedPagePost } from '../routes/themed-page.js';
 import { join } from 'node:path';
 import { getSiteDir } from '../../config/paths.js';
 import { getDatabase, schemaFor } from '../../db/client.js';
@@ -194,6 +195,12 @@ export function pluginViewOf(post: PublicPostDTO): { type: string; view: unknown
 
 export async function resolveRoute(url: URL, viewer: ThemeViewer = {}): Promise<ThemeRoute> {
   let route = await resolveRouteData(url, viewer);
+  // A page from Admin → Routes answers this address: the theme only draws the frame around it.
+  const routed = currentRoutedPage();
+  if (routed) {
+    const post = routedPagePost(routed, url.pathname);
+    return { kind: 'page', slugOrType: post.slug, status: 200, locale: route.locale, post, pluginPage: true };
+  }
   // Slugs, usernames and locales are lowercase: an address that only differs by case
   // (`/POST/Hello-World`) is the same page, so send it to the canonical lowercase
   // address — but only when core content really lives there, never shadowing a

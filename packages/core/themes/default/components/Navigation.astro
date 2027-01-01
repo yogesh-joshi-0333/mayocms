@@ -17,8 +17,10 @@ const isActive = (href: string) => (href === home || href === '/' ? currentPath 
       link.children?.length ? (
         <div class="ap-nav-group">
           <a href={link.href} class={`ap-nav-link ${isActive(link.href) ? 'ap-nav-link-active' : ''}`}>
-            {link.label} <span aria-hidden="true">▾</span>
+            {link.label}
           </a>
+          {/* The link opens its own page; on a touch screen, without hover, this is what opens the list. */}
+          <button type="button" class="ap-nav-more" aria-label={`Pages under ${link.label}`}><span aria-hidden="true">▾</span></button>
           <ul class="ap-subnav">
             {link.children.map((child) => (
               <li>

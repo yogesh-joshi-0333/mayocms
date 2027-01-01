@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { failureMessage } from '../ui';
+import { counted, failureMessage } from '../ui';
 import { Check, Loader2, MessageSquare, Pencil, Reply, ShieldAlert, Trash2 } from 'lucide-react';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
 import { BulkBar, BulkResultNotice, PageSizeSelect, SortButton, bulkResultSummary, type AdminPageSize } from '../components/AdminList';
@@ -173,8 +173,9 @@ export function CommentsView() {
     { value: 'delete', label: 'Delete for good' },
   ];
   const runBulk = async () => {
-    const action = bulkAction || bulkActions[0]!.value;
-    const label = bulkActions.find((a) => a.value === action)?.label ?? action;
+    const chosen = bulkActions.find((a) => a.value === bulkAction);
+    if (!chosen) return;
+    const { value: action, label } = chosen;
     const sure = await confirmDialog({
       title: `${label}: ${selected.size} comment${selected.size === 1 ? '' : 's'}?`,
       message: action === 'delete' ? 'They cannot be restored after this.' : undefined,
@@ -189,8 +190,9 @@ export function CommentsView() {
     });
     if (!res.ok) { setError(await failureMessage(res, 'Bulk action failed.')); return; }
     const json = (await res.json()) as { data: { results: Array<{ id: string; ok: boolean; error?: string }> } };
-    setBulkResult(bulkResultSummary(json.data.results));
+    setBulkResult(`${label}: ${bulkResultSummary(json.data.results)}`);
     setSelected(new Set());
+    setBulkAction('');
     await loadComments();
   };
 
@@ -253,7 +255,7 @@ export function CommentsView() {
               setBulkResult(null);
             }}
             aria-pressed={filter === tab}
-            className={`px-3.5 py-1.5 rounded text-xs font-semibold transition ${
+            className={`px-3.5 py-1.5 rounded text-xs font-semibold capitalize transition ${
               filter === tab
                 ? 'bg-slate-800 text-slate-100 border border-slate-300'
                 : 'bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800'
@@ -499,7 +501,7 @@ export function CommentsView() {
             Previous
           </button>
           <span>
-            Page {page} of {Math.max(1, Math.ceil(total / perPage))} ({total} comments)
+            Page {page} of {Math.max(1, Math.ceil(total / perPage))} ({counted(total, 'comment')})
           </span>
           <button
             type="button"

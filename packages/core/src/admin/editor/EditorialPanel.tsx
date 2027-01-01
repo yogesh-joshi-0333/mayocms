@@ -7,8 +7,8 @@
  * compare. The server
  * re-checks every permission; this panel only offers what it can ask for.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarClock, GitCompareArrows, Loader2, MessageSquare, TimerOff, UserCheck } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { CalendarClock, GitCompareArrows, Loader2, MessageSquare, TimerOff, UserCheck, type LucideIcon } from 'lucide-react';
 import { formatSiteDateTime, isoToSiteInput, siteInputToIso, tomorrowSiteInput } from '../../shared/site-date';
 import { plainErrorMessage } from '../ui';
 
@@ -96,6 +96,30 @@ export function openReviewCount(items: ReviewCommentItem[]): number {
 const INPUT = 'w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs';
 const BUTTON = 'px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 disabled:opacity-50';
 
+type SectionId = 'assignment' | 'review' | 'schedule' | 'expiry';
+
+/** One rarely used tool, folded until it is in use: `state` says what is set, in the heading and by opening it. */
+function Section({ title, icon: Icon, state, message, onUse, children }: {
+  title: string; icon: LucideIcon; state: string | null; message: string | null; onUse: () => void; children: ReactNode;
+}) {
+  const [open, setOpen] = useState(state !== null);
+  useEffect(() => { if (state !== null) setOpen(true); }, [state]);
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} onClickCapture={onUse} className="rounded-3xl glass p-5">
+      <summary className="cursor-pointer text-sm font-semibold text-slate-100">
+        <h2 className="inline-flex items-center gap-2 text-sm font-semibold">
+          <Icon className="w-4 h-4 text-blue-400" aria-hidden="true" /> {title}
+        </h2>
+        {state !== null && <span className="ml-2 text-xs font-normal text-amber-200">{state}</span>}
+      </summary>
+      <div className="space-y-3 pt-3">
+        {children}
+        {message && <p role="status" className="text-xs text-slate-300">{message}</p>}
+      </div>
+    </details>
+  );
+}
+
 export interface EditorialCurrent {
   title: string; excerpt: string; seoTitle: string; seoDescription: string;
   contentBlocks: Array<Record<string, unknown>>;
@@ -116,8 +140,7 @@ export function EditorialPanel({ postTypeSlug, postId, timezone, current }: {
   const [reviewDraft, setReviewDraft] = useState('');
   const [scheduleAt, setScheduleAt] = useState(() => tomorrowSiteInput(timezone));
   const [message, setMessage] = useState<string | null>(null);
-  const [comments, setComments] = useState<ReviewComment[]>([]);
-  const [commentBody, setCommentBody] = useState('');
+  const [active, setActive] = useState<SectionId | null>(null);
   const [expiry, setExpiry] = useState<PostExpiry | null>(null);
   const [expiryAt, setExpiryAt] = useState('');
   const [expiryAction, setExpiryAction] = useState<'draft' | 'archived'>('draft');
@@ -153,7 +176,6 @@ export function EditorialPanel({ postTypeSlug, postId, timezone, current }: {
       fetch(`${base}/review-comments`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch(`${base}/expiry`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]) as Array<{ data?: Record<string, unknown> } | null>;
-    setComments(((r?.data?.items ?? []) as ReviewComment[]));
     const foundExpiry = (ex?.data?.expiry ?? null) as PostExpiry | null;
     setExpiry(foundExpiry);
     if (foundExpiry) { setExpiryAt(isoToSiteInput(foundExpiry.at, timezone)); setExpiryAction(foundExpiry.action); }
@@ -191,10 +213,7 @@ export function EditorialPanel({ postTypeSlug, postId, timezone, current }: {
         </div>
       )}
 
-      <div className="rounded-3xl glass p-5 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-          <UserCheck className="w-4 h-4 text-blue-400" aria-hidden="true" /> Assignment
-        </h2>
+      <Section title="Assignment" icon={UserCheck} state={assignment ? assignment.assigneeName : null} message={active === 'assignment' ? message : null} onUse={() => setActive('assignment')}>
         {assignment ? (
           <p className="text-xs text-slate-300">
             Assigned to <strong className="text-slate-100">{assignment.assigneeName}</strong>
@@ -246,17 +265,11 @@ export function EditorialPanel({ postTypeSlug, postId, timezone, current }: {
             </button>
           )}
         </div>
-      </div>
+      </Section>
 
-      <div className="rounded-3xl glass p-5 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-          <MessageSquare className="w-4 h-4 text-blue-400" aria-hidden="true" /> Review comments
-          {openReviewCount(reviewComments) > 0 && (
-            <span className="text-xs font-normal text-amber-200">{openReviewCount(reviewComments)} open</span>
-          )}
-        </h2>
+      <Section title="Review comments" icon={MessageSquare} state={openReviewCount(reviewComments) > 0 ? `${openReviewCount(reviewComments)} open` : null} message={active === 'review' ? message : null} onUse={() => setActive('review')}>
         {reviewComments.length === 0 ? (
-          <p className="text-xs text-slate-400">No review comments yet. They are notes for the team and never show on the public site.</p>
+          <p className="text-xs text-slate-400">{reviewSummary(reviewComments)} They are notes for the team and never show on the public site.</p>
         ) : (
           <ul className="space-y-2">
             {reviewComments.map((comment) => (
@@ -299,12 +312,9 @@ export function EditorialPanel({ postTypeSlug, postId, timezone, current }: {
           }}>
           {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : 'Add comment'}
         </button>
-      </div>
+      </Section>
 
-      <div className="rounded-3xl glass p-5 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-          <CalendarClock className="w-4 h-4 text-blue-400" aria-hidden="true" /> Scheduled change
-        </h2>
+      <Section title="Scheduled change" icon={CalendarClock} state={planned ? formatSiteDateTime(planned.at, { timezone }) : null} message={active === 'schedule' ? message : null} onUse={() => setActive('schedule')}>
         {planned ? (
           <p className="text-xs text-slate-300">
             Planned for <strong className="text-slate-100">{formatSiteDateTime(planned.at, { timezone })}</strong>
@@ -347,57 +357,9 @@ export function EditorialPanel({ postTypeSlug, postId, timezone, current }: {
             </button>
           )}
         </div>
-        {message && <p role="status" className="text-xs text-slate-300">{message}</p>}
-      </div>
+      </Section>
 
-      <div className="rounded-3xl glass p-5 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-          <MessageSquare className="w-4 h-4 text-blue-400" aria-hidden="true" /> Review comments
-        </h2>
-        <p className="text-xs text-slate-400">{reviewSummary(comments)} Only people who can edit this see them; visitors never do.</p>
-        {comments.length > 0 && (
-          <ul className="space-y-2">
-            {comments.map((c) => (
-              <li key={c.id} className="rounded bg-slate-950/60 border border-slate-800 px-2.5 py-2 text-xs">
-                <p className={c.resolved ? 'text-slate-500 line-through' : 'text-slate-200'}>{c.body}</p>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  {c.authorName} · {formatSiteDateTime(c.createdAt, { timezone })}
-                  {' · '}
-                  <button type="button" disabled={busy} className="underline"
-                    onClick={() => void act(() => fetch(`${base}/review-comments/${encodeURIComponent(c.id)}`, {
-                      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ resolved: !c.resolved }),
-                    }), c.resolved ? 'Review comment reopened.' : 'Review comment resolved.')}>
-                    {c.resolved ? 'Reopen' : 'Resolve'}
-                  </button>
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div>
-          <label htmlFor="editorial-review-comment" className="block text-xs font-medium text-slate-300 mb-1">Add a review comment</label>
-          <textarea id="editorial-review-comment" rows={2} maxLength={2000} value={commentBody}
-            onChange={(e) => setCommentBody(e.target.value)} className={INPUT}
-            placeholder="Please check the second paragraph" />
-        </div>
-        <button type="button" disabled={busy || !commentBody.trim()} className={BUTTON}
-          onClick={() => void act(async () => {
-            const res = await fetch(`${base}/review-comments`, {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ body: commentBody.trim() }),
-            });
-            if (res.ok) setCommentBody('');
-            return res;
-          }, 'Review comment added.')}>
-          Add comment
-        </button>
-      </div>
-
-      <div className="rounded-3xl glass p-5 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-          <TimerOff className="w-4 h-4 text-blue-400" aria-hidden="true" /> End date
-        </h2>
+      <Section title="End date" icon={TimerOff} state={expiry ? formatSiteDateTime(expiry.at, { timezone }) : null} message={active === 'expiry' ? message : null} onUse={() => setActive('expiry')}>
         <p className="text-xs text-slate-300">
           {expirySummary(expiry)}
           {expiry ? <> Ends <strong className="text-slate-100">{formatSiteDateTime(expiry.at, { timezone })}</strong>.</> : null}
@@ -435,7 +397,7 @@ export function EditorialPanel({ postTypeSlug, postId, timezone, current }: {
             </button>
           )}
         </div>
-      </div>
+      </Section>
     </div>
   );
 }

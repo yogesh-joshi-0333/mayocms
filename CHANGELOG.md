@@ -5,6 +5,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Breaking
+- Reading the media library through the API now needs `media:read` or `posts:create`; `posts:read` alone is refused (403). Built-in writing roles keep their access
 - Resetting every setting now needs an explicit confirm: `POST /api/v1/settings/reset` with `{ confirm: true }`; an empty body answers 400 `CONFIRM_REQUIRED` and changes nothing, instead of wiping every setting
 - Wrong list input now answers 400 instead of being silently fixed: a non-positive or non-integer `page`/`limit`, an unknown `GET /api/v1/users?status=`, an unknown audit `order`/`format` or bad audit dates/sequence numbers, and a bad search `limit` (search results are also capped at 100). Deleting a menu, application password or passkey that does not exist now answers 404 instead of 200, on the native API and on `/wp-json/wp/v2/users/me/application-passwords/:uuid`
 - Model record writes with invalid fields now answer 422 (was 400) with `error.details` (`path`, `message`, `code`) per field, as do webhook create/update validation failures. Query/filter mistakes on model lists still answer 400, and a duplicate unique value still answers 409. API clients that check for 400 on these writes must check for 422 instead
@@ -68,6 +69,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - API: a known `/api/v1` address called with the wrong method answers 405 `METHOD_NOT_ALLOWED` with an `Allow` header (unknown addresses stay 404), and the OpenAPI description now documents the status codes handlers actually send (202/204/400/401/403/404/409/412/413/422/429), not only 200/201
 
 ### Fixed
+- Main flows walked end to end and repaired: every form field type can be saved and is drawn by all themes, design changes survive a cancelled or failed save, sub-menus open by touch, public sign-in links to the password reset, member pages and every admin action say when the connection drops, model record dates use the site time zone, emptied number boxes no longer become 0, and Models, Routes, Forms and records ask before unsaved work is lost
 - Version reporting no longer hard-codes the old release: the plugin `init` hook carries the installed Mayo version from `package.json`, and the canonical error answer carries the same API version as every other error answer, so a version bump cannot leave either one stale
 - Combined core batch fixes: public asset addresses keep their case, backup actions are audited once, pending off-site backup copies stay within the owner retention cap, WordPress import brings unreferenced attachments into the media library, `media:usage-rebuild` runs from the CLI, and content bulk visibility changes work from the admin
 - Webhook delivery log keeps the receiver's own response body on a non-2xx answer; before it was overwritten with `HTTP <status>`

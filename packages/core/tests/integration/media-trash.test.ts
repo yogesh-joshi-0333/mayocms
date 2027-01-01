@@ -124,7 +124,7 @@ describe('media trash (63)', () => {
 
   it('only people who can delete media can list the trash', async () => {
     const admin = cookie;
-    const made = await send('POST', '/api/v1/users', { username: 'reader', email: 'reader@example.com', displayName: 'Reader', password: 'SuperSecret123!', roleId: 'subscriber' });
+    const made = await send('POST', '/api/v1/users', { username: 'reader', email: 'reader@example.com', displayName: 'Reader', password: 'SuperSecret123!', roleId: 'contributor' });
     expect(made.status).toBe(201);
     try {
       cookie = '';

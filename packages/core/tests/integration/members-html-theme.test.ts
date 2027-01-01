@@ -97,4 +97,12 @@ describe('HTML-template themes lock members-only posts', () => {
     const forged = await fetch(`${baseUrl}/post/club-notes`, { headers: { Cookie: 'mayo_session=not-a-real-session-token-xyz' } });
     expect(await forged.text()).not.toContain(SECRET);
   });
+
+  it('prints a form placed in the content', async () => {
+    const send = (path: string, body: unknown) =>
+      fetch(`${baseUrl}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: baseUrl, Cookie: cookie }, body: JSON.stringify(body) });
+    expect((await send('/api/v1/forms', { name: 'Visit', slug: 'visit', fields: [{ key: 'agree', label: 'I agree', type: 'consent', required: true }] })).status).toBe(201);
+    expect((await send('/api/v1/content/post', { title: 'Ask', slug: 'ask', status: 'published', contentBlocks: [{ type: 'form', attrs: { formSlug: 'visit' } }] })).status).toBe(201);
+    expect(await (await fetch(`${baseUrl}/post/ask`)).text()).toMatch(/<form class="mayo-form"[\s\S]*type="checkbox"/);
+  });
 });

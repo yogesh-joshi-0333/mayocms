@@ -328,6 +328,14 @@ describe('B2: redirects manager (C21)', () => {
     // A line can also be dismissed.
     expect((await send('DELETE', '/api/v1/redirects/not-found?path=%2Falso-missing-xyz')).status).toBe(200);
     expect((await list()).some((i) => i.path === '/also-missing-xyz')).toBe(false);
+
+    // A page published at a missing address takes it off the list; a draft does not.
+    await fetch(`${baseUrl}/post/written-later`);
+    await vi.waitFor(async () => expect((await list()).some((i) => i.path === '/post/written-later')).toBe(true), { timeout: 3000, interval: 50 });
+    const made = (await (await send('POST', '/api/v1/content/post', { title: 'Later', slug: 'written-later', status: 'draft' })).json()) as { data: { post: { id: string } } };
+    expect((await list()).some((i) => i.path === '/post/written-later')).toBe(true);
+    expect((await send('PATCH', `/api/v1/content/post/${made.data.post.id}`, { status: 'published' })).status).toBe(200);
+    expect((await list()).some((i) => i.path === '/post/written-later')).toBe(false);
   });
 
   it('serves regex redirects with captures, exact rules first (task 118)', async () => {

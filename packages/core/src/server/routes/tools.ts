@@ -97,7 +97,7 @@ import { getPausedJobTypes, pauseJobType, resumeJobType } from '../services/jobs
 import { getEnvConfig } from '../config/env.js';
 import { isEmailConfigured } from '../services/email/mailer.js';
 import { resetMaintenanceCache } from '../middleware/maintenance.js';
-import { clearMaintenanceSchedule, getMaintenanceState, MaintenanceScheduleError, setMaintenance, setMaintenanceSchedule, validateAllowedIps } from '../services/system/maintenance.js';
+import { clearMaintenanceSchedule, getMaintenanceState, MAX_MAINTENANCE_MS, MaintenanceScheduleError, setMaintenance, setMaintenanceSchedule, validateAllowedIps } from '../services/system/maintenance.js';
 import { cronStatus } from '../services/jobs/cron-heartbeat.js';
 import { readOpsRetention } from '../services/system/ops-retention.js';
 import { getUpdateNotice, resetUpdateNoticeCache } from '../services/system/updater/notice.js';
@@ -228,8 +228,8 @@ export function toolsRouter(): Router {
       res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'find is required and must differ from replace.' } });
       return;
     }
-    const { db } = getDatabase(getDbPath());
-    const data = await findReplaceInContent(db, { ...parsed.data, apply: parsed.data.apply === true });
+    const { db, sqlite } = getDatabase(getDbPath());
+    const data = await findReplaceInContent(db, { ...parsed.data, apply: parsed.data.apply === true }, { actorId: req.userSession!.user.id, sqlite });
     if (data.applied && data.replacements > 0) {
       publicRouteCache.invalidateAll();
       await recordAudit(db, {
@@ -243,7 +243,10 @@ export function toolsRouter(): Router {
     res.json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
-  router.get('/dashboard-stats', requirePermission('posts:read'), async (_req: Request, res: Response) => {
+  router.get('/dashboard-stats', requirePermission('posts:read'), async (req: Request, res: Response) => {
+    const viewer = req.userSession!.user;
+    // Each number only for people who may open that screen: every public member can read posts.
+    const may = (permission: string) => viewer.roleId === 'super-admin' || viewer.permissions.includes(permission);
     const { db } = getDatabase(getDbPath());
 
     const postCount = Number(
@@ -282,13 +285,11 @@ export function toolsRouter(): Router {
       data: {
         posts: postCount,
         pages: pageCount,
-        pendingComments,
-        totalComments,
-        users: userCount,
-        media: mediaCount,
-        forms: formCount,
-        health: checkSystemHealth(getBaseDir()),
-        emailConfigured: isEmailConfigured(),
+        ...(may('comments:moderate') ? { pendingComments, totalComments } : {}),
+        ...(may('users:manage') ? { users: userCount } : {}),
+        ...(may('media:read') ? { media: mediaCount } : {}),
+        ...(may('forms:manage') ? { forms: formCount } : {}),
+        ...(may('settings:manage') ? { health: checkSystemHealth(getBaseDir()), emailConfigured: isEmailConfigured() } : {}),
       },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
@@ -511,9 +512,11 @@ export function toolsRouter(): Router {
     res.status(200).json({ success: true, data: getMaintenanceState(getBaseDir()), meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
   router.put('/maintenance', requirePermission('settings:manage'), async (req: Request, res: Response) => {
-    const body = (req.body ?? {}) as { enabled?: unknown; message?: unknown; allowedIps?: unknown };
-    if (typeof body.enabled !== 'boolean' || (body.message !== undefined && (typeof body.message !== 'string' || body.message.length > 300))) {
-      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Send { enabled: boolean, message?: string, allowedIps?: string[] }.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    const body = (req.body ?? {}) as { enabled?: unknown; message?: unknown; allowedIps?: unknown; durationMinutes?: unknown };
+    const minutes = body.durationMinutes;
+    if (typeof body.enabled !== 'boolean' || (body.message !== undefined && (typeof body.message !== 'string' || body.message.length > 300)) ||
+      (minutes !== undefined && (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes * 60_000 > MAX_MAINTENANCE_MS))) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Send { enabled: boolean, message?: string, allowedIps?: string[], durationMinutes?: 1 to 10080 }.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
     }
     let allowedIps: string[] | undefined;
@@ -525,7 +528,7 @@ export function toolsRouter(): Router {
       }
       allowedIps = checked.ips;
     }
-    const state = setMaintenance(getBaseDir(), body.enabled, body.message, Date.now, allowedIps);
+    const state = setMaintenance(getBaseDir(), body.enabled, body.message, Date.now, minutes === undefined ? undefined : Date.now() + minutes * 60_000, allowedIps);
     resetMaintenanceCache();
     await audit(req, 'maintenance.updated', 'maintenance', null, { enabled: body.enabled });
     res.status(200).json({ success: true, data: state, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });

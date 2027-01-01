@@ -3,7 +3,9 @@
  * @description Term rules: parent cycle check, merge, and the terms:manage permission for older sites.
  */
 
-import type { DatabaseConnection } from '../../db/client.js';
+import { inArray } from 'drizzle-orm';
+import { schemaFor, type DatabaseConnection, type MayoDB } from '../../db/client.js';
+import { execAll } from '../../db/async-adapter.js';
 import { inTransaction, sqlFor } from '../schema/model-service.js';
 
 const permissionReady = new WeakSet<DatabaseConnection>();
@@ -19,6 +21,19 @@ export async function wouldCreateTermCycle(conn: DatabaseConnection, termId: str
     cursor = rows[0]?.parent_id ?? null;
   }
   return cursor !== null; // deeper than MAX_DEPTH: refuse
+}
+
+/** The term and everything below it: a parent category's page also lists the posts of its children. */
+export async function termTreeIds(db: MayoDB, termId: string): Promise<string[]> {
+  const { terms } = schemaFor(db);
+  const all = new Set([termId]);
+  let level = [termId];
+  while (level.length > 0) {
+    const rows = await execAll(db.select({ id: terms.id }).from(terms).where(inArray(terms.parentId, level)));
+    level = rows.map((r) => r.id).filter((id) => !all.has(id));
+    for (const id of level) all.add(id);
+  }
+  return [...all];
 }
 
 /** Moves every post of `sourceId` to `targetId` (once each), re-parents children, then deletes the source. */

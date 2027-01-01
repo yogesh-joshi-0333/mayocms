@@ -15,12 +15,13 @@
 import { and, desc, eq, inArray, isNull, lte, ne, or, sql, count, gte, like, lt } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
-import { extractPlainTextFromBlocks, searchPublished } from './search-service.js';
+import { feedSummary, searchPublished } from './search-service.js';
 import { getLocaleConfig } from './i18n-service.js';
 import { absolutizeHtmlUrls, FEED_PAGE_SIZE, feedPageUrls, dateFeedPeriod, uniqueFeedAuthors, seoDateTime } from '../../../shared/seo.js';
 import { blocksToHtml, extractPlainText, type TipTapNode } from './tiptap-html.js';
 import { parseBlocks } from './public-content-service.js';
 import { mediaPublicUrl } from '../media/storage-provider.js';
+import { termTreeIds } from './term-service.js';
 
 import { comments, customPostTypes, mediaAssets } from '../../db/schema.js';
 const escapeXml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -67,17 +68,6 @@ interface FeedItem {
   /** Approved comments only; pending/spam/trash are never counted in public. */
   commentCount: number;
   imageMime: string | null;
-}
-
-/** A feed summary: the excerpt, or the start of the post text when the author wrote none. */
-export function feedSummary(excerpt: string | null, contentBlocks: string, max = 300): string {
-  const own = (excerpt ?? '').trim();
-  if (own) return own;
-  const text = extractPlainTextFromBlocks(contentBlocks);
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max);
-  const space = cut.lastIndexOf(' ');
-  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 /**
@@ -217,7 +207,7 @@ export async function feedDocument(
   } else {
     rows = await execAll(
       (termId
-        ? query.innerJoin(postTerms, eq(postTerms.postId, posts.id)).where(and(...conditions, eq(postTerms.termId, termId)))
+        ? query.where(and(...conditions, inArray(posts.id, db.select({ id: postTerms.postId }).from(postTerms).where(inArray(postTerms.termId, await termTreeIds(db, termId))))))
         : query.where(and(...conditions))
       )
         .orderBy(desc(posts.publishedAt), desc(posts.createdAt))

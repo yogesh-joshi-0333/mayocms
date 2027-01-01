@@ -1,5 +1,5 @@
 import { PasswordInput } from '../components/PasswordInput';
-import { brandStyle, plainErrorMessage } from '../ui';
+import { counted, brandStyle, plainErrorMessage } from '../ui';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Download, Loader2, LockOpen, Mail, Pencil, Plus, Trash2, UserCog, Users, X, Upload, ShieldAlert } from 'lucide-react';
 import { RolesSection } from '../components/RolesSection';
@@ -24,6 +24,25 @@ export function usersListQuery(q: { page: number; perPage: number; search: strin
 interface UsersViewProps {
   currentUser: AdminUser;
   settings: SiteBrandingSettings;
+}
+
+/** What happened to one line of a people import. */
+export function importRowText(row: { status: string; username?: string; message?: string; inviteLink?: string }): string {
+  const as = row.username ? ` as @${row.username}` : '';
+  if (row.status === 'would-create') return `will be invited${as}`;
+  if (row.status === 'created') return row.inviteLink ? `added${as}, but no email was sent. Share this link:` : `invited${as}`;
+  return `${row.status === 'skipped' ? 'skipped' : 'not added'}: ${row.message ?? 'no reason given'}`;
+}
+
+/** "Two-factor on · 1 passkey · 2 sessions": only what the person has. */
+export function signInSummary(u: { twoFactorEnabled?: boolean; passkeyCount?: number; appPasswordCount?: number; sessionCount?: number }): string {
+  const count = (n: number | undefined, word: string) => (n ? [`${n} ${word}${n === 1 ? '' : 's'}`] : []);
+  return [
+    u.twoFactorEnabled ? 'Two-factor on' : 'Two-factor off',
+    ...count(u.passkeyCount, 'passkey'),
+    ...count(u.appPasswordCount, 'app password'),
+    ...count(u.sessionCount, 'session'),
+  ].join(' · ');
 }
 
 export function UsersView({ currentUser, settings }: UsersViewProps) {
@@ -290,7 +309,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               options: [
                 { value: 'active', label: 'Active (can sign in)' },
                 { value: 'suspended', label: 'Switched off (cannot sign in)' },
-                ...(u.status === 'pending' ? [{ value: 'pending', label: 'Waiting for the invitation to be accepted' }] : []),
+                ...(u.status === 'pending' ? [{ value: 'pending', label: u.selfSignUp ? 'Waiting for the email to be confirmed' : 'Waiting for the invitation to be accepted' }] : []),
               ],
             }]),
         ...(isSelf
@@ -335,6 +354,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       if (!res.ok) throw new Error(json.error?.message ?? 'Could not unlock this account.');
       setError(null);
       setNotice(`${u.displayName || u.username} can sign in again.`);
+      await loadData();
     } catch (err) {
       setError(plainErrorMessage(err, 'Could not unlock this account.'));
     }
@@ -399,7 +419,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         const owned = json.error.details;
         const answer = await formDialog({
           title: 'Who gets their content?',
-          message: `This user has ${owned?.posts ?? 0} post(s) and ${owned?.media ?? 0} media file(s). Nothing is deleted: choose the new owner.`,
+          message: `This user has ${counted(owned?.posts ?? 0, 'post')} and ${counted(owned?.media ?? 0, 'media file')}. Nothing is deleted: choose the new owner.`,
           fields: [{ name: 'owner', label: 'New owner', required: true, options: users.filter((u) => u.id !== userId && u.status === 'active').map((u) => ({ value: u.id, label: u.displayName || u.username })) }],
           confirmText: 'Move and delete user',
         });
@@ -464,6 +484,23 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     }
   };
 
+  const handleApprove = async (u: ManagedUser) => {
+    const sure = await confirmDialog({
+      title: `Approve ${u.displayName || u.username}?`,
+      message: `They can sign in straight away. ${u.email} has not been confirmed, so approve only people you know.`,
+      confirmText: 'Approve',
+    });
+    if (!sure) return;
+    try {
+      const res = await fetch(`/api/v1/users/${u.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'active' }) });
+      const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      if (!res.ok) throw new Error(json.error?.message ?? 'Could not approve this account.');
+      setError(null);
+      setNotice(`${u.displayName || u.username} can sign in now.`);
+      await loadData();
+    } catch (err) { setError(plainErrorMessage(err, 'Could not approve this account.')); }
+  };
+
   const handleSignInHelp = async (u: ManagedUser, kind: 'cancel-invite' | 'send-password-reset') => {
     const sure = await confirmDialog({
       title: kind === 'cancel-invite' ? `Cancel the invitation for ${u.email}?` : `Email a password-reset link to ${u.email}?`,
@@ -477,7 +514,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       const json = (await res.json()) as { success: boolean; data?: { emailed?: boolean }; error?: { message?: string } };
       if (!res.ok || !json.success) throw new Error(json.error?.message ?? 'That did not work.');
       setError(null);
-      setNotice(kind === 'cancel-invite' ? `Invitation for ${u.email} cancelled.` : json.data?.emailed ? `Password-reset link emailed to ${u.email}.` : 'A reset link was made, but email is not set up on this site, so nothing was sent.');
+      setNotice(kind === 'cancel-invite' ? `Invitation for ${u.email} cancelled.` : json.data?.emailed ? `Password-reset link emailed to ${u.email}.` : 'Nothing was sent, because email is not set up on this site. Set it up under Settings → Email, or give them a new password with the edit button in their row.');
       await loadData();
     } catch (err) { setError(plainErrorMessage(err, 'That did not work.')); }
   };
@@ -614,8 +651,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           </button>
         </div>
       )}
-      {users.some((u) => u.status === 'pending') && (
-        <BusyButton type="button" onClick={() => handleResendInvites(users.filter((u) => u.status === 'pending'))} className="px-3 py-2 rounded bg-slate-800 text-slate-100 text-sm">
+      {users.some((u) => u.status === 'pending' && !u.selfSignUp) && (
+        <BusyButton type="button" onClick={() => handleResendInvites(users.filter((u) => u.status === 'pending' && !u.selfSignUp))} className="px-3 py-2 rounded bg-slate-800 text-slate-100 text-sm">
           Send pending invitations again
         </BusyButton>
       )}
@@ -685,17 +722,23 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                   </td>
                   <td className="px-5 py-3.5 min-w-60">
                     <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${u.status === 'active' ? 'bg-emerald-500/10 text-emerald-400' : u.status === 'pending' ? 'bg-amber-500/10 text-amber-400' : 'bg-red-500/10 text-red-400'}`}>
-                      {u.status === 'active' ? 'Active' : u.status === 'pending' ? 'Invitation waiting' : 'Switched off'}
+                      {u.status === 'active' ? 'Active' : u.status === 'pending' ? (u.selfSignUp ? 'Email not confirmed' : 'Invitation waiting') : 'Switched off'}
                     </span>
+                    {u.signInPaused && (
+                      <span className="ml-1.5 inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400">Sign-in paused</span>
+                    )}
                     {u.status === 'pending' && (
                       <span className="block text-xs text-slate-400 mt-1">{u.pendingLinkExpiresAt ? `Link works until ${adminDate(u.pendingLinkExpiresAt)}` : 'No working link'}</span>
                     )}
                     <p className="text-xs text-slate-400 mt-1">
-                      {u.twoFactorEnabled ? 'Two-factor on' : 'Two-factor off'} · {u.passkeyCount ?? 0} passkey(s) · {u.appPasswordCount ?? 0} app password(s) · {u.sessionCount ?? 0} session(s)
+                      {signInSummary(u)}
                     </p>
                   </td>
                   <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                    {u.status === 'pending' && (
+                    {u.status === 'pending' && u.selfSignUp && (
+                      <BusyButton type="button" onClick={() => handleApprove(u)} aria-label={`Approve ${u.username}`} className="px-2 py-1 rounded text-xs text-slate-300 hover:bg-slate-700/40">Approve</BusyButton>
+                    )}
+                    {u.status === 'pending' && !u.selfSignUp && (
                       <BusyButton
                         type="button"
                         onClick={() => handleResendInvite(u)}
@@ -715,7 +758,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                     >
                       <Pencil className="w-4 h-4" />
                     </BusyButton>
-                    <BusyButton
+                    {u.signInPaused && <BusyButton
                       type="button"
                       onClick={() => handleUnlock(u)}
                       className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/40 transition"
@@ -723,13 +766,13 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                       title="Unlock sign-in (clear too-many-wrong-passwords pause)"
                     >
                       <LockOpen className="w-4 h-4" />
-                    </BusyButton>
+                    </BusyButton>}
                     {u.id !== currentUser.id && (
                       <BusyButton type="button" onClick={() => handleSecurity(u)} className="p-1.5 rounded text-slate-400 hover:text-amber-300 hover:bg-slate-700/40 transition" aria-label={`Sign-in help for ${u.username}`} title="Lost authenticator or stolen sign-in help">
                         <ShieldAlert className="w-4 h-4" />
                       </BusyButton>
                     )}
-                    {u.status === 'pending' && (
+                    {u.status === 'pending' && !u.selfSignUp && (
                       <BusyButton type="button" onClick={() => handleSignInHelp(u, 'cancel-invite')} className="px-2 py-1 rounded text-xs text-slate-300 hover:bg-slate-700/40">Cancel invitation</BusyButton>
                     )}
                     {u.status === 'active' && u.id !== currentUser.id && (
@@ -758,7 +801,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           {total > perPage && (
             <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-slate-800 text-xs text-slate-400">
               <span>
-                {total} users · page {page} of {Math.ceil(total / perPage)}
+                {counted(total, 'user')} · page {page} of {Math.ceil(total / perPage)}
               </span>
               <span className="flex gap-2">
                 <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)} className="px-3 py-1.5 rounded bg-slate-800 text-slate-100 disabled:opacity-40">
@@ -808,14 +851,12 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               <div role="status" className="mt-3 space-y-2 text-sm text-slate-200">
                 <p>
                   {importResult.dryRun ? 'Check only — nobody was invited. ' : ''}
-                  {importResult.created} {importResult.dryRun ? 'would be invited' : 'invited'}, {importResult.skipped} skipped, {importResult.errors} with errors.
+                  {importResult.created} {importResult.dryRun ? 'would be invited' : 'added'}, {importResult.skipped} skipped, {importResult.errors} with errors.
                 </p>
                 <ul className="space-y-1 text-xs max-h-48 overflow-y-auto">
                   {importResult.rows.map((row, i) => (
                     <li key={`${row.email}-${i}`} className="text-slate-300">
-                      {row.email || '(no email)'} — {row.status}
-                      {row.username ? ` as @${row.username}` : ''}
-                      {row.message ? `: ${row.message}` : ''}
+                      {row.email || '(no email)'} — {importRowText(row)}
                       {row.inviteLink ? (
                         <input readOnly aria-label={`Invitation link for ${row.email}`} value={row.inviteLink} onFocus={(e) => e.currentTarget.select()} className="mt-1 w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs" />
                       ) : null}

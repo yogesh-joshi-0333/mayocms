@@ -148,6 +148,8 @@ export function BulkBar({ selectedCount, total, actions, action, onAction, onApp
 }) {
   if (selectedCount === 0 || actions.length === 0) return null;
   const matching = Math.min(total, BULK_ID_CAP);
+  // Nothing is preselected, and an action the selection no longer allows is dropped.
+  const chosen = actions.some((a) => a.value === action) ? action : '';
   return (
     <div className="flex flex-wrap items-center gap-3 p-3.5 rounded border border-slate-800 bg-slate-900 text-sm text-slate-200">
       <span>{selectedCount} selected</span>
@@ -158,16 +160,17 @@ export function BulkBar({ selectedCount, total, actions, action, onAction, onApp
       )}
       <select
         aria-label="Bulk action"
-        value={action || actions[0]!.value}
+        value={chosen}
         onChange={(e) => onAction(e.target.value)}
         className="px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-200 text-sm"
       >
+        <option value="">Choose an action…</option>
         {actions.map((a) => (
           <option key={a.value} value={a.value}>{a.label}</option>
         ))}
       </select>
       {children}
-      <BusyButton onClick={onApply} className="px-3 py-1.5 rounded bg-slate-100 text-slate-900 font-semibold">
+      <BusyButton onClick={onApply} disabled={!chosen} className="px-3 py-1.5 rounded bg-slate-100 text-slate-900 font-semibold disabled:opacity-50">
         Apply
       </BusyButton>
       <button type="button" onClick={onClear} className="underline text-slate-400">

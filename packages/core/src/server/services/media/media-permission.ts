@@ -1,8 +1,8 @@
 /**
  * @module services/media/media-permission.ts
  * @description The media:read permission for sites installed before it existed (task 64).
- * Browsing the library used to need posts:read; that stays as an alias in the routes, and
- * media:read lets a role browse media without reading posts.
+ * Browsing the library used to need posts:read, which every public member (subscriber) has. The routes
+ * now ask for media:read, or posts:create so that older custom writing roles keep the picture picker.
  */
 
 import type { DatabaseConnection } from '../../db/client.js';

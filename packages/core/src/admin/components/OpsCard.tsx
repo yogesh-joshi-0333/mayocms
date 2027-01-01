@@ -1,9 +1,10 @@
-/** Tools → Planned maintenance, diagnostics bundle and audit-log retention. */
+/** Tools → Planned maintenance and audit-log retention. */
 import { useCallback, useEffect, useState } from 'react';
-import { CalendarClock, Download, ScrollText } from 'lucide-react';
+import { CalendarClock, ScrollText } from 'lucide-react';
 import { confirmDialog } from './Dialog';
 import { BusyButton } from './BusyButton';
 import { adminDateTime } from '../admin-dates';
+import { siteInputToIso } from '../../shared/site-date';
 
 interface MaintenanceState {
   active: boolean;
@@ -22,7 +23,7 @@ interface Retention {
 const BUTTON = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100 disabled:opacity-50';
 const INPUT = 'px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
 
-export function OpsCard() {
+export function OpsCard({ timezone }: { timezone?: string | null }) {
   const [maintenance, setMaintenance] = useState<MaintenanceState | null>(null);
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
@@ -52,8 +53,8 @@ export function OpsCard() {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        startsAt: new Date(startsAt).toISOString(),
-        endsAt: new Date(endsAt).toISOString(),
+        startsAt: siteInputToIso(startsAt, timezone),
+        endsAt: siteInputToIso(endsAt, timezone),
         ...(message.trim() ? { message: message.trim() } : {}),
       }),
     });
@@ -106,11 +107,11 @@ export function OpsCard() {
         </p>
         <div className="flex flex-wrap items-end gap-3">
           <label className="text-xs text-slate-400 space-y-1">
-            <span className="block">Starts</span>
+            <span className="block">Starts{timezone ? ` (${timezone})` : ''}</span>
             <input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} className={INPUT} />
           </label>
           <label className="text-xs text-slate-400 space-y-1">
-            <span className="block">Ends</span>
+            <span className="block">Ends{timezone ? ` (${timezone})` : ''}</span>
             <input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} className={INPUT} />
           </label>
           <label className="text-xs text-slate-400 space-y-1">
@@ -140,16 +141,6 @@ export function OpsCard() {
             Purge {retention.expired} old entries now
           </BusyButton>
         )}
-      </div>
-
-      <div className="space-y-2">
-        <h3 className="text-sm font-bold text-slate-100">Diagnostics bundle</h3>
-        <p className="text-sm text-slate-400">
-          A text file for support: versions, setting names, health and job state. Secrets are scrubbed and no file paths are included.
-        </p>
-        <a href="/api/v1/tools/diagnostics/bundle" download="mayo-diagnostics.txt" className={BUTTON}>
-          <Download className="w-3.5 h-3.5" aria-hidden="true" /> Download diagnostics
-        </a>
       </div>
 
       {note && <p role="status" className="text-sm text-slate-300">{note}</p>}

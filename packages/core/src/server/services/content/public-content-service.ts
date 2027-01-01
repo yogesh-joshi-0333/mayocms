@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { and, asc, count, desc, eq, inArray, like, ne, notInArray, or, sql, type SQL, isNull, lte } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
-import { searchPublished } from './search-service.js';
+import { feedSummary, searchPublished } from './search-service.js';
 import { currentPublicPath, getLocaleConfig, localizePath, splitLocale } from './i18n-service.js';
 import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
@@ -24,6 +24,8 @@ import { stripAllTags } from './html-sanitizer.js';
 import { parseEmbedsClickToLoad, resolveEmbedsClickToLoad } from './embeds.js';
 import { sanitizeHref } from './tiptap-html.js';
 import { DEFAULT_DATE_FORMAT, isValidTimeZone } from '../../../shared/site-date.js';
+import { getCommentsOpen } from './content-lifecycle.js';
+import { termTreeIds } from './term-service.js';
 
 /**
  * A published post dated in the future is not public yet: listings, archives, search and
@@ -124,12 +126,23 @@ export interface PublicPostDTO {
   visibility?: 'public' | 'members' | 'password';
   /** Resolved embed behaviour for this post/page (global setting + per-post override). Default true. */
   embedsClickToLoad?: boolean;
+  /** Whether visitors may comment (site setting and the post's own switch); single-post lookups only. */
+  commentsOpen?: boolean;
   /** Set by theme routing: true when a members-only body/fields were stripped for this viewer. */
   locked?: boolean;
   featuredImageUrl?: string | null;
   /** Alternative text and size of the featured image, for the `<img>` that shows it. */
   featuredImage?: { alt: string; width: number | null; height: number | null } | null;
   customFields: Record<string, unknown>;
+}
+
+/**
+ * Short text for a list: the author's excerpt, or the start of the post. Never the body of a members-only or
+ * password post, and not on the post itself (`loadPostDTO`), where the whole text follows.
+ */
+function listExcerpt(r: { excerpt: string | null; contentBlocks: string; visibility?: string | null }): string | null {
+  if (toVisibility(r.visibility ?? null) !== 'public') return r.excerpt;
+  return feedSummary(r.excerpt, r.contentBlocks, 160) || null;
 }
 
 function featuredImageOf(r: { featuredImageFileName: string | null; featuredImageAlt: string | null; featuredImageWidth: number | null; featuredImageHeight: number | null }): Pick<PublicPostDTO, 'featuredImageUrl' | 'featuredImage'> {
@@ -408,13 +421,13 @@ export async function getPublishedPostsByTerm(
         featuredImageWidth: mediaAssets.width,
         featuredImageHeight: mediaAssets.height,
       })
-      .from(postTerms)
-      .innerJoin(posts, eq(postTerms.postId, posts.id))
+      .from(posts)
       .innerJoin(users, eq(posts.authorId, users.id))
       .leftJoin(mediaAssets, eq(posts.featuredImageId, mediaAssets.id))
       .where(
         and(
-          eq(postTerms.termId, termRow.id),
+          // A sub-select, not a join: a post in both the parent and the child is listed once.
+          inArray(posts.id, db.select({ id: postTerms.postId }).from(postTerms).where(inArray(postTerms.termId, await termTreeIds(db, termRow.id)))),
           eq(posts.status, 'published'),
           notFuture(posts),
           options.type ? eq(posts.postTypeSlug, options.type) : undefined,
@@ -435,7 +448,7 @@ export async function getPublishedPostsByTerm(
       postTypeSlug: r.postTypeSlug,
       title: r.title,
       slug: r.slug,
-      excerpt: r.excerpt,
+      excerpt: listExcerpt(r),
       contentBlocks: parseBlocks(r.contentBlocks),
       authorName: r.authorName,
       publishedAt: r.publishedAt,
@@ -520,7 +533,7 @@ export async function getPublishedPostsByAuthor(
     postTypeSlug: r.postTypeSlug,
     title: r.title,
     slug: r.slug,
-    excerpt: r.excerpt,
+    excerpt: listExcerpt(r),
     contentBlocks: parseBlocks(r.contentBlocks),
     authorName: r.authorName,
     publishedAt: r.publishedAt,
@@ -616,7 +629,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         postTypeSlug: r.postTypeSlug,
         title: r.title,
         slug: r.slug,
-        excerpt: r.excerpt,
+        excerpt: listExcerpt(r),
         contentBlocks: parseBlocks(r.contentBlocks),
         authorName: r.authorName,
         publishedAt: r.publishedAt,
@@ -682,7 +695,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
       postTypeSlug: r.postTypeSlug,
       title: r.title,
       slug: r.slug,
-      excerpt: r.excerpt,
+      excerpt: listExcerpt(r),
       contentBlocks: parseBlocks(r.contentBlocks),
       authorName: r.authorName,
       publishedAt: r.publishedAt,
@@ -785,6 +798,11 @@ async function localeCondition(locale: string | undefined): Promise<SQL | undefi
   return notInArray(posts.locale, supportedLocales.filter((l) => l !== defaultLocale));
 }
 
+/** The language of the page being shown (`/fr/…` is French), for lists on it such as the latest posts. */
+export async function getPageLocale(): Promise<string> {
+  return splitLocale(currentPublicPath(), await getLocaleConfig(getDatabase(getDbPath()).db)).locale;
+}
+
 /** The site's default language (Settings → Languages), for pages without a language prefix. */
 export async function getDefaultLocale(): Promise<string> {
   return (await getLocaleConfig(getDatabase(getDbPath()).db)).defaultLocale;
@@ -879,7 +897,7 @@ export async function getPublishedPosts(
       postTypeSlug: r.postTypeSlug,
       title: r.title,
       slug: r.slug,
-      excerpt: r.excerpt,
+      excerpt: listExcerpt(r),
       contentBlocks: parseBlocks(r.contentBlocks),
       authorName: r.authorName,
       publishedAt: r.publishedAt,
@@ -949,6 +967,7 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
     ogImage: row.ogImage ?? null,
     visibility: toVisibility(row.visibility),
     embedsClickToLoad: resolveEmbedsClickToLoad(embedsGlobal, row.embedsClickToLoad ?? null),
+    commentsOpen: (await getPublicSiteSettings()).commentsEnabled && (await getCommentsOpen(db, row.id)),
     ...featuredImageOf(row),
     customFields: (await customFieldsFor([row])).get(row.id) ?? {},
   };
@@ -1017,7 +1036,7 @@ async function mapPostRows(db: ReturnType<typeof getDatabase>['db'], rows: PostR
     postTypeSlug: r.postTypeSlug,
     title: r.title,
     slug: r.slug,
-    excerpt: r.excerpt,
+    excerpt: listExcerpt(r),
     contentBlocks: parseBlocks(r.contentBlocks),
     authorName: r.authorName,
     publishedAt: r.publishedAt,

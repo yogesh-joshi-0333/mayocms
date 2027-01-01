@@ -94,6 +94,8 @@ describe('feedback #2: menu builder (submenus, page/post links)', () => {
 
     const html = await (await fetch(`${baseUrl}/`)).text();
     expect(html).toContain('class="ap-subnav"');
+    // A touch screen has no hover: this button is what opens the list there.
+    expect(html).toMatch(/<button[^>]*class="ap-nav-more"[^>]*aria-label="Pages under /);
     expect(html).toContain('href="/post/launch-day"');
     expect(html).not.toContain('Hidden');
   });

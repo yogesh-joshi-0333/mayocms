@@ -86,6 +86,15 @@ describe('core r10 settings/ops7 (integration)', () => {
     const cleared = await api('/tools/maintenance/schedule', owner, 'DELETE');
     expect(cleared.json.data.scheduled).toBeNull();
 
+    // The switch: what the Tools card reads back, with the end time it asked for.
+    const on = await api('/tools/maintenance', owner, 'PUT', { enabled: true, message: 'Soon', durationMinutes: 30 });
+    expect(on.json.data).toMatchObject({ active: true, manual: true });
+    expect(on.json.data.endsAt).toBeGreaterThan(Date.now() + 29 * 60_000);
+    expect(on.json.data.endsAt).toBeLessThanOrEqual(Date.now() + 30 * 60_000);
+    expect((await api('/tools/maintenance', owner, 'PUT', { enabled: true, durationMinutes: 0 })).status).toBe(400);
+    expect((await api('/tools/maintenance', owner, 'PUT', { enabled: true, durationMinutes: 20_000 })).status).toBe(400);
+    expect((await api('/tools/maintenance', owner, 'PUT', { enabled: false })).json.data).toMatchObject({ active: false, manual: false });
+
     // Pause stops the automatic drain; an explicit run-now still works.
     const { db } = getDatabase(process.env.DATABASE_PATH!);
     let ran = 0;

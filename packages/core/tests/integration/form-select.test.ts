@@ -101,4 +101,28 @@ describe('public form select fields', () => {
     expect((await submit('Huge')).status).toBe(400);
     expect((await submit('Large')).status).toBe(200);
   });
+
+  it('saves and draws every field type the form editor offers', async () => {
+    const post = (path: string, body: unknown) =>
+      fetch(`${baseUrl}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: adminCookie, Origin: baseUrl }, body: JSON.stringify(body) });
+    const field = (key: string, type: string, extra: object = {}) => ({ key, label: `L ${key}`, type, required: false, ...extra });
+    const saved = await post('/api/v1/forms', {
+      name: 'Visit', slug: 'visit',
+      fields: [
+        field('phone', 'phone'), field('day', 'date'), field('people', 'number'), field('news', 'checkbox'),
+        field('time', 'radio', { options: ['Morning', 'Evening'] }), field('agree', 'consent', { required: true }),
+      ],
+    });
+    expect(saved.status, await saved.clone().text()).toBe(201);
+    expect((await post('/api/v1/forms', { name: 'Empty', fields: [field('time', 'radio', { options: [] })] })).status).toBe(400);
+    expect((await post('/api/v1/content/post', { title: 'Visit', slug: 'visit', status: 'published', contentBlocks: [{ type: 'form', attrs: { formSlug: 'visit' } }] })).status).toBe(201);
+
+    const html = await (await fetch(`${baseUrl}/post/visit`)).text();
+    const inputs = [...html.matchAll(/<input[^>]*>/g)].map((m) => m[0]);
+    for (const [name, type] of [['phone', 'tel'], ['day', 'date'], ['people', 'number'], ['news', 'checkbox'], ['time', 'radio'], ['agree', 'checkbox']]) {
+      expect(inputs.some((i) => i.includes(`name="${name}"`) && i.includes(`type="${type}"`)), name).toBe(true);
+    }
+    expect((await post('/api/v1/forms/visit/submit', { time: 'Morning' })).status).toBe(400);
+    expect((await post('/api/v1/forms/visit/submit', { time: 'Morning', agree: 'yes', people: '2.5' })).status).toBe(200);
+  });
 });

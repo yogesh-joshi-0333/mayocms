@@ -3,8 +3,8 @@ import { getSchema } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { DesignBlock, UnknownBlock } from '../../src/admin/editor/custom-blocks.js';
 import { canLoadBlock, protectBlocks, restoreBlocks } from '../../src/admin/editor/unknown-blocks.js';
-import { unlistedIds } from '../../src/admin/views/ModelRecordsView.js';
-import { isoToLocalInput } from '../../src/shared/local-datetime.js';
+import { toInput, unlistedIds } from '../../src/admin/views/ModelRecordsView.js';
+import { siteInputToIso } from '../../src/shared/site-date.js';
 
 const schema = getSchema([StarterKit, DesignBlock, UnknownBlock]);
 const roundTrip = (blocks: Array<Record<string, unknown>>) => {
@@ -31,12 +31,15 @@ describe('the editor never loses what it cannot show', () => {
     expect((design!.attrs as { layout: string }).layout).toBe('full');
   });
 
-  it('shows a stored date in local time, so saving it again does not move it', () => {
-    for (const iso of ['2030-06-01T10:00:00.000Z', '2030-12-31T23:45:00.000Z']) {
-      expect(new Date(isoToLocalInput(iso)).toISOString()).toBe(iso);
+  it("shows a record's date in the site's time zone, like the list, and saving it again does not move it", () => {
+    for (const zone of ['Asia/Tokyo', 'America/New_York', 'UTC']) {
+      for (const iso of ['2030-06-01T10:00:00.000Z', '2030-12-31T23:45:00.000Z']) {
+        expect(siteInputToIso(toInput({ type: 'datetime' }, iso, zone), zone)).toBe(iso);
+      }
     }
-    expect(isoToLocalInput(null)).toBe('');
-    expect(isoToLocalInput('nonsense')).toBe('');
+    expect(toInput({ type: 'datetime' }, '2030-06-01T10:00:00.000Z', 'Asia/Tokyo')).toBe('2030-06-01T19:00');
+    expect(toInput({ type: 'datetime' }, null, 'UTC')).toBe('');
+    expect(toInput({ type: 'datetime' }, 'nonsense', 'UTC')).toBe('');
   });
 
   it('offers linked records that are not in the loaded options', () => {

@@ -35,10 +35,21 @@ body {
   border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 8px 24px rgb(15 23 42 / 0.12);
 }
 .ap-subnav li { padding: 0.3rem 0; }
+.ap-nav-more { border: 0; background: none; color: #475569; font: inherit; font-size: 0.9rem; padding: 0.25rem 0.4rem; cursor: pointer; }
+/* On a phone the list takes the width of the menu, so the last item's list does not leave the screen. */
+@media (max-width: 640px) {
+  .ap-nav { position: relative; }
+  .ap-nav-group { position: static; }
+  .ap-subnav { top: auto; left: 0; right: 0; }
+  .ap-subnav .ap-nav-link { display: block; padding: 0.35rem 0; }
+  .ap-nav-more { min-width: 2.75rem; min-height: 2.75rem; margin-left: -0.5rem; }
+}
 /* Opens on hover and on keyboard focus, so submenu links stay reachable with Tab. */
 .ap-nav-group:hover .ap-subnav, .ap-nav-group:focus-within .ap-subnav { display: block; }
 main.ap-main { flex: 1; padding: 2.5rem 0; }
-.ap-with-sidebar { max-width: 72rem; display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 2.5rem; align-items: start; }
+/* With a sidebar the whole page is wider, so header, content and footer keep the same edges. */
+body:has(.ap-with-sidebar) .ap-container { max-width: 72rem; }
+.ap-with-sidebar { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: 2.5rem; align-items: start; }
 .ap-content { min-width: 0; }
 @media (max-width: 800px) { .ap-with-sidebar { grid-template-columns: minmax(0, 1fr); } }
 .ap-card {
@@ -124,5 +135,12 @@ body:has(main .mv) .ap-container { max-width: 84rem; }
 .tok-comment { color: #7f8c98; font-style: italic; }
 .tok-number { color: #f78c6c; }
 .mayo-widget { margin-bottom: 1.5em; }
-.mayo-widget-title { margin-bottom: 0.5em; }
-.ap-footer-widgets { padding-top: 1em; }
+.mayo-widget-title { margin-bottom: 0.5em; font-size: 1rem; font-weight: 700; color: #0f172a; }
+.mayo-widget ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.mayo-widget a { color: var(--mayo-accent-text, #2563eb); text-decoration: none; overflow-wrap: anywhere; }
+.mayo-widget a:hover { text-decoration: underline; }
+.mayo-widget-search { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem; }
+.mayo-widget-search label { flex: 1 1 9rem; font-size: 0.875rem; }
+.mayo-widget-search input { display: block; width: 100%; margin-top: 0.25rem; padding: 0.5rem 0.75rem; border: 1px solid #8b929e; border-radius: 8px; font: inherit; }
+.mayo-widget-search button { padding: 0.5rem 1rem; border: 0; border-radius: 8px; background: var(--mayo-accent, #2563eb); color: var(--mayo-on-accent, #fff); font: inherit; font-weight: 600; cursor: pointer; }
+.ap-footer-widgets { padding-top: 1em; display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1.5rem; }

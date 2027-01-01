@@ -177,7 +177,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
       title: `Duplicate "${theme.name}"`,
       message:
         theme.slug === 'default'
-          ? 'Creates an editable theme based on Mayo Default. Edit it, build it, then activate it.'
+          ? 'Mayo Default itself cannot be edited, so this makes a simple starter theme with your menus, posts, comments, search and widgets. Its look is plainer than Mayo Default: change it to your taste, then activate it.'
           : 'Creates an editable copy with its own name. The original is not changed.',
       label: 'Name of the new theme',
       defaultValue: `${theme.name} copy`,
@@ -307,7 +307,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
         ({ res, json } = await send(true));
       }
       if (!res.ok || !json.success) {
-        if (theme?.type === 'astro') {
+        if (theme?.type === 'astro' && json.error?.code !== 'THEME_BUILD_BUSY') {
           setBuildError({ slug, message: json.error?.log ?? json.error?.message ?? 'Failed to build theme.' });
         } else {
           setError(json.error?.message ?? 'Failed to activate theme.');
@@ -315,6 +315,8 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
         return;
       }
       await loadThemes();
+    } catch (err) {
+      setError(plainErrorMessage(err, 'Something went wrong. Reload this page to see which theme is active.'));
     } finally {
       stopPolling();
       setBuildingSlug(null);
@@ -330,13 +332,19 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
       const res = await fetch(`/api/v1/themes/${slug}/rebuild`, { method: 'POST' });
       const json = (await res.json()) as {
         success: boolean;
-        error?: { message: string; log?: string };
+        error?: { code?: string; message: string; log?: string };
       };
+      if (json.error?.code === 'THEME_BUILD_BUSY') {
+        setError(json.error.message);
+        return;
+      }
       if (!res.ok || !json.success) {
         setBuildError({ slug, message: json.error?.log ?? json.error?.message ?? 'Failed to rebuild theme.' });
         return;
       }
       await loadThemes();
+    } catch (err) {
+      setError(plainErrorMessage(err, 'Something went wrong. Reload this page to see which theme is active.'));
     } finally {
       stopPolling();
       setBuildingSlug(null);
@@ -408,7 +416,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
 
       {buildError && (
         <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm space-y-2">
-          <div className="font-semibold">Build failed for {buildError.slug}</div>
+          <div className="font-semibold">{items.find((t) => t.slug === buildError.slug)?.name ?? buildError.slug} could not be built. Your site is unchanged.</div>
           <pre className="max-h-48 overflow-auto text-xs bg-slate-950/80 p-3 rounded border border-red-500/30 whitespace-pre-wrap">
             {buildError.message}
           </pre>

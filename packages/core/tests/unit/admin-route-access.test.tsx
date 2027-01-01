@@ -9,7 +9,7 @@ import { EmptyState } from '../../src/admin/components/EmptyState.js';
 
 const base = { postTypeSlugs: ['post', 'page'], modelSlugs: ['events'], pluginPagePaths: ['/admin/p/shop/orders'], pluginTaxonomyPaths: ['/admin/taxonomies/brand'] };
 const admin = { role: 'super-admin', permissions: [] };
-const editor = { role: 'editor', permissions: ['posts:read', 'posts:create'] };
+const editor = { role: 'editor', permissions: ['posts:read', 'posts:create', 'media:read'] };
 
 describe('admin route table (ADM-ROUTE-001)', () => {
   it('every menu item has a page title and the title table has no strays', () => {

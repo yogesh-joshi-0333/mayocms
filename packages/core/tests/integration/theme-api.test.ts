@@ -15,6 +15,7 @@ import {
   getPost,
   search,
   getComments,
+  renderWidgets,
   renderContent,
 } from '../../src/server/theme-api.js';
 
@@ -147,5 +148,43 @@ describe('mayocms/theme data API', () => {
     );
     expect((await search('Launch')).map((p) => p.slug)).toContain('launch-day');
     expect(await getComments(postId)).toEqual([]);
+  });
+
+  it('the Recent posts widget lists posts, not pages or other content types', async () => {
+    expect((await send('PUT', '/api/v1/widgets', { areas: { sidebar: [{ type: 'recent-posts', title: 'Recent posts', count: 5 }], footer: [] } })).status).toBe(200);
+    const html = await renderWidgets('sidebar');
+    expect(html).toContain('Launch Day');
+    expect(html).not.toContain('About Us');
+    expect(html).not.toContain('Ceramic Mug');
+  });
+
+  it('prints a form placed in the content', async () => {
+    const form = await send('POST', '/api/v1/forms', { name: 'Visit', slug: 'visit', fields: [{ key: 'day', label: 'Which day?', type: 'date', required: true }] });
+    expect(form.status).toBe(201);
+    await send('POST', '/api/v1/content/post', { title: 'With form', slug: 'with-form', status: 'published', contentBlocks: [{ type: 'form', attrs: { formSlug: 'visit' } }] });
+    const html = renderContent((await getPost('post', 'with-form'))!);
+    expect(html).toMatch(/<form class="mayo-form" method="post"/);
+    expect(html).toMatch(/type="date" name="day" required/);
+  });
+
+  it('tells a theme when comments are closed on one post', async () => {
+    expect((await getPost('post', 'launch-day'))?.commentsOpen).toBe(true);
+    expect((await send('PATCH', `/api/v1/content/post/${postId}`, { commentsOpen: false })).status).toBe(200);
+    expect((await getPost('post', 'launch-day'))?.commentsOpen).toBe(false);
+  });
+
+  it('a parent category lists the posts of its child categories, once each, on its page and in its feed', async () => {
+    const make = async (path: string, body: unknown) => (await (await send('POST', path, body)).json()) as { data: { term: { id: string } } };
+    const parent = (await make('/api/v1/taxonomies/category/terms', { name: 'Garden', slug: 'garden' })).data.term.id;
+    const child = (await make('/api/v1/taxonomies/category/terms', { name: 'Indoor', slug: 'indoor', parentId: parent })).data.term.id;
+    // The empty archive is cached first: publishing into the child has to refresh it.
+    expect(await (await fetch(`${baseUrl}/category/garden`)).text()).not.toContain('Water less');
+    await make('/api/v1/content/post', { title: 'Water less', slug: 'water-less', status: 'published', termIds: [child] });
+    await make('/api/v1/content/post', { title: 'In both', slug: 'in-both', status: 'published', termIds: [parent, child] });
+    const titles = async (slug: string) => (await getPosts({ term: { taxonomy: 'category', slug } })).map((p) => p.title).sort();
+    expect(await titles('garden')).toEqual(['In both', 'Water less']);
+    expect(await titles('indoor')).toEqual(['In both', 'Water less']);
+    expect(await (await fetch(`${baseUrl}/category/garden`)).text()).toContain('Water less');
+    expect(await (await fetch(`${baseUrl}/category/garden/feed`)).text()).toContain('Water less');
   });
 });

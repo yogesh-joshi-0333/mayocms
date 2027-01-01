@@ -1,4 +1,5 @@
 /** Tools → Broken links: the weekly inside/outside link report, run-now, and replace everywhere. */
+import { counted } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Link2Off, Play } from 'lucide-react';
 import { confirmDialog, promptDialog } from './Dialog';
@@ -205,13 +206,13 @@ export function BrokenLinksCard() {
       const pages = preview.posts.map((p) => p.title).join(', ');
       const yes = await confirmDialog({
         title: 'Replace this link everywhere?',
-        message: `${preview.links} link(s) on ${preview.posts.length} page(s) (${pages}) will point to ${to.trim()}.`,
+        message: `${counted(preview.links, 'link')} on ${counted(preview.posts.length, 'page')} (${pages}) will point to ${to.trim()}.`,
         confirmText: 'Replace',
       });
       if (!yes) return;
       const done = await call(true);
       if (done) {
-        setMessage(`Replaced ${done.links} link(s). Queue a new check to refresh this list.`);
+        setMessage(`Replaced ${counted(done.links, 'link')}. Queue a new check to refresh this list.`);
         await load();
       }
     } finally {

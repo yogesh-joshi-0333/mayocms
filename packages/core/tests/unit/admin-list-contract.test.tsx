@@ -78,5 +78,12 @@ describe('shared admin list contract (task 54)', () => {
     }));
     expect(html).toContain('Select all 200 matching (first 200; bulk limit)');
     expect(html).toContain('50 selected');
+    // Nothing is chosen for the person: Apply waits for an action.
+    const bar = (action: string) => renderToStaticMarkup(createElement(BulkBar, {
+      selectedCount: 1, total: 1, actions: [{ value: 'publish', label: 'Publish' }], action, onAction: noop, onApply: noop, onClear: noop,
+    }));
+    expect(bar('')).toMatch(/<button[^>]*(?:aria-disabled="true"|disabled="")/);
+    expect(bar('restore')).toMatch(/<button[^>]*(?:aria-disabled="true"|disabled="")/);
+    expect(bar('publish')).not.toMatch(/<button[^>]*(?:aria-disabled="true"|disabled="")/);
   });
 });

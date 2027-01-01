@@ -12,7 +12,8 @@ describe('diagnostics', () => {
       chmodSync(join(dir, '.env'), 0o644);
       const checks = getSecurityChecks(dir, { MAYO_SECRET_KEY: 'short', NODE_ENV: 'production' }, 'linux');
       expect(checks.find((c) => c.name === 'secret key')?.status).toBe('fail');
-      expect(checks.find((c) => c.name === 'permissions .env')?.status).toBe('warn');
+      // Windows reports every writable file as 666, so the same file counts as world-writable there.
+      expect(checks.find((c) => c.name === 'permissions .env')?.status).toBe(process.platform === 'win32' ? 'fail' : 'warn');
       // Windows has no owner-only file mode: chmod changes nothing there, so the rest cannot be tested.
       if (process.platform === 'win32') return;
       chmodSync(join(dir, '.env'), 0o600);

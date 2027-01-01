@@ -175,7 +175,9 @@ export function translationPath(t: TranslationItem, group: TranslationItem[], de
 /** Name of a language in that language ("ગુજરાતી"), or its code when unknown. */
 export function languageName(code: string): string {
   try {
-    return new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
+    const name = new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
+    // Many languages write their own name in small letters ("français"); beside "English" it needs a capital.
+    return name === code ? code : name.charAt(0).toLocaleUpperCase(code) + name.slice(1);
   } catch {
     return code;
   }

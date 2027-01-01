@@ -1,4 +1,5 @@
 /** Tools → Background jobs: queue health, failed jobs with their error, retry and "run now". */
+import { counted } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { ListChecks, Pause, Play, RotateCcw } from 'lucide-react';
 import { BusyButton } from './BusyButton';
@@ -157,6 +158,10 @@ export function JobsCard() {
   const count = (s: Job['status']) => stats?.byStatus[s] ?? jobs.filter((j) => j.status === s).length;
   const problems = jobs.filter((j) => j.status === 'failed' || j.status === 'dead');
 
+  // The clock tasks and the recurring jobs overlap: show each once.
+  const extra = recurring.filter((r) => !scheduled.some((t) => t.id === r.type));
+  const late = new Set(recurring.filter((r) => r.overdue).map((r) => r.type));
+
   const inspect = async (id: string) => {
     if (inspected?.id === id) { setInspected(null); return; }
     const res = await fetch(`/api/v1/tools/jobs/${id}`);
@@ -231,7 +236,7 @@ export function JobsCard() {
     } | null;
     if (res.ok && json?.data) {
       const left = json.data.skipped.length + json.data.notFound.length;
-      setMessage(`${json.data.retried.length} job(s) queued again.${left ? ` ${left} could not be retried (already running, finished, or gone).` : ''}`);
+      setMessage(`${counted(json.data.retried.length, 'job')} queued again.${left ? ` ${left} could not be retried (already running, finished, or gone).` : ''}`);
       setSelected(new Set());
     } else {
       setMessage('That did not work. Try again.');
@@ -279,7 +284,7 @@ export function JobsCard() {
           </BusyButton>
         </span>
       </div>
-      <p className="text-sm text-slate-400">Work Mayo does in the background, such as sending webhooks. Jobs retry automatically before giving up.</p>
+      <p className="text-sm text-slate-400">Work Mayo does by itself: publishing scheduled posts, sending emails and webhooks, tidying up. A job that fails is tried again before it gives up.</p>
       <dl className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-sm">
         {(['pending', 'running', 'completed', 'failed', 'dead'] as const).map((s) => (
           <div key={s} className="rounded-md border border-slate-800 p-3">
@@ -288,16 +293,6 @@ export function JobsCard() {
           </div>
         ))}
       </dl>
-      {retryPolicy && (
-        <p className="text-sm text-slate-400">
-          New jobs get {retryPolicy.defaultMaxAttempts} {retryPolicy.defaultMaxAttempts === 1 ? 'try' : 'tries'}, waiting at most{' '}
-          {retryPolicy.backoffCapSeconds} seconds between tries
-          {retryPolicy.deadNoticeHours === 0
-            ? '; no mail when a job gives up.'
-            : `; admins are mailed at most every ${retryPolicy.deadNoticeHours} hour(s) when a job gives up.`}{' '}
-          Change this under Settings → Writing.
-        </p>
-      )}
       {stats && stats.byStatus.pending > 0 && stats.oldestPendingAgeSeconds !== null && (
         <p className="text-sm text-slate-400">Oldest waiting job has waited {ageText(stats.oldestPendingAgeSeconds)}.</p>
       )}
@@ -310,46 +305,9 @@ export function JobsCard() {
       {stats && stats.byStatus.running > 0 && stats.oldestRunningAgeSeconds != null && (
         <p className="text-sm text-slate-400">Longest running job has run for {ageText(stats.oldestRunningAgeSeconds)}.</p>
       )}
-      {stats?.byType && stats.byType.length > 0 && (
-        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Background jobs by type">
-          <table className="w-full text-sm">
-            <caption className="text-left text-slate-400 text-xs pb-2">Jobs by type</caption>
-            <thead>
-              <tr className="text-left text-slate-400 text-xs">
-                <th scope="col" className="py-1 pr-3 font-medium">Type</th>
-                <th scope="col" className="py-1 pr-3 font-medium">Total</th>
-                <th scope="col" className="py-1 pr-3 font-medium">Waiting</th>
-                <th scope="col" className="py-1 pr-3 font-medium">Failed</th>
-                <th scope="col" className="py-1 font-medium">Gave up</th>
-              </tr>
-            </thead>
-            <tbody>
-              {stats.byType.slice(0, 8).map((t) => (
-                <tr key={t.type} className="border-t border-slate-800">
-                  <td className="py-1.5 pr-3 font-mono text-xs text-slate-200">{t.type}</td>
-                  <td className="py-1.5 pr-3 text-slate-300">{t.total}</td>
-                  <td className="py-1.5 pr-3 text-slate-300">{t.pending}</td>
-                  <td className="py-1.5 pr-3 text-slate-300">{t.failed}</td>
-                  <td className="py-1.5 text-slate-300">{t.dead}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <BusyButton type="button" onClick={() => act('/api/v1/tools/jobs/purge-completed', 'Finished jobs were cleared.')}
-          className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100">
-          Clear finished jobs
-        </BusyButton>
-        <BusyButton type="button" onClick={() => act('/api/v1/tools/jobs/purge-dead', 'Jobs that gave up were cleared.')}
-          className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100">
-          Clear jobs that gave up
-        </BusyButton>
-      </div>
       {(stats?.stuckRunning ?? 0) > 0 && (
         <div className="flex flex-wrap items-center gap-3 text-sm text-amber-300">
-          <span>{stats!.stuckRunning} job(s) look stuck: running far longer than any job should, probably cut off by a restart.</span>
+          <span>{counted(stats!.stuckRunning!, 'job')} may be stuck: running far longer than any job should, probably cut off by a restart.</span>
           <BusyButton
             type="button"
             onClick={() => act('/api/v1/tools/jobs/recover-stale', 'Stuck jobs were handed back to the queue.')}
@@ -373,106 +331,7 @@ export function JobsCard() {
               : `Host scheduler last ran ${ageText(cron.cron.ageSeconds ?? 0)} ago${cron.cron.status === 'stale' ? ' — that is longer than expected, check your host scheduler' : ''}${cron.cron.ok === false ? ' and did not finish cleanly' : ''}.`}
         </p>
       )}
-      {history && (
-        <p className="text-sm text-slate-400">
-          {history.retentionDays === 0
-            ? `Finished jobs are kept forever (${history.completedTotal} in history).`
-            : `Finished jobs are kept ${history.retentionDays} days (${history.completedTotal} in history${history.expiredCompleted > 0 ? `, ${history.expiredCompleted} past that` : ''}).`}
-          {history.expiredCompleted > 0 && (
-            <BusyButton
-              type="button"
-              onClick={() => act('/api/v1/tools/jobs/history-retention/run', 'Old finished jobs were deleted.')}
-              className="ml-2 inline-flex items-center px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 text-xs font-semibold"
-            >
-              Delete old history now
-            </BusyButton>
-          )}
-        </p>
-      )}
       {message && <p role="status" className="text-sm text-slate-300">{message}</p>}
-      {scheduled.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-sm font-semibold text-slate-100">Scheduled tasks</h3>
-          <p className="text-xs text-slate-400">
-            These run on a clock schedule in the site time zone ({scheduled[0]?.timeZone}). If the server was off, a
-            missed task runs once when it comes back.
-          </p>
-          <ul className="space-y-2">
-            {scheduled.map((t) => (
-              <li key={t.id} className="p-3 rounded-md border border-slate-800 text-xs space-y-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-100">
-                    {t.label}{' '}
-                    <span className="font-normal text-slate-400">
-                      · {t.enabled ? `next ${when(t.queuedRunAt ?? t.nextRunAt, t.timeZone)}` : 'off'} · last run{' '}
-                      {when(t.lastRunAt, t.timeZone)}
-                    </span>
-                  </span>
-                  <span className="inline-flex gap-1.5">
-                    <BusyButton
-                      type="button"
-                      aria-label={`Run now: ${t.label}`}
-                      onClick={() =>
-                        act(`/api/v1/tools/jobs/scheduled/${encodeURIComponent(t.id)}/run`, `${t.label} was queued.`)
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold"
-                    >
-                      <Play className="w-3 h-3" aria-hidden="true" /> Run now
-                    </BusyButton>
-                    <BusyButton
-                      type="button"
-                      aria-label={`${t.enabled ? 'Disable' : 'Enable'} ${t.label}`}
-                      onClick={() =>
-                        act(
-                          `/api/v1/tools/jobs/scheduled/${encodeURIComponent(t.id)}/enable`,
-                          t.enabled ? `${t.label} is off.` : `${t.label} is on.`,
-                          { enabled: !t.enabled }
-                        )
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold"
-                    >
-                      {t.enabled ? 'Disable' : 'Enable'}
-                    </BusyButton>
-                  </span>
-                </div>
-                <p className="text-slate-400">
-                  {t.description} <span className="font-mono">{t.cron}</span> ({t.timeZone})
-                </p>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {recurring.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-sm font-semibold text-slate-200">Regular maintenance</h3>
-          <ul className="space-y-2">
-            {recurring.map((job) => (
-              <li key={job.type} className="p-3 rounded-md border border-slate-800 text-xs flex items-center justify-between gap-3">
-                <span>
-                  <span className="font-semibold text-slate-100">{job.label}</span>{' '}
-                  <span className="text-slate-400">
-                    {job.status === 'running'
-                      ? '· running now'
-                      : job.nextRunAt
-                        ? `· next run ${adminDateTime(job.nextRunAt)}`
-                        : '· not scheduled (running it now restarts the schedule)'}
-                  </span>
-                  <span className="block text-slate-400 mt-0.5">{job.description}</span>
-                </span>
-                <button
-                  type="button"
-                  disabled={job.status === 'running'}
-                  onClick={() => void runRecurring(job)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold disabled:opacity-50 shrink-0"
-                >
-                  <Play className="w-3 h-3" aria-hidden="true" /> Run now
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
       {failures.length > 0 && (
         <div className="space-y-1">
           <h3 className="text-sm font-semibold text-slate-200">Failures in the last 7 days, by kind</h3>
@@ -486,46 +345,6 @@ export function JobsCard() {
           </ul>
         </div>
       )}
-      {recurring.length > 0 && (
-        <div className="space-y-1">
-          <h3 className="text-sm font-semibold text-slate-200">Built-in schedules</h3>
-          <ul className="text-xs text-slate-400 space-y-1">
-            {recurring.map((r) => (
-              <li key={r.type}>
-                {r.label}: next {r.nextRunAt ? adminDateTime(r.nextRunAt) : 'not queued'}, last finished{' '}
-                {r.lastCompletedAt ? adminDateTime(r.lastCompletedAt) : 'never'}
-                {r.overdue ? <span className="text-amber-300 font-semibold"> — overdue</span> : null}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <div className="space-y-2">
-        <p className="text-sm font-medium text-slate-200">Paused kinds of job</p>
-        {pausedTypes.length === 0 ? (
-          <p className="text-sm text-slate-400">None. Pause one kind (for example a failing webhook delivery) without stopping the rest; running waiting jobs by hand still runs it.</p>
-        ) : (
-          <ul className="space-y-2">
-            {pausedTypes.map((t) => (
-              <li key={t.type} className="flex items-center justify-between gap-2 p-3 rounded-md border border-slate-800 text-xs">
-                <span className="text-slate-100">{t.type}{t.reason ? <span className="text-slate-400"> · {t.reason}</span> : null}</span>
-                <BusyButton type="button" onClick={() => resumeOne(t.type)} className="px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold">Resume</BusyButton>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <label className="sr-only" htmlFor="jobs-pause-type">Kind of job to pause</label>
-          <input
-            id="jobs-pause-type"
-            value={pauseType}
-            onChange={(e) => setPauseType(e.target.value)}
-            placeholder="kind of job, e.g. webhook:deliver"
-            className="px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
-          />
-          <BusyButton type="button" onClick={() => pauseOne()} className="px-3 py-1.5 rounded-full bg-slate-800 text-slate-100 text-xs font-semibold">Pause this kind</BusyButton>
-        </div>
-      </div>
       {problems.length > 0 && (
         <>
         <div className="flex flex-wrap items-center gap-2">
@@ -590,6 +409,174 @@ export function JobsCard() {
         </ul>
         </>
       )}
+      {scheduled.length + extra.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold text-slate-100">Automatic tasks</h3>
+          <p className="text-xs text-slate-400">
+            If the server was off, a missed task runs once when it comes back.
+          </p>
+          <ul className="space-y-2">
+            {scheduled.map((t) => (
+              <li key={t.id} className="p-3 rounded-md border border-slate-800 text-xs space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-100">
+                    {t.label}{' '}
+                    <span className="font-normal text-slate-400">
+                      · {t.enabled ? `next ${when(t.queuedRunAt ?? t.nextRunAt, t.timeZone)}` : 'off'} · last run{' '}
+                      {when(t.lastRunAt, t.timeZone)}
+                    </span>
+                    {t.enabled && late.has(t.id) && <span className="text-amber-300"> · overdue</span>}
+                  </span>
+                  <span className="inline-flex gap-1.5">
+                    <BusyButton
+                      type="button"
+                      aria-label={`Run now: ${t.label}`}
+                      onClick={() =>
+                        act(`/api/v1/tools/jobs/scheduled/${encodeURIComponent(t.id)}/run`, `${t.label} was queued.`)
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold"
+                    >
+                      <Play className="w-3 h-3" aria-hidden="true" /> Run now
+                    </BusyButton>
+                    <BusyButton
+                      type="button"
+                      aria-label={`${t.enabled ? 'Disable' : 'Enable'} ${t.label}`}
+                      onClick={() =>
+                        act(
+                          `/api/v1/tools/jobs/scheduled/${encodeURIComponent(t.id)}/enable`,
+                          t.enabled ? `${t.label} is off.` : `${t.label} is on.`,
+                          { enabled: !t.enabled }
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold"
+                    >
+                      {t.enabled ? 'Disable' : 'Enable'}
+                    </BusyButton>
+                  </span>
+                </div>
+                <p className="text-slate-400">{t.description}</p>
+              </li>
+            ))}
+            {extra.map((job) => (
+              <li key={job.type} className="p-3 rounded-md border border-slate-800 text-xs flex items-center justify-between gap-3">
+                <span>
+                  <span className="font-semibold text-slate-100">{job.label}</span>{' '}
+                  <span className="text-slate-400">
+                    {job.status === 'running'
+                      ? '· running now'
+                      : job.nextRunAt
+                        ? `· next run ${adminDateTime(job.nextRunAt)}`
+                        : '· not scheduled (running it now restarts the schedule)'}
+                  </span>
+                  {job.overdue && <span className="text-amber-300 font-semibold"> · overdue</span>}
+                  <span className="block text-slate-400 mt-0.5">{job.description}</span>
+                </span>
+                <button
+                  type="button"
+                  disabled={job.status === 'running'}
+                  onClick={() => void runRecurring(job)}
+                  aria-label={`Run now: ${job.label}`}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold disabled:opacity-50 shrink-0"
+                >
+                  <Play className="w-3 h-3" aria-hidden="true" /> Run now
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <details className="rounded-md border border-slate-800 p-3 space-y-4">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-100">Technical details</summary>
+      {retryPolicy && (
+        <p className="text-sm text-slate-400">
+          New jobs get {retryPolicy.defaultMaxAttempts} {retryPolicy.defaultMaxAttempts === 1 ? 'try' : 'tries'}, waiting at most{' '}
+          {retryPolicy.backoffCapSeconds} seconds between tries
+          {retryPolicy.deadNoticeHours === 0
+            ? '; no mail when a job gives up.'
+            : `; admins are mailed at most every ${counted(retryPolicy.deadNoticeHours, 'hour')} when a job gives up.`}{' '}
+          Change this under Settings → Writing.
+        </p>
+      )}
+      {history && (
+        <p className="text-sm text-slate-400">
+          {history.retentionDays === 0
+            ? `Finished jobs are kept forever (${history.completedTotal} in history).`
+            : `Finished jobs are kept ${history.retentionDays} days (${history.completedTotal} in history${history.expiredCompleted > 0 ? `, ${history.expiredCompleted} past that` : ''}).`}
+          {history.expiredCompleted > 0 && (
+            <BusyButton
+              type="button"
+              onClick={() => act('/api/v1/tools/jobs/history-retention/run', 'Old finished jobs were deleted.')}
+              className="ml-2 inline-flex items-center px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 text-xs font-semibold"
+            >
+              Delete old history now
+            </BusyButton>
+          )}
+        </p>
+      )}
+      {stats?.byType && stats.byType.length > 0 && (
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Background jobs by type">
+          <table className="w-full text-sm">
+            <caption className="text-left text-slate-400 text-xs pb-2">Jobs by type</caption>
+            <thead>
+              <tr className="text-left text-slate-400 text-xs">
+                <th scope="col" className="py-1 pr-3 font-medium">Type</th>
+                <th scope="col" className="py-1 pr-3 font-medium">Total</th>
+                <th scope="col" className="py-1 pr-3 font-medium">Waiting</th>
+                <th scope="col" className="py-1 pr-3 font-medium">Failed</th>
+                <th scope="col" className="py-1 font-medium">Gave up</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stats.byType.slice(0, 8).map((t) => (
+                <tr key={t.type} className="border-t border-slate-800">
+                  <td className="py-1.5 pr-3 font-mono text-xs text-slate-200">{t.type}</td>
+                  <td className="py-1.5 pr-3 text-slate-300">{t.total}</td>
+                  <td className="py-1.5 pr-3 text-slate-300">{t.pending}</td>
+                  <td className="py-1.5 pr-3 text-slate-300">{t.failed}</td>
+                  <td className="py-1.5 text-slate-300">{t.dead}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <BusyButton type="button" onClick={() => act('/api/v1/tools/jobs/purge-completed', 'Finished jobs were cleared.')}
+          className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100">
+          Clear finished jobs
+        </BusyButton>
+        <BusyButton type="button" onClick={() => act('/api/v1/tools/jobs/purge-dead', 'Jobs that gave up were cleared.')}
+          className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100">
+          Clear jobs that gave up
+        </BusyButton>
+      </div>
+      <div className="space-y-2">
+        <p className="text-sm font-medium text-slate-200">Paused kinds of job</p>
+        {pausedTypes.length === 0 ? (
+          <p className="text-sm text-slate-400">None. Pause one kind (for example a failing webhook delivery) without stopping the rest; running waiting jobs by hand still runs it.</p>
+        ) : (
+          <ul className="space-y-2">
+            {pausedTypes.map((t) => (
+              <li key={t.type} className="flex items-center justify-between gap-2 p-3 rounded-md border border-slate-800 text-xs">
+                <span className="text-slate-100">{t.type}{t.reason ? <span className="text-slate-400"> · {t.reason}</span> : null}</span>
+                <BusyButton type="button" onClick={() => resumeOne(t.type)} className="px-2.5 py-1 rounded-full bg-slate-800 text-slate-100 font-semibold">Resume</BusyButton>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <label className="sr-only" htmlFor="jobs-pause-type">Kind of job to pause</label>
+          <input
+            id="jobs-pause-type"
+            value={pauseType}
+            onChange={(e) => setPauseType(e.target.value)}
+            placeholder="kind of job, e.g. webhook:deliver"
+            className="px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+          />
+          <BusyButton type="button" onClick={() => pauseOne()} className="px-3 py-1.5 rounded-full bg-slate-800 text-slate-100 text-xs font-semibold">Pause this kind</BusyButton>
+        </div>
+      </div>
+      </details>
     </div>
   );
 }

@@ -30,7 +30,7 @@ describe('admin text inputs have an accessible name (placeholder is not a label)
   });
 
   it('tools content search', () => {
-    const html = renderToStaticMarkup(createElement(ToolsView, { settings }));
+    const html = renderToStaticMarkup(createElement(ToolsView, { settings, search: '?tab=content' }));
     expect(html).toMatch(/<input[^>]*aria-label="Search published content"/);
   });
 });

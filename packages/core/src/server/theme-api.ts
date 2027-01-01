@@ -16,6 +16,7 @@ import {
   getPublicNavigation,
   getPublicSiteSettings,
   getPublishedPostBySlug,
+  getPageLocale,
   getPublishedPosts,
   getPublishedPostsByTerm,
   getPublicTerms,
@@ -128,6 +129,8 @@ export interface ThemePost {
    * it already contains the title, meta and content the design shows, so skip the theme's own title/meta.
    */
   designLayout?: boolean;
+  /** Whether visitors may comment (site setting and this post's own switch); only single-post lookups know it. */
+  commentsOpen?: boolean;
 }
 
 export type ThemeComment = PublicCommentDTO;
@@ -193,7 +196,7 @@ async function toThemePost(source: PublicPostDTO, isMember: boolean, withLayout 
   const html =
     typeof filtered === 'string'
       ? sanitizePluginHtml(filtered)
-      : blocksToThemeHtml((Array.isArray(filtered) ? filtered : dto.contentBlocks) as TipTapNode[], dto.embedsClickToLoad !== false);
+      : blocksToThemeHtml((await withFormsRendered((Array.isArray(filtered) ? filtered : dto.contentBlocks) as Array<Record<string, unknown>>)) as TipTapNode[], dto.embedsClickToLoad !== false);
 
   // Single-post requests: the visual layout replaces the post's article area.
   let finalHtml = html;
@@ -225,6 +228,7 @@ async function toThemePost(source: PublicPostDTO, isMember: boolean, withLayout 
     featuredImageUrl: dto.featuredImageUrl ?? dto.ogImage ?? null,
     blocks: locked ? [] : (dto.contentBlocks as TipTapNode[]),
     locked,
+    ...(dto.commentsOpen === undefined ? {} : { commentsOpen: dto.commentsOpen }),
   };
   mayoBuiltPosts.add(post);
   return post;
@@ -269,7 +273,7 @@ export async function renderWidgets(area: WidgetArea = 'sidebar'): Promise<strin
   const needsPosts = widgets.some((w) => w.type === 'recent-posts');
   const needsCategories = widgets.some((w) => w.type === 'categories');
   const [posts, terms] = await Promise.all([
-    needsPosts ? getPosts({ limit: 20 }) : Promise.resolve([]),
+    needsPosts ? getPosts({ type: 'post', limit: 20 }) : Promise.resolve([]),
     needsCategories ? getTerms('category') : Promise.resolve([]),
   ]);
   return renderWidgetsHtml(widgets, {
@@ -313,12 +317,13 @@ export async function getPosts(q?: GetPostsQuery): Promise<ThemePost[]> {
   const convert = async (list: PublicPostDTO[]) =>
     Promise.all((await lockPostsForViewer(list, q?.viewer)).map((dto) => toThemePost(dto, member)));
 
+  const locale = await getPageLocale();
   if (q?.term) {
-    const res = await getPublishedPostsByTerm(q.term.taxonomy, q.term.slug, { limit, offset, type: q.type });
+    const res = await getPublishedPostsByTerm(q.term.taxonomy, q.term.slug, { limit, offset, type: q.type, locale });
     return convert(res.items);
   }
 
-  const items = await getPublishedPosts(q?.type, offset + limit);
+  const items = await getPublishedPosts(q?.type, offset + limit, 0, { locale });
   return convert(items.slice(offset, offset + limit));
 }
 
@@ -331,7 +336,7 @@ export async function getPost(type: string, slug: string, viewer?: ThemeViewer):
 
 export async function search(query: string, limit?: number, viewer?: ThemeViewer): Promise<ThemePost[]> {
   const capped = clampLimit(limit, 20);
-  const items = await searchPublishedPosts(query, { limit: capped });
+  const items = await searchPublishedPosts(query, { limit: capped, locale: await getPageLocale() });
   const member = await isMemberViewer(viewer);
   const locked = await lockPostsForViewer(items.slice(0, capped), viewer);
   return Promise.all(locked.map((dto) => toThemePost(dto, member)));
@@ -445,7 +450,7 @@ export interface RouteSeo {
 
 /** Head data for a route, for `<MayoHead />`. */
 export async function getRouteSeo(
-  route: Pick<ThemeRoute, 'kind' | 'status' | 'locale' | 'post' | 'posts' | 'page' | 'hasNextPage' | 'query' | 'dateArchive' | 'author' | 'archive' | 'term' | 'slugOrType'> & { preview?: boolean },
+  route: Pick<ThemeRoute, 'kind' | 'status' | 'locale' | 'post' | 'posts' | 'page' | 'hasNextPage' | 'query' | 'dateArchive' | 'author' | 'archive' | 'term' | 'slugOrType'> & { preview?: boolean; pluginPage?: boolean },
   url: URL
 ): Promise<RouteSeo> {
   const out: RouteSeo = {};
@@ -616,8 +621,11 @@ export async function getRouteSeo(
     if (crumbs.length >= 2) out.mayoBreadcrumbs = crumbs;
   }
   if (route.post && isPublicPost) {
-    out.mayoShortlink = `${siteUrl.replace(/\/+$/, '')}/?${route.post.postTypeSlug === 'page' ? 'page_id' : 'p'}=${encodeURIComponent(route.post.id)}`;
-    out.mayoCommentsFeed = `${postSeoPath(route.post.postTypeSlug, route.post.slug)}/comments/feed.xml`;
+    // A page from a plugin or from Admin → Routes is no stored post: no id address, no comments.
+    if (!route.pluginPage) {
+      out.mayoShortlink = `${siteUrl.replace(/\/+$/, '')}/?${route.post.postTypeSlug === 'page' ? 'page_id' : 'p'}=${encodeURIComponent(route.post.id)}`;
+      out.mayoCommentsFeed = `${postSeoPath(route.post.postTypeSlug, route.post.slug)}/comments/feed.xml`;
+    }
     if (!route.post.seoDescription && !route.post.excerpt) {
       const text = extractPlainText({ type: 'doc', content: Array.isArray(route.post.contentBlocks) ? route.post.contentBlocks : [] } as never).replace(/\s+/g, ' ').trim();
       if (text) out.mayoDescription = text.slice(0, 160);

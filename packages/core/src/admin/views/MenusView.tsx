@@ -281,7 +281,7 @@ export function MenusView({ settings }: MenusViewProps) {
                         value={item.label}
                         aria-label="Menu item label"
                         onChange={(e) => patchItem(item.id, { label: e.target.value })}
-                        className="w-full bg-transparent text-sm font-medium text-slate-100 border-b border-transparent hover:border-slate-700 focus:border-slate-500 focus:outline-none"
+                        className="w-full px-2 py-1 mb-1 rounded bg-slate-950 border border-slate-700 text-sm font-medium text-slate-100"
                       />
                       <p className="text-xs font-mono text-slate-400 truncate">{targetText(item)}</p>
                     </div>

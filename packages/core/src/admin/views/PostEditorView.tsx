@@ -551,14 +551,27 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
 
   const handleRestore = async (revisionId: string) => {
     if (!postId) return;
-    const res = await fetch(
-      `/api/v1/content/${postType.slug}/${postId}/revisions/${revisionId}/restore`,
-      { method: 'POST' }
-    );
-    if (res.ok) {
-      setSavedMessage('Revision restored.');
-      await loadPost();
+    if (guard.isDirty()) {
+      const ok = await confirmDialog({
+        title: 'Restore this version?',
+        message: 'You have changes that are not saved. Restoring an earlier version replaces them.',
+        confirmText: 'Restore and lose my changes',
+        danger: true,
+      });
+      if (!ok) return;
     }
+    setError(null);
+    setSavedMessage(null);
+    try {
+      const res = await fetch(`/api/v1/content/${postType.slug}/${postId}/revisions/${revisionId}/restore`, { method: 'POST' });
+      const json = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+      if (!res.ok) throw new Error(json?.error?.message ?? 'This version could not be restored.');
+      await loadPost();
+      setSavedMessage('Earlier version restored. The version before it is kept in the revisions.');
+    } catch (err) {
+      setError(plainErrorMessage(err, 'This version could not be restored.'));
+    }
+    window.scrollTo({ top: 0 });
   };
 
   if (loading) {
@@ -726,7 +739,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       )}
 
       {savedMessage && (
-        <div className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
+        <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
           {savedMessage}
         </div>
       )}
@@ -798,7 +811,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                 onChange={(e) => setCommentsOpen(e.target.checked)}
                 className="rounded border-slate-700 bg-slate-950"
               />
-              <span>Allow comments on this post</span>
+              <span>{postType.slug === 'page' ? 'Allow comments (if the theme shows them on pages)' : 'Allow comments'}</span>
             </label>
             <div>
               <label htmlFor="post-editor-embeds" className="block text-xs font-medium text-slate-300 mb-1">

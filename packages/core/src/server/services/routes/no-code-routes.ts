@@ -23,6 +23,7 @@ import { renderView } from '../../site-app.js';
 import { getDeveloperRoutePatterns, patternsOverlap, routeShapeKey } from './developer-patterns.js';
 import { listPluginPages } from '../plugins/plugin-pages.js';
 import { setNoCodeGetPaths } from './no-code-shapes.js';
+import { sendThemed } from './themed-page.js';
 
 export { patternsOverlap };
 import { createLogger } from '../../logger.js';
@@ -365,7 +366,7 @@ export function defaultTemplate(action: RouteAction, model: ModelDefinition | nu
   const title = titleField(model);
   const rows = (skipRich: boolean) =>
     model.fields
-      .filter((f) => f.name !== title && !(skipRich && f.type === 'richtext'))
+      .filter((f) => f.name !== title && f.type !== 'slug' && !(skipRich && f.type === 'richtext'))
       .map((f) => `    <dt>${lit(f.label)}</dt><dd>${f.type === 'richtext' ? `{{{${f.name}}}}` : `{{${f.name}}}`}</dd>`)
       .join('\n');
   if (action === 'list') {
@@ -373,6 +374,16 @@ export function defaultTemplate(action: RouteAction, model: ModelDefinition | nu
   }
   if (action === 'create') return '{{{form}}}\n';
   return `<article class="mayo-record">\n  <h1>{{${title}}}</h1>\n  <dl>\n${rows(false)}\n  </dl>\n</article>\n`;
+}
+
+/** Only for what routed pages print themselves; the theme styles the rest. */
+const ROUTED_CSS =
+  '.mayo-routed a{color:var(--accentText,inherit)}.mayo-routed dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.25rem 1rem;margin:.5rem 0}.mayo-routed dt{font-weight:600}.mayo-routed dd{margin:0;overflow-wrap:anywhere}.mayo-routed .mayo-item{border-bottom:1px solid #e2e8f0;padding:1rem 0}.mayo-routed .mayo-item h2{margin:0 0 .5rem}.mayo-routed form label{display:block;margin-top:.75rem;font-weight:600}.mayo-routed form :is(input:not([type="checkbox"]),textarea,select){box-sizing:border-box;width:100%;padding:.6rem .75rem;font:inherit;border:1px solid #64748b;border-radius:6px}.mayo-routed form button{padding:.6rem 1.25rem;font:inherit;font-weight:600;cursor:pointer}.mayo-routed .mayo-note{padding:.75rem;background:#f4f4f5;color:#18181b;border-radius:.5rem}';
+
+/** The page inside the active theme. The theme prints the title, so a first heading with the same text is left out. */
+function sendPage(req: Request, res: Response, next: NextFunction, title: string, body: string, status = 200): void {
+  const own = body.replace(/<h1\b[^>]*>([\s\S]*?)<\/h1>\s*/, (all, text: string) => (text.trim() === escapeHtml(title) ? '' : all));
+  sendThemed(req, res, next, { status, title, body: `<div class="mayo-routed"><style>${ROUTED_CSS}</style>${own}</div>`, plain: page(title, body) });
 }
 
 function page(title: string, body: string): string {
@@ -556,11 +567,11 @@ function rulesFor(r: NoCodeRoute): RequestHandler[] {
       const user = req.userSession?.user;
       if (!user) {
         if (r.rules.loginRedirect) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
-        if (html) return void res.status(401).type('html').send(page('Sign in', `<p class="mayo-note">Please <a href="/login?next=${escapeHtml(encodeURIComponent(req.originalUrl))}">sign in</a> to see this page.</p>`));
+        if (html) return sendPage(req, res, next, 'Sign in', `<p class="mayo-note">Please <a href="/login?next=${escapeHtml(encodeURIComponent(req.originalUrl))}">sign in</a> to see this page.</p>`, 401);
         return jsonError(res, 401, 'AUTH_UNAUTHORIZED', 'Authentication required. Please sign in.');
       }
       if (r.rules.roles.length > 0 && user.roleId !== 'super-admin' && !r.rules.roles.includes(user.roleId)) {
-        if (html) return void res.status(403).type('html').send(page('Forbidden', '<p class="mayo-note">You do not have access to this page.</p>'));
+        if (html) return sendPage(req, res, next, 'No access', '<p class="mayo-note">You do not have access to this page.</p>', 403);
         return jsonError(res, 403, 'AUTH_FORBIDDEN', 'Your role cannot open this route.');
       }
       next();
@@ -572,8 +583,12 @@ function rulesFor(r: NoCodeRoute): RequestHandler[] {
 function listQuery(req: Request, r: NoCodeRoute, model: ModelDefinition, hidden: Set<string>) {
   const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
   const filters: Record<string, string> = {};
+  const known = new Set([...model.fields.map((f) => f.name), 'id', 'created_at', 'updated_at', 'status', 'owner_id']);
   for (const [key, value] of Object.entries(req.query)) {
-    if (!RESERVED_QUERY.has(key) && typeof value === 'string') filters[key] = value;
+    if (RESERVED_QUERY.has(key) || typeof value !== 'string') continue;
+    // Visitors arrive with other parameters too (?utm_source=…, ?fbclid=…): only an API reader is told about unknown ones.
+    if (r.action === 'list' && !known.has(key.split('.')[0]!)) continue;
+    filters[key] = value;
   }
   const sort = str(req.query.sort) ?? r.sort;
   // Filtering, sorting or searching on a hidden field would leak its value to visitors.
@@ -612,7 +627,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
       if (err instanceof SchemaError && err.code === 'MODEL_NOT_FOUND') return next();
       if (err instanceof SchemaError && !res.headersSent) {
         if (JSON_ACTIONS.has(r.action) || req.is('application/json')) return jsonError(res, err.httpStatus, err.code, err.message, err.details);
-        return void res.status(err.httpStatus).type('html').send(page('Error', `<p role="alert">${escapeHtml(err.message)}</p>`));
+        return sendPage(req, res, next, 'Error', `<p role="alert">${escapeHtml(err.message)}</p>`, err.httpStatus);
       }
       next(err);
     });
@@ -621,8 +636,8 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
   // Computed fields that read a members-only field are hidden with it.
   const hiddenFor = (req: Request, model: ModelDefinition) => withDependentComputed(model, new Set(req.userSession ? [] : r.rules.memberFields));
   const publishedOnly = (req: Request, model: ModelDefinition) => publishedOnlyFor(model, req.userSession?.user);
-  const send = (res: Response, title: string, body: string, req: Request, hidden: Set<string>) =>
-    void res.type('html').send(page(title, `${hidden.size > 0 ? membersNote(req) : ''}${body}`));
+  const send = (req: Request, res: Response, next: NextFunction, title: string, body: string, hidden: Set<string>) =>
+    sendPage(req, res, next, title, `${hidden.size > 0 ? membersNote(req) : ''}${body}`);
 
   switch (r.action) {
     case 'redirect':
@@ -635,7 +650,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
           if (!post) return next();
           const data = { title: post.title, excerpt: post.excerpt ?? '', html: renderContent(post), slug: post.slug, published_at: formatSiteDate(post.publishedAt, await getDefaultSettings()), published_at_iso: post.publishedAt ?? '' };
           const body = renderView(r.view ? readView(r.view) : defaultTemplate('page', null), data, (k) => k === 'html');
-          send(res, r.title || post.title, `${post.locked ? membersNote(req) : ''}${body}`, req, new Set());
+          send(req, res, next, r.title || post.title, `${post.locked ? membersNote(req) : ''}${body}`, new Set());
         }),
       ];
     case 'show':
@@ -650,14 +665,14 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
             if (r.action === 'json') return void res.json({ success: true, data: jsonRecord(rec, hidden), meta: meta() });
             const rich = new Set(model.fields.filter((f) => f.type === 'richtext').map((f) => f.name));
             const body = renderView(r.view ? readView(r.view) : defaultTemplate('show', model), viewData(model, rec, hidden, await getDefaultSettings()), (k) => rich.has(k));
-            send(res, r.title || String(rec[titleField(model)] ?? model.label), body, req, hidden);
+            send(req, res, next, r.title || String(rec[titleField(model)] ?? model.label), body, hidden);
           }),
         ];
       }
     // falls through: a JSON route without a :param lists records
     case 'list':
       return [
-        handle(async (req, res) => {
+        handle(async (req, res, next) => {
           const model = await loadModel();
           const hidden = hiddenFor(req, model);
           const result = await listRecords(conn(), model.slug, { ...listQuery(req, r, model, hidden), publishedOnly: publishedOnly(req, model), actor: req.userSession?.user ?? null });
@@ -670,7 +685,8 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
             });
           }
           const rich = new Set(model.fields.filter((f) => f.type === 'richtext').map((f) => f.name));
-          const template = r.view ? readView(r.view) : defaultTemplate('list', model);
+          // No route shows one record: the names are plain text, not links to nowhere.
+          const template = r.view ? readView(r.view) : detail ? defaultTemplate('list', model) : defaultTemplate('list', model).replace(/<a href="\{\{_url\}\}">(.*?)<\/a>/, '$1');
           const slugField = model.fields.find((f) => f.type === 'slug')?.name;
           const site = await getDefaultSettings();
           const items = result.items.map((rec) => {
@@ -681,7 +697,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
           });
           const title = r.title || model.label;
           const body = `<h1>${escapeHtml(title)}</h1>\n${items.join('\n') || '<p>Nothing here yet.</p>'}\n${pagination(req, result.page, totalPages)}`;
-          send(res, title, body, req, hidden);
+          send(req, res, next, title, body, hidden);
         }),
       ];
     case 'update':
@@ -706,10 +722,10 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
       ];
     case 'plugin':
       return [
-        handle(async (req, res) => {
+        handle(async (req, res, next) => {
           const run = getRouteAction(r.target ?? '');
           const fallback = (status: number, message: string) =>
-            void res.status(status).type('html').send(page('Unavailable', `<p role="alert" class="mayo-note">${escapeHtml(message)}</p>`));
+            sendPage(req, res, next, 'Not available', `<p role="alert" class="mayo-note">${escapeHtml(message)}</p>`, status);
           if (!run) return fallback(503, 'This page is not available right now.');
           const user = req.userSession?.user ?? null;
           let out: unknown;
@@ -726,19 +742,19 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
             logger.warn({ err, action: r.target, path: r.path }, 'Plugin route action failed');
             return fallback(500, 'Something went wrong on this page.');
           }
-          sendPluginResult(res, out, fallback, r.title);
+          sendPluginResult(req, res, next, out, fallback, r.title);
         }),
       ];
     case 'create': {
-      const render = async (req: Request, res: Response, status: number, values: Record<string, unknown>, errors: Array<{ path: string; message: string }>) => {
+      const render = async (req: Request, res: Response, next: NextFunction, status: number, values: Record<string, unknown>, errors: Array<{ path: string; message: string }>) => {
         const model = await loadModel();
         const notice = req.query.sent === '1' && errors.length === 0 ? '<p role="status" class="mayo-note">Thank you, it was saved.</p>' : '';
         const body = renderView(r.view ? readView(r.view) : defaultTemplate('create', model), { form: formHtml(r, model, values, errors) }, (k) => k === 'form');
-        res.status(status).type('html').send(page(r.title || model.label, `<h1>${escapeHtml(r.title || model.label)}</h1>\n${notice}${body}`));
+        sendPage(req, res, next, r.title || model.label, `<h1>${escapeHtml(r.title || model.label)}</h1>\n${notice}${body}`, status);
       };
       return [
-        handle(async (req, res) => {
-          if (req.method !== 'POST') return render(req, res, 200, {}, []);
+        handle(async (req, res, next) => {
+          if (req.method !== 'POST') return render(req, res, next, 200, {}, []);
           const model = await loadModel();
           const isJson = req.is('application/json') === 'application/json';
           const raw = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
@@ -752,7 +768,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
           } catch (err) {
             if (!(err instanceof SchemaError) || isJson) throw err;
             const details = Array.isArray(err.details) ? (err.details as Array<{ path: string; message: string }>) : [{ path: '', message: err.message }];
-            await render(req, res, err.httpStatus, raw, details);
+            await render(req, res, next, err.httpStatus, raw, details);
           }
         }),
       ];
@@ -761,7 +777,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
 }
 
 /** Answers with what a plugin action returned; anything malformed is a 500. */
-function sendPluginResult(res: Response, out: unknown, fallback: (status: number, message: string) => void, title = ''): void {
+function sendPluginResult(req: Request, res: Response, next: NextFunction, out: unknown, fallback: (status: number, message: string) => void, title = ''): void {
   const o = (out && typeof out === 'object' ? out : {}) as Record<string, unknown>;
   const status = Number.isInteger(o.status) && (o.status as number) >= 200 && (o.status as number) <= 599 ? (o.status as number) : 200;
   if (typeof o.redirect === 'string') {
@@ -771,7 +787,7 @@ function sendPluginResult(res: Response, out: unknown, fallback: (status: number
       return fallback(500, 'Something went wrong on this page.');
     }
   }
-  if (typeof o.html === 'string') return void res.status(status).type('html').send(page(title, sanitizePluginHtml(o.html)));
+  if (typeof o.html === 'string') return sendPage(req, res, next, title || 'Page', sanitizePluginHtml(o.html), status);
   if ('json' in o) return void res.status(status).json(o.json ?? null);
   fallback(500, 'Something went wrong on this page.');
 }

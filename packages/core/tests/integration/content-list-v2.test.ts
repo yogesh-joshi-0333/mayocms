@@ -71,6 +71,17 @@ describe('content list v2', () => {
     rmSync(siteDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
+  it('the All list and its count leave out what is in the trash', async () => {
+    const id = await create('owner', 'Thrown away');
+    const count = async () => ((await (await send('owner', 'GET', '/api/v1/content/post/counts')).json()) as { data: { all: number; trash: number } }).data;
+    const before = await count();
+    expect((await send('owner', 'PATCH', `/api/v1/content/post/${id}`, { status: 'trash' })).status).toBe(200);
+    expect(titles(await list(''))).not.toContain('Thrown away');
+    expect(await count()).toMatchObject({ all: before.all - 1, trash: before.trash + 1 });
+    const trash = (await (await send('owner', 'GET', '/api/v1/content/post?status=trash')).json()) as List;
+    expect(titles(trash)).toContain('Thrown away');
+  });
+
   it('sorts by title case-insensitively and echoes the sort', async () => {
     await create('owner', 'Banana sort');
     await create('owner', 'apple sort');

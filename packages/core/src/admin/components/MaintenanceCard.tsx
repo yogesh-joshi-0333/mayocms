@@ -7,10 +7,20 @@ import { useCallback, useEffect, useState } from 'react';
 import { Wrench } from 'lucide-react';
 import { adminDateTime } from '../admin-dates';
 
-interface MaintenanceState {
-  enabled: boolean;
+/** What GET and PUT /api/v1/tools/maintenance answer. */
+export interface MaintenanceState {
+  /** Visitors are turned away: by this switch, a planned window or an update. */
+  active: boolean;
+  /** This switch is on. */
+  manual: boolean;
   message?: string;
-  endsAt?: string | null;
+  endsAt?: number;
+}
+
+export function maintenanceSummary(state: MaintenanceState): string {
+  if (!state.active) return 'It is off now.';
+  if (!state.manual) return 'It is on now because of a planned window or an update, and ends by itself.';
+  return `It is on now${state.endsAt ? ` until ${adminDateTime(state.endsAt)}` : ''}.`;
 }
 
 export function MaintenanceCard() {
@@ -69,9 +79,7 @@ export function MaintenanceCard() {
       </h2>
       <p className="text-sm text-slate-400">
         While this is on, visitors see a holding page and signed-in admins keep working.
-        {state ? (state.enabled
-          ? ` It is on now${state.endsAt ? ` until ${adminDateTime(state.endsAt)}` : ''}.`
-          : ' It is off now.') : ''}
+        {state ? ` ${maintenanceSummary(state)}` : ''}
       </p>
       <div>
         <label htmlFor="maintenance-message" className="block text-xs font-semibold text-slate-400 mb-1.5">
@@ -106,11 +114,11 @@ export function MaintenanceCard() {
       </div>
       {notice && <p role="status" className="text-sm text-slate-300">{notice}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy || state?.enabled === true} onClick={() => void save(true)}
+        <button type="button" disabled={busy || state?.manual === true} onClick={() => void save(true)}
           className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100 disabled:opacity-50">
           Turn maintenance on
         </button>
-        <button type="button" disabled={busy || state?.enabled !== true} onClick={() => void save(false)}
+        <button type="button" disabled={busy || state?.manual !== true} onClick={() => void save(false)}
           className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100 disabled:opacity-50">
           Turn maintenance off
         </button>

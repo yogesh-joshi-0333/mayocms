@@ -1,4 +1,5 @@
-import { isoToLocalInput } from '../../shared/local-datetime';
+import { isoToSiteInput, siteInputToIso } from '../../shared/site-date';
+import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { confirmDialog } from '../components/Dialog';
 import { ArrowLeft, Loader2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
@@ -23,17 +24,20 @@ interface ModelRecordsViewProps {
 
 const inputCls = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
 
+interface Reply {
+  success?: boolean;
+  data?: unknown;
+  error?: { message: string; details?: Array<{ path: string; message: string }> };
+}
+
 async function call(method: string, url: string, body?: unknown) {
   const res = await fetch(url, {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const json = (await res.json().catch(() => ({}))) as {
-    success?: boolean;
-    data?: unknown;
-    error?: { message: string; details?: Array<{ path: string; message: string }> };
-  };
+  }).catch(() => null);
+  if (!res) return { ok: false, json: { error: { message: 'No connection to the server. Check your connection and try again.' } } as Reply };
+  const json = (await res.json().catch(() => ({}))) as Reply;
   return { ok: res.ok && json.success === true, json };
 }
 
@@ -205,9 +209,16 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
             <tbody className="divide-y divide-slate-800">
               {items.map((rec) => (
                 <tr key={rec.id}>
-                  {columns.map((c) => (
-                    <td key={c.name} className="px-2 py-2 text-slate-100">{c.name === 'status' ? plainStatusLabel(String(rec[c.name] ?? '')) : cellText(c, rec[c.name], settings)}</td>
-                  ))}
+                  {columns.map((c, i) => {
+                    const text = c.name === 'status' ? plainStatusLabel(String(rec[c.name] ?? '')) : cellText(c, rec[c.name], settings);
+                    return (
+                      <td key={c.name} className="px-2 py-2 text-slate-100">
+                        {i === 0 && model.can.update && text
+                          ? <button type="button" onClick={() => onNavigate(`${base}/edit/${rec.id}`)} className="text-left font-medium hover:underline">{text}</button>
+                          : text}
+                      </td>
+                    );
+                  })}
                   <td className="px-2 py-2 text-slate-400 whitespace-nowrap">{formatSiteDateTime(String(rec.updated_at), settings)}</td>
                   <td className="px-2 py-2 text-right whitespace-nowrap">
                     {model.can.update && (
@@ -248,30 +259,31 @@ export function unlistedIds(value: unknown, options: Array<{ id: unknown }> = []
   return linked.filter((id) => !known.has(id));
 }
 
-function toInput(f: ModelField, v: unknown): unknown {
+export function toInput(f: Pick<ModelField, 'type'>, v: unknown, timezone?: string | null): unknown {
   if (v === null || v === undefined) return f.type === 'manyToMany' || f.type === 'multiselect' ? [] : f.type === 'boolean' ? false : '';
   if (f.type === 'json') return JSON.stringify(v, null, 2);
-  if (f.type === 'datetime') return isoToLocalInput(v);
+  if (f.type === 'datetime') return isoToSiteInput(v, timezone); // the zone the list shows
   return v;
 }
 
 function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleModel; settings: SiteBrandingSettings; recordId: string | null; onDone: () => void }) {
   // The status select is a field of the form; computed fields are shown read only and never sent.
   const fields = model.publishable ? [STATUS_FIELD, ...model.fields] : model.fields;
-  const [values, setValues] = useState<Record<string, unknown>>(() => Object.fromEntries(fields.map((f) => [f.name, f === STATUS_FIELD ? 'draft' : toInput(f, null)])));
+  const [values, setValues] = useState<Record<string, unknown>>(() => Object.fromEntries(fields.map((f) => [f.name, f === STATUS_FIELD ? 'draft' : toInput(f, null, settings.timezone)])));
   const [loading, setLoading] = useState(recordId !== null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [mediaFor, setMediaFor] = useState<string | null>(null);
   const relationOptions = useRelationOptions(model);
+  const guard = useUnsavedGuard(JSON.stringify(values), !loading);
 
   useEffect(() => {
     if (!recordId) return;
     void call('GET', `/api/v1/models/${model.slug}/${recordId}`).then(({ ok, json }) => {
       if (ok) {
         const rec = json.data as Rec;
-        setValues(Object.fromEntries(fields.map((f) => [f.name, toInput(f, rec[f.name])])));
+        setValues(Object.fromEntries(fields.map((f) => [f.name, toInput(f, rec[f.name], settings.timezone)])));
       } else setError(json.error?.message ?? 'Record not found.');
       setLoading(false);
     });
@@ -287,7 +299,7 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
       const v = values[f.name];
       if (f.type === 'computed' || (f === STATUS_FIELD && !model.can.publish)) continue;
       if (f.type === 'number') body[f.name] = v === '' ? null : Number(v);
-      else if (f.type === 'datetime') body[f.name] = v ? new Date(String(v)).toISOString() : null;
+      else if (f.type === 'datetime') body[f.name] = siteInputToIso(v, settings.timezone);
       else if (f.type === 'json') {
         try {
           body[f.name] = v === '' ? null : (JSON.parse(String(v)) as unknown);
@@ -303,7 +315,10 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
       ? await call('PATCH', `/api/v1/models/${model.slug}/${recordId}`, body)
       : await call('POST', `/api/v1/models/${model.slug}`, body);
     setSaving(false);
-    if (ok) return onDone();
+    if (ok) {
+      guard.markSaved();
+      return onDone();
+    }
     setError(json.error?.message ?? 'Unable to save.');
     setFieldErrors(Object.fromEntries((json.error?.details ?? []).map((d) => [d.path, d.message])));
   };

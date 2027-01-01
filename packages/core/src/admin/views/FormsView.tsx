@@ -1,4 +1,4 @@
-import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
+import { brandStyle, counted, failureMessage, plainErrorMessage } from '../ui';
 import { formatSiteDateTime } from '../../shared/site-date';
 import { confirmDialog } from '../components/Dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -7,6 +7,7 @@ import type { SiteBrandingSettings } from '../types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
 import { BusyButton } from '../components/BusyButton';
 import { ModalKeys } from '../components/ModalKeys';
+import { useDraftGuard } from '../editor/unsaved-guard';
 
 type FieldType = 'text' | 'email' | 'textarea' | 'select' | 'phone' | 'date' | 'number' | 'checkbox' | 'radio' | 'consent';
 
@@ -16,6 +17,10 @@ interface FormFieldItem {
   type: FieldType;
   required: boolean;
   options?: string[];
+  /** Only while editing: the choices as typed, so a comma or space can be typed at all. */
+  choices?: string;
+  /** Only while editing: a new field whose key still follows its label. */
+  autoKey?: boolean;
 }
 
 interface FormRecord {
@@ -66,6 +71,28 @@ const iconBtn = 'p-1 rounded text-slate-400 hover:text-slate-100 disabled:opacit
 const keyFromLabel = (label: string) =>
   label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 'f_$1') || 'field';
 
+/** `base`, or `base_2`, `base_3`… when another field already uses it (answers are stored by key). */
+export function freeKey(base: string, taken: string[]): string {
+  let key = base;
+  for (let n = 2; taken.includes(key); n++) key = `${base}_${n}`;
+  return key;
+}
+
+/** A new label for field `index`; the key of a new field follows it until someone edits the key. */
+export function relabel(fields: FormFieldItem[], index: number, label: string): FormFieldItem[] {
+  const others = fields.filter((_, i) => i !== index).map((f) => f.key);
+  return fields.map((f, i) => (i === index ? { ...f, label, ...(f.autoKey ? { key: freeKey(keyFromLabel(label), others) } : {}) } : f));
+}
+
+/** The fields as the server stores them, without the editing helpers. */
+export function fieldsToSave(fields: FormFieldItem[]): FormFieldItem[] {
+  return fields.map(({ choices, autoKey: _autoKey, options, ...f }) =>
+    f.type === 'select' || f.type === 'radio'
+      ? { ...f, options: choices === undefined ? options ?? [] : choices.split(',').map((o) => o.trim()).filter(Boolean) }
+      : f
+  );
+}
+
 interface Draft {
   id: string | null;
   name: string;
@@ -90,6 +117,7 @@ export function FormsView({ settings }: FormsViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const openDraft = useDraftGuard(draft, (next) => { setError(null); setDraft(next); });
   const [saving, setSaving] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
 
@@ -141,7 +169,7 @@ export function FormsView({ settings }: FormsViewProps) {
         name: draft.name,
         notifyEmail: draft.notifyEmail.trim(),
         successMessage: draft.successMessage,
-        fields: draft.fields.map((f) => ({ ...f, options: f.type === 'select' || f.type === 'radio' ? f.options ?? [] : undefined })),
+        fields: fieldsToSave(draft.fields),
       };
       const res = draft.id
         ? await fetch(`/api/v1/forms/${draft.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -208,7 +236,7 @@ export function FormsView({ settings }: FormsViewProps) {
         </button>
       </div>
 
-      {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
+      {error && !draft && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
 
       {loading ? (
         <div className="flex items-center justify-center py-12 text-slate-400">
@@ -226,7 +254,7 @@ export function FormsView({ settings }: FormsViewProps) {
                 <div>
                   <h2 className="text-base font-bold text-slate-100">{form.name}</h2>
                   <p className="text-xs text-slate-400 font-mono mt-0.5">
-                    address name: {form.slug} • {form.fields.length} fields{form.notifyEmail ? ` • emails ${form.notifyEmail}` : ''}
+                    address name: {form.slug} • {counted(form.fields.length, 'field')}{form.notifyEmail ? ` • emails ${form.notifyEmail}` : ''}
                   </p>
                 </div>
                 <div className="flex gap-1">
@@ -303,7 +331,7 @@ export function FormsView({ settings }: FormsViewProps) {
                   <p className="text-slate-400 mb-2">{formatSiteDateTime(sub.createdAt, settings)}</p>
                   {Object.entries(sub.data).map(([k, v]) => (
                     <p key={k} className="text-slate-200">
-                      <span className="font-semibold text-slate-400">{k}:</span> {v}
+                      <span className="font-semibold text-slate-400">{activeForm.fields.find((f) => f.key === k)?.label ?? k}:</span> {v}
                     </p>
                   ))}
                 </div>
@@ -319,7 +347,7 @@ export function FormsView({ settings }: FormsViewProps) {
             <ModalKeys onClose={() => setDraft(null)} error={error} />
             <div className="flex items-center justify-between mb-4">
               <h2 id="form-editor-title" className="text-lg font-bold text-slate-100">{draft.id ? `Edit form: ${draft.name}` : 'Create form'}</h2>
-              <button type="button" onClick={() => setDraft(null)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
+              <button type="button" onClick={() => void openDraft(null)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
@@ -352,7 +380,7 @@ export function FormsView({ settings }: FormsViewProps) {
                   <span className="text-xs font-semibold text-slate-400">Fields (drag or use the arrows to reorder)</span>
                   <button
                     type="button"
-                    onClick={() => setFields((f) => [...f, { key: `field_${f.length + 1}`, label: 'New field', type: 'text', required: false }])}
+                    onClick={() => setFields((f) => [...f, { key: freeKey('new_field', f.map((x) => x.key)), label: 'New field', type: 'text', required: false, autoKey: true }])}
                     className="text-xs text-blue-400 hover:text-blue-300"
                   >
                     + Add field
@@ -380,7 +408,7 @@ export function FormsView({ settings }: FormsViewProps) {
                           required
                           aria-label={`Field ${idx + 1} label`}
                           value={f.label}
-                          onChange={(e) => patchField(idx, { label: e.target.value, ...(f.key.startsWith('field_') ? { key: keyFromLabel(e.target.value) } : {}) })}
+                          onChange={(e) => setFields((fields) => relabel(fields, idx, e.target.value))}
                           placeholder="Label"
                           className={`flex-1 min-w-[8rem] ${small}`}
                         />
@@ -390,7 +418,7 @@ export function FormsView({ settings }: FormsViewProps) {
                           pattern="[a-zA-Z][a-zA-Z0-9_]*"
                           aria-label={`Field ${idx + 1} key`}
                           value={f.key}
-                          onChange={(e) => patchField(idx, { key: e.target.value })}
+                          onChange={(e) => patchField(idx, { key: e.target.value, autoKey: false })}
                           placeholder="key"
                           className={`w-28 font-mono ${small}`}
                         />
@@ -423,8 +451,8 @@ export function FormsView({ settings }: FormsViewProps) {
                           type="text"
                           required
                           aria-label={`Field ${idx + 1} choices, comma-separated`}
-                          value={(f.options ?? []).join(', ')}
-                          onChange={(e) => patchField(idx, { options: e.target.value.split(',').map((o) => o.trim()).filter(Boolean) })}
+                          value={f.choices ?? (f.options ?? []).join(', ')}
+                          onChange={(e) => patchField(idx, { choices: e.target.value })}
                           placeholder="Choices, comma-separated: Small, Medium, Large"
                           className={`w-full ${small}`}
                         />
@@ -435,7 +463,7 @@ export function FormsView({ settings }: FormsViewProps) {
               </fieldset>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setDraft(null)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">
+                <button type="button" onClick={() => void openDraft(null)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">
                   Cancel
                 </button>
                 <button type="submit" disabled={saving} className="px-4 py-2 rounded text-sm font-semibold disabled:opacity-50" style={brandStyle(settings.adminColor)}>

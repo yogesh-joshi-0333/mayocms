@@ -61,6 +61,7 @@ const settings = await getPublicSiteSettings();
           id="acc-cur-pw"
           name="currentPassword"
           type="password"
+          autocomplete="current-password"
           style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
         />
       </div>
@@ -72,6 +73,7 @@ const settings = await getPublicSiteSettings();
           id="acc-new-pw"
           name="newPassword"
           type="password"
+          autocomplete="new-password"
           style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
         />
       </div>
@@ -81,7 +83,7 @@ const settings = await getPublicSiteSettings();
       >
         Save Profile
       </button>
-      <p data-mayo-profile-status style="font-size: 0.88rem; display: none;"></p>
+      <p data-mayo-profile-status role="status" style="font-size: 0.88rem; display: none;"></p>
     </form>
   </section>
 
@@ -96,21 +98,31 @@ const settings = await getPublicSiteSettings();
         payload.currentPassword = String(raw.currentPassword || '');
         payload.newPassword = String(raw.newPassword || '');
       }
-      const res = await fetch('/api/v1/auth/profile', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json();
-      if (statusEl) {
+      const show = (ok: boolean, text: string) => {
+        if (!statusEl) return;
         statusEl.style.display = 'block';
+        statusEl.style.color = ok ? '#059669' : '#dc2626';
+        statusEl.textContent = text;
+      };
+      const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (button) button.disabled = true;
+      try {
+        const res = await fetch('/api/v1/auth/profile', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const json = await res.json();
         if (res.ok && json.success) {
-          statusEl.style.color = '#059669';
-          statusEl.textContent = 'Profile updated.';
+          show(true, payload.newPassword ? 'Saved. Your password is changed.' : 'Profile updated.');
+          for (const box of form.querySelectorAll<HTMLInputElement>('input[type="password"]')) box.value = '';
         } else {
-          statusEl.style.color = '#dc2626';
-          statusEl.textContent = json.error?.message || 'Update failed.';
+          show(false, json.error?.message || 'Update failed.');
         }
+      } catch {
+        show(false, 'Could not save. Check your connection and try again.');
+      } finally {
+        if (button) button.disabled = false;
       }
     });
 

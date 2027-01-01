@@ -126,7 +126,7 @@ const needsPartsScript = [slotHtml, designHeader, designFooter, designSidebar, w
         {sidebarHtml && <aside class="ap-sidebar" aria-label="Sidebar"><Fragment set:html={sidebarHtml} /></aside>}
       </div>
     </main>
-    {footerWidgets && <div class="ap-container ap-footer-widgets"><Fragment set:html={footerWidgets} /></div>}
+    {footerWidgets && <aside aria-label="More from this site" class="ap-container ap-footer-widgets"><Fragment set:html={footerWidgets} /></aside>}
     {designFooter ? <Fragment set:html={designFooter} /> : <Footer settings={settings} />}
     {wpFooterHtml && <Fragment set:html={wpFooterHtml} />}
     {slotBodyEnd && <Fragment set:html={slotBodyEnd} />}

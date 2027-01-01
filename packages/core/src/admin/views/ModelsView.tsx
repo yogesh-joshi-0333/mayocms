@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AlertTriangle, Database, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { brandStyle, plainErrorMessage } from '../ui';
+import { brandStyle, counted, plainErrorMessage, showOpenedForm } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 import { FIELD_TYPE_GROUPS, type ModelDefinition, type ModelField, type ModelFieldType } from './model-types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
+import { useDraftGuard } from '../editor/unsaved-guard';
 
 interface ModelsViewProps {
   settings: SiteBrandingSettings;
@@ -55,6 +56,16 @@ function errorText(error?: { message: string; details?: unknown }): string {
   return [error?.message ?? 'Request failed.', ...details.map((d) => `${d.path}: ${d.message}`)].join(' ');
 }
 
+/** "Paint colour" → "paint_colour": the short name models and their fields need. */
+export function toIdentifier(label: string): string {
+  const name = label.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^[_0-9]+|_+$/g, '');
+  return name.slice(0, 40).replace(/_+$/, '');
+}
+/** A new short name follows its label until someone types their own. */
+export function followLabel(current: string, oldLabel: string, newLabel: string): string {
+  return current === '' || current === toIdentifier(oldLabel) ? toIdentifier(newLabel) : current;
+}
+
 /** Rarely needed limits of a field. Open at first only when one is set; clearing it does not close the group. */
 function AdvancedOptions({ startOpen, children }: { startOpen: boolean; children: ReactNode }) {
   const [open] = useState(startOpen);
@@ -72,6 +83,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const openDraft = useDraftGuard(draft, (next) => { setError(null); setDraft(next); });
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<PendingConfirm | null>(null);
 
@@ -164,7 +176,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
   };
 
   const edit = (m: ModelDefinition | null) =>
-    setDraft(
+    void openDraft(
       m
         ? { originalSlug: m.slug, slug: m.slug, label: m.label, publicRead: m.publicRead, publishable: Boolean(m.publishable), ownerOnly: Boolean(m.ownerOnly), fields: m.fields.map((f) => ({ ...f, optionsText: f.options?.join(', ') })) }
         : { originalSlug: null, slug: '', label: '', publicRead: false, publishable: false, ownerOnly: false, fields: [{ name: 'name', label: 'Name', type: 'text', required: true }] }
@@ -172,6 +184,13 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
 
   const setField = (i: number, patch: Partial<DraftField>) =>
     setDraft((d) => (d ? { ...d, fields: d.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)) } : d));
+
+  // A failed save is told next to the Save button; the form can be far below the top of the page.
+  const errorBox = error && (
+    <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+      {error}
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -190,15 +209,11 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-sm font-semibold text-white"
           style={brandStyle(settings.adminColor)}
         >
-          <Plus className="w-4 h-4" aria-hidden="true" /> New Model
+          <Plus className="w-4 h-4" aria-hidden="true" /> New model
         </button>
       </div>
 
-      {error && (
-        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
-          {error}
-        </div>
-      )}
+      {!draft && errorBox}
 
       <div className="rounded-3xl glass p-6">
         {loading ? (
@@ -216,7 +231,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                     {m.label} <span className="font-mono text-xs text-slate-400">{m.slug}</span>
                   </p>
                   <p className="text-xs text-slate-400">
-                    {m.fields.length} fields · {m.recordCount} records · {m.publicRead ? 'public read' : 'private'}
+                    {counted(m.fields.length, 'field')} · {counted(m.recordCount, 'record')} · {m.publicRead ? 'public read' : 'private'}
                     {m.publishable ? ' · draft/published' : ''}
                     {m.ownerOnly ? ' · owner-only' : ''}
                   </p>
@@ -248,23 +263,30 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
       </div>
 
       {draft && (
-        <form onSubmit={(e) => void save(e)} className="rounded-3xl glass p-6 space-y-4" aria-labelledby="model-form-title">
+        <form key={draft.originalSlug ?? 'new'} ref={showOpenedForm} onSubmit={(e) => void save(e)} className="scroll-mt-24 rounded-3xl glass p-6 space-y-4" aria-labelledby="model-form-title">
           <div className="flex items-center justify-between">
             <h2 id="model-form-title" className="text-base font-bold text-slate-100">
-              {draft.originalSlug ? `Edit ${draft.originalSlug}` : 'New Model'}
+              {draft.originalSlug ? `Edit ${draft.originalSlug}` : 'New model'}
             </h2>
-            <button type="button" onClick={() => setDraft(null)} aria-label="Close model form" className="text-slate-400 hover:text-slate-100">
+            <button type="button" onClick={() => void openDraft(null)} aria-label="Close model form" className="text-slate-400 hover:text-slate-100">
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label htmlFor="model-slug" className="block text-sm font-medium text-slate-200 mb-1">Short name (slug)</label>
-              <input id="model-slug" required value={draft.slug} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} placeholder="product" className={`${inputCls} font-mono`} />
+              <label htmlFor="model-label" className="block text-sm font-medium text-slate-200 mb-1">Label</label>
+              <input
+                id="model-label"
+                required
+                value={draft.label}
+                onChange={(e) => setDraft({ ...draft, label: e.target.value, slug: draft.originalSlug ? draft.slug : followLabel(draft.slug, draft.label, e.target.value) })}
+                placeholder="Product"
+                className={inputCls}
+              />
             </div>
             <div>
-              <label htmlFor="model-label" className="block text-sm font-medium text-slate-200 mb-1">Label</label>
-              <input id="model-label" required value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} placeholder="Product" className={inputCls} />
+              <label htmlFor="model-slug" className="block text-sm font-medium text-slate-200 mb-1">Short name (slug)</label>
+              <input id="model-slug" required value={draft.slug} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} placeholder="product" className={`${inputCls} font-mono`} />
             </div>
             <label className="flex items-center gap-2 text-sm text-slate-200 sm:mt-7">
               <input type="checkbox" checked={draft.publicRead} onChange={(e) => setDraft({ ...draft, publicRead: e.target.checked })} />
@@ -287,12 +309,18 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
               return (
                 <div key={f.id ?? i} className="rounded-2xl border border-slate-800 p-3 grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
                   <div>
-                    <label htmlFor={`${id}-name`} className="block text-xs text-slate-300 mb-1">Name</label>
-                    <input id={`${id}-name`} required value={f.name} onChange={(e) => setField(i, { name: e.target.value })} className={`${inputCls} font-mono`} />
+                    <label htmlFor={`${id}-label`} className="block text-xs text-slate-300 mb-1">Label</label>
+                    <input
+                      id={`${id}-label`}
+                      required
+                      value={f.label}
+                      onChange={(e) => setField(i, { label: e.target.value, ...(f.id ? {} : { name: followLabel(f.name, f.label, e.target.value) }) })}
+                      className={inputCls}
+                    />
                   </div>
                   <div>
-                    <label htmlFor={`${id}-label`} className="block text-xs text-slate-300 mb-1">Label</label>
-                    <input id={`${id}-label`} required value={f.label} onChange={(e) => setField(i, { label: e.target.value })} className={inputCls} />
+                    <label htmlFor={`${id}-name`} className="block text-xs text-slate-300 mb-1">Short name</label>
+                    <input id={`${id}-name`} required value={f.name} onChange={(e) => setField(i, { name: e.target.value })} className={`${inputCls} font-mono`} />
                   </div>
                   <div>
                     <label htmlFor={`${id}-type`} className="block text-xs text-slate-300 mb-1">Type</label>
@@ -403,6 +431,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
             Calculated fields are worked out when records are read and cannot be edited. Expressions use field names, numbers, 'text', + - * / %, comparisons, &amp;&amp; || !, a ? b : c and
             concat, upper, lower, round, min, max, len, coalesce, if.
           </p>}
+          {errorBox}
           <div className="flex justify-end">
             <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.adminColor)}>
               {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />} Save Model

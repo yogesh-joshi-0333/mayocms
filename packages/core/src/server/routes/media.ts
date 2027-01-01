@@ -152,7 +152,7 @@ export function mediaRouter(): Router {
   };
 
   /** GET /api/v1/media/folders */
-  router.get('/folders', requireAnyPermission(['media:read', 'posts:read']), async (req: Request, res: Response) => {
+  router.get('/folders', requireAnyPermission(['media:read', 'posts:create']), async (req: Request, res: Response) => {
     const params = pageParams(req.query as Record<string, unknown>, { limit: 500 });
     if (!params) return sendError(res, 400, 'VALIDATION_ERROR', 'page and limit must be positive whole numbers (limit is capped at 500).');
     const { db } = getDatabase(getDbPath());
@@ -247,7 +247,7 @@ export function mediaRouter(): Router {
   });
 
   /** GET /api/v1/media/stats */
-  router.get('/stats', requireAnyPermission(['media:read', 'posts:read']), async (_req: Request, res: Response) => {
+  router.get('/stats', requireAnyPermission(['media:read', 'posts:create']), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     res.status(200).json({
       success: true,
@@ -261,7 +261,7 @@ export function mediaRouter(): Router {
    */
   // The trash is only for people who can restore or purge: it holds files someone took down.
   const trashNeedsDelete = requirePermission('media:delete');
-  router.get('/', requireAnyPermission(['media:read', 'posts:read']), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/', requireAnyPermission(['media:read', 'posts:create']), (req: Request, res: Response, next: NextFunction) => {
     if (['1', 'true'].includes(String(req.query.trashed))) trashNeedsDelete(req, res, next);
     else next();
   }, async (req: Request, res: Response) => {
@@ -329,7 +329,7 @@ export function mediaRouter(): Router {
   });
 
   /** GET /api/v1/media/:id — one asset, ETag/304 (task 141). */
-  router.get('/:id', requireAnyPermission(['media:read', 'posts:read']), async (req: Request, res: Response) => {
+  router.get('/:id', requireAnyPermission(['media:read', 'posts:create']), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const asset = await getMediaAsset(db, String(req.params.id));
     // A trashed file is only for people who can restore or purge it (same rule as the trash list).
@@ -401,7 +401,7 @@ export function mediaRouter(): Router {
   );
 
   /** GET /api/v1/media/:id: one asset; a trashed asset is only for people who can restore or purge it. */
-  router.get('/:id', requireAnyPermission(['media:read', 'posts:read']), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/:id', requireAnyPermission(['media:read', 'posts:create']), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { db } = getDatabase(getDbPath());
       const asset = await getMediaAsset(db, String(req.params.id));
@@ -416,7 +416,7 @@ export function mediaRouter(): Router {
   });
 
   /** GET /api/v1/media/:id/usage: where this file is still used. */
-  router.get('/:id/usage', requireAnyPermission(['media:read', 'posts:read']), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/:id/usage', requireAnyPermission(['media:read', 'posts:create']), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { db } = getDatabase(getDbPath());
       res.status(200).json({ success: true, data: await getMediaUsage(db, String(req.params.id)), meta: { timestamp: new Date().toISOString(), version: API_VERSION } });

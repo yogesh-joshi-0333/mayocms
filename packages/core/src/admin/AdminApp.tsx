@@ -310,7 +310,7 @@ export function AdminApp() {
       ) : access === 'not-found' ? (
         <NotFoundView onNavigate={navigate} />
       ) : currentPath === '/admin/settings' ? (
-        <SettingsView settings={settings} onSettingsUpdated={handleSettingsUpdated} isSuperAdmin={user.role === 'super-admin'} />
+        <SettingsView key={currentSearch} search={currentSearch} settings={settings} onSettingsUpdated={handleSettingsUpdated} isSuperAdmin={user.role === 'super-admin'} />
       ) : currentPath === '/admin/users' ? (
         <UsersView key={currentSearch} currentUser={user} settings={settings} />
       ) : currentPath === '/admin/audit' ? (
@@ -364,7 +364,7 @@ export function AdminApp() {
       ) : currentPath === '/admin/ai/settings' ? (
         <AiSettingsView settings={settings} />
       ) : currentPath === '/admin/tools' ? (
-        <ToolsView settings={settings} isSuperAdmin={user.role === 'super-admin'} />
+        <ToolsView key={currentSearch} search={currentSearch} settings={settings} isSuperAdmin={user.role === 'super-admin'} />
       ) : currentPath === '/admin/updates' ? (
         <UpdatesView settings={settings} />
       ) : currentPath === '/admin/schema' ? (

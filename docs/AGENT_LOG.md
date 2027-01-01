@@ -8381,3 +8381,16 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Plugin `init` hook now carries `getMayoVersion()` (from `package.json`) instead of the literal `0.1.0`; the canonical error answer now carries `API_VERSION` like the other error answers instead of `0.1.0`. No version bump, tag or publish in this change.
 - Verified: new/updated tests failed before the fix (2 failures), then targeted error-handler + version-hardcodes tests pass (3 files, 8 tests); server typecheck clean; lint on changed files 0 errors (2 pre-existing warnings in app.ts). Full suite is CI proof.
 - Still open: the 0.2.0 bump itself (both package.json files, lockfile, changelog dating) and any tag/npm/Docker publish each need the owner's explicit YES; the live demo still runs an old build (`/author/demo` 404) and needs a rebuild/redeploy decision.
+
+## 2027-01-01 — core flows, end to end
+- Walked the main jobs in a real browser as owner, editor, author and member (writing, scheduling, media, comments, forms, menus, themes, designs, people, sign-up, backups and restore, redirects, webhooks, maintenance) and repaired what was wrong.
+- Forms: all ten field types can be saved, are drawn by the default and free themes, and forms print in HTML template themes. Answers show the question, not the field key.
+- Design editor: unsaved work survives the "Use for" box, a cancelled or failed save and a closed tab; the editor library's own usage reporting is off; sample pictures are inline. `fillWidgets()` prints the style for post cards and sub-menus, so saved designs get it too. The `site-menu` widget prints sub-pages as `<details>`.
+- Default theme: sub-menus open by touch. Public sign-in links to the password reset and takes recovery codes; member forms report a lost connection.
+- Lists: bulk actions start at "Choose an action…" and offer only what changes a selected row. `NumberInput` never turns an emptied box into 0.
+- Dates in model records and planned maintenance are typed in the site's time zone, as the lists show them. The record form warns about unsaved text and says when the connection is lost.
+- People: the list says whose sign-in is paused. Media library reads need `media:read` or `posts:create`.
+- `ConnectionNotice` (one place, in `main.tsx`) tells about a lost connection for every admin action that has no message of its own. `stripTags` keeps words apart and punctuation attached in automatic excerpts and descriptions.
+- Models, Routes and Forms: the form opens in view with the cursor in it, a failed save is told beside the Save button, and `useDraftGuard` asks before typed work is lost.
+- Verified by: full local suite (710 files, 3840 tests; 7 failed: 2 need the right to create symlinks on Windows, 5 were tests that described older rules and now pass), browser suites flows, accessibility, editor-phone, editor-text-styles and setup-wizard (59 passed), typecheck, build, lint 0 errors.
+- Still open: the design editor library logs one error in the console when a design is swapped (no effect seen); server errors are shown at the top of a form, not beside the field. Not checked: Firefox, Safari, a real screen reader.

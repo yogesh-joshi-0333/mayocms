@@ -86,6 +86,7 @@ export function ThemeVisualEditor({ slug, name, adminColor, onClose }: ThemeVisu
           width: 'auto',
           fromElement: false,
           storageManager: false,
+          telemetry: false, // the library would send usage data to its maker
           cssIcons: '', // no Font Awesome from a CDN (CSP); own icons in grapes-icons.css
           // Registered as a plugin so the type exists before the body is parsed.
           plugins: [

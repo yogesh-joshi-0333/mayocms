@@ -1,3 +1,4 @@
+import { NumberInput } from '../components/NumberInput';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Loader2, Save, ScrollText } from 'lucide-react';
 import { brandStyle, plainErrorMessage } from '../ui';
@@ -371,7 +372,7 @@ function AssistantSettingsCard({ settings }: { settings: SiteBrandingSettings })
   const num = (k: keyof AssistantForm, label: string, min: number, max: number) => (
     <div>
       <label htmlFor={`assistant-${k}`} className="block text-sm text-slate-300 mb-1">{label}</label>
-      <input id={`assistant-${k}`} type="number" min={min} max={max} value={form[k]} onChange={(e) => setForm({ ...form, [k]: Number(e.target.value) })} className={selectClass} />
+      <NumberInput id={`assistant-${k}`} min={min} max={max} value={Number(form[k])} onChange={(n) => setForm({ ...form, [k]: n })} className={selectClass} />
     </div>
   );
 

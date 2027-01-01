@@ -76,10 +76,13 @@ export interface ManagedUser {
   status: 'active' | 'suspended' | 'pending';
   createdAt: string;
   pendingLinkExpiresAt?: string | null;
+  /** Waiting account that the person made on the public sign-up page (not an invitation). */
+  selfSignUp?: boolean;
   twoFactorEnabled?: boolean;
   passkeyCount?: number;
   appPasswordCount?: number;
   sessionCount?: number;
+  signInPaused?: boolean;
 }
 
 export interface RoleOption {
@@ -142,6 +145,7 @@ export interface ContentPostItem {
   excerpt: string | null;
   contentBlocks: Array<Record<string, unknown>>;
   status: 'draft' | 'published' | 'scheduled' | 'archived' | 'trash';
+  visibility?: 'public' | 'members' | 'password';
   author: { id: string; displayName: string };
   publishedAt: string | null;
   createdAt: string;

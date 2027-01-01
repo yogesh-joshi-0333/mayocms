@@ -58,6 +58,33 @@ describe('core round 19 content/editor: find-replace, bulk visibility, menu dupl
     rmSync(siteDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
+  it('find-replace changes words only: settings, addresses, tags and CSS of a block stay', async () => {
+    const id = await create('owner', {
+      title: 'Blocks',
+      contentBlocks: [
+        { type: 'callout', attrs: { variant: 'info', title: 'info desk' }, content: [{ type: 'text', text: 'info' }] },
+        { type: 'hero', attrs: { title: 'info', ctaLabel: 'info', ctaUrl: '/info' } },
+        { type: 'columns', attrs: { columns: 2, items: ['info left', 'right'] } },
+        { type: 'form', attrs: { formSlug: 'info' } },
+        { type: 'design', attrs: { id: 'info1', html: '<p class="info"><a href="/info">Our info page</a></p>', css: '.info{color:red}', project: { pages: [{ frames: [{ component: { attributes: { id: 'info' }, components: [{ type: 'textnode', content: 'Our info page' }] } }] }], styles: [{ selectors: ['info'] }] } } },
+      ],
+    });
+    const res = await send('owner', 'POST', '/api/v1/tools/find-replace', { find: 'info', replace: 'a<b> & c', apply: true });
+    expect(res.status).toBe(200);
+    const [callout, hero, columns, form, design] = (await getPost(id)).contentBlocks as Array<{ attrs: Record<string, unknown>; content?: Array<{ text: string }> }>;
+    expect(callout!.attrs).toEqual({ variant: 'info', title: 'a<b> & c desk' });
+    expect(callout!.content![0]!.text).toBe('a<b> & c');
+    expect(hero!.attrs).toEqual({ title: 'a<b> & c', ctaLabel: 'a<b> & c', ctaUrl: '/info' });
+    expect(columns!.attrs.items).toEqual(['a<b> & c left', 'right']);
+    expect(form!.attrs.formSlug).toBe('info');
+    expect(design!.attrs.html).toBe('<p class="info"><a href="/info">Our a&lt;b&gt; &amp; c page</a></p>');
+    expect(design!.attrs.css).toContain('.info');
+    const project = JSON.stringify(design!.attrs.project);
+    expect(project).toContain('"id":"info"');
+    expect(project).toContain('"selectors":["info"]');
+    expect(project).toContain('Our a&lt;b&gt; &amp; c page');
+  });
+
   it('find-replace previews without writing, then applies to title/excerpt/blocks but never URLs or trash', async () => {
     const a = await create('owner', {
       title: 'OldBrand launch',
@@ -90,6 +117,12 @@ describe('core round 19 content/editor: find-replace, bulk visibility, menu dupl
     expect(blocksJson).toContain('NewBrand and oldbrand and NewBrands');
     expect(blocksJson).toContain('https://oldbrand.example/OldBrand');
     expect((await getPost(trashed)).title).toBe('OldBrand trashed');
+
+    // The version before the change can be brought back, and search follows the new words.
+    const revisions = (await (await send('owner', 'GET', `/api/v1/content/post/${a}/revisions`)).json()) as { data: { items: Array<{ title: string }> } };
+    expect(revisions.data.items[0]?.title).toBe('OldBrand launch');
+    const found = async (q: string) => await (await send('', 'GET', `/api/v1/search?q=${q}`)).text();
+    expect(await found('NewBrand')).toContain('NewBrand launch');
 
     expect((await send('writer', 'POST', '/api/v1/tools/find-replace', { find: 'x', replace: 'y' })).status).toBe(403);
     expect((await send('owner', 'POST', '/api/v1/tools/find-replace', { find: 'same', replace: 'same' })).status).toBe(400);

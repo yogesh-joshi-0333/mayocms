@@ -975,7 +975,7 @@ export async function notifyDeadJob(db: MayoDB, type: string, attempts: number, 
         '',
         'Review it under Admin → Tools → Jobs, where you can retry or delete it.',
       ].join('\n'),
-      link: '/admin/tools',
+      link: '/admin/tools?tab=jobs',
     });
     // The throttle starts only once a notice actually went out, so a mail
     // outage (or everyone opting out) does not silence the next notice.

@@ -58,6 +58,8 @@ describe('editorial panel helpers', () => {
     expect(html).toContain('Scheduled change');
     expect(html).toContain('for="editorial-assignee"');
     expect(html).toContain('for="editorial-schedule-at"');
+    // One review comments box, not two with the same field ids.
+    expect(html.match(/id="editorial-review-comment"/g)).toHaveLength(1);
   });
 
   it('renders compare pickers including the current version', () => {

@@ -43,6 +43,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
   const [items, setItems] = useState<RedirectItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [added, setAdded] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [code, setCode] = useState('');
@@ -97,6 +98,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setAdded(null);
     setError(null);
     try {
       const res = await fetch('/api/v1/redirects', {
@@ -108,6 +110,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
       if (!res.ok || !json.success) {
         throw new Error(json.error?.message ?? 'Failed to create redirect.');
       }
+      setAdded(statusCode === 410 ? `${fromPath} now answers “gone”.` : `Added: ${fromPath} now goes to ${toUrl}.`);
       setFromPath('');
       setToUrl('');
       setStatusCode(301);
@@ -171,6 +174,9 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
         </p>
       </div>
 
+      {added && !error && (
+        <p role="status" className="p-3 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">{added}</p>
+      )}
       {error && (
         <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
@@ -278,6 +284,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
                       setFromPath(item.path);
                       document.getElementById('redirect-to')?.focus();
                     }}
+                    aria-label={`Create redirect for ${item.path}`}
                     className="px-3 py-1.5 rounded text-xs font-semibold text-white"
                     style={brandStyle(settings.adminColor)}
                   >

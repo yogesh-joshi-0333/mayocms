@@ -95,6 +95,8 @@ export function extractPlainTextFromBlocks(contentBlocksJson: string): string {
       const node = stack.pop();
       if (!node || typeof node !== 'object') continue;
       const rec = node as Record<string, unknown>;
+      // A space between blocks, never inside a line: "bold" followed by "," stays "bold,".
+      if (rec.type !== 'text') parts.push(' ');
       if (typeof rec.text === 'string') {
         parts.push(rec.text);
       }
@@ -102,10 +104,21 @@ export function extractPlainTextFromBlocks(contentBlocksJson: string): string {
         for (let i = rec.content.length - 1; i >= 0; i--) stack.push(rec.content[i]);
       }
     }
-    return parts.join(' ').replace(/\s+/g, ' ').trim();
+    return parts.join('').replace(/\s+/g, ' ').trim();
   } catch {
     return '';
   }
+}
+
+/** Short text for feeds and lists: the excerpt, or the start of the post text when the author wrote none. */
+export function feedSummary(excerpt: string | null, contentBlocks: string, max = 300): string {
+  const own = (excerpt ?? '').trim();
+  if (own) return own;
+  const text = extractPlainTextFromBlocks(contentBlocks);
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 export function ensureFtsIndex(sqlite: Database.Database): void {

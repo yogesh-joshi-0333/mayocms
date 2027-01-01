@@ -28,7 +28,7 @@ interface Delivery {
   createdAt: string;
 }
 
-const EVENT_LABELS: Record<string, string> = {
+export const EVENT_LABELS: Record<string, string> = {
   save_post: 'Post saved',
   transition_post_status: 'Post status changed',
   deleted_post: 'Post deleted',
@@ -37,12 +37,26 @@ const EVENT_LABELS: Record<string, string> = {
   add_attachment: 'Media uploaded',
   activated_plugin: 'Plugin turned on',
   deactivated_plugin: 'Plugin turned off',
+  comment_post: 'Comment added',
+  form_submitted: 'Form sent',
+  wp_logout: 'User signed out',
+  switch_theme: 'Theme switched',
   record_created: 'Model record created',
   record_updated: 'Model record changed',
   record_deleted: 'Model record deleted',
   'webhook:test': 'Test event',
   '*': 'Every event',
 };
+
+/** Why a send failed when the receiver never answered, in plain words. */
+export function sendFailure(reason: string): string {
+  if (/ENOTFOUND|EAI_AGAIN/.test(reason)) return 'This address was not found. Check the receiver URL.';
+  if (/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/.test(reason)) return 'The receiver is not accepting connections. Check that it is running.';
+  if (/timed? ?out|ETIMEDOUT|abort/i.test(reason)) return 'The receiver took too long to answer.';
+  if (/cert|SSL|TLS/i.test(reason)) return 'The receiver has a problem with its security certificate (HTTPS).';
+  if (/ECONNRESET|EPIPE|socket hang up/.test(reason)) return 'The receiver closed the connection without answering.';
+  return reason;
+}
 
 const input = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
 
@@ -164,7 +178,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
         </button>
       </div>
 
-      {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
+      {error && !showCreate && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
       {notice && <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">{notice}</div>}
       {rotatedSecret && (
         <div role="status" className="p-3.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm space-y-2">
@@ -306,13 +320,14 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                     <td className={d.status === 'success' ? 'text-emerald-300' : d.status === 'failed' ? 'text-red-300' : 'text-slate-300'}>
                       {d.status === 'pending' ? 'Waiting' : d.status === 'success' ? 'Delivered' : 'Failed'}
                       {d.responseStatus ? ` (HTTP ${d.responseStatus})` : ''}
+                      {d.status === 'failed' && !d.responseStatus && d.responseBody && <span className="block text-xs text-slate-400 max-w-xs">{sendFailure(d.responseBody)}</span>}
                     </td>
                     <td className="text-slate-300">{d.attempts}</td>
                     <td className="text-slate-300">
                       <details>
                         <summary className="cursor-pointer text-xs">View</summary>
                         <pre className="text-xs whitespace-pre-wrap break-all max-w-md">{JSON.stringify(d.payload, null, 2)}</pre>
-                        {d.responseBody && <p className="text-xs text-slate-400 mt-1">Receiver said: {d.responseBody}</p>}
+                        {d.responseBody && <p className="text-xs text-slate-400 mt-1">{d.responseStatus ? 'Receiver said' : 'Technical detail'}: {d.responseBody}</p>}
                       </details>
                     </td>
                     <td>

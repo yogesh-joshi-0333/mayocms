@@ -119,4 +119,25 @@ describe('public pages of the default theme', () => {
     expect((await page('/post/bread')).html).toMatch(new RegExp(`<img[^>]*class="ap-featured-img u-photo"[^>]*${id}[^>]*alt="A loaf of bread"[^>]*width="1200"`));
     for (const list of ['/', '/post']) expect((await page(list)).html).toMatch(new RegExp(`<img[^>]*class="ap-card-img u-photo"[^>]*${id}`));
   });
+
+  it('latest posts in a widget are in the language of the page', async () => {
+    await api('PUT', '/widgets', { sidebar: [], footer: [{ type: 'recent-posts', title: 'Latest', count: 5 }] });
+    const latest = async (path: string) => {
+      const { html } = await page(path);
+      return html.slice(html.indexOf('mayo-widget-recent-posts')).split('</section>')[0]!;
+    };
+    expect(await latest('/gu')).toContain('નમસ્તે');
+    expect(await latest('/gu')).not.toContain('Hello');
+    expect(await latest('/our-story')).toContain('Hello');
+    expect(await latest('/our-story')).not.toContain('નમસ્તે');
+  });
+
+  it('a language with no posts yet speaks to visitors, not to the site owner', async () => {
+    await api('PUT', '/settings/locales', { defaultLocale: 'en', supportedLocales: ['en', 'gu', 'fr'] });
+    const { status, html } = await page('/fr');
+    expect(status).toBe(200);
+    expect(html).toContain('Nothing is published here in this language yet');
+    expect(html).not.toMatch(/write the first/);
+    expect(html).toContain('Français');
+  });
 });

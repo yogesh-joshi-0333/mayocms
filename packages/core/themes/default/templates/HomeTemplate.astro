@@ -31,9 +31,13 @@ const { settings, recentPosts, page = 1, hasNextPage = false } = Astro.props;
   {
     recentPosts.length === 0 ? (
       <div class="ap-card">
-        <h2 class="p-name" style="font-size: 1.15rem; font-weight: 700; color: #0f172a;">Welcome!</h2>
+        <h2 class="p-name" style="font-size: 1.15rem; font-weight: 700; color: #0f172a;">Nothing here yet</h2>
         <p style="color: #475569; margin-top: 0.35rem; font-size: 0.95rem;">
-          No published posts yet. Visit <a href="/admin" style={`color: var(--mayo-accent-text, ${settings.primaryColor});`}>/admin</a> to publish your first post.
+          {Astro.url.pathname === '/' ? (
+            <>No posts are published yet. Is this your site? <a href="/admin" style={`color: var(--mayo-accent-text, ${settings.primaryColor});`}>Sign in</a> to write the first one.</>
+          ) : (
+            <>Nothing is published here in this language yet. <a href="/" style={`color: var(--mayo-accent-text, ${settings.primaryColor});`}>Go to the home page</a>.</>
+          )}
         </p>
       </div>
     ) : (

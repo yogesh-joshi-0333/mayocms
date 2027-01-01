@@ -233,7 +233,7 @@ export const DesignBlock = Node.create({
         class: 'my-4 rounded-xl border-2 border-dashed border-violet-500/50 bg-violet-500/5 p-5 text-center cursor-pointer',
       },
       ['p', { class: 'text-sm font-semibold text-slate-100' }, 'Visual design'],
-      ['p', { class: 'text-xs text-slate-400 mt-1' }, words || 'Empty design'],
+      ['p', { class: 'text-xs text-slate-400 mt-1' }, words || 'Made of live parts only (title, text, menu…)'],
       ['p', { class: 'text-[11px] text-slate-500 mt-2' }, 'Change it with the "Visual editor" button at the top of this page.'],
     ];
   },

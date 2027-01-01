@@ -97,36 +97,26 @@ export function SupportBundleCard() {
     }
   };
 
-  const download = () => {
-    if (!text) return;
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'support-bundle.txt';
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <div className="rounded-3xl glass p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-          <LifeBuoy className="w-5 h-5" aria-hidden="true" /> Support bundle
+          <LifeBuoy className="w-5 h-5" aria-hidden="true" /> Details for support
         </h2>
         <div className="flex gap-2">
           <button type="button" onClick={() => void copy()} disabled={!text}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100 disabled:opacity-50">
             <ClipboardCopy className="w-3.5 h-3.5" aria-hidden="true" /> Copy
           </button>
-          <button type="button" onClick={download} disabled={!text}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100 disabled:opacity-50">
-            <Download className="w-3.5 h-3.5" aria-hidden="true" /> Download
-          </button>
+          <a href="/api/v1/tools/diagnostics/bundle" download="mayo-diagnostics.txt"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100">
+            <Download className="w-3.5 h-3.5" aria-hidden="true" /> Download full file
+          </a>
         </div>
       </div>
       <p className="text-sm text-slate-400">
-        One text block with health, hosting, database, backup and job checks for a support request.
-        It holds check names and results only — never setting values, content or secrets.
+        Asking for help? Copy this short summary, or download the full file, which adds versions, setting names and job details.
+        Neither holds setting values, content or secrets.
       </p>
       {message && <p role="status" className="text-sm text-slate-300">{message}</p>}
       {text && (
