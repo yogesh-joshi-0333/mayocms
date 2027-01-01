@@ -19,7 +19,7 @@ const postTypes = [
   { slug: 'post', singularName: 'Post', pluralName: 'Posts' },
   { slug: 'page', singularName: 'Page', pluralName: 'Pages' },
 ];
-const contributor = { role: 'contributor', permissions: ['posts:read', 'posts:create', 'posts:update'] };
+const contributor = { role: 'contributor', permissions: ['posts:read', 'posts:create', 'posts:update', 'media:read'] };
 const superAdmin = { role: 'super-admin', permissions: [] as string[] };
 
 const screensFor = (user: { role: string; permissions: string[] }) =>
@@ -44,7 +44,8 @@ describe('command palette screens (ADM-SEARCH-001)', () => {
     const paths = screensFor({ role: 'subscriber', permissions: ['posts:read'] }).map((i) => i.path);
     expect(paths).not.toContain('/admin/content/post');
     expect(paths).not.toContain('/admin/content/post/new');
-    expect(paths).toContain('/admin/media');
+    // Reading posts is not enough for the media library: the server refuses it too.
+    expect(paths).not.toContain('/admin/media');
   });
 
   it("typing 'new page' puts the new page editor first", () => {
