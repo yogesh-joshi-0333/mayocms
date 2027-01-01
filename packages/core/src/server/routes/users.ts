@@ -3208,7 +3208,7 @@ export function usersRouter(): Router {
     if (!(await execGet(db.select().from(roles).where(eq(roles.id, parsed.data.roleId))))) {
       res.status(400).json({
         success: false,
-        error: { code: 'ROLE_NOT_FOUND', message: `Role '${parsed.data.roleId}' does not exist.`, httpStatus: 400 },
+        error: { code: 'ROLE_NOT_FOUND', message: `Role '${parsed.data.roleId}' does not exist.`, details: [{ path: 'roleId', message: 'Choose a role that exists.' }], httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
@@ -3229,7 +3229,7 @@ export function usersRouter(): Router {
     if (await execGet(db.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${email}`))) {
       res.status(409).json({
         success: false,
-        error: { code: 'USER_ALREADY_EXISTS', message: 'A user with that email already exists.', httpStatus: 409 },
+        error: { code: 'USER_ALREADY_EXISTS', message: 'A user with that email already exists.', details: [{ path: 'email', message: 'A user with that email already exists.' }], httpStatus: 409 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
@@ -3297,7 +3297,7 @@ export function usersRouter(): Router {
     if (isReservedUsername(input.username)) {
       res.status(400).json({
         success: false,
-        error: { code: 'RESERVED_USERNAME', message: RESERVED_USERNAME_MESSAGE, httpStatus: 400 },
+        error: { code: 'RESERVED_USERNAME', message: RESERVED_USERNAME_MESSAGE, details: [{ path: 'username', message: RESERVED_USERNAME_MESSAGE }], httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
@@ -3310,6 +3310,7 @@ export function usersRouter(): Router {
         error: {
           code: 'ROLE_NOT_FOUND',
           message: `Role '${input.roleId}' does not exist.`,
+          details: [{ path: 'roleId', message: 'Choose a role that exists.' }],
           httpStatus: 400,
         },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
@@ -3332,16 +3333,18 @@ export function usersRouter(): Router {
     }
 
     const duplicate = await execGet(db
-      .select({ id: users.id })
+      .select({ id: users.id, username: users.username })
       .from(users)
       .where(or(sql`lower(${users.email}) = ${normalizedEmail}`, sql`lower(${users.username}) = ${input.username.toLowerCase()}`)));
 
     if (duplicate) {
+      const duplicateField = duplicate.username.toLowerCase() === input.username.toLowerCase() ? 'username' : 'email';
       res.status(409).json({
         success: false,
         error: {
           code: 'USER_ALREADY_EXISTS',
           message: 'A user with that username or email already exists.',
+          details: [{ path: duplicateField, message: `A user with that ${duplicateField} already exists.` }],
           httpStatus: 409,
         },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },

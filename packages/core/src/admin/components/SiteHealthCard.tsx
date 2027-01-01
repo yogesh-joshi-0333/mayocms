@@ -1,6 +1,7 @@
 /** Tools → Site health: each check with its status, one sentence and the setting or docs page that fixes it. */
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, HeartPulse, RefreshCw, TriangleAlert, XCircle } from 'lucide-react';
+import { fetchToolsJson } from '../tools-data';
 
 export interface SiteHealthCheckView {
   id: string;
@@ -16,14 +17,7 @@ export interface SiteHealthView {
 }
 
 export async function fetchSiteHealth(): Promise<SiteHealthView | null> {
-  try {
-    const res = await fetch('/api/v1/tools/site-health');
-    if (!res.ok) return null;
-    const json = (await res.json()) as { success: boolean; data?: SiteHealthView };
-    return json.success && json.data ? json.data : null;
-  } catch {
-    return null;
-  }
+  return (await fetchToolsJson('/api/v1/tools/site-health')) as SiteHealthView | null;
 }
 
 const STATUS_ORDER: Record<SiteHealthCheckView['status'], number> = { fail: 0, warn: 1, ok: 2 };

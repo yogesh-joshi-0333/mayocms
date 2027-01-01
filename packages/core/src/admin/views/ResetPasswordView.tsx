@@ -1,7 +1,8 @@
 import { PasswordInput } from '../components/PasswordInput';
 import { brandStyle, plainErrorMessage } from '../ui';
-import { useState, type FormEvent } from 'react';
-import { ArrowLeft, KeyRound, Loader2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { BusyButton, runOnce } from '../components/BusyButton';
+import { ArrowLeft, KeyRound } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 
 interface ResetPasswordViewProps {
@@ -21,18 +22,18 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [loading, setLoading] = useState(false);
+  /** One reset request at a time, whichever button or Enter key asks. */
+  const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const accent = settings.adminColor || '#111113';
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     setError(null);
     if (token && password !== confirm) {
       setError('The two passwords do not match.');
       return;
     }
-    setLoading(true);
     try {
       const res = await fetch(token ? '/api/v1/auth/password-reset/confirm' : '/api/v1/auth/password-reset/request', {
         method: 'POST',
@@ -49,10 +50,9 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
       setDone(json.data?.message ?? 'Done.');
     } catch (err) {
       setError(plainErrorMessage(err, 'Something went wrong. Please try again.'));
-    } finally {
-      setLoading(false);
     }
   };
+  const submitOnce = () => runOnce(submitting, submit, setLoading);
 
   const inputClass =
     'w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
@@ -86,7 +86,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
             {done}
           </div>
         ) : (
-          <form onSubmit={(e) => void submit(e)} className="space-y-4">
+          <form onSubmit={(e) => { e.preventDefault(); void submitOnce(); }} className="space-y-4">
             {token ? (
               <>
                 <div>
@@ -132,15 +132,14 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
                 />
               </div>
             )}
-            <button
+            <BusyButton
               type="submit"
-              disabled={loading}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white disabled:opacity-50 transition"
+              onClick={(e) => { if (e.currentTarget.form && !e.currentTarget.form.reportValidity()) { e.preventDefault(); return; } return submitOnce(); }}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white transition"
               style={brandStyle(accent)}
             >
-              {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-              {isInvite ? 'Set password and sign in' : token ? 'Change password' : 'Send reset link'}
-            </button>
+              {loading ? 'Working…' : isInvite ? 'Set password and sign in' : token ? 'Change password' : 'Send reset link'}
+            </BusyButton>
           </form>
         )}
 

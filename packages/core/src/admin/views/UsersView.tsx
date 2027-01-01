@@ -8,6 +8,7 @@ import type { AdminUser, ManagedUser, RoleOption, SiteBrandingSettings } from '.
 import { searchParamFromUrl } from '../command-palette';
 import { PageSizeSelect, SortableHeader, nextSort, type AdminPageSize, type SortDirection } from '../components/AdminList';
 import { BusyButton } from '../components/BusyButton';
+import { FieldError, fieldErrorsFrom, focusFirstFieldError, invalidProps, withoutFieldError, type FieldErrors } from '../components/FieldError';
 import { LoadErrorState } from '../components/EmptyState';
 import { ModalKeys } from '../components/ModalKeys';
 import { adminDate } from '../admin-dates';
@@ -44,6 +45,12 @@ export function signInSummary(u: { twoFactorEnabled?: boolean; passkeyCount?: nu
     ...count(u.sessionCount, 'session'),
   ].join(' · ');
 }
+
+/** Server field name -> the create/invite box that shows its refusal. */
+const CREATE_FIELD_IDS: Record<string, string> = {
+  username: 'users-username', displayName: 'users-display-name', email: 'users-email', password: 'users-password', roleId: 'users-role',
+};
+const INVITE_FIELD_IDS: Record<string, string> = { email: 'invite-email', displayName: 'invite-name', roleId: 'invite-role' };
 
 export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
@@ -82,6 +89,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [password, setPassword] = useState('');
   const [roleId, setRoleId] = useState('editor');
   const [creating, setCreating] = useState(false);
+  const [createFieldErrors, setCreateFieldErrors] = useState<FieldErrors>({});
 
   // Invite
   const [showInvite, setShowInvite] = useState(false);
@@ -89,6 +97,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState('author');
   const [inviting, setInviting] = useState(false);
+  const [inviteFieldErrors, setInviteFieldErrors] = useState<FieldErrors>({});
   const [inviteResult, setInviteResult] = useState<{ email: string; emailed: boolean; link?: string } | null>(null);
 
   // Bulk import: one person per line, "email" or "email, name" or "email, name, role-id".
@@ -161,6 +170,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     e.preventDefault();
     setCreating(true);
     setError(null);
+    setCreateFieldErrors({});
     try {
       const res = await fetch('/api/v1/users', {
         method: 'POST',
@@ -169,9 +179,13 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       });
       const json = (await res.json()) as {
         success: boolean;
-        error?: { message: string };
+        error?: { message: string; details?: unknown };
       };
       if (!res.ok || !json.success) {
+        // Beside the field, not only at the top: the server names the field.
+        const fields = fieldErrorsFrom(json.error);
+        setCreateFieldErrors(fields);
+        focusFirstFieldError(fields, (f) => CREATE_FIELD_IDS[f]);
         throw new Error(json.error?.message ?? 'Failed to create user.');
       }
       setShowModal(false);
@@ -191,6 +205,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     e.preventDefault();
     setInviting(true);
     setError(null);
+    setInviteFieldErrors({});
     try {
       const res = await fetch('/api/v1/users/invite', {
         method: 'POST',
@@ -200,9 +215,14 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       const json = (await res.json()) as {
         success: boolean;
         data?: { emailed: boolean; inviteLink?: string };
-        error?: { message: string };
+        error?: { message: string; details?: unknown };
       };
-      if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Failed to send the invitation.');
+      if (!res.ok || !json.success || !json.data) {
+        const fields = fieldErrorsFrom(json.error);
+        setInviteFieldErrors(fields);
+        focusFirstFieldError(fields, (f) => INVITE_FIELD_IDS[f]);
+        throw new Error(json.error?.message ?? 'Failed to send the invitation.');
+      }
       setInviteResult({ email: inviteEmail, emailed: json.data.emailed, link: json.data.inviteLink });
       setInviteEmail('');
       setInviteName('');
@@ -907,19 +927,22 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                 <p className="text-sm text-slate-300">They get an email with a link to choose their own password.</p>
                 <div>
                   <label htmlFor="invite-email" className="block text-xs font-medium text-slate-300 mb-1">Email</label>
-                  <input id="invite-email" type="email" autoComplete="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm" />
+                  <input id="invite-email" type="email" autoComplete="email" required value={inviteEmail} {...invalidProps(inviteFieldErrors, 'email', 'invite-email')} onChange={(e) => { setInviteEmail(e.target.value); setInviteFieldErrors((p) => withoutFieldError(p, 'email')); }} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm" />
+                  <FieldError id="invite-email" errors={inviteFieldErrors} field="email" />
                 </div>
                 <div>
                   <label htmlFor="invite-name" className="block text-xs font-medium text-slate-300 mb-1">Name (optional)</label>
-                  <input id="invite-name" type="text" autoComplete="name" value={inviteName} onChange={(e) => setInviteName(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm" />
+                  <input id="invite-name" type="text" autoComplete="name" value={inviteName} {...invalidProps(inviteFieldErrors, 'displayName', 'invite-name')} onChange={(e) => { setInviteName(e.target.value); setInviteFieldErrors((p) => withoutFieldError(p, 'displayName')); }} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm" />
+                  <FieldError id="invite-name" errors={inviteFieldErrors} field="displayName" />
                 </div>
                 <div>
                   <label htmlFor="invite-role" className="block text-xs font-medium text-slate-300 mb-1">Role</label>
-                  <select id="invite-role" value={inviteRole} onChange={(e) => setInviteRole(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm">
+                  <select id="invite-role" value={inviteRole} {...invalidProps(inviteFieldErrors, 'roleId', 'invite-role')} onChange={(e) => { setInviteRole(e.target.value); setInviteFieldErrors((p) => withoutFieldError(p, 'roleId')); }} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm">
                     {roles.map((r) => (
                       <option key={r.id} value={r.id}>{r.name}</option>
                     ))}
                   </select>
+                  <FieldError id="invite-role" errors={inviteFieldErrors} field="roleId" />
                 </div>
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={() => setShowInvite(false)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">Cancel</button>
@@ -952,60 +975,64 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
             <form onSubmit={(e) => void handleCreateUser(e)} className="space-y-4">
               <div>
                 <label htmlFor="users-username" className="block text-xs font-medium text-slate-300 mb-1">Username</label>
-                <input id="users-username"
+                <input id="users-username" {...invalidProps(createFieldErrors, 'username', 'users-username')}
                   type="text"
                   autoComplete="username"
                   required
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  onChange={(e) => { setUsername(e.target.value); setCreateFieldErrors((p) => withoutFieldError(p, 'username')); }}
                   placeholder="jdoe"
                   className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
+                <FieldError id="users-username" errors={createFieldErrors} field="username" />
               </div>
 
               <div>
                 <label htmlFor="users-display-name" className="block text-xs font-medium text-slate-300 mb-1">Display Name</label>
-                <input id="users-display-name"
+                <input id="users-display-name" {...invalidProps(createFieldErrors, 'displayName', 'users-display-name')}
                   type="text"
                   autoComplete="name"
                   required
                   value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
+                  onChange={(e) => { setDisplayName(e.target.value); setCreateFieldErrors((p) => withoutFieldError(p, 'displayName')); }}
                   placeholder="Jane Doe"
                   className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
+                <FieldError id="users-display-name" errors={createFieldErrors} field="displayName" />
               </div>
 
               <div>
                 <label htmlFor="users-email" className="block text-xs font-medium text-slate-300 mb-1">Email</label>
-                <input id="users-email"
+                <input id="users-email" {...invalidProps(createFieldErrors, 'email', 'users-email')}
                   type="email"
                   autoComplete="email"
                   required
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => { setEmail(e.target.value); setCreateFieldErrors((p) => withoutFieldError(p, 'email')); }}
                   placeholder="jane@example.com"
                   className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
+                <FieldError id="users-email" errors={createFieldErrors} field="email" />
               </div>
 
               <div>
                 <label htmlFor="users-password" className="block text-xs font-medium text-slate-300 mb-1">Password</label>
-                <PasswordInput id="users-password"
+                <PasswordInput id="users-password" {...invalidProps(createFieldErrors, 'password', 'users-password')}
                   autoComplete="new-password"
                   required
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => { setPassword(e.target.value); setCreateFieldErrors((p) => withoutFieldError(p, 'password')); }}
                   placeholder="Min 8 chars, A-z & 0-9"
                   className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
+                <FieldError id="users-password" errors={createFieldErrors} field="password" />
               </div>
 
               <div>
                 <label htmlFor="users-role" className="block text-xs font-medium text-slate-300 mb-1">Role</label>
-                <select id="users-role"
+                <select id="users-role" {...invalidProps(createFieldErrors, 'roleId', 'users-role')}
                   value={roleId}
-                  onChange={(e) => setRoleId(e.target.value)}
+                  onChange={(e) => { setRoleId(e.target.value); setCreateFieldErrors((p) => withoutFieldError(p, 'roleId')); }}
                   className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 >
                   {roles.map((r) => (
@@ -1014,6 +1041,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                     </option>
                   ))}
                 </select>
+                <FieldError id="users-role" errors={createFieldErrors} field="roleId" />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

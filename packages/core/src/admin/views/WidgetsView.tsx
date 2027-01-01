@@ -1,4 +1,5 @@
 import { NumberInput } from '../components/NumberInput';
+import { BusyButton } from '../components/BusyButton';
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
@@ -28,7 +29,6 @@ const iconBtn = 'p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slat
 export function WidgetsView({ settings }: { settings: SiteBrandingSettings }) {
   const [areas, setAreas] = useState<Areas>({ sidebar: [], footer: [] });
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const guard = useUnsavedGuard(JSON.stringify(areas), !loading);
 
@@ -68,7 +68,6 @@ export function WidgetsView({ settings }: { settings: SiteBrandingSettings }) {
   };
 
   const save = async () => {
-    setSaving(true);
     setNotice(null);
     try {
       const res = await fetch('/api/v1/widgets', {
@@ -86,8 +85,6 @@ export function WidgetsView({ settings }: { settings: SiteBrandingSettings }) {
       }
     } catch {
       setNotice({ ok: false, text: 'Could not save the widgets. Check your connection and try again.' });
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -104,9 +101,9 @@ export function WidgetsView({ settings }: { settings: SiteBrandingSettings }) {
           Small blocks for the sidebar and footer. Text is shown as plain text (no HTML), so widgets cannot break the site design.
           </p>
         </div>
-        <button type="button" onClick={() => void save()} disabled={saving} style={brandStyle(settings.adminColor)} className="inline-flex items-center gap-2 px-4 py-2 rounded text-white text-sm disabled:opacity-50">
-          <Save className="w-4 h-4" aria-hidden="true" /> {saving ? 'Saving…' : 'Save widgets'}
-        </button>
+        <BusyButton type="button" onClick={() => save()} style={brandStyle(settings.adminColor)} className="inline-flex items-center gap-2 px-4 py-2 rounded text-white text-sm">
+          <Save className="w-4 h-4" aria-hidden="true" /> Save widgets
+        </BusyButton>
       </div>
       {notice && <p role={notice.ok ? 'status' : 'alert'} className={notice.ok ? 'text-emerald-300 text-sm' : 'text-red-300 text-sm'}>{notice.text}</p>}
       {(Object.keys(areas) as Array<keyof Areas>).map((area) => (

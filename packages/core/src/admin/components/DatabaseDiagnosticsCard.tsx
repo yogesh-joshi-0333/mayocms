@@ -1,6 +1,7 @@
 /** Tools → Database: engine, version, answer time, pool settings and a few row counts (no URL, no content). */
 import { useEffect, useState } from 'react';
 import { Database } from 'lucide-react';
+import { fetchToolsJson } from '../tools-data';
 
 export interface DbDiagnosticsView {
   dialect: 'sqlite' | 'postgres' | 'mysql';
@@ -52,17 +53,10 @@ export function DatabaseDiagnosticsCard() {
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    fetch('/api/v1/tools/database')
-      .then(async (res) => {
-        if (!res.ok) return null;
-        const json = (await res.json()) as { success: boolean; data?: DbDiagnosticsView };
-        return json.success && json.data ? json.data : null;
-      })
-      .catch(() => null)
-      .then((d) => {
-        setData(d);
-        setLoaded(true);
-      });
+    void fetchToolsJson('/api/v1/tools/database').then((d) => {
+      setData(d as DbDiagnosticsView | null);
+      setLoaded(true);
+    });
   }, []);
 
   return (

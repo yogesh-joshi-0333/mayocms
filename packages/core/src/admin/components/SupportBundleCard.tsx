@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { ClipboardCopy, Download, LifeBuoy } from 'lucide-react';
+import { fetchToolsJson } from '../tools-data';
 
 interface Check { id?: string; name?: string; label?: string; status?: string; detail?: string; message?: string }
 
@@ -52,24 +53,18 @@ export function buildSupportBundleText(input: SupportBundleInput): string {
   return lines.join('\n');
 }
 
-async function fetchJson(url: string): Promise<unknown> {
-  const res = await fetch(url).catch(() => null);
-  if (!res?.ok) return null;
-  const json = (await res.json().catch(() => null)) as { data?: unknown } | null;
-  return json?.data ?? null;
-}
-
 export function SupportBundleCard() {
   const [text, setText] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [health, hosting, database, backups, jobs] = await Promise.all([
-      fetchJson('/api/v1/tools/site-health'),
-      fetchJson('/api/v1/tools/hosting'),
-      fetchJson('/api/v1/tools/database'),
-      fetchJson('/api/v1/tools/backups'),
-      fetchJson('/api/v1/tools/jobs/stats'),
+      // Shared with the cards beside this one: one ask per address.
+      fetchToolsJson('/api/v1/tools/site-health'),
+      fetchToolsJson('/api/v1/tools/hosting'),
+      fetchToolsJson('/api/v1/tools/database'),
+      fetchToolsJson('/api/v1/tools/backups'),
+      fetchToolsJson('/api/v1/tools/jobs/stats'),
     ]);
     if (!health && !hosting && !database) {
       setMessage('The support bundle could not be loaded. Check your connection and reload this page.');

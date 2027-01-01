@@ -1,7 +1,8 @@
 import { PasswordInput } from '../components/PasswordInput';
 import { brandStyle, plainErrorMessage } from '../ui';
-import { useState, type FormEvent } from 'react';
-import { ArrowRight, Fingerprint, Loader2, Lock } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { BusyButton, runOnce } from '../components/BusyButton';
+import { ArrowRight, Fingerprint, Lock } from 'lucide-react';
 import type { AdminUser, SiteBrandingSettings } from '../types';
 import { passkeyErrorText } from '../passkey-error';
 import { ADMIN_LANGUAGES, translate, useAdminLanguage, type AdminLanguage } from '../i18n';
@@ -30,6 +31,8 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  /** One sign-in request at a time, whichever button or Enter key asks. */
+  const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // Set when the account has two-factor login on: the password was right, now ask for the code.
   const [mfaTicket, setMfaTicket] = useState<string | null>(null);
@@ -38,10 +41,8 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
   const [language, setLanguage] = useAdminLanguage();
   const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string>) => translate(language, key, vars);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     setError(null);
-    setLoading(true);
 
     try {
       const res = await fetch(mfaTicket ? '/api/v1/auth/login/totp' : '/api/v1/auth/login', {
@@ -73,10 +74,9 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
       if (json.data.user) onLoginSuccess(json.data.user);
     } catch (err) {
       setError(plainErrorMessage(err, 'Unable to sign in.'));
-    } finally {
-      setLoading(false);
     }
   };
+  const submitOnce = () => runOnce(submitting, submit, setLoading);
 
   return (
     <main className="min-h-dvh flex items-center justify-center p-4">
@@ -106,7 +106,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
           </div>
         )}
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <form onSubmit={(e) => { e.preventDefault(); void submitOnce(); }} className="space-y-4">
           {mfaTicket ? (
             <div>
               <label htmlFor="login-totp" className="block text-sm font-medium text-slate-200 mb-1.5">
@@ -178,22 +178,14 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
           </>
           )}
 
-          <button
+          <BusyButton
             type="submit"
-            disabled={loading}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white disabled:opacity-50 transition"
+            onClick={(e) => { if (e.currentTarget.form && !e.currentTarget.form.reportValidity()) { e.preventDefault(); return; } return submitOnce(); }}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white transition"
             style={brandStyle(settings.adminColor)}
           >
-            {loading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" /> {t('login.signingIn')}
-              </>
-            ) : (
-              <>
-                {t('login.signIn')} <ArrowRight className="w-4 h-4" />
-              </>
-            )}
-          </button>
+            {loading ? t('login.signingIn') : (<>{t('login.signIn')} <ArrowRight className="w-4 h-4" /></>)}
+          </BusyButton>
           <div className="text-right">
             <a href="/admin/reset-password" className="text-xs text-slate-400 hover:text-slate-200">
               {t('login.forgotPassword')}
@@ -202,16 +194,14 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
         </form>
 
         <div className="mt-4 pt-4 border-t border-slate-800">
-          <button
+          <BusyButton
             type="button"
-            disabled={loading}
-            onClick={async () => {
+            onClick={() => runOnce(submitting, async () => {
               if (!window.PublicKeyCredential) {
                 setError('WebAuthn passkeys are not supported in this browser.');
                 return;
               }
               setError(null);
-              setLoading(true);
               try {
                 const optRes = await fetch('/api/v1/auth/passkeys/login/options', {
                   method: 'POST',
@@ -259,15 +249,13 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
                 onLoginSuccess(verifyJson.data.user);
               } catch (err) {
                 setError(passkeyErrorText(err, 'Passkey login failed.'));
-              } finally {
-                setLoading(false);
               }
-            }}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 transition"
+            }, setLoading)}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition"
           >
             <Fingerprint className="w-4 h-4 text-emerald-400" />
             <span>{t('login.passkey')}</span>
-          </button>
+          </BusyButton>
           <div className="mt-4 flex items-center justify-center gap-2">
             <label htmlFor="login-language" className="text-xs text-slate-400">{t('login.language')}</label>
             <select

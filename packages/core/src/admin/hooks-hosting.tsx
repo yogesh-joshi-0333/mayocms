@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { fetchToolsJson } from './tools-data';
 
 export interface Capability { available: boolean; reason?: string }
 export interface HostingCapabilities {
@@ -16,12 +17,9 @@ export function useHosting(): { capabilities: HostingCapabilities | null; checks
   const [state, setState] = useState<{ capabilities: HostingCapabilities | null; checks: HostingCheck[] }>({ capabilities: null, checks: [] });
   useEffect(() => {
     let live = true;
-    fetch('/api/v1/tools/hosting')
-      .then((r) => r.json())
-      .then((j: { success: boolean; data?: { capabilities: HostingCapabilities; checks: HostingCheck[] } }) => {
-        if (live && j.success && j.data) setState(j.data);
-      })
-      .catch(() => undefined);
+    void fetchToolsJson('/api/v1/tools/hosting').then((data) => {
+      if (live && data) setState(data as { capabilities: HostingCapabilities; checks: HostingCheck[] });
+    });
     return () => { live = false; };
   }, []);
   return state;
