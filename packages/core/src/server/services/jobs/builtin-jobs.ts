@@ -45,6 +45,8 @@ export const BUILTIN_JOB_RETRY_DELAYS_MS: Record<string, number[]> = {
   'content:trash-purge': [300_000, 3_600_000],
   'webhook:purge-deliveries': [300_000, 3_600_000],
   'ai:expire-proposals': [300_000, 3_600_000],
+  'editorial:due-reminders': [300_000, 3_600_000],
+  'notifications:digest': [300_000, 3_600_000],
 };
 
 /** Every job type registerBuiltinJobHandlers can run; other types belong to plugins in the server process. */
@@ -57,6 +59,8 @@ export const BUILTIN_JOB_HANDLER_TYPES = [
   'webhook:purge-deliveries',
   'webhook:deliver',
   'media:generate-variants',
+  'editorial:due-reminders',
+  'notifications:digest',
 ] as const;
 
 export function registerBuiltinJobHandlers(): void {
@@ -138,14 +142,6 @@ export function registerBuiltinJobHandlers(): void {
       throw new Error('webhook:deliver requires deliveryId');
     }
     await deliverWebhookJob(db, data.deliveryId);
-  });
-
-  registerJobHandler('notifications:digest', async (_payload, db) => {
-    try {
-      await sendNotificationDigests(db);
-    } finally {
-      await scheduleNextNotificationDigest(db);
-    }
   });
 
   registerJobHandler('notifications:digest', async (payload, db) => {
