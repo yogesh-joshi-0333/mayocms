@@ -46,7 +46,7 @@ export function insertedImageAlt(asset: {
 export interface MissingAlt {
   /** Index of the top-level block that holds the image, for the jump link. */
   blockIndex: number;
-  kind: 'image' | 'gallery';
+  kind: 'image' | 'gallery' | 'beforeAfter';
   label: string;
 }
 
@@ -65,6 +65,16 @@ export function findMissingAlt(blocks: EditorBlock[]): MissingAlt[] {
       const alt = typeof attrs.alt === 'string' ? attrs.alt.trim() : '';
       if (!alt && attrs.decorative !== true) {
         missing.push({ blockIndex, kind: 'image', label: `Image in block ${blockIndex + 1} has no description` });
+      }
+    } else if (block.type === 'beforeAfter') {
+      // One description covers both pictures (the renderer adds "(before)"/"(after)").
+      // Without it the alt falls back to the bare labels, which describe nothing.
+      // The block renders nothing until both pictures are set, so only list it then.
+      const alt = typeof attrs.alt === 'string' ? attrs.alt.trim() : '';
+      const renders = typeof attrs.beforeUrl === 'string' && attrs.beforeUrl.trim() !== ''
+        && typeof attrs.afterUrl === 'string' && attrs.afterUrl.trim() !== '';
+      if (renders && !alt) {
+        missing.push({ blockIndex, kind: 'beforeAfter', label: `Before/after pictures in block ${blockIndex + 1} have no description` });
       }
     } else if (block.type === 'gallery' && Array.isArray(attrs.images)) {
       attrs.images.forEach((img, i) => {

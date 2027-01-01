@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { ArrowLeft, Eye, History, Loader2, Palette, RotateCcw, Save } from 'lucide-react';
 import { TipTapEditor, type TipTapEditorHandle } from '../editor/TipTapEditor';
 import { publishAltCheck } from '../editor/editor-a11y';
-import { MissingAltPanel } from '../editor/EditorPanels';
+import { MissingAltPanel, ScheduleFailurePanel, type ScheduleFailure } from '../editor/EditorPanels';
 import { SeoGuidancePanel } from '../components/SeoGuidancePanel';
 import { EditorialPanel, RevisionCompare } from '../editor/EditorialPanel';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
@@ -121,6 +121,8 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
   const [keptDraft, setKeptDraft] = useState<LocalDraft | null>(null);
   /** Per-user server autosave offered on open (task 57); typing does not overwrite it until it is answered. */
   const [serverAutosave, setServerAutosave] = useState<ServerAutosave | null>(null);
+  /** Why this scheduled post did not publish (task 60), from GET schedule-status. */
+  const [scheduleFailure, setScheduleFailure] = useState<ScheduleFailure | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const draftChecked = useRef<string | null>(null);
 
@@ -244,10 +246,11 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
     setError(null);
     setLoadError(null);
     try {
-      const [postRes, revRes, autosaveRes] = await Promise.all([
+      const [postRes, revRes, autosaveRes, scheduleRes] = await Promise.all([
         fetch(`/api/v1/content/${postType.slug}/${postId}?context=edit`),
         fetch(`/api/v1/content/${postType.slug}/${postId}/revisions?limit=500`),
         fetch(`/api/v1/content/${postType.slug}/${postId}/autosave`),
+        fetch(`/api/v1/content/${postType.slug}/${postId}/schedule-status`),
       ]);
       const postJson = (await postRes.json()) as {
         success: boolean;
@@ -319,6 +322,10 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
           contentBlocks: p.contentBlocks ?? [], customFields: p.customFields ?? {},
           termIds: (p.terms ?? []).map((t) => t.id),
         }) ? found : null);
+      }
+      if (scheduleRes.ok) {
+        const scheduleJson = (await scheduleRes.json().catch(() => null)) as { data?: { failure?: ScheduleFailure | null } } | null;
+        setScheduleFailure(scheduleJson?.data?.failure ?? null);
       }
       if (revRes.ok) {
         const revJson = (await revRes.json()) as {
@@ -776,6 +783,15 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
 
         {/* Sidebar Meta + Custom Fields + Revisions */}
         <div className="space-y-5">
+          <ScheduleFailurePanel
+            failure={scheduleFailure}
+            onRetry={() => {
+              if (!postId) return;
+              void fetch(`/api/v1/content/${postType.slug}/${postId}/schedule-retry`, { method: 'POST' })
+                .then((res) => { if (res.ok) setScheduleFailure(null); })
+                .catch(() => { /* the panel stays, so the author can try again */ });
+            }}
+          />
           <MissingAltPanel
             missing={altCheck.missing}
             blocking={altCheck.blocking}
