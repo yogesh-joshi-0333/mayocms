@@ -100,7 +100,7 @@ export async function renderMetrics(
       db
         .select({ runAt: sql<string | null>`min(${backgroundJobs.runAt})` })
         .from(backgroundJobs)
-        .where(sql`${backgroundJobs.status} = 'pending'`)
+        .where(sql`${backgroundJobs.status} IN ('pending', 'failed') AND ${backgroundJobs.runAt} <= ${new Date(nowMs).toISOString()}`)
     );
     const t = oldest[0]?.runAt ? Date.parse(oldest[0].runAt.includes('T') ? oldest[0].runAt : `${oldest[0].runAt.replace(' ', 'T')}Z`) : NaN;
     if (Number.isFinite(t)) oldestPendingSeconds = Math.max(0, Math.round((nowMs - t) / 1000));
@@ -108,7 +108,7 @@ export async function renderMetrics(
       db
         .select({ n: sql<number>`count(*)` })
         .from(backgroundJobs)
-        .where(sql`${backgroundJobs.status} = 'pending' AND ${backgroundJobs.runAt} <= ${new Date(nowMs).toISOString()}`)
+        .where(sql`${backgroundJobs.status} IN ('pending', 'failed') AND ${backgroundJobs.runAt} <= ${new Date(nowMs).toISOString()}`)
     );
     duePending = Number(due[0]?.n ?? 0);
   } catch {
@@ -147,8 +147,8 @@ export async function renderMetrics(
   add('mayo_process_available_memory_bytes', 'Memory still available to the process.', 'gauge', [['', process.availableMemory?.() || mem.rss]]);
   add('mayo_process_constrained_memory_bytes', 'Memory limit of the container, 0 when there is none.', 'gauge', [['', process.constrainedMemory() ?? 0]]);
   add('mayo_jobs', 'Background jobs by status.', 'gauge', JOB_STATUSES.map((s) => [`{status="${s}"}`, counts.get(s) ?? 0] as [string, number]));
-  add('mayo_jobs_oldest_pending_seconds', 'Age of the oldest pending job.', 'gauge', [['', oldestPendingSeconds]]);
-  add('mayo_jobs_due_pending', 'Pending jobs whose time has come and that are waiting to run.', 'gauge', [['', duePending]]);
+  add('mayo_jobs_oldest_pending_seconds', 'Age of the oldest due waiting job (pending or failed past its run time).', 'gauge', [['', oldestPendingSeconds]]);
+  add('mayo_jobs_due_pending', 'Waiting jobs (pending or failed) whose time has come and that are waiting to run.', 'gauge', [['', duePending]]);
   add('mayo_process_start_time_seconds', 'When this process started, as seconds since the epoch.', 'gauge', [['', Math.round(nowMs / 1000 - process.uptime())]]);
   const cache = publicRouteCache.stats();
   add('mayo_route_cache_entries', 'Cached public pages held by this server.', 'gauge', [['', cache.entries]]);

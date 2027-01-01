@@ -71,9 +71,14 @@ export const MAX_JOB_PRIORITY = 100;
 export const DEFAULT_JOB_QUEUE = 'default';
 const JOB_QUEUE_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
 
+/** True when a queue name is one enqueueJob will accept (routes check filters with this, so junk is a 400, not a 500). */
+export function isValidJobQueue(queue: unknown): queue is string {
+  return typeof queue === 'string' && JOB_QUEUE_PATTERN.test(queue);
+}
+
 /** A queue name, checked; throws JobValidationError on junk. */
 export function assertValidJobQueue(queue: string): string {
-  if (typeof queue !== 'string' || !JOB_QUEUE_PATTERN.test(queue)) {
+  if (!isValidJobQueue(queue)) {
     throw new JobValidationError('Job queue must be 1-64 characters of lower-case letters, digits, "_" or "-", starting with a letter.');
   }
   return queue;
@@ -182,7 +187,7 @@ export function jobBackoffMs(type: string, attempt: number, capMs: number = 60_0
 }
 
 const SECRET_KEY =
-  /pass(word)?|secret|token|api[_-]?key|authorization|cookie|signature|private|session|csrf|credential/i;
+  /pass(word)?|secret|token|api[_-]?key|access[_-]?key|authorization|cookie|signature|private|session|csrf|credential|(^|[_-])(auth|dsn)([_-]|$)|database[_-]?url|connection[_-]?string/i;
 const SECRET_KEY_WORD = /(^|[_-])(otp|pin)([_-]|$)/i;
 /** A string that is itself a credential, whatever key it sits under. */
 const SECRET_VALUE =
@@ -191,7 +196,12 @@ const SECRET_VALUE =
 /** Copy of a payload with values of secret-looking keys replaced, for the admin API. */
 export function redactPayload(value: unknown, depth = 0): unknown {
   if (depth > 8) return '[truncated]';
-  if (typeof value === 'string') return SECRET_VALUE.test(value) ? '[redacted]' : value;
+  if (typeof value === 'string') {
+    if (SECRET_VALUE.test(value)) return '[redacted]';
+    // A secret can hide in a URL query under an innocent key
+    // (a callback URL carrying a token in its query string).
+    return /[?&][^=\s&]*(?:token|secret|password|auth|sig|key)[^=\s&]*=/i.test(value) ? scrubLine(value) : value;
+  }
   if (Array.isArray(value)) return value.map((v) => redactPayload(v, depth + 1));
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
@@ -257,7 +267,7 @@ function toJobDTO(row: typeof backgroundJobs.$inferSelect): JobDTO {
     uniqueKey: row.uniqueKey ?? null,
     lockedAt: row.lockedAt,
     completedAt: row.completedAt,
-    lastError: row.lastError,
+    lastError: row.lastError ? scrubLine(row.lastError) : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -720,6 +730,7 @@ export async function getJobStats(db: MayoDB, nowMs: number = Date.now()): Promi
       .where(and(eq(backgroundJobs.status, 'pending'), sql`${backgroundJobs.runAt} > ${nowIso}`))
   );
   const oldestDuePendingAt = dueRows[0]?.v ?? null;
+  const oldestDuePendingAgeSeconds = ageSeconds(oldestDuePendingAt, nowMs);
   const stuckCutoff = new Date(nowMs - STALE_RUNNING_JOB_MS).toISOString();
   const stuckRows = await execAll<{ n: number | string }>(
     db
@@ -738,12 +749,15 @@ export async function getJobStats(db: MayoDB, nowMs: number = Date.now()): Promi
     oldestRunningAt,
     oldestRunningAgeSeconds: ageSeconds(oldestRunningAt, nowMs),
     alertThresholdMinutes,
+    // Alert on the due backlog (pending or failed past its run time): a
+    // failed job waiting to retry is stuck work too, and a job scheduled
+    // for tomorrow is not stuck however long ago its row was created.
     oldestPendingAlert:
-      alertThresholdMinutes > 0 && oldestPendingAgeSeconds !== null && oldestPendingAgeSeconds > alertThresholdMinutes * 60,
+      alertThresholdMinutes > 0 && oldestDuePendingAgeSeconds !== null && oldestDuePendingAgeSeconds > alertThresholdMinutes * 60,
     duePending: Number(dueRows[0]?.n ?? 0),
     scheduledPending: Number(scheduledRows[0]?.n ?? 0),
     oldestDuePendingAt,
-    oldestDuePendingAgeSeconds: ageSeconds(oldestDuePendingAt, nowMs),
+    oldestDuePendingAgeSeconds,
     nextScheduledAt: scheduledRows[0]?.v ?? null,
   };
 }
@@ -935,7 +949,7 @@ export async function processNextJob(
       type: claimed.type,
       attempts: nextAttempts,
       dead: isDead,
-      error: errMsg.slice(0, 500),
+      error: scrubLine(errMsg).slice(0, 500),
       ...(err instanceof JobTimeoutError ? { code: err.code } : {}),
     });
     if (isDead) void notifyDeadJob(db, claimed.type, nextAttempts, errMsg);
@@ -976,7 +990,7 @@ export async function notifyDeadJob(db: MayoDB, type: string, attempts: number, 
       body: [
         `The background job type "${type}" ran out of retries after ${attempts} attempts.`,
         '',
-        `Last error: ${error.slice(0, 300)}`,
+        `Last error: ${scrubLine(error).slice(0, 300)}`,
         '',
         'Review it under Admin → Tools → Jobs, where you can retry or delete it.',
       ].join('\n'),
@@ -1314,7 +1328,7 @@ export async function countJobs(
   const conditions = [];
   if (options.status) conditions.push(eq(backgroundJobs.status, options.status));
   if (options.type) conditions.push(eq(backgroundJobs.type, options.type));
-  if (options.queue) conditions.push(eq(backgroundJobs.queue, options.queue));
+  if (options.queue) conditions.push(eq(backgroundJobs.queue, assertValidJobQueue(options.queue)));
   const query =
     conditions.length > 0
       ? db.select({ n: sql<number>`count(*)` }).from(backgroundJobs).where(and(...conditions))

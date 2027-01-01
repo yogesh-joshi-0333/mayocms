@@ -13,7 +13,7 @@
 import { eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execRun, execTransaction } from '../../db/async-adapter.js';
-import { mediaAssets, menus, posts, redirects, siteSettings } from '../../db/schema.js';
+import { mediaAssets, menus, posts, redirects, siteSettings, terms, users } from '../../db/schema.js';
 import { BackupError } from './backup-service.js';
 
 export interface OriginRewriteReport {
@@ -113,11 +113,11 @@ const TABLES: TableSpec[] = [
   {
     name: 'posts',
     load: async (db) =>
-      (await execAll(db.select({ id: posts.id, contentBlocks: posts.contentBlocks, excerpt: posts.excerpt, ogImage: posts.ogImage, seoDescription: posts.seoDescription }).from(posts)))
-        .map((r) => ({ id: r.id, fields: { contentBlocks: r.contentBlocks, excerpt: r.excerpt, ogImage: r.ogImage, seoDescription: r.seoDescription } })),
+      (await execAll(db.select({ id: posts.id, contentBlocks: posts.contentBlocks, excerpt: posts.excerpt, ogImage: posts.ogImage, seoDescription: posts.seoDescription, canonicalUrl: posts.canonicalUrl }).from(posts)))
+        .map((r) => ({ id: r.id, fields: { contentBlocks: r.contentBlocks, excerpt: r.excerpt, ogImage: r.ogImage, seoDescription: r.seoDescription, canonicalUrl: r.canonicalUrl } })),
     save: async (db, id, fields) => {
       await execRun(db.update(posts).set({
-        contentBlocks: fields.contentBlocks ?? '[]', excerpt: fields.excerpt, ogImage: fields.ogImage, seoDescription: fields.seoDescription,
+        contentBlocks: fields.contentBlocks ?? '[]', excerpt: fields.excerpt, ogImage: fields.ogImage, seoDescription: fields.seoDescription, canonicalUrl: fields.canonicalUrl,
       }).where(eq(posts.id, id)));
     },
   },
@@ -140,6 +140,24 @@ const TABLES: TableSpec[] = [
     load: async (db) => (await execAll(db.select({ id: mediaAssets.id, variantsJson: mediaAssets.variantsJson }).from(mediaAssets))).map((r) => ({ id: r.id, fields: { variantsJson: r.variantsJson } })),
     save: async (db, id, fields) => {
       await execRun(db.update(mediaAssets).set({ variantsJson: fields.variantsJson }).where(eq(mediaAssets.id, id)));
+    },
+  },
+  {
+    name: 'terms',
+    load: async (db) =>
+      (await execAll(db.select({ id: terms.id, description: terms.description, seoDescription: terms.seoDescription, canonicalUrl: terms.canonicalUrl }).from(terms)))
+        .map((r) => ({ id: r.id, fields: { description: r.description, seoDescription: r.seoDescription, canonicalUrl: r.canonicalUrl } })),
+    save: async (db, id, fields) => {
+      await execRun(db.update(terms).set({
+        description: fields.description, seoDescription: fields.seoDescription, canonicalUrl: fields.canonicalUrl,
+      }).where(eq(terms.id, id)));
+    },
+  },
+  {
+    name: 'users',
+    load: async (db) => (await execAll(db.select({ id: users.id, avatarUrl: users.avatarUrl }).from(users))).map((r) => ({ id: r.id, fields: { avatarUrl: r.avatarUrl } })),
+    save: async (db, id, fields) => {
+      await execRun(db.update(users).set({ avatarUrl: fields.avatarUrl }).where(eq(users.id, id)));
     },
   },
 ];

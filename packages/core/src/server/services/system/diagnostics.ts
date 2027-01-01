@@ -170,8 +170,9 @@ export function getSecurityChecks(baseDir: string, env: Env = process.env, platf
 export function scrubLine(line: string): string {
   return line
     .replace(/\b(Cookie|Set-Cookie):[^\n]*/gi, '$1: [redacted]')
+    .replace(/\b(Authorization:\s*)(?:Bearer|Basic)\s+\S+/gi, '$1[redacted]')
     .replace(
-      /(\b[\w.-]*(?:key|secret|token|password|passwd|credential|signature|session|cookie|otp)[\w.-]*\b["']?\s*(?:[:=]|\bis\b)\s*)("[^"]*"|'[^']*'|\S+)/gi,
+      /(\b[\w.-]*(?:key|secret|token|password|passwd|credential|signature|session|cookie|otp|authorization|auth(?![a-z])|dsn(?![a-z]))[\w.-]*\b["']?\s*(?:[:=]|\bis\b)\s*)("[^"]*"|'[^']*'|\S+)/gi,
       '$1[redacted]'
     )
     .replace(/([?&](?:sig|auth)=)[^&\s]+/gi, '$1[redacted]')

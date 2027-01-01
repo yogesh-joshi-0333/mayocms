@@ -555,7 +555,7 @@ async function runDoctor(baseDir: string, dbPath: string): Promise<{ ok: boolean
         const newest = listDatabaseBackups(getBackupsDir(baseDir))[0];
         for (const c of getOpsChecks({
           jobs: { pending: stats.byStatus.pending, failed: stats.byStatus.failed, dead: stats.byStatus.dead },
-          oldestPendingAgeSeconds: stats.oldestPendingAgeSeconds,
+          oldestPendingAgeSeconds: stats.oldestDuePendingAgeSeconds ?? stats.oldestPendingAgeSeconds,
           lastBackupAt: newest?.createdAt ?? null,
           backupsAvailable: true,
         })) add(c.name, c.status, c.detail);

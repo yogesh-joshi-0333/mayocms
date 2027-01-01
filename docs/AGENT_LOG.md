@@ -8469,6 +8469,42 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Verified: 4 new source tests in `admin-a11y-landmarks` failed before the fix; targeted unit tests pass (9 files, 59 tests, incl. dialog/media/nav/phone/visual-editor/setup); admin typecheck clean; eslint on changed files 0 errors; `build:admin` passes and the generated CSS contains the `max-lg:invisible` and visibility-delay rules. Full suite and axe e2e are CI proof.
 - Still open / not checked: real screen readers, Firefox/Safari, dark-theme axe, keyboard-only setup and media upload end to end in a browser.
 
+## 2027-01-01 — jobs/ops/backup partly-close leftovers (tasks 160/161/163/164/165/166)
+- Verified first: priority/named queues/per-queue concurrency (migration 0036),
+  per-type retry policies, cancel/purge, redacted inspector, dead-job notice,
+  JobsCard + stats, Prometheus `/metrics` with `mayo_jobs{status}`, `/readyz`,
+  diagnostics bundle, GFS retention, offsite pending retry + destination
+  health, site export/import + origin rewrite, DR runbook and the RTO smoke
+  script were already in the tree; the SERVER-TASKS partly notes predate the
+  combined batch. Fixed the small leftovers found instead of rebuilding.
+- `editorial:due-reminders` and `notifications:digest` were registered
+  handlers missing from `BUILTIN_JOB_HANDLER_TYPES`, so the CLI drain refused
+  them and a cron-only site never ran them; both now listed with retry
+  policies, and the duplicate `notifications:digest` registration (the
+  scheduler-registry one wins) is removed.
+- Inspector redaction now covers `auth`/`dsn`/`accessKey`/`databaseUrl` keys,
+  secret-bearing URL query strings under innocent keys, and `lastError`
+  (also scrubbed in the dead-job notice and `job_failed` hook). Diagnostics
+  scrub covers `auth=`/`dsn=` without eating `Authorization: Bearer ...`.
+- Oldest-pending alert and the metrics due/oldest gauges now count the due
+  backlog (pending or failed past its run time), so a failed job stuck
+  waiting to retry alerts; doctor and diagnostics report the due age.
+  JobsCard shows jobs by queue (when more than one queue exists) and the
+  inspector shows queue + priority. A digit-leading `?queue=` filter is a
+  400 via the shared `isValidJobQueue`, not a 500.
+- Origin rewrite also covers post/term canonical URLs, term description/SEO
+  description and user avatars, so no old origin remains there after a clone.
+- `docs/disaster-recovery.md` was two runbook versions joined mid-file;
+  merged into one document keeping the bundle, rewrite-origin, retention
+  and practise steps.
+- Fail-first: new unit `lane-f-ops` 7/7 failed before, 7/7 after;
+  neighbours backup-gfs-clone, backup-offsite, site-health, diagnostics pass.
+  No migration, no new dependency, no new route.
+- Still open: per-queue concurrency is an in-code registry only (no admin
+  setting); admin clone UI; the RTO smoke script is not wired into CI
+  (workflow change, owner/CI lane); origin rewrite does not cover custom
+  field values, model records or design/widget JSON.
+
 ## 2027-01-01 — core flows on a fresh install: import, post types, backup, moving a site
 - Walked a new installation in the browser: setup, post type with fields, import of every file kind, updates page. New `services/importer/markdown.ts` replaces the small Markdown reader; CSV dates, Ghost addresses, feed titles and the import report repaired in `generic-import.ts`; `SchemaBuilderView` resets its form only when another type is opened.
 - Learned: reading the end of a growing string (`buf.endsWith`) inside a character loop costs its whole length each time; 500 KB of short lines took 83 seconds before the test with long input showed it. Ask the source text instead.
