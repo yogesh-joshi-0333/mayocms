@@ -1014,9 +1014,10 @@ export async function createApp(config: AppConfig): Promise<Express> {
   });
   app.get('/llms.txt', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      // A crawler blocked one by one (task 128) gets no llms map either:
+      // The general switch hides the map from everyone; a crawler blocked one
+      // by one (task 128) gets none either:
       // the per-crawler choice holds beyond robots.txt.
-      if (!(await isIndexingAllowed()) || isBlockedAiCrawler(req.get('user-agent'), await areAiCrawlersAllowed(), await blockedAiCrawlers())) {
+      if (!(await isIndexingAllowed()) || !(await areAiCrawlersAllowed()) || isBlockedAiCrawler(req.get('user-agent'), true, await blockedAiCrawlers())) {
         res.status(404).set('X-Robots-Tag', 'noindex, nofollow').type('text/plain').send('Not found'); return;
       }
       const site = await getPublicSiteSettings();
@@ -1026,7 +1027,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   });
   app.get('/llms-full.txt', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      if (!(await isIndexingAllowed()) || isBlockedAiCrawler(req.get('user-agent'), await areAiCrawlersAllowed(), await blockedAiCrawlers())) {
+      if (!(await isIndexingAllowed()) || !(await areAiCrawlersAllowed()) || isBlockedAiCrawler(req.get('user-agent'), true, await blockedAiCrawlers())) {
         res.status(404).setHeader('X-Robots-Tag', 'noindex').type('text/plain').send('Not found'); return;
       }
       const body = await publicRouteCache.cachedText('xml:llms-full', () => llmsFullText(getEnvConfig().SITE_URL.replace(/\/+$/, '')), ['llms']);

@@ -102,4 +102,24 @@ describe('lane D public/SEO/privacy gaps', () => {
     const robots = await (await fetch(`${baseUrl}/robots.txt`)).text();
     expect(robots).toContain('User-agent: GPTBot');
   });
+
+  it('hides the llms files from everyone when AI crawlers are off for the whole site', async () => {
+    const { db } = getDatabase();
+    const { siteSettings } = schemaFor(db);
+    const set = async (value: string) => {
+      await execRun(db.insert(siteSettings).values({ key: 'ai_crawlers_allowed', value, updatedAt: new Date().toISOString() })
+        .onConflictDoUpdate({ target: siteSettings.key, set: { value } }));
+      resetIndexingCache();
+    };
+    await set('false');
+    try {
+      for (const path of ['/llms.txt', '/llms-full.txt']) {
+        for (const agent of ['Mozilla/5.0', '']) {
+          expect((await fetch(`${baseUrl}${path}`, { headers: { 'User-Agent': agent } })).status, `${path} "${agent}"`).toBe(404);
+        }
+      }
+    } finally {
+      await set('true');
+    }
+  });
 });
