@@ -69,6 +69,15 @@ function handleThemeError(err: unknown, res: Response, next: NextFunction): void
 
 export function themesRouter(): Router {
   const router = Router();
+  // A name becomes a folder path: anything that is not a plain name (../, drive, dot) has no theme behind it.
+  router.param('slug', (_req, res, next, slug: string) => {
+    if (/^[a-z0-9][a-z0-9_-]*$/i.test(slug)) return next();
+    res.status(404).json({
+      success: false,
+      error: { code: 'THEME_NOT_FOUND', message: 'This theme is not installed.', httpStatus: 404 },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 50 * 1024 * 1024 }, // 50MB max theme ZIP

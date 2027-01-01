@@ -278,6 +278,15 @@ export function startPluginDevWatcher(logger: {
 
 export function pluginsRouter(): Router {
   const router = Router();
+  // A name becomes a folder path: anything that is not a plain name (../, drive, dot) has no plugin behind it.
+  router.param('slug', (_req, res, next, slug: string) => {
+    if (/^[a-z0-9][a-z0-9_-]*$/i.test(slug)) return next();
+    res.status(404).json({
+      success: false,
+      error: { code: 'PLUGIN_NOT_FOUND', message: 'This plugin is not installed.', httpStatus: 404 },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 25 * 1024 * 1024 },
