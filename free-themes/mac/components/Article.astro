@@ -2,6 +2,7 @@
 // Single post or page: dark title panel, cover, blocks, members lock, plugin slot, comments.
 import Base from '../layouts/Base.astro';
 import Blocks from './Blocks.astro';
+import Fields from './shared/Fields.astro';
 import Comments from './Comments.astro';
 import MembersLock from './MembersLock.astro';
 import { coverOf, fromRoute, readingMinutes, siteDate, withoutCover, type RoutePost } from './lib';
@@ -43,6 +44,7 @@ const designed = await getDesignLayout(Astro.props.post);
     <div class="mac-prose">
       {cover && !post.locked && <img class="mac-cover" src={cover.src} alt={cover.alt} fetchpriority="high" />}
       {post.locked ? <MembersLock /> : <Blocks blocks={withoutCover(post.blocks, cover)} />}
+      <Fields post={post} />
       {after && <div class="slot-after-content" set:html={after} />}
       {isPost && <Comments postId={post.id} />}
     </div>

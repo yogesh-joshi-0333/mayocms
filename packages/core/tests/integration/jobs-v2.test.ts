@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,6 +20,7 @@ import {
   listJobs,
   processNextJob,
   purgeCompletedJobs,
+  recoverStaleJobs,
   registerJobHandler,
   setJobTimeout,
 } from '../../src/server/services/jobs/job-queue.js';
@@ -166,6 +167,17 @@ describe('Jobs v2 slice (160/161/163): timeouts, validation, stats, cancel, drai
     expect(runs).toBe(6);
     expect(maxActive).toBeGreaterThan(1);
     expect(maxActive).toBeLessThanOrEqual(3);
+  });
+
+  it('looking for interrupted jobs writes nothing when there are none (workers side by side deadlocked on MySQL)', async () => {
+    const { db } = getDatabase(dbPath);
+    const update = vi.spyOn(db as { update: (...args: never[]) => unknown }, 'update');
+    try {
+      expect(await recoverStaleJobs(db)).toEqual({ recovered: 0, dead: 0 });
+      expect(update).not.toHaveBeenCalled();
+    } finally {
+      update.mockRestore();
+    }
   });
 
   it('getJobStats counts every status/type and ages the oldest pending job', async () => {

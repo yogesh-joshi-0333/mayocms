@@ -4,7 +4,9 @@
  * Uses pino-pretty in development for human-readable output.
  */
 
-import pino, { type Logger } from 'pino';
+import { createRequire } from 'node:module';
+import pino, { type DestinationStream, type Logger, type LoggerOptions } from 'pino';
+import type pinoPretty from 'pino-pretty';
 import { getSavedSetting } from './config/env.js';
 
 /** Paths whose values are never written to a log line. */
@@ -81,27 +83,30 @@ export function applySavedLogLevel(): void {
   }
 }
 
-export function createLogger(): Logger {
-  const isDev = process.env.NODE_ENV !== 'production';
+let prettyStream: DestinationStream | undefined;
+/**
+ * Readable log lines for development. One stream for all loggers, in this process: a pino `transport` starts a
+ * thread per logger, and every command then waited seconds for a dozen of them to start and stop.
+ */
+function readableStream(): DestinationStream {
+  prettyStream ??= (createRequire(import.meta.url)('pino-pretty') as typeof pinoPretty)({
+    colorize: true,
+    translateTime: 'SYS:standard',
+    ignore: 'pid,hostname',
+    sync: true,
+  });
+  return prettyStream;
+}
 
-  const logger = pino({
+export function createLogger(): Logger {
+  const options: LoggerOptions = {
     level: currentLogLevel(),
-    transport: isDev
-      ? {
-          target: 'pino-pretty',
-          options: {
-            colorize: true,
-            translateTime: 'SYS:standard',
-            ignore: 'pid,hostname',
-          },
-        }
-      : undefined,
     redact: { paths: REDACT_PATHS, censor: '[Redacted]' },
     serializers: requestLogSerializers,
     formatters: {
       level: (label: string) => ({ level: label }),
     },
     timestamp: pino.stdTimeFunctions.isoTime,
-  });
-  return registerLogger(logger);
+  };
+  return registerLogger(process.env.NODE_ENV === 'production' ? pino(options) : pino(options, readableStream()));
 }

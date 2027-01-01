@@ -5,7 +5,8 @@
  */
 
 import './builtin-tools.js';
-import { listTools, toolAnnotations, toolInputSchema, toolRisk } from './tool-registry.js';
+import { listTools, toolAnnotations, toolInputSchema, toolRisk, toolVisibleTo } from './tool-registry.js';
+import type { AuthenticatedUser } from '../auth/auth-service.js';
 
 /**
  * The catalogue is handed to MCP clients and the site context as-is, so it is
@@ -22,6 +23,17 @@ function frozen<T>(value: T): T {
 
 /** MCP view of the tool registry (`tools/list`). */
 export const MCP_TOOLS = frozen(listTools().map((t) => ({ name: t.name, description: t.description, inputSchema: toolInputSchema(t), annotations: toolAnnotations(t), _meta: { 'mayo/risk': toolRisk(t) } })));
+
+/**
+ * Tools this caller may use, for MCP `tools/list` (#173): like resources and
+ * prompts, the list hides what the caller cannot call. The REST catalogue
+ * stays complete for the admin; calls are still refused by the gateway.
+ */
+export function mcpToolsForUser(user: AuthenticatedUser) {
+  return listTools()
+    .filter((t) => toolVisibleTo(user, t))
+    .map((t) => ({ name: t.name, description: t.description, inputSchema: toolInputSchema(t), annotations: toolAnnotations(t), _meta: { 'mayo/risk': toolRisk(t) } }));
+}
 
 /**
  * Concrete resources. `editorOnly` ones describe the whole site (drafts, models, settings

@@ -5,6 +5,7 @@
  * Related: TASK-201, FR-AUTH-001, architecture/api-design.md
  */
 
+import { plainValidationMessage } from '../http/validation-message.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { listAudit, recordAudit } from '../services/audit/audit-log-service.js';
 import { alertOnNewDevice } from '../services/auth/new-device-alert.js';
@@ -1193,7 +1194,7 @@ export function authRouter(): Router {
     if (!parsed.success) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid passkey payload.', httpStatus: 400 },
+        error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid passkey payload.'), httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;

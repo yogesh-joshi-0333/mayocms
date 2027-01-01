@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -73,11 +73,16 @@ describe('item 11: make:model generator', () => {
       const login = await post('/api/v1/auth/login', { email: 'admin', password: 'SuperSecret123!' });
       cookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
 
+      // A site moved with only its database has no marker file: the command still knows it is set up.
+      const marker = join(tempBaseDir, 'data', 'installed.lock');
+      rmSync(marker);
+
       const out = await runCli(['make:model', 'product', '--fields', 'price:number!,size:select(s|m|l)'], {
         baseDir: tempBaseDir,
         dbPath,
       });
       expect(out).toContain("Created model 'product' with 2 field(s)");
+      expect(existsSync(marker)).toBe(true);
 
       // Required field enforced by the content API.
       const missing = await post('/api/v1/content/product', { title: 'Mug', status: 'published' });

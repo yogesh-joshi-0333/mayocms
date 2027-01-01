@@ -53,14 +53,16 @@ curl -u "admin:<application password>" -F "file=@export.xml" https://example.com
 |---|---|
 | CSV with a header row | One post per row. Columns: `title` (needed), `content` or `body`, `slug`, `excerpt`, `status` (`published`, `draft`, …), `date`, `tags` and `categories` (separated by `;`), `type` |
 | JSON array | The same fields as CSV, as `[{"title": "...", "content": "..."}]` |
-| Markdown (`.md`) | One post. Optional frontmatter: `title`, `slug`, `date`, `tags`, `draft`, `excerpt`. Without frontmatter the first heading is the title. The post is a draft unless the frontmatter says `draft: false` or `status: published` |
+| Markdown (`.md`) | One post. Optional frontmatter: `title`, `slug`, `date`, `tags`, `draft`, `excerpt`. Without frontmatter the first heading is the title, and a file name like `2024-05-06-my-post.md` gives the date and the address. Lists inside lists, tables, pictures, line breaks and plain web addresses are kept. The post is a draft unless the frontmatter says `draft: false` or `status: published` |
 | RSS or Atom feed | One draft post per item, with its date and categories as tags, ready to review before publishing. This is also how a Medium feed comes in |
-| Ghost export (`.json`) | Posts and pages with status, slug, excerpt and tags. Posts set to members, paid or tier visibility in Ghost arrive as members-only, never public |
+| Ghost export (`.json`) | Posts and pages with status, slug, excerpt and tags. Posts set to members, paid or tier visibility in Ghost arrive as members-only, never public. The export holds no picture files: upload them yourself and change the `/content/images/` addresses with Find and replace |
 
 Use **Dry run first** to see the report before anything is written. A post whose
 address already exists is skipped, so importing the same file again — for
-example after an interrupted run — never makes doubles. At most 1000 rows or
-items are read from one file; split a bigger file.
+example after an interrupted run — never makes doubles. A file with more than
+1000 posts is written in several runs; the admin carries on by itself. Over the
+API the answer then holds `remaining` (posts not reached yet): send the same
+file again until it is 0. CSV into a model takes at most 1000 rows per file.
 
 CSV can also fill a **model**: name the model slug on the card and each row
 becomes a record. Columns match field names; numbers, true/false and JSON are

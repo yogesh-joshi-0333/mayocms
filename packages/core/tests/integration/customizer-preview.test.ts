@@ -94,6 +94,16 @@ describe('C17: live theme customiser preview', () => {
     expect((await send('PUT', '/api/v1/customizer/draft', admin, { headerMenuId: 'missing' })).status).toBe(400);
   });
 
+  it('keeps a link or search inside the preview in the preview, and leaves every other visit alone', async () => {
+    const open = (path: string, referer?: string) => fetch(`${baseUrl}${path}`, { redirect: 'manual', headers: { Cookie: admin, ...(referer ? { Referer: referer } : {}) } });
+    const inside = await open('/search?q=rose', `${baseUrl}/?mayo_preview=1&v=5`);
+    expect(inside.status).toBe(302);
+    expect(inside.headers.get('location')).toBe('/search?q=rose&mayo_preview=1');
+    expect(inside.headers.get('cache-control')).toContain('no-store');
+    expect((await open('//evil.example/x', `${baseUrl}/?mayo_preview=1`)).headers.get('location')).toMatch(/^\/evil\.example\/x/); // never another site
+    for (const referer of [undefined, `${baseUrl}/`, 'https://other.example/?mayo_preview=1', 'not an address']) expect((await open('/', referer)).status, String(referer)).toBe(200);
+  });
+
   it('applies the draft only for the owning admin session with ?mayo_preview, never cached', async () => {
     // Warm the page cache with the live page first.
     await page('/');
