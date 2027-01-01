@@ -1144,11 +1144,22 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     if (!login || !email) {
       throw new Error('Usage: user:create <login> <email> [--role=<role>]');
     }
+    // The same rules as the Users screen.
+    if (!/^[a-zA-Z0-9_-]{3,30}$/.test(login)) throw new Error('The login needs 3 to 30 letters, numbers, _ or -.');
+    const { z } = await import('zod');
+    if (!z.string().trim().max(254).email().safeParse(email).success) throw new Error(`'${email}' is not an email address.`);
     const generatedPassword = randomBytes(12).toString('base64url');
     const { hashPassword } = await import('./services/auth/password.js');
-    const { getDatabase, execRun, users } = await database();
-    const passwordHash = await hashPassword(generatedPassword);
+    const { getDatabase, execAll, execGet, execRun, roles, users, eq, sql } = await database();
     const { db } = getDatabase(dbPath);
+    const taken = await execGet(db.select({ email: users.email }).from(users)
+      .where(sql`lower(${users.username}) = ${login.toLowerCase()} or lower(${users.email}) = ${email.trim().toLowerCase()}`));
+    if (taken) throw new Error(`An account with this ${taken.email.toLowerCase() === email.trim().toLowerCase() ? 'email address' : 'login'} already exists.`);
+    if (!(await execGet(db.select({ id: roles.id }).from(roles).where(eq(roles.id, roleId))))) {
+      const all = await execAll(db.select({ id: roles.id }).from(roles));
+      throw new Error(`There is no role '${roleId}'. Roles: ${all.map((r) => r.id).join(', ')}.`);
+    }
+    const passwordHash = await hashPassword(generatedPassword);
     const nowIso = new Date().toISOString();
     await execRun(db.insert(users)
       .values({
@@ -1804,6 +1815,14 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     if (args.includes('--json')) return JSON.stringify(status, null, 2);
     const line = (label: string, h: typeof status.cron) =>
       h.status === 'never' ? `${label}: never ran` : `${label}: last ran ${h.lastRunAt} (${h.ageSeconds}s ago, ${h.ok ? 'finished' : 'did not finish cleanly'})${h.status === 'stale' ? ' — STALE' : ''}`;
+    const { getDbSharedState } = await import('./services/shared/shared-state.js');
+    if (status.cron.status === 'never' && status.worker.status === 'never' && !getDbSharedState()) {
+      // Not "never ran": on a normal host the running server keeps these times in its own memory.
+      return [
+        `cron secret: ${status.secretConfigured ? 'set (signed scheduler address works)' : 'not set or too short (signed scheduler address is off)'}`,
+        'last runs: known only to the running server here. See Admin → Tools → Background jobs.',
+      ].join('\n');
+    }
     return [
       `cron secret: ${status.secretConfigured ? 'set (signed scheduler address works)' : 'not set or too short (signed scheduler address is off)'}`,
       line('host scheduler (cron)', status.cron),

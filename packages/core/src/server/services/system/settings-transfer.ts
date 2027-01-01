@@ -86,13 +86,17 @@ const bad = (message: string, path: string): ToolError =>
  * fills defaults for missing optional fields, and those must not overwrite.
  */
 function validateSite(site: SettingsExport['site']): SettingsExport['site'] {
-  const parsed = UpdateSettingsSchema.partial().strict().safeParse(site);
+  // A file holds the crawler list as one line of text, as it is stored; the form sends a list.
+  const { aiCrawlersBlocked: crawlers } = site;
+  const parsed = UpdateSettingsSchema.partial().strict().safeParse(crawlers === undefined
+    ? site
+    : { ...site, aiCrawlersBlocked: String(crawlers).split(',').map((c) => c.trim()).filter(Boolean) });
   if (!parsed.success) {
     const details = parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
     throw new ToolError('VALIDATION_ERROR', details.map((d) => `${d.path}: ${d.message}`).join('; '), 422, false, details);
   }
   return Object.fromEntries(
-    Object.entries(parsed.data).filter(([key]) => key in site)
+    Object.entries(parsed.data).filter(([key]) => key in site).map(([key, value]) => [key, Array.isArray(value) ? value.join(',') : value])
   ) as SettingsExport['site'];
 }
 
