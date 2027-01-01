@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ContentListPager, ContentListUnreachable, bulkActionsFor, bulkRequestBody, contentListQuery, contentListSearch, contentListState, contentRowActions, createLatestGate, parseContentListSearch, toggleSelection } from '../../src/admin/views/ContentListView.js';
+import { CONTENT_LIST_SORTS, ContentListPager, ContentListUnreachable, bulkActionsFor, bulkRequestBody, contentListQuery, contentListSearch, contentListState, contentRowActions, createLatestGate, nextContentSort, parseContentListSearch, toggleSelection } from '../../src/admin/views/ContentListView.js';
 
 const noop = () => {};
 
@@ -110,5 +110,25 @@ describe('admin content list sort, URL state and bulk bar', () => {
     expect(toggleSelection([], 'a', true)).toEqual(['a']);
     expect(toggleSelection(['a'], 'a', true)).toEqual(['a']);
     expect(toggleSelection(['a', 'b'], 'a', false)).toEqual(['b']);
+  });
+});
+
+describe('every content sort is reachable from a column title', () => {
+  it('pressing Date from the default order gives oldest first, then newest again', () => {
+    expect(nextContentSort('createdAt-desc', 'createdAt')).toBe('createdAt-asc');
+    expect(nextContentSort('createdAt-asc', 'createdAt')).toBe('createdAt-desc');
+  });
+
+  it('pressing Published gives recently published, and its reverse is allowed', () => {
+    expect(CONTENT_LIST_SORTS).toContain('publishedAt-asc');
+    expect(parseContentListSearch('?sort=publishedAt-asc').sort).toBe('publishedAt-asc');
+    expect(nextContentSort('publishedAt-asc', 'publishedAt')).toBe('publishedAt-desc');
+    expect(nextContentSort('createdAt-desc', 'publishedAt')).toBe('publishedAt-asc');
+  });
+
+  it('a third press on another title returns to the default order', () => {
+    expect(nextContentSort('title-asc', 'title')).toBe('title-desc');
+    expect(nextContentSort('title-desc', 'title')).toBe('createdAt-desc');
+    expect(nextContentSort('updatedAt-desc', 'updatedAt')).toBe('createdAt-desc');
   });
 });

@@ -6,9 +6,10 @@ import { confirmDialog, nextDialogFocus } from './Dialog';
  * closes it on Escape and gives the focus back to the button that opened it. Escape is easy to hit by
  * accident, so it asks first once something was typed. `data-autofocus` marks the control to start on;
  * do not use autoFocus, it hides which button opened the dialog. Pass the page's `error`, so a refused
- * request is explained here and not behind the dialog.
+ * request is explained here and not behind the dialog. Pass `askBeforeClose={false}` when typing loses
+ * nothing (a search box) or `onClose` already asks about unsaved work itself.
  */
-export function ModalKeys({ onClose, error }: { onClose: () => void; error?: string | null | undefined }) {
+export function ModalKeys({ onClose, error, askBeforeClose = true }: { onClose: () => void; error?: string | null | undefined; askBeforeClose?: boolean }) {
   // An error from before the dialog opened belongs to the page, not to this dialog.
   const before = useRef(error);
   if (!error) before.current = null;
@@ -35,7 +36,7 @@ export function ModalKeys({ onClose, error }: { onClose: () => void; error?: str
       if (asking || e.defaultPrevented || dialogs[dialogs.length - 1] !== dialog) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (typed) {
+        if (typed && askBeforeClose) {
           asking = true;
           const ok = await confirmDialog({ title: 'Close without saving?', message: 'What you entered here is lost.', confirmText: 'Close', danger: true });
           asking = false;

@@ -163,6 +163,30 @@ describe('CLI v2 (#37)', () => {
     }
   });
 
+  it('backup:bundle warns an unlocked bundle is readable, and only mentions a passphrase when locked', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-cli-bundle-'));
+    const prev = process.env.MAYO_BACKUP_PASSPHRASE;
+    try {
+      mkdirSync(join(dir, 'uploads'), { recursive: true });
+      writeFileSync(join(dir, 'uploads', 'photo.webp'), 'not-a-real-image');
+      const opts = { baseDir: dir, dbPath: join(dir, 'data', 'mayo.db') };
+      await runCli(['db:migrate'], opts); // a real site's database, so the backup passes its schema check
+      delete process.env.MAYO_BACKUP_PASSPHRASE;
+      const open = await runCli(['backup:bundle', join(dir, 'open-bundle')], opts);
+      expect(open).toContain('not locked');
+      expect(open).not.toContain('passphrase');
+      process.env.MAYO_BACKUP_PASSPHRASE = 'correct horse battery';
+      const locked = await runCli(['backup:bundle', join(dir, 'locked-bundle')], opts);
+      expect(locked).toContain('locked');
+      expect(locked).toContain('Keep the passphrase safe');
+    } finally {
+      if (prev === undefined) delete process.env.MAYO_BACKUP_PASSPHRASE;
+      else process.env.MAYO_BACKUP_PASSPHRASE = prev;
+      closeDatabase(); // Windows cannot delete an open database file
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('db:status --json reports pending migrations and sets exit code 1', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'mayo-cli-status-'));
     try {

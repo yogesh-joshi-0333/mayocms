@@ -2,7 +2,7 @@
 
 **This is the single list of "what to do next".** `docs/AGENT_LOG.md` is the history (what was done and how it was checked); this file is the future. Keep it current: every PR that finishes or changes a task edits its row here.
 
-Last updated: 2026-12-28 (finished tasks R0, R1, R3, R4, R6, R7 and R8 moved out of "Ready now" into "Done recently"; the details are in `docs/AGENT_LOG.md` and `CHANGELOG.md`).
+Last updated: 2027-01-01 (R2 and R10 reconciled against the code and moved to "Done recently"; W11 corrected; beta scope and gate in [BETA-RELEASE-GATE.md](BETA-RELEASE-GATE.md)).
 
 ## How to pick work (read this first)
 
@@ -30,18 +30,6 @@ Last updated: 2026-12-28 (finished tasks R0, R1, R3, R4, R6, R7 and R8 moved out
 
 ## Ready now (take the first free one)
 
-### R2. Plugin platform readiness for commerce, membership and courses (core)
-The owner wants a real ecosystem: shop (WooCommerce class), membership, courses (LMS), payment gateways and the plugins that extend them, built as plugins on a platform that can carry them. Mayo plugins can already own tables (`models:own`), add public pages (`site:pages`), keep a visitor session (`site:session`), take Stripe checkout and refund (`payments:*`), send mail, add roles, post types and admin pages. What is missing is below. Check each against the code first (`packages/core/src/server/services/plugins/`, `docs/extension-api.md`); build only what is really missing, one PR per item, each with a test and an `extension-api.md` section:
-1. **Payment gateway API.** Today payments are a core Stripe flow (`payments:checkout`). Add a way for a plugin to *be* a gateway: register a provider (id, name, currencies), create a checkout, receive its webhook, refund. The Shop and every other plugin then pick a gateway without knowing which. Webhooks arrive without a session: define how a plugin gets a public, signature-checked inbound route.
-2. **HTML email.** `mail:send` is plain text only. Add safe HTML (sanitised, with a plain-text twin) and a template hook so order, welcome and course emails look designed.
-3. **Protected downloads.** Digital products and course files: files outside `/uploads`, served only after a permission check (licence, purchase, membership), with signed short-lived links.
-4. **Theme integration.** A theme must be able to show plugin data (product grids, course lists) without reaching into plugin internals: a documented way for a plugin to expose read-only data and template parts to themes (and a fallback when the theme does not know the plugin).
-5. **Plugin dependencies and extension points.** A gateway plugin depends on the Shop; an add-on depends on a base plugin. `plugin.json` `requires: [{slug, mayo-range}]`, install and activate order, a clear message when missing, and hooks/filters a base plugin can publish for add-ons.
-6. **Scheduled and background work for plugins** (subscriptions renewals, drip content, abandoned-cart mail): check what `plugin-schedules` gives and fill the gaps.
-7. **Members.** `visibility: members` exists. Add what membership needs: plans/levels a plugin can grant and check (`ctx.members`), content restricted by level, expiry.
-Write what you find into `docs/planning/implementation/ecosystem-platform.md` (short) and add a row to this file for anything you cannot finish.
-*Done when:* each item is built with tests, or listed here with the reason it was left.
-
 ### R5. Deeper gap and quality review (core)
 The cross-platform scan and the TODO / swallowed-error scan were clean (2026-12-20). Still open:
 - **Admin accessibility:** run the axe e2e scan across *every* admin screen (not only the ones in `tests/e2e/`) and fix what it finds; keyboard-only walk through setup, login, post editor, media, themes, plugins, users, settings.
@@ -64,10 +52,6 @@ The owner: "our framework must be compatible with all hosting, it must be versat
 
 *Done when:* the guide for Vercel has no "does not work" left except one-click updates.
 
-### R10. A busy server must not switch plugins off for good (core bug, found 2026-12-25, seen again 2026-12-26)
-Three time-outs of 1 second within 60 seconds stop a plugin and leave it off until Mayo restarts (`handleCrash` in `packages/core/src/server/services/shared/security-scanner.ts`); its pages then answer 404. Time-outs need a slower restart instead, and a failing plugin page should answer 503.
-*Done when:* a test shows three time-outs, a quiet minute, and the plugin answers again.
-
 ## Waiting on the owner (do not start; ask once, then move on)
 
 | # | Decision or approval needed | What to ask, and what changes |
@@ -79,7 +63,7 @@ Three time-outs of 1 second within 60 seconds stop a plugin and leave it off unt
 | W5 | npm login and publish of `mayocms` / `create-mayo`. | Owner (2026-12-25): not before Mayo is stable and tested with real users. |
 | W6 | Branch `feat/theme-builder-archives` (December work, never merged). | Merge it or drop it. |
 | W10 | Skipped on purpose, owner may overrule (MAYO-11 foundation done 2026-12-24, rest of the routes move over gradually): G7 (keep a plugin active across an update: touches the consent flow), G8 (parallel plugin start), G9/G10 (`apiMeta` / `getDbPath` refactors), site URL as a database setting. | Do not start unless the owner says so. |
-| W11 | Razorpay (F13 replay check, provider). | Skipped by the owner. |
+| W11 | Razorpay provider. | Built for one-time payments (`services/payments/razorpay.ts`, [payments.md](payments.md)); not yet proven on a real Razorpay account, subscriptions not supported. Beta position: test keys only. |
 | W13 | **Audio for a podcast theme.** Mayo cannot store audio (media takes images and PDF) and the CSP `media-src` falls back to `'self'`, so an episode player cannot play audio from a podcast host either. | Allow audio uploads (`audio/mpeg`, `audio/mp4`, magic-byte checked, no transcoding) or add `media-src 'self' https:` to the CSP (like `img-src`). Either one unblocks a free podcast theme with a built-in player. **Approved by the owner 2026-12-24 (uploads, strict checks, `media-src 'self'`). Slice 1 done** (PR `feat/w13-audio-uploads`): `services/media/audio-validator.ts` (MP3 = optional ID3v2 + a chain of consistent MPEG frames to the end, only APE/ID3v1 trailers; MP4/M4A = well-formed box tree, audio brand, one `moov`, a `soun` track and no `vide` track; HTML/script/PHP/SVG markers and ZIP end records refused; name must end in `.mp3` / `.m4a` / `.mp4` with no risky inner extension; declared type must fit), stored as is under a random `.mp3` / `.m4a` name, `MAX_AUDIO_UPLOAD_SIZE_MB` (default 10), CSP `media-src 'self'`. Tests `tests/unit/audio-validator.test.ts`, `tests/integration/media-audio.test.ts`. **Slice 2a done:** the admin media library tiles say "Audio" and the details panel plays MP3/M4A with an `<audio controls>` player (`tests/unit/admin-media-audio.test.tsx`). **Slice 2b done:** `services/media/av-scan.ts` runs `clamdscan`/`clamscan` (PATH or `AV_SCANNER_PATH`, no shell, 30 s timeout, skipped when absent or failing, `INFECTED_FILE` when flagged); tests `tests/unit/av-scan.test.ts`, `media-audio.test.ts`. **Next slice:** (3) the free Podcast theme. |
 | W14 | **Remote database, easy to connect** (owner, 2026-12-25: add to the list, do not build yet). Use a database from any provider when the host (for example Vercel) gives none. Works today: a PostgreSQL or MySQL address in `DATABASE_URL`, and one connection address with a test button in `/setup`. Missing: (1) in `/setup`, separate fields as well as the address: type, host, port, database name, username, password, secure connection (TLS); special characters in the password must work; (2) an admin screen that shows the current database without its password, tests another one and explains how to move (`mayo` already moves data between databases); (3) on hosts without a writable disk (Vercel), the exact `DATABASE_URL` value to paste into the host's settings, because Mayo cannot save it there; (4) a short guide for common providers; (5) limits on who may test an address, so the form cannot be used to reach private networks. The password is never logged or sent back to the browser. | The owner says when to start. Read `deploy/vercel` first: Vercel can already add a Neon database by itself. |
 
@@ -90,5 +74,7 @@ Paid themes and plugins, the store, theme demos and product planning have their 
 ## Done recently (so nobody redoes it)
 
 Security follow-ups F1–F20 (not F13); compression and long caching; canonical links and `og:url`; catalogue entry signatures; editor featured image, unsaved-changes warning and revision limit; default SEO steps 1–2; Vercel template and Render blueprint; installed marker restored from the database; one-click updates with rollback; admin views; the 22 PRs of the server session (#119–#142, combined in #143). Details are in `docs/AGENT_LOG.md`.
+
+**Finished queue tasks (R2 and R10 reconciled 2027-01-01, see [BETA-RELEASE-GATE.md](BETA-RELEASE-GATE.md) for file evidence):** R2 plugin platform for commerce/membership/courses — all seven items are in code: plugin payment gateways, HTML email, protected downloads with signed links, theme data/parts, plugin dependencies, plugin schedules and one-off jobs, membership levels with expiry and level-restricted content. Still open from R2: refund events from gateway webhooks. R10 busy server switching plugins off — fixed with rest-and-retry and 503 answers (`plugin-restart-crash` test).
 
 **Finished queue tasks (moved here 2026-12-28; full notes in `docs/AGENT_LOG.md`, shipped changes in `CHANGELOG.md`):** R0 list DTOs carry the featured image (#236); R1 every A, B and C row of the 2026-12-23 scan ([reviews/2026-12-23-framework-scan.md](reviews/2026-12-23-framework-scan.md)); R3 developer kit: scaffold, pack and install test, `mayocms/testing`, the five author guides, reference list, CONTRIBUTING section and request templates; R4 free collection: 12 plugins in `free-plugins/` and 19 themes in `free-themes/` (core support R4a consent cookie, R4b `pre_comment_approved`, R4c `page_view`); the redirects UI and contact forms were already in core; their `catalog.json` entries still need signed ZIPs made on the owner's PC; R6 Docker, Fly, Railway and DigitalOcean files, docs and test (written, not tested live); R7 `PAYMENTS_PROVIDER` in `.env.example`, `SITE_URL` line on the last setup screen, body text search on PostgreSQL and MySQL; R8 SEO step 3 (breadcrumbs, prev/next, `x-default`).

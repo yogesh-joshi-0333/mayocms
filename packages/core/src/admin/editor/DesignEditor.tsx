@@ -3,6 +3,7 @@ import { Loader2, Save, X } from 'lucide-react';
 import type { Editor } from 'grapesjs';
 import { BusyButton } from '../components/BusyButton';
 import { confirmDialog } from '../components/Dialog';
+import { ModalKeys } from '../components/ModalKeys';
 import { brandStyle, plainErrorMessage } from '../ui';
 import type { MediaAsset } from '../types';
 import { useUnsavedGuard } from './unsaved-guard';
@@ -360,6 +361,8 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
 
   return (
     <div className="fixed inset-0 !m-0 z-50 flex flex-col bg-slate-950" role="dialog" aria-modal="true" aria-label={title}>
+      {/* Escape closes (close() asks about unsaved work), Tab stays inside, focus starts on Close and returns to the opener. */}
+      <ModalKeys onClose={() => void close()} askBeforeClose={false} />
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-slate-800">
         <div className="min-w-0">
           <h2 className="text-sm font-bold text-slate-100 truncate">{title}</h2>
@@ -370,7 +373,7 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
           <BusyButton onClick={save} disabled={loading || !!error} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold text-white disabled:opacity-50" style={brandStyle(adminColor)}>
             <Save className="w-3.5 h-3.5" aria-hidden="true" /> Save
           </BusyButton>
-          <button type="button" onClick={() => void close()} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800" aria-label="Close visual editor">
+          <button type="button" data-autofocus onClick={() => void close()} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800" aria-label="Close visual editor">
             <X className="w-4 h-4" />
           </button>
         </div>

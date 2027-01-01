@@ -2009,7 +2009,9 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       const backupsDir = getBackupsDir(baseDir);
       const made = await createSiteBackup(getDatabase(dbPath), { backupsDir });
       const r = await bundle.createBackupBundle({ siteDir: baseDir, outDir: resolve(folder), databaseBackup: join(backupsDir, made.fileName), passphrase });
-      return `Bundle written to ${resolve(folder)}: database + ${r.files} files${passphrase ? ', locked' : ''}. Keep the passphrase safe.`;
+      return passphrase
+        ? `Bundle written to ${resolve(folder)}: database + ${r.files} file${r.files === 1 ? '' : 's'}, locked. Keep the passphrase safe.`
+        : `Bundle written to ${resolve(folder)}: database + ${r.files} file${r.files === 1 ? '' : 's'}. This bundle is not locked: anyone who gets it can read the database, so keep it private.`;
     }
     await confirmDestructive(command, args, options);
     const m = await bundle.checkBackupBundle(resolve(folder));

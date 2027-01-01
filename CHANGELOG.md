@@ -4,6 +4,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
 ### Breaking
 - Reading the media library through the API now needs `media:read` or `posts:create`; `posts:read` alone is refused (403). Built-in writing roles keep their access
 - Resetting every setting now needs an explicit confirm: `POST /api/v1/settings/reset` with `{ confirm: true }`; an empty body answers 400 `CONFIRM_REQUIRED` and changes nothing, instead of wiping every setting
@@ -70,6 +72,10 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ### Fixed
 - Main flows walked end to end and repaired: every form field type can be saved and is drawn by all themes, design changes survive a cancelled or failed save, sub-menus open by touch, public sign-in links to the password reset, member pages and every admin action say when the connection drops, model record dates use the site time zone, emptied number boxes no longer become 0, and Models, Routes, Forms and records ask before unsaved work is lost
+- `mayo db:switch` to PostgreSQL (and restoring a logical backup there) no longer fails on a media row or plugin row whose JSON column is empty in SQLite/MySQL: it is copied as `{}`
+- Public sign-up no longer answers slower for a new address than for a taken one (the account, audit row and verification token are written after the answer, in order), so response time cannot show which addresses are registered
+- Admin content lists gain Date and Published columns: pressing Date flips between newest and oldest first, and Published sorts by publish date (both orders were previously only reachable by typing the address)
+- Renaming an application password or passkey in Admin → My account now explains a server or network failure instead of silently doing nothing
 - Version reporting no longer hard-codes the old release: the plugin `init` hook carries the installed Mayo version from `package.json`, and the canonical error answer carries the same API version as every other error answer, so a version bump cannot leave either one stale
 - Combined core batch fixes: public asset addresses keep their case, backup actions are audited once, pending off-site backup copies stay within the owner retention cap, WordPress import brings unreferenced attachments into the media library, `media:usage-rebuild` runs from the CLI, and content bulk visibility changes work from the admin
 - Webhook delivery log keeps the receiver's own response body on a non-2xx answer; before it was overwritten with `HTTP <status>`
@@ -295,7 +301,6 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - **Extension API:** `defineRoutes()` and `HttpError` exports, `permission:`/`rateLimit:` route middleware, `ctx.header`/`cookie`/`back`/`notFound`/`httpError`/`file`/`stream`, a 409 when a route would shadow another, literal `%`/`_` in filters, an unknown `?fields=` answers 400, and `If-Match` answers 412
 - Plugin deletion answers report what happened to the data (`uninstallPolicy`, `dataDeleted`); the signed-in plugin surfaces (`GET /api/v1/plugins/admin-pages`, `/blocks`, `/notices`) accept `?plugin=<slug>` to answer for one plugin and send `Cache-Control: private, no-cache` with an `ETag` (`If-None-Match` answers 304), so a shared cache never serves one user's menus or notices to another
 
-### Fixed
 - A post's parent link is now enforced by the database on SQLite, PostgreSQL and MySQL: upgrading clears parent links that pointed at a post that no longer exists (or at the post itself) and keeps the posts, deleting a parent still moves children up one level, and restoring a revision whose parent or featured image was deleted since now restores those links as empty instead of failing. Importing a Mayo JSON export that lists a child before its parent also works again under the new rule
 - A post asked to be `published` with a future date is now `scheduled` until that date (create, update and bulk publish); before, it was live at once with a future date on it
 - Restoring a revision whose featured image or parent has since been deleted (or the image trashed) no longer fails; that reference is dropped, like missing terms already were. A trashed media file also can no longer be set as a featured image

@@ -37,6 +37,20 @@ type LooseDb = {
 
 const CHUNK = 200;
 
+/**
+ * Rows ready to insert into another engine. PostgreSQL declares
+ * `media_assets.variants_json` and `plugins.config_json` NOT NULL with no
+ * default while SQLite and MySQL allow NULL, so a NULL there is copied as
+ * '{}' (what the media and plugin code writes for "none") instead of failing
+ * the whole copy. Used by db:switch and by logical backup restore.
+ */
+const NOT_NULL_JSON: Record<string, string> = { mediaAssets: 'variantsJson', plugins: 'configJson' };
+export function rowsForTarget<T extends Record<string, unknown>>(key: string, rows: T[]): T[] {
+  const column = NOT_NULL_JSON[key];
+  if (!column) return rows;
+  return rows.map((row) => (row[column] === null || row[column] === undefined ? { ...row, [column]: '{}' } : row));
+}
+
 async function countRows(db: LooseDb, table: unknown): Promise<number> {
   const rows = await execAll(db.select({ n: count() }).from(table));
   return Number(rows[0]?.n ?? 0);
@@ -136,7 +150,7 @@ export async function switchDatabase(
           (offset) => execAll(from.select().from(srcTables[key]).orderBy(...order).limit(BATCH).offset(offset)),
           async (rows) => {
             read += rows.length;
-            for (let i = 0; i < rows.length; i += CHUNK) await execRun(dst.insert(dstTables[key]).values(rows.slice(i, i + CHUNK)));
+            for (let i = 0; i < rows.length; i += CHUNK) await execRun(dst.insert(dstTables[key]).values(rowsForTarget(key, rows.slice(i, i + CHUNK))));
           }
         );
         const copied = await countRows(dst, dstTables[key]);
