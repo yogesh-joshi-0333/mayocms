@@ -26,16 +26,30 @@ export function redactUrl(url: string): string {
   return url.replace(SECRET_QUERY, '$1[Redacted]').replace(/(\/api\/v1\/downloads\/)[^/?#]+/, '$1[Redacted]');
 }
 
-/** Serializers for the request log: the address goes through `redactUrl`. */
+/**
+ * Serializers for the request log. Strict allowlist: only id, method, redacted url and redacted
+ * query reach the log. We must NOT spread the raw request — that pulls in `body` (login/setup
+ * passwords), `rawHeaders` (the Cookie and Authorization values, as a flat array the redact paths
+ * do not cover) and the whole req/res graph (tens of KB a line). A breach of the access log would
+ * otherwise hand over every password and live session cookie.
+ */
 export const requestLogSerializers = {
-  req: (req: { url?: string; query?: Record<string, unknown> } & Record<string, unknown>) => {
+  req: (req: { id?: unknown; method?: unknown; url?: unknown; query?: Record<string, unknown> } & Record<string, unknown>) => {
     if (!req || typeof req !== 'object') return req;
-    const out: Record<string, unknown> = { ...req };
+    const out: Record<string, unknown> = {};
+    if (req.id !== undefined) out.id = req.id;
+    if (typeof req.method === 'string') out.method = req.method;
     if (typeof req.url === 'string') out.url = redactUrl(req.url);
     if (req.query && typeof req.query === 'object') {
       out.query = Object.fromEntries(Object.entries(req.query).map(([k, v]) => [k, /^(token|key|code|secret|password|sig|signature|access_token|setup_token)$/i.test(k) ? '[Redacted]' : v]));
     }
     return out;
+  },
+  res: (res: { statusCode?: unknown } & Record<string, unknown>) => {
+    if (!res || typeof res !== 'object') return res;
+    // Only the status. Never the raw response — its headers carry Set-Cookie, and pino-http's
+    // default res serializer reaches back to res.req (the request body) through the graph.
+    return typeof res.statusCode === 'number' ? { statusCode: res.statusCode } : {};
   },
 };
 
