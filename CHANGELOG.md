@@ -50,6 +50,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Strict input on plugin, webhook and job routes: `DELETE /api/v1/plugins/:slug` accepts only `?deleteData=true|false` and no body (anything else is 400 with `error.details` and the plugin is untouched; an unknown slug is 404 and a built-in plugin 400, both before anything is switched off or deleted, so re-deleting a plugin can no longer destroy data the first delete kept). `DELETE /api/v1/webhooks/:id` and `DELETE /api/v1/tools/jobs/:id` refuse a body or query, and webhook list/delivery `page`/`limit` must be whole numbers in range instead of being silently clamped
 
 ### Added
+- Themes: `renderBlockHtml()` and `footnoteSectionHtml()` in the theme API draw any block Mayo knows, so a theme with its own block markup does not have to know every block ([docs/extension-api.md](docs/extension-api.md))
 - Notification centre: an admin bell with per-person preferences (in-app, instant email, daily digest or off, per category), a signed one-click unsubscribe that only turns that category's email off, and notices for new comments, dead background jobs and failed automated backups (`GET/PUT /api/v1/notifications…`)
 - Admin lists share one contract (page sizes, sortable headers, select-all-matching) and comments gain bulk moderation with per-item results (`POST /api/v1/comments/bulk`); the users list filters by role and refuses an unknown role instead of listing everyone
 - Privacy settings: clear comment IP addresses after a chosen number of days and delete spam/trash comments after a chosen number of days (both 0 = keep forever, off by default, daily sweep); block individual AI crawlers (GPTBot, ClaudeBot, …) in robots.txt while allowing the rest. If a plugin fails while exporting or erasing a person's data, the result now names the plugin instead of silently claiming success
@@ -69,6 +70,10 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - API: a known `/api/v1` address called with the wrong method answers 405 `METHOD_NOT_ALLOWED` with an `Allow` header (unknown addresses stay 404), and the OpenAPI description now documents the status codes handlers actually send (202/204/400/401/403/404/409/412/413/422/429), not only 200/201
 
 ### Fixed
+- Editor: the block menu offers every block. Numbered list, divider, details, contents list, before/after, video, audio and saved patterns existed but could not be reached. The sample text in a new callout or details block gives way to what you type
+- Editor: a post with a details block opens again (the editor stopped with an error)
+- Default theme: dividers show on the site; details, contents list, before/after, video, audio and embeds have their styles
+- Free themes: embeds, contents lists, details, before/after, video, audio and visual designs show on the site (they were left out), and footnotes are numbered through the whole post
 - Editor: a block can be changed after it is in the text. Select it and press Edit (or double-click, or F2): hero, columns, button, callout, details, gallery, picture description, embed, video, audio, form, contents list, before/after and footnote. Columns and hero ask for their own words and link when they are inserted, and a gallery takes more than one picture
 - Editor: copying and pasting a block keeps everything in it. A gallery used to lose its pictures, columns their text, a footnote its note and a visual design everything; with two blocks next to each other, copy and paste did nothing at all
 - Editor: a link typed as `example.com` works (it became a dead link), a mail address becomes a mail link, emptying the link box removes the link, and Enter in the title goes on to the text

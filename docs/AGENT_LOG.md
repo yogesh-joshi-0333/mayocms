@@ -8411,5 +8411,8 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Chromium drops the selection around a selected block that stands next to another one at the next key press, and then sends copy, cut and paste to the page. `handOnClipboard()` hands them to the editor.
 - `shared/typed-link.ts` is the one place that turns a typed link into an address (editor, menus).
 - The public site has no Tailwind. Classes for the default theme's blocks belong in `themes/default/style.css`; an integration test checks that the style sheet has them.
+- `BlockId` in `TipTapEditor.tsx` makes a block without a menu entry a compile error. Six finished blocks had none.
+- An editor node that holds text needs one element around its content hole (`0` must be the only child); the details block broke that rule and stopped the editor.
+- Free themes draw what they do not style themselves through `renderBlockHtml()`. The look of those blocks is in `free-themes/_shared/public/plugins.css`; MAC keeps its own in `theme.css`.
 - Dialog fields have the id `mayo-dialog-field-<name>`; without the prefix a field called "title" took the id of the dialog's title.
 - Verified by: see the pull request.

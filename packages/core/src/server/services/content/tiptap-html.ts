@@ -92,7 +92,7 @@ export interface FootnoteContext { notes: string[] }
 export function footnoteSectionHtml(ctx: FootnoteContext): string {
   if (ctx.notes.length === 0) return '';
   const items = ctx.notes.map((note, i) =>
-    `<li id="fn-${i + 1}">${escapeHtml(note)} <a href="#fnref-${i + 1}" aria-label="Back to footnote ${i + 1} reference">\u21a9</a></li>`).join('');
+    `<li id="fn-${i + 1}">${escapeHtml(note)} <a href="#fnref-${i + 1}" aria-label="Back to footnote ${i + 1} reference">\u21a9\ufe0e</a></li>`).join('');
   return `<section class="mayo-footnotes" aria-label="Footnotes"><ol>${items}</ol></section>`;
 }
 
@@ -409,9 +409,9 @@ function renderLayoutBlockAt(b: TipTapNode, depth: number, options: BlocksToHtml
       const side = (src: string, label: string, fallback: string) => {
         const name = label.trim() || fallback;
         const imgAlt = alt ? `${alt} (${name.toLowerCase()})` : name;
-        return `<figure><img src="${escapeHtml(src)}" alt="${escapeHtml(imgAlt)}" loading="lazy" /><figcaption>${escapeHtml(name)}</figcaption></figure>`;
+        return `<figure style="flex:1 1 14rem;margin:0"><img src="${escapeHtml(src)}" alt="${escapeHtml(imgAlt)}" loading="lazy" style="display:block;width:100%;height:auto" /><figcaption>${escapeHtml(name)}</figcaption></figure>`;
       };
-      return `<div class="mayo-before-after">${side(before, str(attrs?.beforeLabel), 'Before')}${side(after, str(attrs?.afterLabel), 'After')}</div>`;
+      return `<div class="mayo-before-after" style="display:flex;flex-wrap:wrap;gap:1rem">${side(before, str(attrs?.beforeLabel), 'Before')}${side(after, str(attrs?.afterLabel), 'After')}</div>`;
     }
     case 'video':
     case 'audio': {
@@ -422,7 +422,7 @@ function renderLayoutBlockAt(b: TipTapNode, depth: number, options: BlocksToHtml
       const poster = b.type === 'video' && safeUrl(attrs?.poster) ? ` poster="${escapeHtml(safeUrl(attrs?.poster)!)}"` : '';
       const caption = title ? `<figcaption>${escapeHtml(title)}</figcaption>` : '';
       // preload="none": no media request until the visitor presses play. The link is the no-player fallback.
-      return `<figure class="mayo-media"><${b.type} controls preload="none" src="${escapeHtml(src)}"${poster}${label}><a href="${escapeHtml(src)}">${escapeHtml(title || `Open the ${b.type} file`)}</a></${b.type}>${caption}</figure>`;
+      return `<figure class="mayo-media"><${b.type} controls preload="none" style="display:block;width:100%${b.type === 'video' ? ';height:auto' : ''}" src="${escapeHtml(src)}"${poster}${label}><a href="${escapeHtml(src)}">${escapeHtml(title || `Open the ${b.type} file`)}</a></${b.type}>${caption}</figure>`;
     }
     case 'horizontalRule':
       return '<hr />';

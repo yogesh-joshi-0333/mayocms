@@ -247,6 +247,40 @@ test('a block can be changed after it is in the text, and a copy keeps what is i
   expect(await page.getByText('Open daily').first().innerText()).toBe('Open daily\nfrom nine');
 });
 
+test('every kind of block is in the menu, and the sample text gives way to what you type', async ({ page }) => {
+  await page.goto('/admin/content/post/new');
+  await waitForAdmin(page);
+  const editor = page.getByRole('textbox', { name: 'Content editor' });
+  const dialog = page.getByRole('dialog');
+  await page.getByPlaceholder('Enter post title...').fill('All the blocks');
+  await editor.click();
+  const insert = async (name: string, fill: Record<string, string> = {}) => {
+    await page.keyboard.type(`/${name}`);
+    await page.keyboard.press('Enter');
+    for (const [label, value] of Object.entries(fill)) await dialog.getByLabel(label).fill(value);
+    if (Object.keys(fill).length > 0) await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(editor).toBeFocused();
+  };
+  await insert('contents');
+  await insert('video', { 'File address': '/uploads/tour.mp4', Title: 'A tour' });
+  await insert('divider');
+  await page.keyboard.type('Between.');
+  await page.keyboard.press('Enter');
+  await insert('details', { 'Summary line': 'Opening hours' });
+  await page.keyboard.type('Nine to five.');
+  await expect(editor.getByText('Write the hidden part here.')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect.poll(async () => (await page.request.get('/post/all-the-blocks')).status()).toBe(200);
+  await page.goto('/post/all-the-blocks');
+  await expect(page.locator('video[src="/uploads/tour.mp4"]')).toHaveCount(1);
+  await expect(page.locator('hr')).toHaveCount(1);
+  await expect(page.getByText('Nine to five.')).toBeHidden();
+  await page.getByText('Opening hours').click();
+  await expect(page.getByText('Nine to five.')).toBeVisible();
+});
+
 test('change the site colour in Customise and see it on the site', async ({ page }) => {
   await page.goto('/admin/customise');
   await waitForAdmin(page);

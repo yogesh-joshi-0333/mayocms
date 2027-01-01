@@ -99,6 +99,18 @@ h3.ap-heading { font-size: 1.25rem; }
 .ap-callout-warning { border-color: #f59e0b; background: #fffbeb; color: #78350f; }
 .ap-callout-title { font-weight: 600; margin-bottom: 0.25rem; }
 .ap-callout a { color: inherit; }
+main hr { margin: 2rem 0; border: 0; border-top: 1px solid #cbd5e1; }
+.mayo-details { margin: 1rem 0; padding: 0.75rem 1.1rem; border: 1px solid #e2e8f0; border-radius: 10px; color: #334155; }
+.mayo-details summary { cursor: pointer; font-weight: 600; color: #0f172a; }
+.mayo-details[open] summary { margin-bottom: 0.5rem; }
+.mayo-toc { margin: 1.5rem 0; padding: 1rem 1.25rem; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
+.mayo-toc-title { font-weight: 600; color: #0f172a; }
+.mayo-toc ul { margin: 0.4rem 0 0; padding-left: 1.25rem; }
+.mayo-toc-level-3 { margin-left: 1.25rem; }
+.mayo-toc a { color: var(--mayo-accent-text, var(--accent)); }
+.mayo-before-after, .mayo-media { margin: 1.5rem 0; }
+:is(.mayo-before-after, .mayo-media) :is(img, video) { border-radius: 10px; }
+:is(.mayo-before-after, .mayo-media) figcaption { margin-top: 0.4rem; font-size: 0.85rem; color: #64748b; text-align: center; }
 /* Wide tables scroll inside their own focusable region instead of widening the page. */
 .ap-table-wrap { overflow-x: auto; margin: 1.25rem 0; border: 1px solid #e2e8f0; border-radius: 10px; }
 .ap-table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -146,10 +158,14 @@ body:has(main .mv) .ap-container { max-width: 84rem; }
 /* Click-to-load embeds (video/maps). */
 .mayo-embed { margin: 1rem 0; }
 .mayo-embed iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px; }
-.mayo-embed-load { font: inherit; cursor: pointer; padding: 0.6rem 1rem; border-radius: 8px; }
+.mayo-embed[data-mayo-embed]:has(.mayo-embed-load) { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.75rem; min-height: 14rem; padding: 1.5rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #f1f5f9; text-align: center; }
+.mayo-embed-load { font: inherit; font-weight: 600; cursor: pointer; padding: 0.7rem 1.25rem; border: 0; border-radius: 8px; background: #0f172a; color: #ffffff; }
+.mayo-embed a { color: var(--mayo-accent-text, var(--accent)); }
 
 /* Footnotes + code colours (renderer emits mayo-footnotes / tok-* spans) */
 .mayo-footnotes { border-top: 1px solid currentColor; margin-top: 2em; padding-top: 0.5em; font-size: 0.9em; opacity: 0.9; }
+.mayo-footnotes ol { margin: 0; padding-left: 1.5rem; }
+.mayo-footnotes a { color: var(--mayo-accent-text, var(--accent)); }
 .tok-keyword { color: #c792ea; }
 .tok-string { color: #c3e88d; }
 .tok-comment { color: #7f8c98; font-style: italic; }

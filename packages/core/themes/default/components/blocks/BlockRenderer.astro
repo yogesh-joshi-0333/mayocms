@@ -183,13 +183,6 @@ const footnotes: FootnoteContext = { notes: [] };
 
         case 'embed':
           return <Fragment set:html={renderEmbedBlock(block.attrs, embedsClickToLoad)} />;
-        case 'toc':
-        case 'details':
-        case 'beforeAfter':
-        case 'video':
-        case 'audio':
-          // Built by the shared renderer from escaped text and checked URLs, like the HTML themes.
-          return <Fragment set:html={renderLayoutBlockHtml(block, { embedsClickToLoad, headingAnchors: anchors }) ?? ''} />;
         case 'pluginForm':
           return <Fragment set:html={renderPluginForm(block.attrs)} />;
         case 'rawHtml': {
@@ -198,7 +191,8 @@ const footnotes: FootnoteContext = { notes: [] };
         }
 
         default:
-          return null;
+          // Contents list, details, divider, video…: the shared renderer, from escaped text and checked URLs, like the HTML themes.
+          return <Fragment set:html={renderLayoutBlockHtml(block, { embedsClickToLoad, headingAnchors: anchors }) ?? ''} />;
       }
     })
   }

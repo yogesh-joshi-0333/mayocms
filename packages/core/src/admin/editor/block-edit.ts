@@ -99,9 +99,10 @@ export function blockForm(type: string, attrs: Attrs): BlockForm | null {
     case 'beforeAfter':
       return {
         name: 'before / after pictures',
+        message: 'Paste each picture address: in Media, open the picture and copy its address.',
         fields: [
-          field('beforeUrl', 'Before picture address', { required: true }),
-          field('afterUrl', 'After picture address', { required: true }),
+          field('beforeUrl', 'Before picture address', { required: true, placeholder: '/uploads/…' }),
+          field('afterUrl', 'After picture address', { required: true, placeholder: '/uploads/…' }),
           field('beforeLabel', 'Before label'),
           field('afterLabel', 'After label'),
           field('alt', 'Description (alt text)'),
@@ -112,8 +113,9 @@ export function blockForm(type: string, attrs: Attrs): BlockForm | null {
     case 'audio':
       return {
         name: type,
+        message: 'Paste the file address: in Media, open the file and copy its address. It loads only when a visitor presses play.',
         fields: [
-          field('src', 'File address', { required: true }),
+          field('src', 'File address', { required: true, placeholder: type === 'video' ? '/uploads/clip.mp4' : '/uploads/song.mp3' }),
           field('title', 'Title'),
           ...(type === 'video' ? [field('poster', 'Poster picture address (optional)')] : []),
         ],

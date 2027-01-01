@@ -336,18 +336,19 @@ export const DetailsBlock = Node.create({
   },
 
   parseHTML() {
-    return [{ tag: 'details[data-block-type="details"]' }];
+    return [{ tag: 'div[data-block-type="details"]', contentElement: (el) => (el as HTMLElement).querySelector<HTMLElement>(':scope > div') ?? (el as HTMLElement) }];
   },
 
+  // A plain box here, always open: a closed <details> would hide the text that is being written.
   renderHTML({ HTMLAttributes }) {
     return [
-      'details',
+      'div',
       mergeAttributes(HTMLAttributes, {
         'data-block-type': 'details',
         class: 'my-3 rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-slate-100',
       }),
-      ['summary', { class: 'font-semibold cursor-pointer' }, String(HTMLAttributes.summary ?? 'Show more')],
-      0,
+      ['p', { class: 'mb-2 font-semibold', contenteditable: 'false' }, `\u25be ${String(HTMLAttributes.summary ?? 'Show more')}`],
+      ['div', {}, 0],
     ];
   },
 });

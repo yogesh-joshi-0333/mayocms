@@ -59,6 +59,16 @@ html:not(.mac-js) .dropdown:is(:hover, :focus-within) > .mega-menu { display: bl
 .blk-callout, .blk-column, .blk-form, .members-lock, .comment-form { padding: 1.25rem 1.5rem; border-radius: 1.5rem; background: #fff; }
 .blk-callout { border-left: 4px solid var(--color-primary); }
 .blk-callout-title { font-weight: 600; }
+.mayo-embed:has(.mayo-embed-load) { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem; min-height: 14rem; margin: 1.5rem 0; padding: 1.5rem; border-radius: 1.5rem; background: #fff; text-align: center; }
+.mayo-embed-load { padding: .8rem 1.5rem; border-radius: 999px; background: #000; color: #fff; font-weight: 600; cursor: pointer; }
+.mayo-embed-load:focus-visible, .mayo-details summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.mayo-toc, .mayo-details { margin: 1.5rem 0; padding: 1.25rem 1.5rem; border-radius: 1.5rem; background: #fff; }
+.mayo-toc .mayo-toc-title { margin: 0 0 .4rem; }
+.mayo-toc ul { margin: 0; }
+.mayo-toc .mayo-toc-title, .mayo-details summary { font-weight: 600; }
+.mayo-details summary { cursor: pointer; }
+.mayo-before-after figcaption { margin-top: .4rem; font-size: .9rem; text-align: center; color: var(--text-color-subtle); }
+.mayo-before-after img { border-radius: 1rem; }
 .blk-columns { display: grid; gap: 1rem; }
 @media (min-width: 700px) { .blk-columns-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .blk-columns-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .mac-about-blocks .blk-column { background: var(--background-color-muted); }
