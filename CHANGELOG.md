@@ -4,8 +4,6 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ## [Unreleased]
 
-## [0.2.0] - 2027-01-01
-
 ### Breaking
 - Reading the media library through the API now needs `media:read` or `posts:create`; `posts:read` alone is refused (403). Built-in writing roles keep their access
 - Resetting every setting now needs an explicit confirm: `POST /api/v1/settings/reset` with `{ confirm: true }`; an empty body answers 400 `CONFIRM_REQUIRED` and changes nothing, instead of wiping every setting
