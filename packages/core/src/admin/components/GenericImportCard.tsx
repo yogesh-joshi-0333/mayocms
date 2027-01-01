@@ -4,6 +4,7 @@ import { FileUp, Loader2 } from 'lucide-react';
 
 export interface GenericReportView {
   imported: number;
+  drafts?: number;
   skippedDuplicates?: number;
   preview: boolean;
   /** Posts this run did not reach; sending the same files again carries on. */
@@ -29,7 +30,8 @@ export function describeGenericReport(report: GenericReportView): string {
     return `Dry run: ${report.imported} would be imported${skipped ? `, ${skipped} already here` : ''}. Nothing was written.`;
   }
   const left = report.remaining ? ` ${report.remaining} still to go.` : '';
-  return `Imported ${report.imported}${skipped ? `, skipped ${skipped} already here` : ''}.${left}`;
+  const drafts = report.drafts ? ` (${report.drafts} as ${report.drafts === 1 ? 'a draft' : 'drafts'})` : '';
+  return `Imported ${report.imported}${drafts}${skipped ? `, skipped ${skipped} already here` : ''}.${left}`;
 }
 
 /**
@@ -41,6 +43,7 @@ export function addImportRun(total: GenericReportView | null, run: GenericReport
   return {
     ...run,
     imported: total.imported + run.imported,
+    drafts: (total.drafts ?? 0) + (run.drafts ?? 0),
     skippedDuplicates: Math.max(0, (run.skippedDuplicates ?? 0) - total.imported),
   };
 }
