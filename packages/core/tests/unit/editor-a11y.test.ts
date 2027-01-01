@@ -73,6 +73,20 @@ describe('missing alt text before publishing', () => {
     expect(missing[0]!.label).toContain('block 2');
   });
 
+  it('lists a before/after block with no description, and only when it will render', () => {
+    const pair = (attrs: Record<string, unknown>) => ({
+      type: 'beforeAfter',
+      attrs: { beforeUrl: '/uploads/before.jpg', afterUrl: '/uploads/after.jpg', ...attrs },
+    });
+    expect(findMissingAlt([para('Intro'), pair({ alt: '  ' })]).map((m) => [m.blockIndex, m.kind])).toEqual([
+      [1, 'beforeAfter'],
+    ]);
+    expect(findMissingAlt([pair({ alt: 'The kitchen renovation' })])).toEqual([]);
+    // The renderer shows nothing until both pictures are set, so an unfinished block is not listed.
+    expect(findMissingAlt([{ type: 'beforeAfter', attrs: { beforeUrl: '/uploads/before.jpg', alt: '' } }])).toEqual([]);
+    expect(publishAltCheck([pair({})], true).blocking).toBe(true);
+  });
+
   it('warns but does not block by default; blocks only when the owner turned the setting on', () => {
     expect(publishAltCheck(blocks, false)).toMatchObject({ blocking: false });
     expect(publishAltCheck(blocks, false).missing).toHaveLength(3);

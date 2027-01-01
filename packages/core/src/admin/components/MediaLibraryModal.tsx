@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { Check, FolderPlus, Image as ImageIcon, Loader2, Search, Trash2, Upload, X } from 'lucide-react';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
 import { bulkMediaRequest, fetchMediaPage } from '../media-api';
-import { createUploadItem, markUpload, nextQueued, uploadSummary, type UploadItem } from '../upload-queue';
+import { createUploadItem, markUpload, mergeUploadQueue, nextQueued, uploadSummary, type UploadItem } from '../upload-queue';
 import { BusyButton } from './BusyButton';
 import { ModalKeys } from './ModalKeys';
 import { LoadErrorState } from './EmptyState';
@@ -290,7 +290,8 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
       queueFiles.current.set(id, file);
       return createUploadItem(id, file.name, file.size);
     });
-    setQueueBoth([...queueRef.current.filter((q) => q.status === 'queued' || q.status === 'uploading'), ...added]);
+    for (const q of queueRef.current) if (q.status === 'done') queueFiles.current.delete(q.id);
+    setQueueBoth(mergeUploadQueue(queueRef.current, added));
     void processQueue();
   };
 

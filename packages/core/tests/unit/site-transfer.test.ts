@@ -42,11 +42,14 @@ describe.skipIf(!onSqlite)('site transfer (HO14)', () => {
     db.prepare("INSERT INTO sessions (id, user_id, expires_at) VALUES ('sess1','u1','2999-01-01')").run();
     db.prepare("INSERT INTO site_settings (key, value) VALUES ('site_url','https://old.example.test')").run();
     db.prepare("INSERT INTO site_settings (key, value) VALUES ('smtp_password','hunter2')").run();
+    const kept = ['plugin_contact_recipient', 'post_scheduled_change:p1', 'post_assignment:p1'];
+    const left = ['plugin_contact_api_key', 'plugin_approved_permissions:contact', 'post_lock:p1', 'preview_secret'];
+    for (const key of [...kept, ...left]) db.prepare('INSERT INTO site_settings (key, value) VALUES (?, ?)').run(key, 'v');
     db.prepare("INSERT INTO licences (id, origin, site, sealed_key, updated_at) VALUES ('theme:x','m','old','sealed','2026-01-01')").run();
 
     const out = join(dir, 'site.zip');
     const made = await exportSiteTransfer({ conn: connA, siteDir: siteA, outFile: out, sourceUrl: 'https://old.example.test/' });
-    expect(made.manifest.stripped).toMatchObject({ sessions: 1, licences: 1, site_settings: 1 });
+    expect(made.manifest.stripped).toMatchObject({ sessions: 1, licences: 1, site_settings: 1 + left.length });
     expect(readFileSync(out).includes('hunter2')).toBe(false);
     expect(readFileSync(out).includes('sess1')).toBe(false);
     expect((await checkSiteTransfer(out)).parts.map((p) => p.name)).not.toContain('files/themes/mine/.env');
@@ -55,8 +58,7 @@ describe.skipIf(!onSqlite)('site transfer (HO14)', () => {
 
     const siteB = join(dir, 'b');
     mkdirSync(siteB, { recursive: true });
-    const connB = createDatabase(join(dir, 'b.db'));
-    runMigrations(connB.db);
+    const connB = createDatabase(join(dir, 'b.db')); // a new host: no tables yet
     expect(await targetHasContent(connB)).toBe(false);
     const done = await importSiteTransfer({
       conn: connB, siteDir: siteB, backupsDir: join(dir, 'backups'), file: out,
@@ -69,6 +71,9 @@ describe.skipIf(!onSqlite)('site transfer (HO14)', () => {
     expect(dbB.prepare('SELECT COUNT(*) AS n FROM sessions').get()).toEqual({ n: 0 });
     expect(dbB.prepare("SELECT value FROM site_settings WHERE key='site_url'").get()).toEqual({ value: 'https://new.example.test' });
     expect(dbB.prepare("SELECT COUNT(*) AS n FROM site_settings WHERE key='smtp_password'").get()).toEqual({ n: 0 });
+    const keys = (dbB.prepare('SELECT key FROM site_settings').all() as Array<{ key: string }>).map((r) => r.key);
+    expect(keys).toEqual(expect.arrayContaining(kept));
+    for (const key of left) expect(keys).not.toContain(key);
     expect(readFileSync(join(siteB, 'uploads', 'pic.webp'), 'utf8')).toBe('PIC');
     expect(existsSync(join(siteB, 'themes', 'mine', '.env'))).toBe(false);
     expect(await targetHasContent(connB)).toBe(true);

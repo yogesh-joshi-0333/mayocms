@@ -68,8 +68,20 @@ describe('archive paging', () => {
     const html = await (await fetch(`${baseUrl}/category/news`)).text();
     expect(html).toContain('href="?page=2"');
     const older = await (await fetch(`${baseUrl}/category/news?page=2`)).text();
-    expect(older).toContain('href="?page=1"');
+    // The first page has one address, without a page number.
+    expect(older).toContain('<a href="/category/news" rel="prev"');
+    expect(older).not.toContain('href="?page=1"');
     expect(older).not.toContain('href="?page=3"');
+  });
+
+  it('a page past the end is not found, and each page of a list has its own title', async () => {
+    for (const path of ['/category/news', '/post', '/author/admin', `/${new Date().getUTCFullYear()}`, '/']) {
+      expect((await fetch(`${baseUrl}${path}?page=99`)).status, path).toBe(404);
+      const two = await fetch(`${baseUrl}${path}?page=2`);
+      expect(two.status, path).toBe(200);
+      expect(await two.text(), path).toMatch(/<title>[^<]* – Page 2( \| [^<]+)?<\/title>/);
+    }
+    expect(await (await fetch(`${baseUrl}/category/news`)).text()).not.toMatch(/<title>[^<]*Page/);
   });
 
   it('an empty category or tag says so with its own name', async () => {

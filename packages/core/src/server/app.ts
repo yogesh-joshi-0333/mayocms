@@ -13,7 +13,7 @@
 
 import { auditActions } from './middleware/audit-actions.js';
 import { createRateLimiter, parseTrustProxy, createPolicyLimiter } from './middleware/rate-limit.js';
-import { feedSearchQuery, legacyWordPressTarget, robotsTxt, tdmRepDocument, nodeInfoDiscoveryDocument, nodeInfoDocument, parseWebFingerResource, webFingerDocument, isLegacyEditorDiscoveryPath, isAuthDiscoveryPath, SERVICE_DISCOVERY_PATHS, NO_VARY_SEARCH, aiTxt, apiCatalogDocument, browserConfigXml, contentSignal, feedAliasTarget, feedLinkHeader, hostMetaDocument, hostMetaXrd, offlinePageHtml, pagedPathRedirect, parseFeedPage, passkeyEndpointsDocument, publicDiscoveryLinkHeader, safeIconRedirect, serviceWorkerRegisterScript, serviceWorkerScript, speculationRules } from '../shared/seo.js';
+import { feedSearchQuery, legacyWordPressTarget, robotsTxt, tdmRepDocument, nodeInfoDiscoveryDocument, nodeInfoDocument, parseWebFingerResource, webFingerDocument, isLegacyEditorDiscoveryPath, isAuthDiscoveryPath, SERVICE_DISCOVERY_PATHS, NO_VARY_SEARCH, aiTxt, isBlockedAiCrawler, apiCatalogDocument, browserConfigXml, contentSignal, feedAliasTarget, feedLinkHeader, hostMetaDocument, hostMetaXrd, offlinePageHtml, pagedPathRedirect, parseFeedPage, passkeyEndpointsDocument, publicDiscoveryLinkHeader, safeIconRedirect, serviceWorkerRegisterScript, serviceWorkerScript, speculationRules } from '../shared/seo.js';
 import { areAiCrawlersAllowed, blockedAiCrawlers, isIndexingAllowed } from './services/content/search-visibility.js';
 import { EMBED_FRAME_SOURCES } from './services/content/embeds.js';
 import { fireHook } from './services/plugins/core-hooks.js';
@@ -1014,7 +1014,10 @@ export async function createApp(config: AppConfig): Promise<Express> {
   });
   app.get('/llms.txt', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      if (!(await isIndexingAllowed()) || !(await areAiCrawlersAllowed())) {
+      // The general switch hides the map from everyone; a crawler blocked one
+      // by one (task 128) gets none either:
+      // the per-crawler choice holds beyond robots.txt.
+      if (!(await isIndexingAllowed()) || !(await areAiCrawlersAllowed()) || isBlockedAiCrawler(req.get('user-agent'), true, await blockedAiCrawlers())) {
         res.status(404).set('X-Robots-Tag', 'noindex, nofollow').type('text/plain').send('Not found'); return;
       }
       const site = await getPublicSiteSettings();
@@ -1022,9 +1025,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
       sendPublicText(req, res, body ?? '', { contentType: 'text/plain', cacheTags: ['mayo-llms'] });
     } catch (err) { next(err); }
   });
-  app.get('/llms-full.txt', async (_req: Request, res: Response, next: NextFunction) => {
+  app.get('/llms-full.txt', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      if (!(await isIndexingAllowed()) || !(await areAiCrawlersAllowed())) {
+      if (!(await isIndexingAllowed()) || !(await areAiCrawlersAllowed()) || isBlockedAiCrawler(req.get('user-agent'), true, await blockedAiCrawlers())) {
         res.status(404).setHeader('X-Robots-Tag', 'noindex').type('text/plain').send('Not found'); return;
       }
       const body = await publicRouteCache.cachedText('xml:llms-full', () => llmsFullText(getEnvConfig().SITE_URL.replace(/\/+$/, '')), ['llms']);
@@ -1142,7 +1145,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
         .type('text/plain')
         .set('Cache-Control', 'public, max-age=3600')
         .set('X-Robots-Tag', 'noindex')
-        .send(aiTxt(await isIndexingAllowed(), await areAiCrawlersAllowed()));
+        .send(aiTxt(await isIndexingAllowed(), await areAiCrawlersAllowed(), await blockedAiCrawlers()));
     } catch (err) {
       next(err);
     }
@@ -1450,7 +1453,20 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Only a session with settings:manage gets the draft; the response is never cached.
   // ---------------------------------------------------------------------------
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.query.mayo_preview === undefined || (req.method !== 'GET' && req.method !== 'HEAD') || isReservedPath(req.path)) {
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || (isReservedPath(req.path) && req.path !== '/search')) { // the search page is the theme's
+      next();
+      return;
+    }
+    if (req.query.mayo_preview === undefined) {
+      // A link or search form inside the preview: stay in the preview. Without the mark the browser refuses to frame the page.
+      const from = req.get('referer');
+      if (from && URL.canParse(from) && new URL(from).host === req.get('host') && new URL(from).searchParams.has('mayo_preview')) {
+        const target = new URL(req.originalUrl.replace(/^[/\\]+/, '/'), 'http://localhost');
+        target.searchParams.set('mayo_preview', '1');
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.redirect(302, target.pathname + target.search);
+        return;
+      }
       next();
       return;
     }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDatabase } from '../../src/server/db/client.js';
 import { runMigrations } from '../../src/server/db/migrate.js';
-import { customPostTypes, posts, roles, users } from '../../src/server/db/schema.js';
+import { customPostTypes, posts, roles, taxonomies, terms, users } from '../../src/server/db/schema.js';
 import { parseGutenbergToTipTap, parseInlineHtml } from '../../src/server/services/importer/gutenberg-parser.js';
 import { importWxrXml } from '../../src/server/services/importer/wxr-importer.js';
 import { eq } from 'drizzle-orm';
@@ -92,6 +92,8 @@ describe('Feature 4: Gutenberg / WXR Migration Compatibility', () => {
         })
         .run();
 
+      db.insert(taxonomies).values({ id: 'tax-category', slug: 'category', name: 'Categories', hierarchical: true }).run();
+
       const wxr = `<?xml version="1.0" encoding="UTF-8" ?>
 <rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/">
   <channel>
@@ -103,16 +105,30 @@ describe('Feature 4: Gutenberg / WXR Migration Compatibility', () => {
       <content:encoded><![CDATA[<!-- wp:heading {"level":2} --><h2>Section</h2><!-- /wp:heading --><!-- wp:paragraph --><p>Body text</p><!-- /wp:paragraph -->]]></content:encoded>
       <excerpt:encoded><![CDATA[Short summary]]></excerpt:encoded>
     </item>
+    <item>
+      <title>Roses &amp; herbs: Anna&#8217;s guide</title>
+      <wp:post_type>post</wp:post_type>
+      <wp:status>publish</wp:status>
+      <wp:post_name>roses-herbs</wp:post_name>
+      <content:encoded><![CDATA[[caption id="a" width="300"]<a href="/x"><img src="/a.jpg" alt="roses" /></a> Roses in <em>June</em>[/caption]]]></content:encoded>
+      <category domain="category" nicename="trees-shrubs"><![CDATA[Trees &amp; Shrubs]]></category>
+    </item>
   </channel>
 </rss>`;
 
       const report = await importWxrXml(db, wxr, 'u1');
-      expect(report.importedPosts).toBe(1);
+      expect(report.errors).toEqual([]);
+      expect(report.importedPosts).toBe(2);
 
       const post = db.select().from(posts).where(eq(posts.slug, 'gutenberg-post')).get();
       expect(post).toBeDefined();
       const blocks = JSON.parse(post!.contentBlocks) as Array<{ type: string }>;
       expect(blocks.map((b) => b.type)).toEqual(['heading', 'paragraph']);
+
+      const roses = db.select().from(posts).where(eq(posts.slug, 'roses-herbs')).get();
+      expect(roses?.title).toBe('Roses & herbs: Anna’s guide');
+      expect(JSON.parse(roses!.contentBlocks)).toEqual([{ type: 'image', attrs: { src: '/a.jpg', alt: 'Roses in June' } }]);
+      expect(db.select().from(terms).where(eq(terms.slug, 'trees-shrubs')).get()?.name).toBe('Trees & Shrubs');
     } finally {
       close();
     }

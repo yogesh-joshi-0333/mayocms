@@ -68,11 +68,7 @@ export function buildSearchSnippet(query: string, excerpt: string | null | undef
   }
   const text = [excerpt ?? '', body].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
   if (!text) return '';
-  const tokens = query
-    .trim()
-    .split(/\s+/)
-    .map((t) => t.replace(/[^\p{L}\p{M}\p{N}_-]/gu, ''))
-    .filter(Boolean);
+  const tokens = queryWords(query).flatMap((t) => t.split(' '));
   if (tokens.length === 0) return '';
   const pattern = new RegExp(
     `(?<![\\p{L}\\p{M}\\p{N}_-])((?:${tokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})[\\p{L}\\p{M}\\p{N}_-]*)`,
@@ -205,15 +201,31 @@ export function deletePostFromFts(sqlite: Database.Database, postId: string): vo
   sqlite.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(postId);
 }
 
+/**
+ * The words typed in a search. Punctuation inside one becomes a space, because the index splits there too:
+ * "node.js" is stored as "node" and "js", so "nodejs" would find nothing.
+ */
+function queryWords(raw: string): string[] {
+  return (
+    raw
+      .split(/\s+/)
+      // Letters, vowel signs (marks) and digits of every script; the marks are needed or Gujarati and Hindi words find nothing.
+      .map((t) => t.replace(/[^\p{L}\p{M}\p{N}_-]+/gu, ' ').trim())
+      .filter((t) => /[\p{L}\p{N}]/u.test(t))
+  );
+}
+
 function sanitizeFtsQuery(raw: string): string {
-  const tokens = raw
-    .trim()
-    .split(/\s+/)
-    // Letters, vowel signs (marks) and digits of every script; the marks are needed or Gujarati and Hindi words find nothing.
-    .map((t) => t.replace(/[^\p{L}\p{M}\p{N}_-]/gu, ''))
-    .filter(Boolean);
-  if (tokens.length === 0) return '';
-  return tokens.map((t) => `"${t}"*`).join(' ');
+  return queryWords(raw).map((t) => `"${t}"*`).join(' ');
+}
+
+/** Posts read for a search the index cannot answer. shortcut: later matches are not found; raise it when a site needs more. */
+export const TEXT_SEARCH_CANDIDATES = 200;
+
+/** True when a visitor can read the searched text in the post. The stored blocks also hold names like "paragraph". */
+export function showsText(post: { title: string; excerpt: string | null; contentBlocks: string }, query: string): boolean {
+  const wanted = query.trim().toLowerCase();
+  return [post.title, post.excerpt ?? '', extractPlainTextFromBlocks(post.contentBlocks)].some((text) => text.toLowerCase().includes(wanted));
 }
 
 /**

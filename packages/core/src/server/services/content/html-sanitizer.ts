@@ -31,6 +31,7 @@ const ALLOWED_TAGS = new Set([
   'blockquote',
   'pre',
   's',
+  'u',
   'table',
   'thead',
   'tbody',

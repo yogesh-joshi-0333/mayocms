@@ -57,6 +57,7 @@ import {
   countJobs,
   deleteJob,
   isValidJobType,
+  isValidJobQueue,
   drainJobQueue,
   getJob,
   getJobFailureSummary,
@@ -1158,7 +1159,7 @@ export function toolsRouter(): Router {
     if (!params) { res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'page and limit must be positive whole numbers.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } }); return; }
     const { page, limit } = params;
     const queue = typeof req.query.queue === 'string' ? req.query.queue : undefined;
-    if (queue !== undefined && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(queue)) {
+    if (queue !== undefined && !isValidJobQueue(queue)) {
       res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Unknown job queue filter.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
     }
@@ -1584,7 +1585,7 @@ export function toolsRouter(): Router {
         checks.push({
           name: 'background jobs',
           status: 'warn',
-          detail: `oldest waiting job is ${jobs.oldestPendingAgeSeconds} seconds old (warning after ${jobs.alertThresholdMinutes} minutes)`,
+          detail: `oldest waiting job is ${jobs.oldestDuePendingAgeSeconds ?? jobs.oldestPendingAgeSeconds} seconds old (warning after ${jobs.alertThresholdMinutes} minutes)`,
         });
       } else {
         checks.push({ name: 'background jobs', status: 'ok', detail: `${jobs.byStatus.pending} waiting, ${jobs.byStatus.dead} gave up` });

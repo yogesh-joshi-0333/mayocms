@@ -14,6 +14,8 @@ interface Job {
   lastError: string | null;
   updatedAt: string;
   payload?: unknown;
+  queue?: string;
+  priority?: number;
   runAt?: string;
   createdAt?: string;
 }
@@ -76,6 +78,7 @@ interface JobStats {
   total: number;
   byStatus: Record<Job['status'], number>;
   byType?: Array<{ type: string; total: number; pending: number; failed: number; dead: number }>;
+  byQueue?: Array<{ queue: string; total: number; pending: number; running: number; completed: number; failed: number; dead: number }>;
   oldestPendingAgeSeconds: number | null;
   alertThresholdMinutes?: number;
   oldestPendingAlert?: boolean;
@@ -398,7 +401,7 @@ export function JobsCard() {
               </div>
               {inspected?.id === j.id && (
                 <div className="space-y-1 text-slate-400">
-                  <p>Queued {inspected.createdAt ?? '—'} · next run {inspected.runAt ?? '—'}</p>
+                  <p>Queued {inspected.createdAt ?? '—'} · next run {inspected.runAt ?? '—'} · queue {inspected.queue ?? 'default'} · priority {inspected.priority ?? 0}</p>
                   <pre className="whitespace-pre-wrap break-all font-mono">{JSON.stringify(inspected.payload ?? {}, null, 2)}</pre>
                   <p>Secret-looking values are hidden.</p>
                 </div>
@@ -534,6 +537,35 @@ export function JobsCard() {
                   <td className="py-1.5 pr-3 text-slate-300">{t.pending}</td>
                   <td className="py-1.5 pr-3 text-slate-300">{t.failed}</td>
                   <td className="py-1.5 text-slate-300">{t.dead}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {stats?.byQueue && stats.byQueue.length > 1 && (
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Background jobs by queue">
+          <table className="w-full text-sm">
+            <caption className="text-left text-slate-400 text-xs pb-2">Jobs by queue</caption>
+            <thead>
+              <tr className="text-left text-slate-400 text-xs">
+                <th scope="col" className="py-1 pr-3 font-medium">Queue</th>
+                <th scope="col" className="py-1 pr-3 font-medium">Total</th>
+                <th scope="col" className="py-1 pr-3 font-medium">Waiting</th>
+                <th scope="col" className="py-1 pr-3 font-medium">Running</th>
+                <th scope="col" className="py-1 pr-3 font-medium">Failed</th>
+                <th scope="col" className="py-1 font-medium">Gave up</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stats.byQueue.slice(0, 8).map((q) => (
+                <tr key={q.queue} className="border-t border-slate-800">
+                  <td className="py-1.5 pr-3 font-mono text-xs text-slate-200">{q.queue}</td>
+                  <td className="py-1.5 pr-3 text-slate-300">{q.total}</td>
+                  <td className="py-1.5 pr-3 text-slate-300">{q.pending}</td>
+                  <td className="py-1.5 pr-3 text-slate-300">{q.running}</td>
+                  <td className="py-1.5 pr-3 text-slate-300">{q.failed}</td>
+                  <td className="py-1.5 text-slate-300">{q.dead}</td>
                 </tr>
               ))}
             </tbody>

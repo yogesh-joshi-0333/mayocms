@@ -2,6 +2,7 @@
 import ThemeLayout from '../layouts/ThemeLayout.astro';
 import FeaturedImage from '../components/FeaturedImage.astro';
 import LockBox from '../components/LockBox.astro';
+import PostFields from '../components/PostFields.astro';
 import BlockRenderer from '../components/blocks/BlockRenderer.astro';
 import { getSlot } from 'mayocms/theme';
 import type {
@@ -18,7 +19,6 @@ interface Props {
 }
 
 const { page, settings, isMembersLocked = false, design = null } = Astro.props;
-const customFieldEntries = isMembersLocked ? [] : Object.entries(page.customFields ?? {});
 const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.pathname, post: { ...page, locked: isMembersLocked } });
 ---
 
@@ -48,24 +48,7 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
     )}
     {afterContentHtml && <div class="mayo-slot-after-content"><Fragment set:html={afterContentHtml} /></div>}
 
-    {
-      customFieldEntries.length > 0 && (
-        <section style="margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid #e2e8f0;">
-          <dl style="display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.75rem;">
-            {customFieldEntries.map(([key, value]) => (
-              <div style="background: #f8fafc; padding: 0.75rem; border-radius: 8px; border: 1px solid #e2e8f0;">
-                <dt style="font-size: 0.72rem; text-transform: uppercase; color: #64748b;">
-                  {key.replace(/_/g, ' ')}
-                </dt>
-                <dd style="font-size: 0.92rem; font-weight: 600; color: #0f172a; margin-top: 0.15rem;">
-                  {String(value)}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )
-    }
+    {!isMembersLocked && <PostFields post={page} />}
   </article>
   )}
 </ThemeLayout>

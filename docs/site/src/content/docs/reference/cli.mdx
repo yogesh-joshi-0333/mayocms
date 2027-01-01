@@ -97,6 +97,7 @@ An unknown command or flag exits 2 and names the problem. Commands that replace 
 | `media:usage-rebuild [--json]` | Rebuild the media usage index from content (where each file is used) |
 | `media:checksums [--dry-run] [--limit <n>] [--json]` | Fill missing media checksums from the stored files (old uploads); `--dry-run` only reports, default limit 1000 |
 | `media:usage [--unused] [--json]` | Media files and what uses them; `--unused` lists only unreferenced files |
+| `media:migrate --to s3\|local\|vercel-blob [--dry-run] [--yes] [--json]` | Copy every media file (variants and trashed files included) to another storage, using that storage's settings; the source is kept and nothing in the database changes. `--dry-run` only reports. Re-running resumes: files already copied identically are skipped. Afterwards set `STORAGE_PROVIDER` to the new storage yourself |
 | `editorial:remind [--json]` | Email assignees whose editorial due date is within a day (once per due date) |
 
 ## Generators

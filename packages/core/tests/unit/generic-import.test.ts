@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   detectGenericFormat,
+  markdownToBlocks,
   parseCsv,
   parseFeed,
   parseGenericImport,
@@ -52,6 +53,11 @@ describe('generic import parsers (tasks 76/77)', () => {
     expect(post.contentBlocks.map((b) => b.type)).toEqual(['heading', 'paragraph', 'bulletList', 'codeBlock', 'blockquote', 'image']);
     expect(textOf(post.contentBlocks)).not.toContain('javascript:');
     expect(textOf(post.contentBlocks)).toContain('https://example.com');
+  });
+
+  it('a Markdown list keeps the number it starts with', () => {
+    expect(markdownToBlocks('4. four\n5. five')[0]).toMatchObject({ type: 'orderedList', attrs: { start: 4 } });
+    expect(markdownToBlocks('1. one')[0]).not.toHaveProperty('attrs');
   });
 
   it('markdown without frontmatter takes the first heading as title and stays draft', () => {

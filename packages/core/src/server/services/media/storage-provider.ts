@@ -461,10 +461,18 @@ export function mediaCspSource(): string {
   return URL.canParse(url) ? `'self' ${new URL(url).origin}` : "'self'"; // a relative or mistyped address
 }
 
-export function getStorageProvider(uploadsDir: string): StorageProvider {
+export type StorageKind = 'local' | 's3' | 'vercel-blob';
+
+/**
+ * One named storage from the environment settings, whatever
+ * `STORAGE_PROVIDER` currently selects — `media:migrate` (task 74) copies
+ * to a storage the site is not using yet. Throws plainly when that
+ * storage's settings are incomplete.
+ */
+export function getStorageProviderFor(kind: StorageKind, uploadsDir: string): StorageProvider {
   const env = getEnvConfig();
-  if (env.STORAGE_PROVIDER === 'vercel-blob') return new VercelBlobStorageProvider(env.BLOB_STORE_ID);
-  if (env.STORAGE_PROVIDER === 's3') {
+  if (kind === 'vercel-blob') return new VercelBlobStorageProvider(env.BLOB_STORE_ID);
+  if (kind === 's3') {
     return new S3StorageProvider({
       endpoint: env.S3_ENDPOINT,
       region: env.S3_REGION,
@@ -476,4 +484,8 @@ export function getStorageProvider(uploadsDir: string): StorageProvider {
     });
   }
   return new LocalStorageProvider(uploadsDir);
+}
+
+export function getStorageProvider(uploadsDir: string): StorageProvider {
+  return getStorageProviderFor(getEnvConfig().STORAGE_PROVIDER, uploadsDir);
 }

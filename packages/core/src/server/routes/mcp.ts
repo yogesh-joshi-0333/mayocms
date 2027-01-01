@@ -10,7 +10,7 @@ import { Router, type Request, type Response } from 'express';
 import { getDatabase } from '../db/client.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getSiteDir } from '../config/paths.js';
-import { MCP_PROMPTS, MCP_RESOURCES, MCP_RESOURCE_TEMPLATES, MCP_TOOLS } from '../services/ai/mcp-catalog.js';
+import { MCP_PROMPTS, MCP_RESOURCES, MCP_RESOURCE_TEMPLATES, mcpToolsForUser } from '../services/ai/mcp-catalog.js';
 import { createAiRateLimiters } from '../middleware/rate-limit.js';
 import { getMayoVersion } from '../config/version.js';
 import { getEnvConfig } from '../config/env.js';
@@ -103,7 +103,7 @@ export function mcpRouter(): Router {
         version: getMayoVersion(),
         protocolVersion: '2024-11-05',
         transport: 'streamable-http',
-        tools: MCP_TOOLS,
+        tools: mcpToolsForUser(req.userSession!.user),
       },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
@@ -173,7 +173,7 @@ export function mcpRouter(): Router {
       res.status(200).json({
         jsonrpc: '2.0',
         id: rpcId,
-        result: { tools: MCP_TOOLS },
+        result: { tools: mcpToolsForUser(req.userSession!.user) },
       });
       return;
     }

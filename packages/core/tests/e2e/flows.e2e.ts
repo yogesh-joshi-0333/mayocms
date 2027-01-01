@@ -17,6 +17,24 @@ test('log in through the admin login form', async ({ browser }) => {
   await context.close();
 });
 
+test('public sign-in: the password can be shown, and is hidden again on sending', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  await page.goto('/login');
+  const password = page.locator('#login-password');
+  await page.getByLabel('Username or Email').fill(ADMIN.email);
+  await password.fill('not-the-password');
+  await page.getByRole('button', { name: 'Show password' }).click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(password).toHaveAttribute('type', 'password');
+  await password.fill(ADMIN.password);
+  await password.press('Enter');
+  await expect(page).toHaveURL(/\/account$/);
+  await context.close();
+});
+
 test('create and publish a post with a table (keyboard), then see it on the site', async ({ page }) => {
   await page.goto('/admin/content/post/new');
   await waitForAdmin(page);
@@ -32,7 +50,7 @@ test('create and publish a post with a table (keyboard), then see it on the site
   await expect(slashMenu).toBeVisible();
   // Typing a name narrows the list; removing it brings the full list back.
   await page.keyboard.type('tab');
-  await expect(slashMenu.getByRole('option')).toHaveText(['/Table']);
+  await expect(slashMenu.getByRole('option')).toHaveText(['/Table', '/Contents list']); // a contents list is also a "table of contents"
   for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
   for (let i = 0; i < 20; i++) {
     if ((await slashMenu.getByRole('option', { selected: true }).textContent()) === '/Table') break;
@@ -115,6 +133,157 @@ test('a privacy setting is saved when the field is left, and shown again after a
   await days.fill('0');
   await days.blur();
   await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+});
+
+test('paste a Word list, a screenshot and a file the editor cannot take', async ({ page }) => {
+  await page.goto('/admin/content/post/new');
+  await waitForAdmin(page);
+  const editor = page.getByRole('textbox', { name: 'Content editor' });
+  await editor.click();
+  const send = (kind: 'paste' | 'drop', html: string, files: string[]) =>
+    editor.evaluate(async (el, [type, text, names]) => {
+      const data = new DataTransfer();
+      if (text) data.setData('text/html', text);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 40;
+      canvas.getContext('2d')!.fillRect(0, 0, 40, 40);
+      const png = await new Promise<Blob>((done) => canvas.toBlob((blob) => done(blob!), 'image/png'));
+      for (const name of names) data.items.add(new File([png], name, { type: name.endsWith('.png') ? 'image/png' : 'application/pdf' }));
+      const at = el.getBoundingClientRect();
+      const init = { bubbles: true, cancelable: true };
+      el.dispatchEvent(type === 'paste'
+        ? new ClipboardEvent('paste', { ...init, clipboardData: data })
+        : new DragEvent('drop', { ...init, dataTransfer: data, clientX: at.left + 30, clientY: at.top + 30 }));
+    }, [kind, html, files] as const);
+  const item = (level: number, mark: string, text: string) =>
+    `<p class=MsoListParagraph style='mso-list:l0 level${level} lfo1'><span style='mso-list:Ignore'>${mark}&nbsp;&nbsp;</span>${text}</p>`;
+  await send('paste', `${item(1, '·', 'Soil')}${item(2, 'o', 'Dark')}${item(1, '·', 'Water')}<p>then</p>${item(1, '1.', 'Dig')}${item(1, '2.', 'Plant')}`, []);
+  await expect(editor.locator('> ul > li')).toHaveText([/^Soil\s*Dark$/, 'Water']);
+  await expect(editor.locator('> ul ul > li')).toHaveText(['Dark']);
+  await expect(editor.locator('> ol > li')).toHaveText(['Dig', 'Plant']);
+
+  await send('paste', '', ['image.png']);
+  await expect(editor.locator('img[src*="/uploads/"]')).toHaveCount(1);
+  // Word adds a picture of copied text: the text wins.
+  await send('paste', '<p>Only words</p>', ['image.png']);
+  await expect(editor.getByText('Only words')).toBeVisible();
+  await expect(editor.locator('img')).toHaveCount(1);
+  await send('drop', '', ['prices.pdf']);
+  await expect(page.getByRole('alert').filter({ hasText: 'prices.pdf: only pictures can be dropped here' })).toBeVisible();
+});
+
+test('a block that was just inserted stays when you keep typing or insert another', async ({ page }) => {
+  await page.goto('/admin/content/post/new');
+  await waitForAdmin(page);
+  const editor = page.getByRole('textbox', { name: 'Content editor' });
+  await editor.click();
+  const addColumns = async () => {
+    await page.keyboard.type('/columns');
+    await page.keyboard.press('Enter');
+    await page.getByRole('dialog').getByRole('button', { name: 'Insert', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
+  await addColumns();
+  await page.keyboard.type('After it.');
+  await expect(editor.getByText('Column 1 (empty)')).toHaveCount(1);
+  await expect(editor.getByText('After it.')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await addColumns();
+  // From the toolbar, with the second one still selected.
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await expect(editor.getByText('Column 1 (empty)')).toHaveCount(2);
+  await expect(editor.locator('table')).toHaveCount(1);
+});
+
+test('a block can be changed after it is in the text, and a copy keeps what is in it', async ({ page }) => {
+  await page.goto('/admin/content/post/new');
+  await waitForAdmin(page);
+  const editor = page.getByRole('textbox', { name: 'Content editor' });
+  const dialog = page.getByRole('dialog');
+  const press = async (name: string) => {
+    await dialog.getByRole('button', { name, exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(editor).toBeFocused();
+  };
+  const title = page.getByPlaceholder('Enter post title...');
+  await title.fill('Blocks to change');
+  await title.press('Enter');
+  await expect(editor).toBeFocused();
+
+  await page.keyboard.type('/columns');
+  await page.keyboard.press('Enter');
+  await dialog.getByLabel('Column 1').fill('Open daily\nfrom nine');
+  await dialog.getByLabel('Column 2').fill('Free parking');
+  await press('Insert');
+  await page.keyboard.type('/hero');
+  await page.keyboard.press('Enter');
+  await dialog.getByLabel('Headline').fill('Welcome');
+  await press('Insert');
+
+  // Double-click, and F2 on the selected block.
+  await editor.getByText('Free parking').dblclick();
+  await expect(dialog.getByLabel('Column 1')).toHaveValue('Open daily\nfrom nine');
+  await dialog.getByLabel('Column 2').fill('Free parking behind the shop');
+  await press('Save');
+  await editor.getByText('Welcome').click();
+  await page.keyboard.press('F2');
+  await dialog.getByLabel('Button text').fill('Visit us');
+  await dialog.getByLabel('Button link').fill('example.com/visit');
+  await press('Save');
+  await expect(editor.getByText('Visit us')).toBeVisible();
+
+  // A copy of the columns, pasted at the end.
+  await editor.getByText('Free parking behind').click();
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(editor.getByText('Free parking behind the shop')).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect.poll(async () => (await page.request.get('/post/blocks-to-change')).status()).toBe(200);
+  await page.goto('/post/blocks-to-change');
+  await expect(page.getByText('Free parking behind the shop')).toHaveCount(2);
+  await expect(page.getByRole('link', { name: 'Visit us' })).toHaveAttribute('href', 'https://example.com/visit');
+  expect(await page.getByText('Open daily').first().innerText()).toBe('Open daily\nfrom nine');
+});
+
+test('every kind of block is in the menu, and the sample text gives way to what you type', async ({ page }) => {
+  // A slow computer: the next frame comes late, and letters typed before it must still land in the new block.
+  await page.addInitScript(() => {
+    const next = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (run) => next(() => setTimeout(() => run(performance.now()), 250));
+  });
+  await page.goto('/admin/content/post/new');
+  await waitForAdmin(page);
+  const editor = page.getByRole('textbox', { name: 'Content editor' });
+  const dialog = page.getByRole('dialog');
+  await page.getByPlaceholder('Enter post title...').fill('All the blocks');
+  await editor.click();
+  const insert = async (name: string, fill: Record<string, string> = {}) => {
+    await page.keyboard.type(`/${name}`);
+    await page.keyboard.press('Enter');
+    for (const [label, value] of Object.entries(fill)) await dialog.getByLabel(label).fill(value);
+    if (Object.keys(fill).length > 0) await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(editor).toBeFocused();
+  };
+  await insert('contents');
+  await insert('video', { 'File address': '/uploads/tour.mp4', Title: 'A tour' });
+  await insert('divider');
+  await page.keyboard.type('Between.');
+  await page.keyboard.press('Enter');
+  await insert('details', { 'Summary line': 'Opening hours' });
+  await page.keyboard.type('Nine to five.');
+  await expect(editor.getByText('Write the hidden part here.')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect.poll(async () => (await page.request.get('/post/all-the-blocks')).status()).toBe(200);
+  await page.goto('/post/all-the-blocks');
+  await expect(page.locator('video[src="/uploads/tour.mp4"]')).toHaveCount(1);
+  await expect(page.locator('hr')).toHaveCount(1);
+  await expect(page.getByText('Nine to five.')).toBeHidden();
+  await page.getByText('Opening hours').click();
+  await expect(page.getByText('Nine to five.')).toBeVisible();
 });
 
 test('change the site colour in Customise and see it on the site', async ({ page }) => {

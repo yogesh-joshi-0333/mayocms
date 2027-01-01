@@ -8394,6 +8394,57 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Models, Routes and Forms: the form opens in view with the cursor in it, a failed save is told beside the Save button, and `useDraftGuard` asks before typed work is lost.
 - Verified by: full local suite (710 files, 3840 tests; 7 failed: 2 need the right to create symlinks on Windows, 5 were tests that described older rules and now pass), browser suites flows, accessibility, editor-phone, editor-text-styles and setup-wizard (59 passed), typecheck, build, lint 0 errors.
 - Still open: the design editor library logs one error in the console when a design is swapped (no effect seen); server errors are shown at the top of a form, not beside the field. Not checked: Firefox, Safari, a real screen reader.
+
+## 2027-01-01 — core flows, second round: moving data in and out
+- Importers run in rounds of `GENERIC_IMPORT_POSTS_PER_RUN` (1000) and report `remaining`; the admin card loops until done. Tried with 5,000 posts.
+- `validateSite` turns the exported `aiCrawlersBlocked` text back into a list: before, no exported settings file could be imported.
+- `importSiteTransfer` runs the migrations first. Backup dates come from the stamp in the file name (`backupTimeMs`), because copying a folder changes file times; the copy is switched to `journal_mode = DELETE`.
+- `requireSetUpSite()` in the CLI uses the server's own rule (`restoreInstalledMarker`).
+- `addShowPasswordButtons()` (public pages) attaches the submit listener after the box is back in its form; the first version did not, and only the browser showed it.
+- An `EmptyState` or `LoadErrorState` inside a `.glass` panel is drawn flat by one style rule.
+- Verified by: see the pull request. Each fix has a test, except the two style changes (looked at in the browser).
+- Still open: with a very large import file the server answers up to about 3 seconds late at the start of a round, while the file is read; command line start takes about 4 seconds on Windows. Not checked: Firefox, Safari, a real screen reader.
+
+## 2027-01-01 — core flows, third round: the post editor
+- `editor/block-edit.ts` holds one form per block (`blockForm`), used for inserting and for editing. A new block needs an entry there, or nobody can change it after inserting.
+- `keepOnCopy()` in `custom-blocks.ts` wraps every custom block: copying goes through HTML, where an array or object attribute is only text. The copy carries the values as JSON in `data-block-attrs`.
+- Chromium drops the selection around a selected block that stands next to another one at the next key press, and then sends copy, cut and paste to the page. `handOnClipboard()` hands them to the editor.
+- `shared/typed-link.ts` is the one place that turns a typed link into an address (editor, menus).
+- The public site has no Tailwind. Classes for the default theme's blocks belong in `themes/default/style.css`; an integration test checks that the style sheet has them.
+- `BlockId` in `TipTapEditor.tsx` makes a block without a menu entry a compile error. Six finished blocks had none.
+- An editor node that holds text needs one element around its content hole (`0` must be the only child); the details block broke that rule and stopped the editor.
+- Free themes draw what they do not style themselves through `renderBlockHtml()`. The look of those blocks is in `free-themes/_shared/public/plugins.css`; MAC keeps its own in `theme.css`.
+- Dialog fields have the id `mayo-dialog-field-<name>`; without the prefix a field called "title" took the id of the dialog's title.
+- Verified by: see the pull request.
+
+## 2027-01-01 — core flows, fourth round: search, mail, import
+- `importer/html-entities.ts` `decodeHtml()` is the one place that turns written entities into characters. `parseInlineHtml()` leaves out every tag it does not know and keeps the text.
+- `classicText()` (`wxr-content.ts`) gives text from the old WordPress editor its line breaks and captions before it is parsed. It must run before shortcode marks are removed.
+- Import code stays linear: do not read the end of a text that is still growing (`endsWith` on it made 40,000 broken tags take 6 s instead of 0.2 s). `import-old-content.test.ts` has a time check.
+- Search words: punctuation becomes a space (`queryWords()`), for the search index and for the snippet.
+- Open: links around imported pictures are dropped (picture blocks have no link); imported columns arrive one under another; centred text arrives left-aligned.
+- Verified by: unit and integration tests per part, and a real export imported through the admin and read on the site.
+
+## 2027-01-01 — core flows, fifth round: models and no-code routes
+- `RichTextInput` (admin) edits HTML fields. `editorKeeps()` decides whether the small editor would lose something; such text opens as HTML. Add a tag to its list only when the editor has it.
+- `rawTokens()` in `no-code-routes.ts` is the only list of tokens that may print raw HTML in a view. A `_html` token is left out when the model has a field with that name.
+- The required star: a `label` with a child of class `text-red-400` keeps the style sheet from adding a second one.
+- Open: repeating rows made in the admin have text columns only; other column types come from a model file or the API. SQLite drops zeros at the end of a decimal.
+
+## 2027-01-01 — core flows, sixth round: custom fields on the site
+- `services/content/shown-fields.ts` turns custom field values into labels and safe HTML, for the default theme and for themes (`getShownFields`). `services/content/value-html.ts` holds the parts shared with no-code routes.
+- A date field is a day without a time zone: format it in UTC, or visitors west of it see the day before.
+- Free themes print the list with `Fields.astro`; `skip` leaves out fields the theme shows itself (Cadence: `audio`).
+- Every function exported by `theme-api.ts` needs a line in the theme pages of the docs site; `reference-docs.test.ts` checks it.
+- Verified by: `shown-fields.test.ts`, and a post with every field type written in the admin and read in the default theme, Press, MAC and Cadence (desktop and 390 px).
+
+## 2027-01-01 — core flows, seventh round: pickers, preview, webhooks
+- `admin/fetch-all.ts` `fetchAllItems()` reads every page of a list. A picker must use it (or search on the server): one request stops at 100 or 500 items.
+- `components/CheckList.tsx` is the one tick-box list for links between posts and records, with a search box from 13 choices on.
+- The Customise preview only works with `?mayo_preview`; `app.ts` sends requests that come from a preview page back into the preview. Other pages stay unframeable.
+- Open: signing in, registering or opening the account page inside the preview still shows an empty frame.
+- Verified by: `customizer-preview.test.ts`, `admin-fetch-all.test.ts`, and the three screens walked in the browser.
+
 ## 2027-01-01 — review follow-ups from the combined batch and admin rounds
 - `mayo db:switch` to PostgreSQL (and logical-backup restore there) copies an empty `variants_json`/`config_json` as `{}` instead of failing on PostgreSQL's NOT NULL columns.
 - Public sign-up answers before the account/audit/token writes, like the taken-name branch, so response time cannot show which addresses are registered; the writes still run in order and the mailed link is sent after its token row is stored.
@@ -8427,3 +8478,57 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - CLI (185) verified complete: registry + parseArgs, per-command help for every command, --version, exit codes 2/3/4, --json, doctor checks; cli-v2 + cli-docs tests pass (24).
 - Release (179/183) verified, not cut: release script refuses no-version (exit 2), non-newer version and non-main branch without writing anything; draft release notes exist. SBOM dry run found a real blocker: on a clean tarball install `npm sbom` fails (`ESBOMPROBLEMS`) because `@tiptap/extension-table` is pinned to 3.35.0 (pulling `@tiptap/core`/`pm` 3.35.0) while the other `@tiptap/*` packages resolve to 3.35.4. Fixing that is a dependency change and needs the owner's YES; the release workflow's SBOM step will hit the same failure until then. Workflow files were not touched.
 - Good first issues (200): candidates re-checked against the code; 6 already done (diagnostics docs, non-colon CLI docs test, unknown-command suggestion, backup:list --json, deploy health section, maintenance admin switch) replaced with 6 verified small gaps. Still candidates only — opening them needs the owner's YES.
+
+## 2027-01-01 — jobs/ops/backup partly-close leftovers (tasks 160/161/163/164/165/166)
+- Verified first: priority/named queues/per-queue concurrency (migration 0036),
+  per-type retry policies, cancel/purge, redacted inspector, dead-job notice,
+  JobsCard + stats, Prometheus `/metrics` with `mayo_jobs{status}`, `/readyz`,
+  diagnostics bundle, GFS retention, offsite pending retry + destination
+  health, site export/import + origin rewrite, DR runbook and the RTO smoke
+  script were already in the tree; the SERVER-TASKS partly notes predate the
+  combined batch. Fixed the small leftovers found instead of rebuilding.
+- `editorial:due-reminders` and `notifications:digest` were registered
+  handlers missing from `BUILTIN_JOB_HANDLER_TYPES`, so the CLI drain refused
+  them and a cron-only site never ran them; both now listed with retry
+  policies, and the duplicate `notifications:digest` registration (the
+  scheduler-registry one wins) is removed.
+- Inspector redaction now covers `auth`/`dsn`/`accessKey`/`databaseUrl` keys,
+  secret-bearing URL query strings under innocent keys, and `lastError`
+  (also scrubbed in the dead-job notice and `job_failed` hook). Diagnostics
+  scrub covers `auth=`/`dsn=` without eating `Authorization: Bearer ...`.
+- Oldest-pending alert and the metrics due/oldest gauges now count the due
+  backlog (pending or failed past its run time), so a failed job stuck
+  waiting to retry alerts; doctor and diagnostics report the due age.
+  JobsCard shows jobs by queue (when more than one queue exists) and the
+  inspector shows queue + priority. A digit-leading `?queue=` filter is a
+  400 via the shared `isValidJobQueue`, not a 500.
+- Origin rewrite also covers post/term canonical URLs, term description/SEO
+  description and user avatars, so no old origin remains there after a clone.
+- `docs/disaster-recovery.md` was two runbook versions joined mid-file;
+  merged into one document keeping the bundle, rewrite-origin, retention
+  and practise steps.
+- Fail-first: new unit `lane-f-ops` 7/7 failed before, 7/7 after;
+  neighbours backup-gfs-clone, backup-offsite, site-health, diagnostics pass.
+  No migration, no new dependency, no new route.
+- Still open: per-queue concurrency is an in-code registry only (no admin
+  setting); admin clone UI; the RTO smoke script is not wired into CI
+  (workflow change, owner/CI lane); origin rewrite does not cover custom
+  field values, model records or design/widget JSON.
+
+## 2027-01-01 — core flows on a fresh install: import, post types, backup, moving a site
+- Walked a new installation in the browser: setup, post type with fields, import of every file kind, updates page. New `services/importer/markdown.ts` replaces the small Markdown reader; CSV dates, Ghost addresses, feed titles and the import report repaired in `generic-import.ts`; `SchemaBuilderView` resets its form only when another type is opened.
+- Learned: reading the end of a growing string (`buf.endsWith`) inside a character loop costs its whole length each time; 500 KB of short lines took 83 seconds before the test with long input showed it. Ask the source text instead.
+- Verified by: `import-markdown.test.ts`, `generic-import.test.ts` (unit and integration), the same files imported on a running site and read on its pages; `backup`, `backup:verify`, `backup:restore`, `site:export` (locked) and `site:import` to a new folder and address, then its pages opened with no old address left.
+- Still open: a Ghost export holds no picture files, so they must be uploaded by hand; changing to another post type without saving still drops typed settings.
+
+## 2027-01-01 — two timing faults found by the checks of the core flows branch
+- Editor: after an insert dialog the editor's own `focus()` waits for the next frame, so letters typed before it went to the old cursor and were lost. `insertChain` and the block edit now call `editor.view.focus()` first. The browser test delays frames by 250 ms; it fails without the fix.
+- Jobs: `recoverStaleJobs` ran two updates before every job even with nothing to recover; three workers deadlocked on MySQL. It now writes only when there is something to recover, inside `execTransaction`, which tries again after a deadlock.
+- Learned: an intermittent browser failure was a real fault, not a slow machine. Delay the frame in the test to make it happen every time.
+
+## 2027-01-01 — CI: one deciding check, database suites in shards, full run every night
+- `pr-gate` waits for every job and fails on a failed or cancelled one; before, the 4 test shards (`suite`) were not a required check of `main`. Older required names stay, `postgres`, `mysql` and `mariadb` now report the result of the sharded `database` job.
+- The whole suite still runs on each database server (3, 4 and 2 shards). A smaller database-only selection was considered and not taken: both timing faults found today came from tests about sign-up and jobs, which it would have left out.
+- A push to `main` runs lint, build, typecheck and the 4 shards; everything else runs nightly instead of weekly and after every merge. Free theme changes now start the browser tests.
+- Not done on purpose: sharing one build between shards (a build is 20 to 26 seconds) and a browser cache (the install is usually 15 to 25 seconds).
+- Verified by: the scope script run locally for 12 kinds of change; times before: a pull request with database changes 13 to 18 minutes, without 4 to 5, a push to `main` 14 to 17.

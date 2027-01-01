@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { InserterPanel, ListViewPanel, MissingAltPanel } from '../../src/admin/editor/EditorPanels.js';
+import { InserterPanel, ListViewPanel, MissingAltPanel, ScheduleFailurePanel } from '../../src/admin/editor/EditorPanels.js';
 
 const noop = () => {};
 
@@ -70,5 +70,31 @@ describe('missing alt text panel', () => {
 
   it('renders nothing when every image is described', () => {
     expect(renderToStaticMarkup(createElement(MissingAltPanel, { missing: [], blocking: true, onJump: noop }))).toBe('');
+  });
+});
+
+describe('scheduled publish failure panel', () => {
+  it('shows the error, attempts and next retry, with a retry button', () => {
+    const html = renderToStaticMarkup(
+      createElement(ScheduleFailurePanel, {
+        failure: { attempts: 2, error: 'hook exploded', nextAttemptAt: '2027-01-01T10:05:00.000Z', needsAttention: false },
+        onRetry: noop,
+      }),
+    );
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('hook exploded');
+    expect(html).toContain('2 tries');
+    expect(html).toContain('Try again now');
+  });
+
+  it('says it needs a person after the last automatic try, and renders nothing without a failure', () => {
+    const html = renderToStaticMarkup(
+      createElement(ScheduleFailurePanel, {
+        failure: { attempts: 4, error: 'still broken', nextAttemptAt: null, needsAttention: true },
+        onRetry: noop,
+      }),
+    );
+    expect(html).toContain('will not try again on its own');
+    expect(renderToStaticMarkup(createElement(ScheduleFailurePanel, { failure: null, onRetry: noop }))).toBe('');
   });
 });

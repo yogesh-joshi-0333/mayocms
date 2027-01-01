@@ -27,7 +27,8 @@ interface Props {
 const { blocks: stored = [], class: className = '', anchors = false } = Astro.props;
 // Plugin shortcodes such as [gallery] (Mayo versions before this helper show them as text).
 const blocks: TipTapNode[] = (await mayoTheme.expandShortcodes?.(stored)) ?? stored;
-const headingIds = anchors ? headingAnchors(blocks).map((a) => a.id) : [];
+const anchorList = anchors || blocks.some((b) => b.type === 'toc') ? headingAnchors(blocks) : [];
+const footnotes = { notes: [] as string[] };
 let headings = 0;
 type GalleryImage = { url: string; alt?: string };
 
@@ -62,27 +63,27 @@ const h = (level: unknown) => Math.min(6, Math.max(2, Number(level) || 2));
     switch (block.type) {
       case 'heading': {
         const Tag = `h${h(block.attrs?.level)}`;
-        const id = headingIds[headings++];
-        return <Tag class="blk-heading" id={id}>{extractPlainText(block)}</Tag>;
+        const id = anchorList[headings++]?.id;
+        return <Tag class="blk-heading" id={id} set:html={renderInlineHtml(block.content, footnotes)} />;
       }
       case 'paragraph': {
-        const html = renderInlineHtml(block.content);
+        const html = renderInlineHtml(block.content, footnotes);
         return html.trim() ? <p set:html={html} /> : null;
       }
       case 'blockquote':
         return (
           <blockquote class="blk-quote">
             {(block.content ?? []).some((c) => c.type === 'paragraph')
-              ? (block.content ?? []).map((c) => <p set:html={renderInlineHtml(c.content)} />)
-              : <p set:html={renderInlineHtml(block.content)} />}
+              ? (block.content ?? []).map((c) => (c.type === 'paragraph' ? <p set:html={renderInlineHtml(c.content, footnotes)} /> : <Fragment set:html={renderInlineHtml([c], footnotes)} />))
+              : <p set:html={renderInlineHtml(block.content, footnotes)} />}
           </blockquote>
         );
       case 'codeBlock':
         return <pre class="blk-code" set:html={`<code>${escapeHtml(extractPlainText(block))}</code>`} />;
       case 'bulletList':
-        return <ul>{(block.content ?? []).map((li) => <li set:html={renderListItemHtml(li)} />)}</ul>;
+        return <ul>{(block.content ?? []).map((li) => <li set:html={renderListItemHtml(li, footnotes)} />)}</ul>;
       case 'orderedList':
-        return <ol>{(block.content ?? []).map((li) => <li set:html={renderListItemHtml(li)} />)}</ol>;
+        return <ol start={Number(block.attrs?.start ?? 1) === 1 ? undefined : Number(block.attrs?.start)}>{(block.content ?? []).map((li) => <li set:html={renderListItemHtml(li, footnotes)} />)}</ol>;
       case 'horizontalRule':
         return <hr class="blk-rule" />;
       case 'image': {
@@ -128,14 +129,14 @@ const h = (level: unknown) => Math.min(6, Math.max(2, Number(level) || 2));
         return (
           <aside class={`blk-callout blk-callout-${variant}`} aria-label={title || 'Note'}>
             {title && <p class="blk-callout-title">{title}</p>}
-            <p>{extractPlainText(block)}</p>
+            <p set:html={renderInlineHtml(block.content, footnotes)} />
           </aside>
         );
       }
       case 'columns': {
         const n = block.attrs?.columns === 3 ? 3 : 2;
         const items = Array.isArray(block.attrs?.items) ? (block.attrs.items as unknown[]).slice(0, n).map(String) : [];
-        return <div class={`blk-columns blk-columns-${n}`}>{items.map((t) => <div class="blk-column"><p>{t}</p></div>)}</div>;
+        return <div class={`blk-columns blk-columns-${n}`}>{items.map((t) => <div class="blk-column"><p style="white-space: pre-line">{t}</p></div>)}</div>;
       }
       case 'button': {
         const s = block.attrs?.style;
@@ -150,7 +151,7 @@ const h = (level: unknown) => Math.min(6, Math.max(2, Number(level) || 2));
         tables += 1;
         const summary = tableHeaderSummary(block);
         return (
-          <div class="blk-table" role="region" aria-label={`Table ${tables}${summary ? `: ${summary}` : ''}`} tabindex="0" set:html={renderTableHtml(block)} />
+          <div class="blk-table" role="region" aria-label={`Table ${tables}${summary ? `: ${summary}` : ''}`} tabindex="0" set:html={renderTableHtml(block, footnotes)} />
         );
       }
       case 'form': {
@@ -218,10 +219,14 @@ const h = (level: unknown) => Math.min(6, Math.max(2, Number(level) || 2));
       case 'rawHtml':
         return <div class="blk-html" set:html={sanitizeHtml(String(block.attrs?.html ?? ''), { images: true })} />;
       default: {
-        // Unknown block from a plugin or a newer Mayo: keep its text instead of dropping it.
+        // Embeds, contents lists, details, video…: Mayo's own markup. An unknown block keeps its text.
+        const html = mayoTheme.renderBlockHtml?.(block, { headings: anchorList });
+        if (typeof html === 'string') return <Fragment set:html={html} />;
         const text = extractPlainText(block);
         return text ? <p>{text}</p> : null;
       }
     }
   })}
+  <Fragment set:html={mayoTheme.footnoteSectionHtml?.(footnotes) ?? ''} />
 </div>
+{blocks.some((b) => ['embed', 'details', 'design'].includes(b.type ?? '')) && <script src="/__mayo/parts.js" defer is:inline></script>}

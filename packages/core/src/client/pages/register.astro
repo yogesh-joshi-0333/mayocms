@@ -1,11 +1,14 @@
 ---
 import ThemeLayout from '../../../themes/default/layouts/ThemeLayout.astro';
 import { getPublicSiteSettings } from '../../server/services/content/public-content-service';
+import { safeLocalPath } from '../../shared/safe-local-path';
 
 const settings = await getPublicSiteSettings();
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 Astro.locals.mayoRobots = 'noindex, nofollow';
+const nextPath = safeLocalPath(Astro.url.searchParams.get('next'), '');
+const loginHref = nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : '/login';
 ---
 
 <ThemeLayout title="Create Account" description="Sign up for a member account">
@@ -17,7 +20,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
     {!settings.registrationOpen ? (
       <div style="margin-top: 1rem;">
         <p class="ap-p">Public registration is currently closed.</p>
-        <a href="/login" style="color: var(--mayo-accent-text, #2563eb); font-weight: 600;">
+        <a href={loginHref} style="color: var(--mayo-accent-text, #2563eb); font-weight: 600;">
           Sign in to an existing account
         </a>
       </div>
@@ -39,7 +42,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
             required
             minlength={3}
             maxlength={30}
-            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem;"
           />
         </div>
         <div>
@@ -53,7 +56,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
             autocomplete="name"
             required
             maxlength={100}
-            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem;"
           />
         </div>
         <div>
@@ -66,7 +69,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
             type="email"
             autocomplete="email"
             required
-            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem;"
           />
         </div>
         <div>
@@ -81,7 +84,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
             aria-describedby="reg-password-help"
             required
             minlength={8}
-            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem;"
           />
           <p id="reg-password-help" style="font-size: 0.8rem; color: #64748b; margin-top: 0.25rem;">
             At least 8 characters, with an uppercase letter, a lowercase letter and a number.
@@ -95,7 +98,7 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
         </button>
         <p data-mayo-register-status role="status" style="font-size: 0.88rem; display: none;"></p>
         <p style="font-size: 0.85rem; color: #64748b;">
-          Already have an account? <a href="/login" style="color: var(--mayo-accent-text, #2563eb);">Sign in</a>
+          Already have an account? <a href={loginHref} style="color: var(--mayo-accent-text, #2563eb);">Sign in</a>
         </p>
       </form>
     )}
@@ -103,6 +106,9 @@ Astro.locals.mayoRobots = 'noindex, nofollow';
 
   {settings.registrationOpen && (
     <script>
+      import { addShowPasswordButtons } from '../scripts/show-password';
+
+      addShowPasswordButtons();
       const form = document.querySelector<HTMLFormElement>('form[data-mayo-register]');
       const statusEl = document.querySelector<HTMLElement>('[data-mayo-register-status]');
       form?.addEventListener('submit', async (e) => {

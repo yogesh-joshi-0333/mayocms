@@ -199,6 +199,7 @@ export const CLI_COMMANDS: Record<string, { flags?: Record<string, FlagKind>; de
   'media:checksums': { flags: { 'dry-run': 'boolean', limit: 'string', json: 'boolean' } },
   'media:usage': { flags: { unused: 'boolean', json: 'boolean' } },
   'media:usage-rebuild': { flags: { json: 'boolean' } },
+  'media:migrate': { flags: { to: 'string', 'dry-run': 'boolean', yes: 'boolean', json: 'boolean' } },
   'jobs:stats': { flags: { json: 'boolean' } },
   'jobs:list': { flags: { status: 'string', type: 'string', limit: 'string', json: 'boolean' } },
   'jobs:run': { flags: { max: 'string', type: 'string', json: 'boolean' } },
@@ -459,6 +460,7 @@ const HELP_LINES: string[] = [
       '  ai:audit [--limit <n>]                        Show the newest AI audit log entries',
       '  media:checksums [--dry-run] [--limit <n>] [--json]  Fill missing media checksums from the stored files (old uploads)',
   '  media:usage [--unused] [--json]               Media files and what uses them; --unused lists only unreferenced files',
+  '  media:migrate --to s3|local|vercel-blob [--dry-run] [--yes] [--json]  Copy every media file to another storage (source kept; re-run to resume; then set STORAGE_PROVIDER)',
   '  plugin:run <slug> <command> [args...]         Run a command an active plugin provides (permission cli:commands)',
       '  marketplace:keygen [keyId]                    Create an Ed25519 publisher keypair',
       '  marketplace:sign <zip> --key <private-key-file> Print the SHA-256 and signature for a package',
@@ -553,7 +555,7 @@ async function runDoctor(baseDir: string, dbPath: string): Promise<{ ok: boolean
         const newest = listDatabaseBackups(getBackupsDir(baseDir))[0];
         for (const c of getOpsChecks({
           jobs: { pending: stats.byStatus.pending, failed: stats.byStatus.failed, dead: stats.byStatus.dead },
-          oldestPendingAgeSeconds: stats.oldestPendingAgeSeconds,
+          oldestPendingAgeSeconds: stats.oldestDuePendingAgeSeconds ?? stats.oldestPendingAgeSeconds,
           lastBackupAt: newest?.createdAt ?? null,
           backupsAvailable: true,
         })) add(c.name, c.status, c.detail);
@@ -579,6 +581,13 @@ async function runDoctor(baseDir: string, dbPath: string): Promise<{ ok: boolean
   const { getSecurityChecks } = await import('./services/system/diagnostics.js');
   for (const c of getSecurityChecks(baseDir)) add(c.name, c.status, c.detail);
   return { ok: !checks.some((c) => c.status === 'fail'), checks };
+}
+
+/** Same rule as the server: a moved or restored database that has an owner is a set-up site, even without the marker file. */
+async function requireSetUpSite(baseDir: string, dbPath: string): Promise<void> {
+  const { isSystemInstalled, restoreInstalledMarker } = await import('./services/installer/health-check.js');
+  if (isSystemInstalled(baseDir) || (await restoreInstalledMarker(baseDir, dbPath))) return;
+  throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
 }
 
 const EXIT_CODES_HELP =
@@ -621,6 +630,41 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   if (!CLI_COMMANDS[command]!.passthrough && args.includes('--')) {
     args = [...args];
     args.splice(args.indexOf('--'), 1);
+  }
+
+  if (command === 'media:migrate') {
+    const to = flagValue(args, 'to');
+    if (to !== 's3' && to !== 'local' && to !== 'vercel-blob') {
+      throw new CliError(2, `'media:migrate' needs --to s3, --to local or --to vercel-blob. Run "mayo media:migrate --help" for usage.`);
+    }
+    const [{ getEnvConfig }, { getStorageProvider, getStorageProviderFor }, { migrateMediaStorage }, { getUploadsDir }] = await Promise.all([
+      import('./config/env.js'),
+      import('./services/media/storage-provider.js'),
+      import('./services/media/media-migrate.js'),
+      import('./config/paths.js'),
+    ]);
+    if (getEnvConfig().STORAGE_PROVIDER === to) {
+      throw new CliError(2, `Media already uses ${to} storage (STORAGE_PROVIDER=${to}), so there is nothing to copy to. Set the new storage's settings first, keep STORAGE_PROVIDER on the current storage, run media:migrate, then switch STORAGE_PROVIDER.`);
+    }
+    const dryRun = args.includes('--dry-run');
+    if (!dryRun) await confirmDestructive(command, args, options);
+    const { getDatabase } = await database();
+    const uploadsDir = getUploadsDir(baseDir);
+    const report = await migrateMediaStorage(
+      getDatabase(dbPath).db,
+      getStorageProvider(uploadsDir),
+      getStorageProviderFor(to, uploadsDir),
+      { dryRun }
+    );
+    if (args.includes('--json')) return JSON.stringify({ to, ...report }, null, 2);
+    return [
+      `${dryRun ? 'Dry run: ' : ''}${report.assets} media file(s), ${report.objects} stored object(s) to ${to}.`,
+      `${dryRun ? 'Would copy' : 'Copied'} ${report.copied} (${report.bytesCopied} bytes); ${report.skipped} already there; ${report.missing} could not be read from the current storage; ${report.failed} failed.`,
+      ...report.failures.map((f) => `  ${f.key}: ${f.error}`),
+      ...(dryRun
+        ? ['Nothing was copied. Run again without --dry-run (add --yes) to copy.']
+        : [`The current storage was left untouched. When the counts look right, set STORAGE_PROVIDER=${to} and restart.`]),
+    ].join('\n');
   }
 
   if (command === 'media:checksums' || command === 'media:usage') {
@@ -868,7 +912,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   if (command === 'plugin:run') {
     const [slug, name, ...rest] = args;
     if (!slug || !name) throw new Error('Usage: mayo plugin:run <slug> <command> [args...]');
-    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) throw new Error('This site is not set up yet.');
+    await requireSetUpSite(baseDir, dbPath);
     const [{ getDatabase }, { activatePluginRuntime, deactivatePluginRuntime, syncPluginsWithDatabase }, { pluginEngine }, { commandFilterName }] = await Promise.all([
       database(),
       import('./services/plugins/plugin-loader.js'),
@@ -892,9 +936,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   }
 
   if (command === 'models:sync') {
-    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
-      throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
-    }
+    await requireSetUpSite(baseDir, dbPath);
     const { getDatabase } = await database();
     const { describeModelSync, syncModelFiles } = await import('./services/schema/model-files.js');
     const report = await syncModelFiles(getDatabase(dbPath), baseDir, { confirm: args.includes('--confirm') });
@@ -1144,11 +1186,22 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     if (!login || !email) {
       throw new Error('Usage: user:create <login> <email> [--role=<role>]');
     }
+    // The same rules as the Users screen.
+    if (!/^[a-zA-Z0-9_-]{3,30}$/.test(login)) throw new Error('The login needs 3 to 30 letters, numbers, _ or -.');
+    const { z } = await import('zod');
+    if (!z.string().trim().max(254).email().safeParse(email).success) throw new Error(`'${email}' is not an email address.`);
     const generatedPassword = randomBytes(12).toString('base64url');
     const { hashPassword } = await import('./services/auth/password.js');
-    const { getDatabase, execRun, users } = await database();
-    const passwordHash = await hashPassword(generatedPassword);
+    const { getDatabase, execAll, execGet, execRun, roles, users, eq, sql } = await database();
     const { db } = getDatabase(dbPath);
+    const taken = await execGet(db.select({ email: users.email }).from(users)
+      .where(sql`lower(${users.username}) = ${login.toLowerCase()} or lower(${users.email}) = ${email.trim().toLowerCase()}`));
+    if (taken) throw new Error(`An account with this ${taken.email.toLowerCase() === email.trim().toLowerCase() ? 'email address' : 'login'} already exists.`);
+    if (!(await execGet(db.select({ id: roles.id }).from(roles).where(eq(roles.id, roleId))))) {
+      const all = await execAll(db.select({ id: roles.id }).from(roles));
+      throw new Error(`There is no role '${roleId}'. Roles: ${all.map((r) => r.id).join(', ')}.`);
+    }
+    const passwordHash = await hashPassword(generatedPassword);
     const nowIso = new Date().toISOString();
     await execRun(db.insert(users)
       .values({
@@ -1287,9 +1340,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     const slug = (args[0] ?? '').trim().toLowerCase();
     const { createModel, MODEL_FIELD_TYPES } = await import('./services/schema/model-service.js');
     const fields = modelFieldsFromFlag(args, MODEL_FIELD_TYPES);
-    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
-      throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
-    }
+    await requireSetUpSite(baseDir, dbPath);
     const { getDatabase } = await database();
     const { writeSiteAgentsFile } = await import('./services/ai/site-context.js');
     const model = await createModel(
@@ -1318,9 +1369,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       return args[i]!.includes('=') ? args[i]!.slice(args[i]!.indexOf('=') + 1) : args[i + 1];
     };
     const fields = parseFieldSpecs(flag('fields') ?? '');
-    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
-      throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
-    }
+    await requireSetUpSite(baseDir, dbPath);
     const { getDatabase } = await database();
     const { addCustomField, registerPostType } = await import('./services/schema/schema-service.js');
     const { writeSiteAgentsFile } = await import('./services/ai/site-context.js');
@@ -1591,9 +1640,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   }
 
   if (command === 'ai:context') {
-    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
-      throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
-    }
+    await requireSetUpSite(baseDir, dbPath);
     const { getDatabase } = await database();
     const { writeSiteAgentsFile } = await import('./services/ai/site-context.js');
     const file = join(baseDir, 'AGENTS.md');
@@ -1804,6 +1851,14 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     if (args.includes('--json')) return JSON.stringify(status, null, 2);
     const line = (label: string, h: typeof status.cron) =>
       h.status === 'never' ? `${label}: never ran` : `${label}: last ran ${h.lastRunAt} (${h.ageSeconds}s ago, ${h.ok ? 'finished' : 'did not finish cleanly'})${h.status === 'stale' ? ' — STALE' : ''}`;
+    const { getDbSharedState } = await import('./services/shared/shared-state.js');
+    if (status.cron.status === 'never' && status.worker.status === 'never' && !getDbSharedState()) {
+      // Not "never ran": on a normal host the running server keeps these times in its own memory.
+      return [
+        `cron secret: ${status.secretConfigured ? 'set (signed scheduler address works)' : 'not set or too short (signed scheduler address is off)'}`,
+        'last runs: known only to the running server here. See Admin → Tools → Background jobs.',
+      ].join('\n');
+    }
     return [
       `cron secret: ${status.secretConfigured ? 'set (signed scheduler address works)' : 'not set or too short (signed scheduler address is off)'}`,
       line('host scheduler (cron)', status.cron),
@@ -2045,7 +2100,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     const transfer = await import('./services/db/site-transfer.js');
     if (command === 'site:check') {
       const m = await transfer.checkSiteTransfer(resolve(file), passphrase);
-      const stripped = Object.entries(m.stripped).map(([t, n]) => `${t} ${n}`).join(', ') || 'none';
+      const stripped = Object.entries(m.stripped).map(([t, n]) => `${t === 'site_settings' ? 'secret or temporary settings' : t} ${n}`).join(', ') || 'none';
       return `Transfer file is whole: ${m.parts.length} parts, made ${m.createdAt}${m.sourceUrl ? ` from ${m.sourceUrl}` : ''}${m.encrypted ? ', locked' : ''}. Left behind: ${stripped}.`;
     }
     const { getDatabase } = await database();
@@ -2056,10 +2111,11 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
         conn, siteDir: baseDir, outFile: resolve(out),
         sourceUrl: flagValue(args, 'url') ?? process.env.SITE_URL, passphrase,
       });
-      const stripped = Object.entries(r.manifest.stripped).map(([t, n]) => `${t} ${n}`).join(', ') || 'none';
+      const stripped = Object.entries(r.manifest.stripped).map(([t, n]) => `${t === 'site_settings' ? 'secret or temporary settings' : t} ${n}`).join(', ') || 'none';
       return [
         `Site written to ${r.file} (${transfer.transferFileSize(r.file)} bytes, ${r.manifest.parts.length} parts${passphrase ? ', locked' : ''}).`,
         `Left behind on purpose: ${stripped}. Two-factor, passkeys and app passwords must be set up again on the new host.`,
+        ...(r.manifest.sourceUrl ? [] : ['The address of this site is not known (SITE_URL is not set), so links that hold it cannot be changed on the new host. Export again with --url <current address> to fix that.']),
         'On the new host: mayo site:import <file> --url <new address> --yes',
       ].join('\n');
     }
@@ -2076,7 +2132,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     });
     return [
       `Imported ${r.files} files and the database${manifest.sourceUrl ? ` from ${manifest.sourceUrl}` : ''}. Safety backup: ${r.safetyBackup}.`,
-      'Sign in with the same user name and password. Set up two-factor, passkeys, app passwords and webhook secrets again, then run: node scripts/host-check.mjs <address>',
+      'Sign in with the same user name and password. Set up two-factor, passkeys, app passwords and webhook secrets again, then open Admin → Tools → Site health at the new address.',
     ].join('\n');
   }
 

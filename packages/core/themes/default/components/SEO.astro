@@ -135,7 +135,9 @@ const cleanImageAlt = absoluteImage ? cleanMetaText(imageAlt) : null;
 const imageType = ogImageType(absoluteImage);
 const imageSecureUrl = ogImageSecureUrl(absoluteImage);
 
-const fullTitle = title === siteTitle ? siteTitle : `${title} | ${siteTitle}`;
+// Page 2 and up of a list say so: every page of a list has its own title.
+const pageLabel = prev ? ` – Page ${Number(Astro.url.searchParams.get('page')) || 1}` : '';
+const fullTitle = title === siteTitle ? `${siteTitle}${pageLabel}` : `${title}${pageLabel} | ${siteTitle}`;
 
 const dcMeta = dublinCoreMeta({ title, description, authorName, publishedAt, language: locale, url, siteTitle, type: type === 'article' ? 'article' : 'website' });
 // A picture kept on another host (cloud storage, a CDN): warm that connection early.

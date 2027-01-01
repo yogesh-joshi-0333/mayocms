@@ -415,7 +415,7 @@ function Form({ slug, c, reloadKey, onChanged, settings, formId }: {
                 ) : (
                   <>
                     <label htmlFor={id} className="block text-sm font-medium text-slate-200 mb-1">
-                      {f.label}{f.required && <span aria-hidden="true"> *</span>}
+                      {f.label}{f.required && <span aria-hidden="true" className="text-red-400"> *</span>}
                     </label>
                     {f.type === 'textarea' ? (
                       <textarea id={id} rows={4} required={f.required} value={cellText(v)} onChange={(e) => set(e.target.value)} className={inputCls} />

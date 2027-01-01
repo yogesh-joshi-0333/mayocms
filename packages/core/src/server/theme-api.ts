@@ -32,7 +32,7 @@ import {
 import { canonicalUrl } from './services/content/canonical-url.js';
 import { buildCollectionJsonLd, buildProductJsonLd, buildProfileJsonLd, cleanMetaDescription, pagedLinks, withXDefault, type Crumb, dateArchiveOf, searchPageLinks, articleMeta, cleanMetaText, ArchiveFeedPaths, archiveFeedPaths, emptyArchiveRobots, normalizeCanonicalOverride, normalizeSeoRobots, postSeoPath } from '../shared/seo.js';
 import { isIndexingAllowed } from './services/content/search-visibility.js';
-import { extractPlainText, blocksToHtml, headingAnchors, renderLayoutBlockHtml, type TipTapNode } from './services/content/tiptap-html.js';
+import { extractPlainText, blocksToHtml, headingAnchors, renderLayoutBlockHtml, type HeadingAnchor, type TipTapNode } from './services/content/tiptap-html.js';
 import { getEnvConfig } from './config/env.js';
 import { getFocalPointsForUrls } from './services/media/media-service.js';
 import { getFormByIdOrSlug } from '../plugins/form-builder/form-service.js';
@@ -40,6 +40,7 @@ import { getFormByIdOrSlug } from '../plugins/form-builder/form-service.js';
 import { sanitizeHeadHtml, sanitizePluginHtml } from './services/content/html-sanitizer.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { renderSlot, type SlotPostInput } from './services/plugins/site-slots.js';
+import { getShownFields as shownFields, type ShownField } from './services/content/shown-fields.js';
 export { getPluginData, getPluginPart } from './services/plugins/theme-data.js';
 export { hasPluginPage } from './services/plugins/plugin-pages.js';
 import {
@@ -70,6 +71,7 @@ export type { ThemeRoute, TemplateRouteKind, ThemeViewer };
 export {
   escapeHtml,
   extractPlainText,
+  footnoteSectionHtml,
   renderInlineHtml,
   renderListItemHtml,
   renderTableHtml,
@@ -134,6 +136,12 @@ export interface ThemePost {
 }
 
 export type ThemeComment = PublicCommentDTO;
+
+/** The filled-in custom fields of a post (none while it is locked), each with its label and its value as safe HTML. */
+export async function getShownFields(post: Pick<ThemePost, 'type' | 'fields' | 'locked'>): Promise<ShownField[]> {
+  return post.locked ? [] : shownFields(post.type, post.fields);
+}
+export type { ShownField };
 
 export interface GetPostsQuery {
   type?: string;
@@ -226,7 +234,11 @@ async function toThemePost(source: PublicPostDTO, isMember: boolean, withLayout 
     fields: dto.customFields,
     visibility: dto.visibility ?? 'public',
     featuredImageUrl: dto.featuredImageUrl ?? dto.ogImage ?? null,
-    blocks: locked ? [] : (dto.contentBlocks as TipTapNode[]),
+    // Each embed carries the site's (or this post's) "load only after a click", for renderBlockHtml().
+    blocks: locked
+      ? []
+      : (dto.contentBlocks as TipTapNode[]).map((b) =>
+          b?.type === 'embed' ? { ...b, attrs: { ...b.attrs, clickToLoad: dto.embedsClickToLoad !== false } } : b),
     locked,
     ...(dto.commentsOpen === undefined ? {} : { commentsOpen: dto.commentsOpen }),
   };
@@ -420,6 +432,8 @@ export async function getAlternates(postId: string, origin: string): Promise<Arr
 }
 
 export interface RouteSeo {
+  /** Head title override (a term archive's SEO title, task 116); themes may still pass their own. */
+  mayoTitle?: string;
   mayoBreadcrumbs?: Crumb[];
   mayoPrev?: string;
   mayoNext?: string;
@@ -546,10 +560,11 @@ export async function getRouteSeo(
           : null,
       });
     } else {
+      const termCanonical = normalizeCanonicalOverride(route.term?.canonicalUrl);
       out.mayoPageJsonLd = buildCollectionJsonLd({
-        name: route.kind === 'index' ? settings.siteTitle : (route.archive?.pluralName ?? settings.siteTitle),
-        description: route.kind === 'index' ? settings.siteTagline : route.archive?.description,
-        url: canonical,
+        name: route.kind === 'index' ? settings.siteTitle : (cleanMetaText(route.term?.seoTitle, 160) ?? route.archive?.pluralName ?? settings.siteTitle),
+        description: route.kind === 'index' ? settings.siteTagline : (cleanMetaText(route.term?.seoDescription, 320) ?? route.archive?.description),
+        url: termCanonical ? (termCanonical.startsWith('/') ? canonicalUrl(siteUrl, termCanonical) : termCanonical) : canonical,
         siteTitle: settings.siteTitle,
         items: (route.posts ?? [])
           .filter((post) => !post.locked)
@@ -586,6 +601,17 @@ export async function getRouteSeo(
     out.mayoCanonical = canonicalUrl(siteUrl, url.pathname, url.search);
     const feed = archiveFeedPaths(route.kind, route.term?.slug ?? route.slugOrType);
     if (feed) out.mayoFeed = feed;
+    // A term's own SEO fields (task 116), re-checked like a post's: canonical
+    // override, robots, head title and description. An empty archive's
+    // noindex still wins below — there is nothing to list either way.
+    const termCanonical = normalizeCanonicalOverride(route.term?.canonicalUrl);
+    if (termCanonical) out.mayoCanonical = termCanonical.startsWith('/') ? canonicalUrl(siteUrl, termCanonical) : termCanonical;
+    const termRobots = normalizeSeoRobots(route.term?.seoRobots);
+    if (termRobots) out.mayoRobots = termRobots;
+    const termTitle = cleanMetaText(route.term?.seoTitle, 160);
+    if (termTitle) out.mayoTitle = termTitle;
+    const termDescription = cleanMetaText(route.term?.seoDescription, 320);
+    if (termDescription) out.mayoDescription = termDescription;
     const robots = emptyArchiveRobots(route.posts?.length);
     if (robots) out.mayoRobots = robots;
     if (!out.mayoBreadcrumbs) {
@@ -761,6 +787,18 @@ export async function getFormForBlock(formSlug: string) {
 export { sanitizePluginHtml as sanitizeHtml };
 /** The HTML of a `pluginForm` block, for themes that render blocks themselves. */
 export { renderPluginForm };
+/**
+ * The HTML of a stored block the theme has no markup of its own for: embed, contents list, details, before/after,
+ * video, audio and visual design, and whatever later versions add. Null for a block Mayo does not know.
+ * `headings`: the ids the theme gave its headings, for the contents list. An embed needs `/__mayo/parts.js` on the page.
+ */
+export function renderBlockHtml(block: TipTapNode, options: { headings?: Array<{ id: string; text: string; level: number }> } = {}): string | null {
+  if (block.type === 'design') return renderDesignBlock(block.attrs as DesignBlockAttrs);
+  return renderLayoutBlockHtml(block, {
+    embedsClickToLoad: block.attrs?.clickToLoad !== false,
+    headingAnchors: (options.headings ?? []) as HeadingAnchor[],
+  });
+}
 /** Cleaned HTML + scoped CSS of a visual-editor `design` block, for themes that render blocks themselves. */
 export { renderDesignBlock };
 /** The HTML of an `embed` block (click-to-load placeholder or sandboxed iframe), for themes that render blocks themselves. */

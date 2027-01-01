@@ -3,6 +3,7 @@
  * @description WordPress-equivalent Navigation Menu Builder API (/api/v1/menus).
  */
 
+import { plainValidationMessage } from '../http/validation-message.js';
 import { randomUUID } from 'node:crypto';
 import { sanitizeHref } from '../services/content/tiptap-html.js';
 import { join } from 'node:path';
@@ -142,7 +143,7 @@ export function menusRouter(): Router {
     if (!parsed.success) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid menu payload.', httpStatus: 400 },
+        error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid menu payload.'), httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;

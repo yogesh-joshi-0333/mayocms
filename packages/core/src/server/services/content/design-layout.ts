@@ -22,6 +22,7 @@ import { siteSettings } from '../../db/schema.js';
 import { decodeEntities, renderDesignBlock } from './design-sanitizer.js';
 import { MAX_SHORTCODES_PER_POST, renderShortcodeText } from '../plugins/shortcodes.js';
 import { sanitizePluginHtml } from './html-sanitizer.js';
+import { currentPublicPath } from './i18n-service.js';
 import { getFormByIdOrSlug, type FormDTO } from '../../../plugins/form-builder/form-service.js';
 import { blocksToHtml, serverRenderedBlock, type TipTapNode } from './tiptap-html.js';
 import { formatSiteDate } from '../../../shared/site-date.js';
@@ -168,6 +169,7 @@ export interface WidgetContext {
 
 export async function buildWidgetContext(post: PublicPostDTO): Promise<WidgetContext> {
   const locale = await getPageLocale();
+  const here = currentPublicPath().split('/').filter(Boolean).at(-1);
   const [settings, menu, recent, categories, tags] = await Promise.all([
     getPublicSiteSettings(),
     getPublicNavigation('header').catch(() => []),
@@ -187,7 +189,8 @@ export async function buildWidgetContext(post: PublicPostDTO): Promise<WidgetCon
     categories: categories.map((t) => ({ name: t.name, slug: t.slug })),
     tags: tags.map((t) => ({ name: t.name, slug: t.slug })),
     menu,
-    recent: recent.filter((p) => p.id !== post.id).slice(0, 5).map((p) => ({ title: p.title, url: postUrl(p) })),
+    // A shared part ("Keep reading") has no post of its own: the address tells which one is open.
+    recent: recent.filter((p) => p.id !== post.id && encodeURIComponent(p.slug) !== here).slice(0, 5).map((p) => ({ title: p.title, url: postUrl(p) })),
   };
 }
 
