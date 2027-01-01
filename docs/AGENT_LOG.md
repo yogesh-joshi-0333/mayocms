@@ -8667,3 +8667,4 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 ## 2027-01-01 — open PR #601 review blocker: theme-build memory classification test
 - The loose macOS integration assertion in #601 left `THEME_BUILD_MEMORY` with no deterministic test. The build-exit classification is now a pure exported function (`classifyThemeBuildExit`) used by `runBuild`, and it also recognises V8 zone-OOM aborts (`SIGABRT`/`SIGTRAP`, "Fatal process out of memory") that the old heap-only pattern missed.
 - Verified: new `theme-build-exit` unit test failed before the fix (8/8, function missing) and passes after, with `theme-build-env` neighbour (10/10 total). Full suite/CI still owed on the PR.
+- CI note: the first full-ci run on this head passed 28 checks; `install (macos-latest)` was cancelled while queued and `pr-gate` failed on that alone, so CI is re-triggered with this line.
