@@ -11,6 +11,10 @@ describe('editor toolbar (U12)', () => {
     expect(editor).toContain('.undo()');
     expect(editor).toContain('.redo()');
   });
+  it('names every icon button for screen readers, not only with a tooltip', () => {
+    for (const name of ['Insert Image from Media Library', 'Insert Hero Block', 'Insert Callout Block', 'Insert Gallery Block', 'Embed Form Block', 'Insert Columns Block', 'Insert Button Block', 'Browse all blocks by category', 'Find and replace words in this post'])
+      expect(editor).toContain(`aria-label="${name}"`);
+  });
   it('opens the link window with Ctrl+K', () => {
     expect(editor).toMatch(/key\.toLowerCase\(\) === 'k'/);
   });

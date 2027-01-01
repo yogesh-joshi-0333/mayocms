@@ -871,6 +871,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           onClick={() => setMediaModalMode('image')}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Image from Media Library"
+          aria-label="Insert Image from Media Library"
         >
           <ImageIcon className="w-3.5 h-3.5" /> Image
         </button>
@@ -879,6 +880,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           onClick={() => void handleInsertHero()}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Hero Block"
+          aria-label="Insert Hero Block"
         >
           <LayoutTemplate className="w-3.5 h-3.5" /> Hero
         </button>
@@ -887,6 +889,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           onClick={handleInsertCallout}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Callout Block"
+          aria-label="Insert Callout Block"
         >
           <MessageSquareWarning className="w-3.5 h-3.5" /> Callout
         </button>
@@ -895,6 +898,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           onClick={() => setMediaModalMode('gallery')}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Gallery Block"
+          aria-label="Insert Gallery Block"
         >
           <Images className="w-3.5 h-3.5" /> Gallery
         </button>
@@ -903,6 +907,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           onClick={() => void handleInsertForm()}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Embed Form Block"
+          aria-label="Embed Form Block"
         >
           <ClipboardList className="w-3.5 h-3.5" /> Form
         </button>
@@ -911,6 +916,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           onClick={() => void handleInsertColumns()}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Columns Block"
+          aria-label="Insert Columns Block"
         >
           <Columns2 className="w-3.5 h-3.5" /> Columns
         </button>
@@ -919,6 +925,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           onClick={() => void handleInsertButton()}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Button Block"
+          aria-label="Insert Button Block"
         >
           <MousePointerClick className="w-3.5 h-3.5" /> Button
         </button>
@@ -927,6 +934,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           onClick={handleInsertTable}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Table (3 x 3 with header row)"
+          aria-label="Insert Table (3 x 3 with header row)"
         >
           <TableIcon className="w-3.5 h-3.5" /> Table
         </button>
@@ -936,6 +944,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
             onClick={() => void handleInsertPluginBlock()}
             className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
             title="Insert a block from an active plugin"
+            aria-label="Insert a block from an active plugin"
           >
             <Plug className="w-3.5 h-3.5" /> Plugin block
           </button>
@@ -949,6 +958,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           aria-expanded={inserterOpen}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Browse all blocks by category"
+          aria-label="Browse all blocks by category"
         >
           <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add block
         </button>
@@ -958,6 +968,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           aria-expanded={listOpen}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="See every block in order and move them"
+          aria-label="See every block in order and move them"
         >
           <ListTree className="w-3.5 h-3.5" aria-hidden="true" /> List view
         </button>
@@ -967,6 +978,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           aria-expanded={findOpen}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Find and replace words in this post"
+          aria-label="Find and replace words in this post"
         >
           <Search className="w-3.5 h-3.5" aria-hidden="true" /> Find &amp; replace
         </button>

@@ -478,6 +478,7 @@ export async function importJsonExport(
     importedPosts: 0,
     importedPages: 0,
     skipped: 0,
+    skippedTypes: {},
     errors: [],
   };
 
@@ -520,7 +521,7 @@ export async function importJsonExport(
           .where(and(eq(posts.postTypeSlug, p.postTypeSlug), eq(posts.slug, p.slug))));
         const newId = exists?.id ?? randomUUID();
         if (p.id) postIds.set(p.id, newId);
-        if (exists) report.skipped += 1;
+        if (exists) { report.skipped += 1; report.skippedTypes!['already-imported'] = (report.skippedTypes!['already-imported'] ?? 0) + 1; }
         else toInsert.push({ ...p, id: newId });
       }
       // Parent links are written in a second pass: parent_id is a foreign key,

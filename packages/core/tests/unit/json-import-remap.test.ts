@@ -91,6 +91,8 @@ describe.skipIf(!onSqlite)('Mayo JSON import (scan A9)', () => {
     };
     const report = await importJsonExport(conn.db, JSON.stringify(bundle), 'u1');
     expect(report.skipped).toBe(1);
+    // U37: the report says why it was skipped, not only how many.
+    expect(report.skippedTypes).toEqual({ 'already-imported': 1 });
     const kid = raw.prepare("SELECT parent_id FROM posts WHERE slug = 'kid'").get() as { parent_id: string };
     expect(kid.parent_id).toBe('here-1');
   });
