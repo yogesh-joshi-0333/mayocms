@@ -6,6 +6,7 @@
  * Related: TASK-304, FR-CPT-001, FR-CPT-002, architecture/api-design.md
  */
 
+import { plainValidationMessage } from '../http/validation-message.js';
 import { redirectOnSlugChange, postPublicPath } from '../services/content/redirect-service.js';
 import { normalizeCanonicalOverride, normalizeSeoRobots, SEO_ROBOTS_VALUES } from '../../shared/seo.js';
 import { expandShortcodes } from '../services/plugins/shortcodes.js';
@@ -622,7 +623,7 @@ export function contentDynamicRouter(): Router {
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Invalid post payload.',
+          message: plainValidationMessage(parsed.error.issues, 'Invalid post payload.'),
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
@@ -1218,7 +1219,7 @@ export function contentDynamicRouter(): Router {
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Invalid post update payload.',
+          message: plainValidationMessage(parsed.error.issues, 'Invalid post update payload.'),
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
@@ -2517,7 +2518,7 @@ export function contentDynamicRouter(): Router {
     if (!parsed.success) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk request.', httpStatus: 400, details: parsed.error.flatten() },
+        error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid bulk request.'), httpStatus: 400, details: parsed.error.flatten() },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;

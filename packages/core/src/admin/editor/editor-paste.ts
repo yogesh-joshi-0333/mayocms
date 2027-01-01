@@ -16,6 +16,21 @@ export function stepPastSelectedBlock(view: EditorView): void {
 }
 
 /**
+ * With two blocks next to each other, Chromium drops the selection around a selected one at the next key press, and
+ * sends copy, cut and paste to the page instead of the editor. Hands them on. Returns the clean-up.
+ */
+export function handOnClipboard(view: EditorView): () => void {
+  const types = ['copy', 'cut', 'paste'] as const;
+  const handOn = (event: ClipboardEvent) => {
+    if (view.isDestroyed || !view.hasFocus() || view.dom.contains(event.target as Node)) return;
+    const again = new ClipboardEvent(event.type, { bubbles: false, cancelable: true, clipboardData: event.clipboardData });
+    if (!view.dom.dispatchEvent(again)) event.preventDefault();
+  };
+  for (const type of types) document.addEventListener(type, handOn);
+  return () => types.forEach((type) => document.removeEventListener(type, handOn));
+}
+
+/**
  * Word copies a list as plain paragraphs that carry their level in the style and their bullet as text.
  * Turns them into real lists, so they do not arrive as lines that start with a dot.
  */

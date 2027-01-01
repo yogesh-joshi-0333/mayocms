@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, Copy, GripVertical, Loader2, Menu as MenuIcon, Plus
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
 import { BusyButton } from '../components/BusyButton';
+import { typedLink } from '../../shared/typed-link';
 
 type LinkType = 'custom' | 'page' | 'post';
 
@@ -113,7 +114,7 @@ export function MenusView({ settings }: MenusViewProps) {
     setItems([
       ...items,
       newType === 'custom'
-        ? { id: `nav-${Date.now()}`, label: newLabel.trim(), type: 'custom', url: newUrl.trim(), parentId: null }
+        ? { id: `nav-${Date.now()}`, label: newLabel.trim(), type: 'custom', url: typedLink(newUrl), parentId: null }
         : { id: `nav-${Date.now()}`, label: newLabel.trim(), type: newType, url: '', refId: newRef, parentId: null },
     ]);
     setNewLabel('');

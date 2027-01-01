@@ -57,7 +57,7 @@ const h = (level: unknown) => Math.min(6, Math.max(2, Number(level) || 2));
     switch (block.type) {
       case 'heading': {
         const Tag = `h${h(block.attrs?.level)}`;
-        return <Tag class="blk-heading">{extractPlainText(block)}</Tag>;
+        return <Tag class="blk-heading" set:html={renderInlineHtml(block.content)} />;
       }
       case 'paragraph': {
         const html = renderInlineHtml(block.content);
@@ -122,14 +122,14 @@ const h = (level: unknown) => Math.min(6, Math.max(2, Number(level) || 2));
         return (
           <aside class={`blk-callout blk-callout-${variant}`} aria-label={title || 'Note'}>
             {title && <p class="blk-callout-title">{title}</p>}
-            <p>{extractPlainText(block)}</p>
+            <p set:html={renderInlineHtml(block.content)} />
           </aside>
         );
       }
       case 'columns': {
         const n = block.attrs?.columns === 3 ? 3 : 2;
         const items = Array.isArray(block.attrs?.items) ? (block.attrs.items as unknown[]).slice(0, n).map(String) : [];
-        return <div class={`blk-columns blk-columns-${n}`}>{items.map((t) => <div class="blk-column"><p>{t}</p></div>)}</div>;
+        return <div class={`blk-columns blk-columns-${n}`}>{items.map((t) => <div class="blk-column"><p style="white-space: pre-line">{t}</p></div>)}</div>;
       }
       case 'button': {
         const s = block.attrs?.style;

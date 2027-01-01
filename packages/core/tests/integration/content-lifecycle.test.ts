@@ -385,6 +385,12 @@ describe('content lifecycle: full revisions, autosave, lock, scheduled change, e
     expect(copyRow.postPasswordHash).toBeNull();
   });
 
+  it('a refused post says which field is wrong and why', async () => {
+    const tooLong = await send('POST', '/api/v1/content/post', { title: 'x'.repeat(251) });
+    expect(tooLong.status).toBe(400);
+    expect(tooLong.json.error.message).toBe('Title must be at most 250 characters.');
+  });
+
   // SQLite only: the driver shows the SQL. Autosaves share the settings table, and this runs on every public page.
   it.skipIf(Boolean(process.env.DATABASE_URL))('reading the languages does not load the whole settings table', async () => {
     const client = getDatabase(process.env.DATABASE_PATH).sqlite as unknown as { prepare: (sql: string) => unknown };

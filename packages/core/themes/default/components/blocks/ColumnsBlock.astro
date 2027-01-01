@@ -10,11 +10,9 @@ const safeItems = Array.isArray(items) ? items.slice(0, colCount) : [];
 ---
 
 <div
-  style={`display: grid; grid-template-columns: repeat(${colCount}, minmax(0, 1fr)); gap: 1rem; margin: 1.25rem 0;`}
+  style={`display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, ${colCount === 3 ? 12 : 16}rem), 1fr)); gap: 1rem; margin: 1.25rem 0;`}
 >
   {safeItems.map((text) => (
-    <div style="padding: 1rem; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; color: #334155; font-size: 0.96rem;">
-      {text}
-    </div>
+    <div style="padding: 1rem; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; color: #334155; font-size: 0.96rem; white-space: pre-line;">{text}</div>
   ))}
 </div>

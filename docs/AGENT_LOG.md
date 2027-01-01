@@ -8404,3 +8404,12 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - An `EmptyState` or `LoadErrorState` inside a `.glass` panel is drawn flat by one style rule.
 - Verified by: see the pull request. Each fix has a test, except the two style changes (looked at in the browser).
 - Still open: with a very large import file the server answers up to about 3 seconds late at the start of a round, while the file is read; command line start takes about 4 seconds on Windows. Not checked: Firefox, Safari, a real screen reader.
+
+## 2027-01-01 — core flows, third round: the post editor
+- `editor/block-edit.ts` holds one form per block (`blockForm`), used for inserting and for editing. A new block needs an entry there, or nobody can change it after inserting.
+- `keepOnCopy()` in `custom-blocks.ts` wraps every custom block: copying goes through HTML, where an array or object attribute is only text. The copy carries the values as JSON in `data-block-attrs`.
+- Chromium drops the selection around a selected block that stands next to another one at the next key press, and then sends copy, cut and paste to the page. `handOnClipboard()` hands them to the editor.
+- `shared/typed-link.ts` is the one place that turns a typed link into an address (editor, menus).
+- The public site has no Tailwind. Classes for the default theme's blocks belong in `themes/default/style.css`; an integration test checks that the style sheet has them.
+- Dialog fields have the id `mayo-dialog-field-<name>`; without the prefix a field called "title" took the id of the dialog's title.
+- Verified by: see the pull request.

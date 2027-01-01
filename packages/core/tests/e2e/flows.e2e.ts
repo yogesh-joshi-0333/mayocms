@@ -185,14 +185,66 @@ test('a block that was just inserted stays when you keep typing or insert anothe
   };
   await addColumns();
   await page.keyboard.type('After it.');
-  await expect(editor.getByText('Column 1 content')).toHaveCount(1);
+  await expect(editor.getByText('Column 1 (empty)')).toHaveCount(1);
   await expect(editor.getByText('After it.')).toBeVisible();
   await page.keyboard.press('Enter');
   await addColumns();
   // From the toolbar, with the second one still selected.
   await page.getByRole('button', { name: 'Table', exact: true }).click();
-  await expect(editor.getByText('Column 1 content')).toHaveCount(2);
+  await expect(editor.getByText('Column 1 (empty)')).toHaveCount(2);
   await expect(editor.locator('table')).toHaveCount(1);
+});
+
+test('a block can be changed after it is in the text, and a copy keeps what is in it', async ({ page }) => {
+  await page.goto('/admin/content/post/new');
+  await waitForAdmin(page);
+  const editor = page.getByRole('textbox', { name: 'Content editor' });
+  const dialog = page.getByRole('dialog');
+  const press = async (name: string) => {
+    await dialog.getByRole('button', { name, exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(editor).toBeFocused();
+  };
+  const title = page.getByPlaceholder('Enter post title...');
+  await title.fill('Blocks to change');
+  await title.press('Enter');
+  await expect(editor).toBeFocused();
+
+  await page.keyboard.type('/columns');
+  await page.keyboard.press('Enter');
+  await dialog.getByLabel('Column 1').fill('Open daily\nfrom nine');
+  await dialog.getByLabel('Column 2').fill('Free parking');
+  await press('Insert');
+  await page.keyboard.type('/hero');
+  await page.keyboard.press('Enter');
+  await dialog.getByLabel('Headline').fill('Welcome');
+  await press('Insert');
+
+  // Double-click, and F2 on the selected block.
+  await editor.getByText('Free parking').dblclick();
+  await expect(dialog.getByLabel('Column 1')).toHaveValue('Open daily\nfrom nine');
+  await dialog.getByLabel('Column 2').fill('Free parking behind the shop');
+  await press('Save');
+  await editor.getByText('Welcome').click();
+  await page.keyboard.press('F2');
+  await dialog.getByLabel('Button text').fill('Visit us');
+  await dialog.getByLabel('Button link').fill('example.com/visit');
+  await press('Save');
+  await expect(editor.getByText('Visit us')).toBeVisible();
+
+  // A copy of the columns, pasted at the end.
+  await editor.getByText('Free parking behind').click();
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(editor.getByText('Free parking behind the shop')).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect.poll(async () => (await page.request.get('/post/blocks-to-change')).status()).toBe(200);
+  await page.goto('/post/blocks-to-change');
+  await expect(page.getByText('Free parking behind the shop')).toHaveCount(2);
+  await expect(page.getByRole('link', { name: 'Visit us' })).toHaveAttribute('href', 'https://example.com/visit');
+  expect(await page.getByText('Open daily').first().innerText()).toBe('Open daily\nfrom nine');
 });
 
 test('change the site colour in Customise and see it on the site', async ({ page }) => {

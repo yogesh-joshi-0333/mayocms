@@ -245,6 +245,10 @@
 .ProseMirror ol { list-style: decimal; padding-left: 1.5rem; }
 .ProseMirror blockquote { border-left: 3px solid rgb(var(--ink-700)); padding-left: 1rem; font-style: italic; }
 .ProseMirror a { text-decoration: underline; }
+/* A callout's title, as visitors see it above the words. */
+.ProseMirror aside[data-block-type='callout']::before { content: attr(title); display: block; font-weight: 600; }
+/* The selected picture or block: what Edit, Delete and copy are about. */
+.ProseMirror .ProseMirror-selectednode { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* Table block inside the post editor. */
 .ProseMirror .tableWrapper { overflow-x: auto; margin: 0.75rem 0; }

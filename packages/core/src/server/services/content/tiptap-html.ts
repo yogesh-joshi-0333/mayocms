@@ -311,6 +311,11 @@ function renderGalleryHtml(attrs: Record<string, unknown> | undefined): string {
   return items ? `<div class="mayo-gallery">${items}</div>` : '';
 }
 
+/** Plain text with its line breaks. */
+function textLines(text: string): string {
+  return escapeHtml(text).replace(/\r?\n/g, '<br />');
+}
+
 function linkHtml(label: string, url: unknown): string {
   return `<a href="${escapeHtml(safeUrl(url) ?? '#')}">${escapeHtml(label)}</a>`;
 }
@@ -361,7 +366,7 @@ function renderLayoutBlockAt(b: TipTapNode, depth: number, options: BlocksToHtml
     case 'columns': {
       const cols = attrs?.columns === 3 ? 3 : 2;
       const items = Array.isArray(attrs?.items) ? attrs.items.slice(0, cols) : [];
-      return `<div class="mayo-columns mayo-columns-${cols}">${items.map((t) => `<div>${escapeHtml(String(t))}</div>`).join('')}</div>`;
+      return `<div class="mayo-columns mayo-columns-${cols}">${items.map((t) => `<div>${textLines(String(t))}</div>`).join('')}</div>`;
     }
     case 'hero': {
       const title = str(attrs?.title);
@@ -370,14 +375,16 @@ function renderLayoutBlockAt(b: TipTapNode, depth: number, options: BlocksToHtml
       return (
         '<section class="mayo-hero">' +
         (title ? `<h2>${escapeHtml(title)}</h2>` : '') +
-        (subtitle ? `<p>${escapeHtml(subtitle)}</p>` : '') +
+        (subtitle ? `<p>${textLines(subtitle)}</p>` : '') +
         (cta ? `<p>${linkHtml(cta, attrs?.ctaUrl)}</p>` : '') +
         '</section>'
       );
     }
     case 'callout': {
       const variant = attrs?.variant === 'warning' || attrs?.variant === 'success' ? attrs.variant : 'info';
-      return `<aside class="mayo-callout mayo-callout-${variant}"><p>${renderInlineAt(b.content, depth + 1, ctx)}</p></aside>`;
+      // "Note" is the title nobody chose, and these themes never showed it.
+      const title = typeof attrs?.title === 'string' && attrs.title !== 'Note' ? attrs.title.trim() : '';
+      return `<aside class="mayo-callout mayo-callout-${variant}">${title ? `<p class="mayo-callout-title"><strong>${escapeHtml(title)}</strong></p>` : ''}<p>${renderInlineAt(b.content, depth + 1, ctx)}</p></aside>`;
     }
     case 'codeBlock': {
       const language = typeof attrs?.language === 'string' && CODE_LANGUAGES.has(attrs.language) ? attrs.language : null;

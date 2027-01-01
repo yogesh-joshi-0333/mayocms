@@ -753,7 +753,14 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                 type="text"
                 required
                 value={title}
+                maxLength={250}
                 onChange={(e) => setTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  // Enter goes on to the text, as in any writing program.
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  editorRef.current?.jumpToBlock(0);
+                }}
                 placeholder="Enter post title..."
                 className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-base font-semibold"
               />

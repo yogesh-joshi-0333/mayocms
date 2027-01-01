@@ -60,7 +60,7 @@ const footnotes: FootnoteContext = { notes: [] };
       switch (block.type) {
         case 'heading': {
           const level = Number(block.attrs?.level ?? 2);
-          return <HeadingBlock level={level} text={extractPlainText(block)} id={anchors.find((a) => a.block === block)?.id} />;
+          return <HeadingBlock level={level} html={renderInlineHtml(block.content, footnotes)} id={anchors.find((a) => a.block === block)?.id} />;
         }
 
         case 'paragraph': {
@@ -132,7 +132,7 @@ const footnotes: FootnoteContext = { notes: [] };
         case 'callout': {
           const variant = (block.attrs?.variant as 'info' | 'warning' | 'success') ?? 'info';
           const title = String(block.attrs?.title ?? 'Note');
-          return <CalloutBlock variant={variant} title={title} text={extractPlainText(block)} />;
+          return <CalloutBlock variant={variant} title={title} html={renderInlineHtml(block.content, footnotes)} />;
         }
 
         case 'gallery': {

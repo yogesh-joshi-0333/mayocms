@@ -72,6 +72,16 @@ describe('archive paging', () => {
     expect(older).not.toContain('href="?page=3"');
   });
 
+  it('a page past the end is not found, and each page of a list has its own title', async () => {
+    for (const path of ['/category/news', '/post', '/author/admin', `/${new Date().getUTCFullYear()}`, '/']) {
+      expect((await fetch(`${baseUrl}${path}?page=99`)).status, path).toBe(404);
+      const two = await fetch(`${baseUrl}${path}?page=2`);
+      expect(two.status, path).toBe(200);
+      expect(await two.text(), path).toMatch(/<title>[^<]* – Page 2( \| [^<]+)?<\/title>/);
+    }
+    expect(await (await fetch(`${baseUrl}/category/news`)).text()).not.toMatch(/<title>[^<]*Page/);
+  });
+
   it('an empty category or tag says so with its own name', async () => {
     await send('POST', '/api/v1/taxonomies/category/terms', { name: 'Cakes', slug: 'cakes' });
     await send('POST', '/api/v1/taxonomies/post_tag/terms', { name: 'Bread', slug: 'bread' });

@@ -69,6 +69,14 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - API: a known `/api/v1` address called with the wrong method answers 405 `METHOD_NOT_ALLOWED` with an `Allow` header (unknown addresses stay 404), and the OpenAPI description now documents the status codes handlers actually send (202/204/400/401/403/404/409/412/413/422/429), not only 200/201
 
 ### Fixed
+- Editor: a block can be changed after it is in the text. Select it and press Edit (or double-click, or F2): hero, columns, button, callout, details, gallery, picture description, embed, video, audio, form, contents list, before/after and footnote. Columns and hero ask for their own words and link when they are inserted, and a gallery takes more than one picture
+- Editor: copying and pasting a block keeps everything in it. A gallery used to lose its pictures, columns their text, a footnote its note and a visual design everything; with two blocks next to each other, copy and paste did nothing at all
+- Editor: a link typed as `example.com` works (it became a dead link), a mail address becomes a mail link, emptying the link box removes the link, and Enter in the title goes on to the text
+- Default theme: hero, gallery, callout and heading blocks have their styles on the site (the class names they used were never in the style sheet); columns go below each other on a phone. Links and italics inside a heading or callout stay, in the free themes as well
+- "Keep reading" and other lists of recent posts leave out the post that is open
+- Lists: a page past the last one answers 404 instead of an empty page, and later pages say "Page 2" in their title
+- A refused post, menu, role, webhook or media change names the field and the rule ("Title must be at most 250 characters") instead of "Invalid post payload"
+- Dialogs: a field called "title" had the same id as the dialog's own title, so its label was not read aloud
 - Editor: a hero, columns, button, gallery, picture, embed or form that was just inserted is no longer replaced by what you type, paste or insert next; the cursor moves to the line below
 - Editor: a screenshot can be pasted and pictures can be dropped into the text (they go to the media library); another dropped file is refused with a reason instead of opening in the browser; lists copied from Word arrive as real lists
 - Underlined text and the first number of a numbered list, set in the editor, now show on the site, in every theme, in Markdown copies and through the WordPress-compatible API
