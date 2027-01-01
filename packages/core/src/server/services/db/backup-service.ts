@@ -119,6 +119,12 @@ async function forgetDatabaseCaches(): Promise<void> {
   await invalidateNoCodeRoutes();
 }
 
+/** Deletes a backup with the -wal and -shm files an earlier look at it may have left. */
+function removeBackupFile(path: string, options: { force: boolean }): void {
+  rmSync(path, options);
+  for (const sidecar of [`${path}-wal`, `${path}-shm`]) rmSync(sidecar, { force: true });
+}
+
 export function listDatabaseBackups(backupsDir: string = getBackupsDir()): BackupInfo[] {
   if (!existsSync(backupsDir)) return [];
 
@@ -128,11 +134,8 @@ export function listDatabaseBackups(backupsDir: string = getBackupsDir()): Backu
   for (const entry of entries) {
     if (!entry.isFile() || !SAFE_BACKUP_FILENAME_RE.test(entry.name)) continue;
     const stats = statSync(join(backupsDir, entry.name));
-    items.push({
-      fileName: entry.name,
-      sizeBytes: stats.size,
-      createdAt: stats.mtime.toISOString(),
-    });
+    const item = { fileName: entry.name, sizeBytes: stats.size, createdAt: stats.mtime.toISOString() };
+    items.push({ ...item, createdAt: new Date(backupTimeMs(item)).toISOString() });
   }
 
   items.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.fileName.localeCompare(a.fileName));
@@ -178,9 +181,9 @@ export const MAX_OFFSITE_PENDING = 10;
 
 /** The backup's own clock: the ISO stamp in its file name, else its mtime (which copies change). */
 function backupTimeMs(item: BackupInfo): number {
-  const m = /(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})/.exec(item.fileName);
+  const m = /(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})(?:-(\d{3})Z)?/.exec(item.fileName);
   if (m) {
-    const ms = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!);
+    const ms = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!, +(m[7] ?? 0));
     if (Number.isFinite(ms)) return ms;
   }
   const ms = Date.parse(item.createdAt);
@@ -269,7 +272,7 @@ export function pruneOldBackups(backupsDir: string, maxRetained: number, keepFil
   for (const item of items) {
     if (keep.has(item.fileName)) continue;
     try {
-      rmSync(resolveBackupFilePath(item.fileName, backupsDir), { force: true });
+      removeBackupFile(resolveBackupFilePath(item.fileName, backupsDir), { force: true });
       deleted += 1;
       deletedNames.push(item.fileName);
     } catch {
@@ -384,7 +387,7 @@ export function pruneBackupsGfs(
   for (const item of items) {
     if (keep.has(item.fileName)) continue;
     try {
-      rmSync(resolveBackupFilePath(item.fileName, backupsDir), { force: true });
+      removeBackupFile(resolveBackupFilePath(item.fileName, backupsDir), { force: true });
       deleted += 1;
       deletedNames.push(item.fileName);
     } catch {
@@ -432,10 +435,12 @@ export function planBackupPrune(backupsDir: string, options: BackupPruneOptions)
   const kept: BackupInfo[] = [];
   const protectedItems: BackupInfo[] = [];
   const candidates: BackupInfo[] = [];
-  items.forEach((item, index) => {
+  // Protected files do not use up the number to keep: three safety backups must not cost three ordinary ones.
+  let ordinary = 0;
+  items.forEach((item) => {
     const ageDays = (nowMs - Date.parse(item.createdAt)) / 86_400_000;
     if (item.fileName.startsWith('pre-') || snapshotNeeded.has(item.fileName)) protectedItems.push(item);
-    else if (index < keepCount || (olderThanDays !== null && ageDays <= olderThanDays)) kept.push(item);
+    else if (ordinary++ < keepCount || (olderThanDays !== null && ageDays <= olderThanDays)) kept.push(item);
     else candidates.push(item);
   });
   return {
@@ -469,7 +474,7 @@ export function pruneBackups(
   if (!options.dryRun) {
     for (const candidate of plan.candidates) {
       try {
-        rmSync(resolveBackupFilePath(candidate.fileName, backupsDir), { force: false });
+        removeBackupFile(resolveBackupFilePath(candidate.fileName, backupsDir), { force: false });
         deleted.push(candidate.fileName);
         bytesFreed += candidate.sizeBytes;
       } catch {
@@ -512,6 +517,13 @@ export async function createDatabaseBackup(options: {
   const destPath = resolveBackupFilePath(fileName, backupsDir);
 
   await options.sqlite.backup(destPath);
+  // The copy inherits the live database's WAL mode; every later look at it would leave -wal and -shm files beside it.
+  const copy = new Database(destPath);
+  try {
+    copy.pragma('journal_mode = DELETE');
+  } finally {
+    copy.close();
+  }
   verifySqliteBackupIntegrity(destPath);
 
   if (options.maxRetained && options.maxRetained > 0) {
@@ -589,7 +601,7 @@ export function deleteDatabaseBackup(fileName: string, backupsDir: string = getB
   if (!existsSync(fullPath)) {
     throw new BackupError('BACKUP_NOT_FOUND', 'Backup file not found.', 404);
   }
-  rmSync(fullPath, { force: true });
+  removeBackupFile(fullPath, { force: true });
 }
 
 

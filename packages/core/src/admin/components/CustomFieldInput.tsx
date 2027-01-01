@@ -6,6 +6,9 @@
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { CustomFieldDefinition } from '../types';
+import { isPictureUrl } from '../../shared/picture-url';
+import { fetchAllItems } from '../fetch-all';
+import { CheckList } from './CheckList';
 
 const input = 'w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs';
 
@@ -28,27 +31,22 @@ interface Props {
 
 function RelationInput({ field, value, onChange }: Pick<Props, 'field' | 'value' | 'onChange'>) {
   const target = fieldOptions(field)[0] ?? 'post';
-  const [posts, setPosts] = useState<Array<{ id: string; title: string }>>([]);
+  const [posts, setPosts] = useState<Array<{ id: string; title: string }> | null>(null);
   useEffect(() => {
-    void fetch(`/api/v1/content/${encodeURIComponent(target)}?limit=100`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j: { data?: { items: Array<{ id: string; title: string }> } } | null) => setPosts(j?.data?.items ?? []));
+    void fetchAllItems<{ id: string; title: string }>(`/api/v1/content/${encodeURIComponent(target)}?summary=1`).then(setPosts, () => setPosts([]));
   }, [target]);
   const selected = Array.isArray(value) ? (value as string[]) : typeof value === 'string' && value ? [value] : [];
-  if (posts.length === 0) return <p className="text-xs text-slate-400">No published {target} items to link yet.</p>;
+  if (!posts) return <p className="text-xs text-slate-400">Loading…</p>;
+  // A linked post that is a draft or in the trash stays in the list, so it can be unlinked.
+  const hidden = selected.filter((id) => !posts.some((p) => p.id === id));
   return (
-    <div role="group" aria-labelledby={`cf-${field.fieldKey}-label`} className="max-h-40 overflow-y-auto space-y-1 rounded border border-slate-700 bg-slate-950 p-2">
-      {posts.map((p) => (
-        <label key={p.id} className="flex items-center gap-2 text-xs text-slate-200">
-          <input
-            type="checkbox"
-            checked={selected.includes(p.id)}
-            onChange={(e) => onChange(e.target.checked ? [...selected, p.id] : selected.filter((id) => id !== p.id))}
-          />
-          {p.title}
-        </label>
-      ))}
-    </div>
+    <CheckList
+      labelledBy={`cf-${field.fieldKey}-label`}
+      empty={`No published ${target} items to link yet.`}
+      value={selected}
+      options={[...hidden.map((id): [string, string] => [id, 'Linked item that is not published']), ...posts.map((p): [string, string] => [p.id, p.title])]}
+      onChange={onChange}
+    />
   );
 }
 
@@ -102,6 +100,27 @@ function JsonInput({ field, value, onChange }: Pick<Props, 'field' | 'value' | '
   );
 }
 
+/** What was chosen: the picture, or the file's name (a `media` field stores only the id). */
+function ChosenFile({ value }: { value: string }) {
+  const [asset, setAsset] = useState<{ id: string; url: string } | null>(null);
+  const isId = /^[\w-]{10,}$/.test(value);
+  useEffect(() => {
+    if (!isId) return;
+    let live = true;
+    void fetch(`/api/v1/media/${value}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { data?: { id: string; url: string } } | null) => live && setAsset(j?.data ?? null))
+      .catch(() => live && setAsset(null));
+    return () => {
+      live = false;
+    };
+  }, [value, isId]);
+  const url = isId ? (asset?.id === value ? asset.url : '') : value;
+  const picture: boolean = isPictureUrl(url);
+  if (!url) return null;
+  return picture ? <img src={url} alt="" className="h-10 w-12 rounded object-cover shrink-0" /> : <span className="text-xs text-slate-300 truncate max-w-[40%]">{url.split('/').pop()}</span>;
+}
+
 export function CustomFieldInput({ field, value, onChange, onBrowseMedia }: Props) {
   const id = `cf-${field.fieldKey}`;
   const str = value === undefined || value === null ? '' : String(value);
@@ -139,7 +158,8 @@ export function CustomFieldInput({ field, value, onChange, onBrowseMedia }: Prop
     case 'image':
     case 'media':
       return (
-        <div className="flex gap-2">
+        <div className="flex gap-2 items-center">
+          <ChosenFile value={str} />
           <input id={id} type="text" value={str} onChange={(e) => onChange(e.target.value)} placeholder={field.fieldType === 'image' ? '/uploads/...' : 'Media asset ID'} className={`flex-1 ${input}`} />
           <button type="button" onClick={onBrowseMedia} className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">
             Browse

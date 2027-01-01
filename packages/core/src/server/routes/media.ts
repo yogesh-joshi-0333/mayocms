@@ -5,6 +5,7 @@
  * Related: TASK-404, FR-MEDIA-001, FR-MEDIA-002, architecture/api-design.md
  */
 
+import { plainValidationMessage } from '../http/validation-message.js';
 import { fixUploadFileName } from '../services/media/upload-name.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { join } from 'node:path';
@@ -165,7 +166,7 @@ export function mediaRouter(): Router {
   router.post('/folders', requirePermission('media:upload'), async (req: Request, res: Response, next: NextFunction) => {
     const parsed = FolderSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid folder payload.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid folder payload.'), httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
     }
     try {
@@ -181,7 +182,7 @@ export function mediaRouter(): Router {
   router.patch('/folders/:id', requirePermission('media:upload'), async (req: Request, res: Response, next: NextFunction) => {
     const parsed = FolderPatchSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid folder payload.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid folder payload.'), httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
     }
     try {
@@ -208,7 +209,7 @@ export function mediaRouter(): Router {
   router.post('/folders/bulk-delete', requirePermission('media:delete'), async (req: Request, res: Response, next: NextFunction) => {
     const parsed = BulkFolderDeleteSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk folder delete payload.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid bulk folder delete payload.'), httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
     }
     try {
@@ -234,7 +235,7 @@ export function mediaRouter(): Router {
   router.post('/move', requirePermission('media:upload'), async (req: Request, res: Response, next: NextFunction) => {
     const parsed = MoveSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid move payload.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid move payload.'), httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
     }
     try {
@@ -465,7 +466,7 @@ export function mediaRouter(): Router {
           success: false,
           error: {
             code: 'VALIDATION_ERROR',
-            message: 'Invalid media update payload.',
+            message: plainValidationMessage(parsed.error.issues, 'Invalid media update payload.'),
             httpStatus: 400,
           },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
@@ -566,7 +567,7 @@ export function mediaRouter(): Router {
       if (!parsed.success) {
         res.status(400).json({
           success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk alt payload.', httpStatus: 400 },
+          error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid bulk alt payload.'), httpStatus: 400 },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
@@ -593,7 +594,7 @@ export function mediaRouter(): Router {
       if (!parsed.success) {
         res.status(400).json({
           success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk metadata payload.', httpStatus: 400 },
+          error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid bulk metadata payload.'), httpStatus: 400 },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
@@ -629,7 +630,7 @@ export function mediaRouter(): Router {
       if (!parsed.success) {
         res.status(400).json({
           success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk delete payload.', httpStatus: 400 },
+          error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid bulk delete payload.'), httpStatus: 400 },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
@@ -664,7 +665,7 @@ export function mediaRouter(): Router {
     async (req: Request, res: Response, next: NextFunction) => {
       const parsed = z.object({ force: z.boolean().optional() }).safeParse(req.body ?? {});
       if (!parsed.success) {
-        res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid empty-trash payload.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+        res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid empty-trash payload.'), httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
         return;
       }
       try {
@@ -695,7 +696,7 @@ export function mediaRouter(): Router {
       if (!parsed.success) {
         res.status(400).json({
           success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk restore payload.', httpStatus: 400 },
+          error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid bulk restore payload.'), httpStatus: 400 },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;

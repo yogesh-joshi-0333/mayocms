@@ -1,6 +1,7 @@
 import { NumberInput } from '../components/NumberInput';
 import { SectionTabs } from '../components/SectionTabs';
 import { ADMIN_PRESETS, brandStyle, SITE_PRESETS, plainErrorMessage } from '../ui';
+import { fetchAllItems } from '../fetch-all';
 import { ColorPalette } from '../components/ColorPalette';
 import { LanguagesPanel } from '../components/LanguagesPanel';
 import { ServerSettingsPanel } from '../components/ServerSettingsPanel';
@@ -90,9 +91,8 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
   const [restartKeys, setRestartKeys] = useState<string[]>([]);
   const [categories, setCategories] = useState<Array<{ id: string; name: string; slug?: string }>>([]);
   useEffect(() => {
-    void fetch('/api/v1/taxonomies/category/terms?limit=500')
-      .then((res) => res.json())
-      .then((json: { data?: { items?: Array<{ id: string; name: string; slug?: string }> } }) => setCategories(json.data?.items ?? []))
+    void fetchAllItems<{ id: string; name: string; slug?: string }>('/api/v1/taxonomies/category/terms', 500)
+      .then(setCategories)
       .catch(() => undefined);
   }, []);
   useEffect(() => {

@@ -95,7 +95,7 @@ export function importGenericRouter(): Router {
         }
       }
       if (allPosts.length === 0 && parseErrors.length > 0) return bad(parseErrors[0]!.error);
-      const report = await importGenericPosts(conn.db, allPosts.slice(0, 1000), actor.id, { preview, sqlite: conn.sqlite });
+      const report = await importGenericPosts(conn.db, allPosts, actor.id, { preview, sqlite: conn.sqlite });
       return res.status(200).json({
         success: true,
         data: { format, files: inputs.length, ...report, errors: [...parseErrors, ...report.errors] },

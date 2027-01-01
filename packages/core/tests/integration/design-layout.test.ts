@@ -170,6 +170,33 @@ describe('visual design layouts (Theme Builder)', () => {
     expect(off).not.toContain('class="ap-after-post"');
   });
 
+  it('"Keep reading" leaves out the post that is open, and blocks keep their links and their own look', async () => {
+    const words = (text: string, href: string) => [{ type: 'text', text: 'See ' }, { type: 'text', text, marks: [{ type: 'link', attrs: { href } }] }];
+    const contentBlocks = [
+      { type: 'heading', attrs: { level: 2 }, content: words('the prices', '/prices') },
+      { type: 'callout', attrs: { variant: 'warning', title: 'Mind the step' }, content: words('the map', '/map') },
+      { type: 'hero', attrs: { title: 'Welcome', subtitle: '', ctaLabel: 'Go', ctaUrl: '/go' } },
+      { type: 'gallery', attrs: { images: [{ url: '/uploads/a.png', alt: 'a' }] } },
+    ];
+    expect((await call('owner', 'POST', '/api/v1/content/post', { title: 'Open now', slug: 'open-now', status: 'published', contentBlocks })).status).toBe(201);
+    const html = '<section><h2>Keep reading</h2><div data-mayo-widget="recent-posts"></div></section>';
+    expect((await call('owner', 'PUT', '/api/v1/design/templates/_after-post', { enabled: true, html, css: '', project: null })).status).toBe(200);
+    const list = (body: string) => body.slice(body.indexOf('Keep reading')).split('</ul>')[0];
+    const open = await page('/post/open-now');
+    expect(list(open)).toContain('/post/first-post');
+    expect(list(open)).not.toContain('/post/open-now');
+    expect(list(await page('/post/first-post'))).toContain('/post/open-now');
+
+    expect(open).toMatch(/<h2[^>]*class="ap-heading"[^>]*>See <a href="\/prices"/);
+    expect(open).toMatch(/ap-callout-warning[\s\S]*Mind the step[\s\S]*See <a href="\/map"/);
+    const css = (await Promise.all([...open.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => page(m[1]!)))).join('');
+    for (const name of ['ap-heading', 'ap-hero', 'ap-gallery', 'ap-callout']) {
+      expect(open).toContain(`class="${name}`);
+      expect(css + open).toMatch(new RegExp(`\\.${name}[ ,{]`));
+    }
+    await call('owner', 'PUT', '/api/v1/design/templates/_after-post', { enabled: false, html: '', css: '', project: null });
+  });
+
   it('plugin pages (cart, product, course) have their own template that wins over the page template (U92)', async () => {
     const put = (key: string, html: string, enabled = true) => call('owner', 'PUT', `/api/v1/design/templates/${key}`, { enabled, html, css: '', project: null });
     const cartPost = { id: 'v1', postTypeSlug: 'page', title: 'Cart', contentBlocks: [{ type: 'pluginForm', attrs: { view: { type: 'cart' } } }] } as never;

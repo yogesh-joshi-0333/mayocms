@@ -1,0 +1,24 @@
+---
+// The custom fields of a post or page, under its text.
+import { getShownFields } from 'mayocms/theme';
+
+interface Props {
+  post: { postTypeSlug: string; customFields?: Record<string, unknown> };
+}
+const { post } = Astro.props;
+const fields = await getShownFields({ type: post.postTypeSlug, fields: post.customFields ?? {}, locked: false });
+---
+
+{fields.length > 0 && (
+  <section class="mayo-fields" aria-label="Details">
+    <h2>Details</h2>
+    <dl>
+      {fields.map((f) => (
+        <div class={['image', 'media', 'repeater', 'textarea'].includes(f.type) ? 'mayo-field-wide' : undefined}>
+          <dt>{f.label}</dt>
+          <dd set:html={f.html} />
+        </div>
+      ))}
+    </dl>
+  </section>
+)}

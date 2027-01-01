@@ -1,16 +1,14 @@
 ---
 interface Props {
   level?: number;
-  text: string;
+  /** The words as HTML from renderInlineHtml(), so a link or italics in a heading stay. */
+  html: string;
   /** Anchor id from headingAnchors(), so a contents block can link here. */
   id?: string;
 }
 
-const { level = 2, text, id } = Astro.props;
-const safeLevel = Math.min(6, Math.max(1, level));
+const { level = 2, html, id } = Astro.props;
+const Tag = `h${Math.min(6, Math.max(1, level))}` as 'h2';
 ---
 
-{safeLevel === 1 && <h1 id={id} class="text-3xl font-bold text-slate-900 mt-8 mb-4">{text}</h1>}
-{safeLevel === 2 && <h2 id={id} class="text-2xl font-bold text-slate-900 mt-7 mb-3">{text}</h2>}
-{safeLevel === 3 && <h3 id={id} class="text-xl font-semibold text-slate-900 mt-6 mb-2">{text}</h3>}
-{safeLevel >= 4 && <h4 id={id} class="text-lg font-semibold text-slate-900 mt-5 mb-2">{text}</h4>}
+<Tag id={id} class="ap-heading" set:html={html} />

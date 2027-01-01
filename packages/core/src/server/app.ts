@@ -1450,7 +1450,20 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Only a session with settings:manage gets the draft; the response is never cached.
   // ---------------------------------------------------------------------------
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.query.mayo_preview === undefined || (req.method !== 'GET' && req.method !== 'HEAD') || isReservedPath(req.path)) {
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || (isReservedPath(req.path) && req.path !== '/search')) { // the search page is the theme's
+      next();
+      return;
+    }
+    if (req.query.mayo_preview === undefined) {
+      // A link or search form inside the preview: stay in the preview. Without the mark the browser refuses to frame the page.
+      const from = req.get('referer');
+      if (from && URL.canParse(from) && new URL(from).host === req.get('host') && new URL(from).searchParams.has('mayo_preview')) {
+        const target = new URL(req.originalUrl.replace(/^[/\\]+/, '/'), 'http://localhost');
+        target.searchParams.set('mayo_preview', '1');
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.redirect(302, target.pathname + target.search);
+        return;
+      }
       next();
       return;
     }

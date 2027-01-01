@@ -29,6 +29,9 @@ const posts = await getPosts({ limit: 6 });
 | `resolveRoute(url, viewer?)` | What the URL points to: kind, post, posts, archive, term, locale, status |
 | `renderContent(post)` | Sanitised HTML of the post body (with the `the_content` filter) |
 | `getPluginData(plugin, name, query?)` | A plugin's read-only data (plain JSON), or `null` when the plugin is off; print its strings escaped |
+| `renderBlockHtml(block, { headings }?)` | The HTML of one content block your theme has no markup for (embed, contents list, details, before/after, video, audio), or `null` for an unknown block |
+| `footnoteSectionHtml(notes)` | The list of footnotes, printed once after the text; `notes` is the list the inline helpers filled |
+| `getShownFields(post)` | The filled-in custom fields in their order: `key`, `label`, `type` and `html` (the value as safe HTML: pictures, links, rows as a table). Use `post.fields` for the raw values |
 | `getPluginPart(plugin, name, args?)` | A plugin's sanitised HTML part (e.g. a product grid), or `''` when the plugin is off |
 | `hasPluginPage(path)` | `true` while an active plugin answers this path, e.g. to show a cart link only when there is a `/cart` page |
 | `getSlot(name, { path?, post? })` | Sanitised plugin output for `head`, `body:start`, `body:end` or `post:after-content` |

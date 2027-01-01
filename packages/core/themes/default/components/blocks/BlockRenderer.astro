@@ -60,7 +60,7 @@ const footnotes: FootnoteContext = { notes: [] };
       switch (block.type) {
         case 'heading': {
           const level = Number(block.attrs?.level ?? 2);
-          return <HeadingBlock level={level} text={extractPlainText(block)} id={anchors.find((a) => a.block === block)?.id} />;
+          return <HeadingBlock level={level} html={renderInlineHtml(block.content, footnotes)} id={anchors.find((a) => a.block === block)?.id} />;
         }
 
         case 'paragraph': {
@@ -96,7 +96,7 @@ const footnotes: FootnoteContext = { notes: [] };
         case 'orderedList': {
           const items = Array.isArray(block.content) ? block.content : [];
           return (
-            <ol class="ap-ol">
+            <ol class="ap-ol" start={Number(block.attrs?.start ?? 1) === 1 ? undefined : Number(block.attrs?.start)}>
               {items.map((item) => (
                 <li set:html={renderListItemHtml(item, footnotes)}></li>
               ))}
@@ -132,7 +132,7 @@ const footnotes: FootnoteContext = { notes: [] };
         case 'callout': {
           const variant = (block.attrs?.variant as 'info' | 'warning' | 'success') ?? 'info';
           const title = String(block.attrs?.title ?? 'Note');
-          return <CalloutBlock variant={variant} title={title} text={extractPlainText(block)} />;
+          return <CalloutBlock variant={variant} title={title} html={renderInlineHtml(block.content, footnotes)} />;
         }
 
         case 'gallery': {
@@ -183,13 +183,6 @@ const footnotes: FootnoteContext = { notes: [] };
 
         case 'embed':
           return <Fragment set:html={renderEmbedBlock(block.attrs, embedsClickToLoad)} />;
-        case 'toc':
-        case 'details':
-        case 'beforeAfter':
-        case 'video':
-        case 'audio':
-          // Built by the shared renderer from escaped text and checked URLs, like the HTML themes.
-          return <Fragment set:html={renderLayoutBlockHtml(block, { embedsClickToLoad, headingAnchors: anchors }) ?? ''} />;
         case 'pluginForm':
           return <Fragment set:html={renderPluginForm(block.attrs)} />;
         case 'rawHtml': {
@@ -198,7 +191,8 @@ const footnotes: FootnoteContext = { notes: [] };
         }
 
         default:
-          return null;
+          // Contents list, details, divider, video…: the shared renderer, from escaped text and checked URLs, like the HTML themes.
+          return <Fragment set:html={renderLayoutBlockHtml(block, { embedsClickToLoad, headingAnchors: anchors }) ?? ''} />;
       }
     })
   }

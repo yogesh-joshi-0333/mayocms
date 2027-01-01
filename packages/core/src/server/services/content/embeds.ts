@@ -128,7 +128,7 @@ export function renderEmbedHtml(attrs: { url?: unknown; title?: unknown } | unde
     );
   }
   return (
-    `<div class="mayo-embed"><iframe src="${escapeAttr(embed.url)}" title="${escapeAttr(title)}" ` +
+    `<div class="mayo-embed"><iframe style="display:block;width:100%;aspect-ratio:16/9;border:0" src="${escapeAttr(embed.url)}" title="${escapeAttr(title)}" ` +
     'loading="lazy" referrerpolicy="strict-origin-when-cross-origin" ' +
     'sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" ' +
     'allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>'

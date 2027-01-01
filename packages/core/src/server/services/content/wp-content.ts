@@ -9,10 +9,10 @@
  */
 
 import { decodeEntities } from './design-sanitizer.js';
-import { escapeHtml, renderTableHtml, sanitizeHref, type TipTapNode } from './tiptap-html.js';
+import { escapeHtml, listStartAttr, renderTableHtml, sanitizeHref, type TipTapNode } from './tiptap-html.js';
 
-const MARK_TAGS: Record<string, string> = { bold: 'strong', italic: 'em', strike: 's', code: 'code' };
-const TAG_MARKS: Record<string, string> = { strong: 'bold', b: 'bold', em: 'italic', i: 'italic', s: 'strike', del: 'strike', strike: 'strike', code: 'code' };
+const MARK_TAGS: Record<string, string> = { bold: 'strong', italic: 'em', strike: 's', underline: 'u', code: 'code' };
+const TAG_MARKS: Record<string, string> = { strong: 'bold', b: 'bold', em: 'italic', i: 'italic', s: 'strike', del: 'strike', strike: 'strike', u: 'underline', code: 'code' };
 
 // ---------------------------------------------------------------------------------------------
 // Blocks -> HTML
@@ -92,7 +92,7 @@ function blockHtml(node: TipTapNode, depth = 0): string {
     case 'orderedList': {
       const tag = node.type === 'orderedList' ? 'ol' : 'ul';
       const items = children.map((li) => `<li>${(li.content ?? []).map((c) => (c.type === 'paragraph' ? inlineHtml(c.content) : blockHtml(c, depth + 1))).join('')}</li>`);
-      return `<${tag}>${items.join('')}</${tag}>`;
+      return `<${tag}${tag === 'ol' ? listStartAttr(node) : ''}>${items.join('')}</${tag}>`;
     }
     case 'horizontalRule':
       return '<hr />';
@@ -222,7 +222,9 @@ function list(element: Element, images: TipTapNode[]): TipTapNode {
       const own = li.children.filter((c) => !nested.includes(c as Element));
       return { type: 'listItem', content: [paragraph(inline(own, images)), ...nested.map((n) => list(n, images))] };
     });
-  return { type: element.tag === 'ol' ? 'orderedList' : 'bulletList', content: items };
+  if (element.tag !== 'ol') return { type: 'bulletList', content: items };
+  const start = Number(/\bstart\s*=\s*["']?(-?\d{1,9})\b/i.exec(element.attrs)?.[1] ?? 1);
+  return { type: 'orderedList', ...(start === 1 ? {} : { attrs: { start } }), content: items };
 }
 
 function table(element: Element, images: TipTapNode[]): TipTapNode[] {
