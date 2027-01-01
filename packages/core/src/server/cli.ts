@@ -2062,7 +2062,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     const transfer = await import('./services/db/site-transfer.js');
     if (command === 'site:check') {
       const m = await transfer.checkSiteTransfer(resolve(file), passphrase);
-      const stripped = Object.entries(m.stripped).map(([t, n]) => `${t} ${n}`).join(', ') || 'none';
+      const stripped = Object.entries(m.stripped).map(([t, n]) => `${t === 'site_settings' ? 'secret or temporary settings' : t} ${n}`).join(', ') || 'none';
       return `Transfer file is whole: ${m.parts.length} parts, made ${m.createdAt}${m.sourceUrl ? ` from ${m.sourceUrl}` : ''}${m.encrypted ? ', locked' : ''}. Left behind: ${stripped}.`;
     }
     const { getDatabase } = await database();
@@ -2073,10 +2073,11 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
         conn, siteDir: baseDir, outFile: resolve(out),
         sourceUrl: flagValue(args, 'url') ?? process.env.SITE_URL, passphrase,
       });
-      const stripped = Object.entries(r.manifest.stripped).map(([t, n]) => `${t} ${n}`).join(', ') || 'none';
+      const stripped = Object.entries(r.manifest.stripped).map(([t, n]) => `${t === 'site_settings' ? 'secret or temporary settings' : t} ${n}`).join(', ') || 'none';
       return [
         `Site written to ${r.file} (${transfer.transferFileSize(r.file)} bytes, ${r.manifest.parts.length} parts${passphrase ? ', locked' : ''}).`,
         `Left behind on purpose: ${stripped}. Two-factor, passkeys and app passwords must be set up again on the new host.`,
+        ...(r.manifest.sourceUrl ? [] : ['The address of this site is not known (SITE_URL is not set), so links that hold it cannot be changed on the new host. Export again with --url <current address> to fix that.']),
         'On the new host: mayo site:import <file> --url <new address> --yes',
       ].join('\n');
     }
@@ -2093,7 +2094,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     });
     return [
       `Imported ${r.files} files and the database${manifest.sourceUrl ? ` from ${manifest.sourceUrl}` : ''}. Safety backup: ${r.safetyBackup}.`,
-      'Sign in with the same user name and password. Set up two-factor, passkeys, app passwords and webhook secrets again, then run: node scripts/host-check.mjs <address>',
+      'Sign in with the same user name and password. Set up two-factor, passkeys, app passwords and webhook secrets again, then open Admin → Tools → Site health at the new address.',
     ].join('\n');
   }
 
