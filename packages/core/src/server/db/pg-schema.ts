@@ -147,7 +147,7 @@ export const pgMediaAssets = pgTable('media_assets', {
   width: integer('width'),
   height: integer('height'),
   altText: text('alt_text'),
-  variantsJson: text('variants_json').notNull(),
+  variantsJson: text('variants_json'),
   uploadedBy: text('uploaded_by')
     .notNull()
     .references(() => pgUsers.id, { onDelete: 'restrict' }),

@@ -152,6 +152,37 @@ function runnerPath(): string {
   return existsSync(built) ? built : join(PACKAGE_DIR, 'src', file);
 }
 
+/**
+ * What a build process that ended without a reply means. Pure, so the memory
+ * case is unit-tested with fixed inputs: the real out-of-memory build is
+ * runner-dependent (SIGKILL, a V8 abort, or only an "out of memory" line).
+ */
+export function classifyThemeBuildExit(exit: {
+  code: number | null;
+  signal: string | null;
+  stderr: string;
+  timedOut: boolean;
+  timeoutMs: number;
+  memoryMb: number;
+}): ThemeBuildError {
+  const { code, signal, stderr, timedOut, timeoutMs, memoryMb } = exit;
+  if (timedOut) {
+    const seconds = Math.round(timeoutMs / 1000);
+    return new ThemeBuildError('THEME_BUILD_TIMEOUT', `Theme build timed out after ${seconds}s.`, 504, `Build timed out after ${timeoutMs}ms`);
+  }
+  // A kill/abort that is not ours, or an out-of-memory line: the build ran
+  // out of memory (system OOM SIGKILL, V8 heap/zone OOM abort).
+  if (/out of memory|allocation failed/i.test(stderr) || signal === 'SIGKILL' || signal === 'SIGABRT' || signal === 'SIGTRAP') {
+    return new ThemeBuildError(
+      'THEME_BUILD_MEMORY',
+      `The theme needs more memory to build than it may use (${memoryMb} MB). Install the theme ready-built (\`mayocms theme:build\` on your own computer), or raise THEME_BUILD_MEMORY_MB if the server has room.`,
+      507,
+      stderr
+    );
+  }
+  return new ThemeBuildError('THEME_BUILD_FAILED', `The theme build stopped unexpectedly (${signal ?? `exit code ${code}`}).`, 422, stderr);
+}
+
 /** Runs the build in its own process; resolves once that process has ended, so its files can be removed. */
 function runBuild(job: BuildJob, timeoutMs: number, memoryMb: number): Promise<void> {
   return new Promise((resolveBuild, rejectBuild) => {
@@ -177,22 +208,7 @@ function runBuild(job: BuildJob, timeoutMs: number, memoryMb: number): Promise<v
       clearTimeout(timer);
       if (reply && !reply.error) return resolveBuild();
       if (reply?.error) return rejectBuild(new ThemeBuildError(reply.error.code, reply.error.message, 422, reply.error.log));
-      if (timedOut) {
-        const seconds = Math.round(timeoutMs / 1000);
-        return rejectBuild(new ThemeBuildError('THEME_BUILD_TIMEOUT', `Theme build timed out after ${seconds}s.`, 504, `Build timed out after ${timeoutMs}ms`));
-      }
-      // SIGKILL that is not ours: the system ran out of memory and stopped the build.
-      if (/heap out of memory|allocation failed/i.test(stderr) || signal === 'SIGKILL') {
-        return rejectBuild(
-          new ThemeBuildError(
-            'THEME_BUILD_MEMORY',
-            `The theme needs more memory to build than it may use (${memoryMb} MB). Install the theme ready-built (\`mayocms theme:build\` on your own computer), or raise THEME_BUILD_MEMORY_MB if the server has room.`,
-            507,
-            stderr
-          )
-        );
-      }
-      rejectBuild(new ThemeBuildError('THEME_BUILD_FAILED', `The theme build stopped unexpectedly (${signal ?? `exit code ${code}`}).`, 422, stderr));
+      rejectBuild(classifyThemeBuildExit({ code, signal, stderr, timedOut, timeoutMs, memoryMb }));
     });
     child.send(job, () => undefined); // a child that is already gone is reported by 'close'
   });

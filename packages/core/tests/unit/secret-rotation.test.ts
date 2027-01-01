@@ -90,15 +90,17 @@ describe('log redaction', () => {
     let out = '';
     const sink = new Writable({ write(chunk, _e, cb) { out += String(chunk); cb(); } });
     const log = pino({ redact: { paths: REDACT_PATHS, censor: '[Redacted]' } }, sink);
-    log.info({ password: 'p1', user: { password: 'p2', token: 't1' }, req: { headers: { authorization: 'Bearer abc', cookie: 'sid=zzz' } } }, 'login');
-    for (const leaked of ['p1', 'p2', 't1', 'Bearer abc', 'sid=zzz']) expect(out).not.toContain(leaked);
+    // Distinctive sentinels: short values like 't1' can appear by chance in the pino line's own
+    // fields (hostname, pid) and fail the assertion on some runners (seen on a macOS CI runner).
+    log.info({ password: 'sentinelPasswordOne', user: { password: 'sentinelPasswordTwo', token: 'sentinelTokenThree' }, req: { headers: { authorization: 'Bearer sentinelAuthFour', cookie: 'sid=sentinelCookieFive' } } }, 'login');
+    for (const leaked of ['sentinelPasswordOne', 'sentinelPasswordTwo', 'sentinelTokenThree', 'sentinelAuthFour', 'sentinelCookieFive']) expect(out).not.toContain(leaked);
     expect(out).toContain('[Redacted]');
   });
   it('never writes database addresses, mail passwords or storage and encryption keys', () => {
     let out = '';
     const sink = new Writable({ write(chunk, _e, cb) { out += String(chunk); cb(); } });
     const log = pino({ redact: { paths: REDACT_PATHS, censor: '[Redacted]' } }, sink);
-    log.info({ databaseUrl: 'postgres://u:pw1@h/db', config: { smtpPass: 'pw2', secretAccessKey: 'k1', MAYO_SECRET_KEY: 'k2', totpSecret: 'k3' } }, 'config');
-    for (const leaked of ['pw1', 'pw2', 'k1', 'k2', 'k3']) expect(out).not.toContain(leaked);
+    log.info({ databaseUrl: 'postgres://u:sentinelDbPwSix@h/db', config: { smtpPass: 'sentinelSmtpSeven', secretAccessKey: 'sentinelAccessEight', MAYO_SECRET_KEY: 'sentinelMayoNine', totpSecret: 'sentinelTotpTen' } }, 'config');
+    for (const leaked of ['sentinelDbPwSix', 'sentinelSmtpSeven', 'sentinelAccessEight', 'sentinelMayoNine', 'sentinelTotpTen']) expect(out).not.toContain(leaked);
   });
 });
