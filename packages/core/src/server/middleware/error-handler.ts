@@ -142,10 +142,10 @@ export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
     const httpStatus = trouble?.httpStatus ?? err.httpStatus ?? 500;
     const code = trouble?.code ?? err.code ?? 'INTERNAL_SERVER_ERROR';
 
-    // Log internal error details (never sent to client)
-    logger.error(
+    // Log internal error details (never sent to client). A refused request (4xx) is not a fault: no stack, no error level.
+    logger[httpStatus >= 500 ? 'error' : 'warn'](
       {
-        err,
+        ...(httpStatus >= 500 ? { err } : {}),
         method: req.method,
         url: redactUrl(req.originalUrl),
         statusCode: httpStatus,

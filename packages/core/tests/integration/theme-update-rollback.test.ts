@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
@@ -95,6 +95,23 @@ describe('Theme update keeps the previous version and can go back to it', () => 
 
   const rollback = (slug: string) =>
     fetch(`${baseUrl}/api/v1/themes/${slug}/rollback`, { method: 'POST', headers: { Cookie: adminCookie } });
+
+  it('a name that is not a plain name finds no theme or plugin, and a cut ZIP is refused in plain words', async () => {
+    mkdirSync(join(tempBaseDir, 'data', 'theme-outside', 'found-me'), { recursive: true });
+    const headers = { Cookie: adminCookie, Origin: baseUrl };
+    for (const path of ['themes/..%2Ftheme-outside/build', 'themes/..%2F..%2F.env/build', 'themes/..%5C..%5Cdata/build', 'plugins/..%2Fx']) {
+      const res = await fetch(`${baseUrl}/api/v1/${path}`, { headers });
+      expect(res.status, path).toBe(404);
+      expect(await res.text()).not.toContain('found-me');
+    }
+    for (const kind of ['themes', 'plugins']) {
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(makeZipBuffer({ 'a.txt': 'a' }).subarray(0, 30))], { type: 'application/zip' }), 'cut.zip');
+      const res = await fetch(`${baseUrl}/api/v1/${kind}/upload`, { method: 'POST', headers, body: form });
+      expect(res.status, kind).toBe(400);
+      expect(((await res.json()) as { error: { message: string } }).error.message).toMatch(/damaged or incomplete/);
+    }
+  });
 
   it('refuses when there is no earlier version', async () => {
     expect((await upload('back-one', '1.0.0')).status).toBe(201);

@@ -5,6 +5,7 @@
  * site settings and the header menu location; discard drops it.
  */
 
+import { plainValidationMessage } from '../http/validation-message.js';
 import { Router, type Request, type Response } from 'express';
 import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
@@ -82,7 +83,7 @@ export function customizerRouter(): Router {
     const parsed = DraftSchema.safeParse(req.body);
     if (!parsed.success) {
       const details = parsed.error.issues.map((i) => ({ path: i.path.join('.') || 'body', message: i.message }));
-      fail(res, 400, 'VALIDATION_ERROR', details[0]?.message ?? 'Invalid customiser values.', details);
+      fail(res, 400, 'VALIDATION_ERROR', plainValidationMessage(parsed.error.issues, 'Invalid customiser values.'), details);
       return;
     }
     const draft = parsed.data;

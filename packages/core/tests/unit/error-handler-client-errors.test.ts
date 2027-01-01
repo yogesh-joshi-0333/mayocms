@@ -25,6 +25,9 @@ beforeAll(async () => {
   app.post('/upload', upload.single('file'), (_req, res) => {
     res.json({ ok: true });
   });
+  app.get('/refused', () => {
+    throw Object.assign(new Error('Not found.'), { httpStatus: 404, code: 'NOT_FOUND' });
+  });
   app.get('/trouble/:code', (req) => {
     if (req.params.code === 'DATABASE') {
       throw new Error('Failed query: select 1', { cause: Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:5432'), { code: 'ECONNREFUSED' }) });
@@ -51,6 +54,13 @@ async function call(path: string, init: RequestInit): Promise<{ status: number; 
 }
 
 describe('B16: client errors are 4xx, not 500', () => {
+  it('a refusal by the code itself (404, 409) is a warning in the log, a real fault an error', async () => {
+    expect((await call('/refused', { method: 'GET' })).status).toBe(404);
+    expect(logger.error).not.toHaveBeenCalled();
+    await call('/trouble/OTHER', { method: 'GET' });
+    expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+
   it('says trouble on the server in plain words, without the path, and keeps other errors closed', async () => {
     const words = async (code: string) => (await call(`/trouble/${code}`, { method: 'GET' })).body.error;
     expect(await words('SQLITE_BUSY')).toMatchObject({ code: 'DATABASE_BUSY', httpStatus: 503 });
