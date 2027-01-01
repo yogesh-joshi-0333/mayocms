@@ -13,7 +13,7 @@ Nothing here publishes anything by itself. Publishing to npm and pushing the Doc
 - [ ] `main` is green: the last CI run on `main` passed (lint, build, typecheck, tests on Node 24 and 26, the `create-mayo` install test on all 3 OSes, browser tests, dependency audit, PostgreSQL/MySQL/MariaDB suites).
 - [ ] No open pull request that is meant to be in this release.
 - [ ] `CHANGELOG.md`: the `## [Unreleased]` section has entries, and every breaking change is under **Breaking** with what to do. Security fixes are under **Security** without exploit details if the advisory is not published yet.
-- [ ] If this release ends support for an older version (see the support tables on the Versions and support page), the changelog says which version reaches end of life and on what date, and the page is updated.
+- [ ] If this release ends support for an older version (see the support tables on the Versions and support page), the changelog says which version reaches end of life and on what date, the page is updated, and `RELEASE_LINES` in `packages/core/src/server/services/system/support-status.ts` gains the new line (with `securityUntil: null`) and the end date for the line that stops getting security fixes — that table drives the admin end-of-life banner.
 - [ ] Security advisories that this release fixes are ready to publish (draft advisories with affected and fixed versions filled in).
 - [ ] Docs match the code: the Versions and support page, `docs/extension-api.md` and the plugin API reference for any plugin/theme change, `docs/deprecation-policy.md` for deprecations.
 - [ ] `npm audit --omit=dev --audit-level=high` reports nothing (the same check CI runs).
@@ -48,7 +48,7 @@ When the tag arrives, `release.yml`:
 - [ ] If publishing is on: approve the `release-publish` environment, then check that `npm view mayocms version` and `npm view create-mayo version` show the new version and that the npm page shows provenance.
 - [ ] Install test from the registry (when published): `npm create mayo@latest test-site`, start it, run the setup wizard, `npx mayo doctor`.
 - [ ] Publish the security advisories this release fixes.
-- [ ] Update the support tables on the Versions and support page if a version reached end of life.
+- [ ] Update the support tables on the Versions and support page if a version reached end of life (the `RELEASE_LINES` table in the code was updated before the release, above).
 - [ ] Docs site: rebuild and deploy if docs changed (`docs/site`).
 
 ## 5. If something goes wrong

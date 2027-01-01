@@ -23,4 +23,15 @@ describe('CLI reference docs', () => {
   it('shows user:reset-password with an optional password or --stdin, as the CLI does', () => {
     expect(doc).toContain('`user:reset-password <username> [newPassword \\| --stdin]`');
   });
+
+  it('documents every registered command, including ones without a colon (task 186)', () => {
+    const missing = Object.keys(CLI_COMMANDS).filter((c) => !doc.includes('`' + c));
+    expect(missing).toEqual([]);
+  });
+
+  it('documents every flag a command accepts (task 186)', () => {
+    const flags = new Set(Object.values(CLI_COMMANDS).flatMap((spec) => Object.keys(spec.flags ?? {})));
+    expect(flags.size).toBeGreaterThan(20);
+    expect([...flags].filter((f) => !doc.includes('--' + f))).toEqual([]);
+  });
 });

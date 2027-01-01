@@ -43,4 +43,15 @@ describe('launch docs', () => {
       expect(evidence).toContain(h);
     }
   });
+
+  it('bug report form requires the version and mayo doctor output (task 197)', () => {
+    const form = read('.github', 'ISSUE_TEMPLATE', 'bug_report.yml');
+    for (const id of ['version', 'doctor']) {
+      const field = form.slice(form.indexOf(`id: ${id}`));
+      expect(field.slice(0, field.indexOf('\n  - type:'))).toContain('required: true');
+    }
+    expect(form).toContain('mayo doctor');
+    expect(read('SUPPORT.md')).toContain('mayo doctor');
+    expect(read('docs', 'site', 'src', 'content', 'docs', 'reference', 'security-advisories.mdx')).toContain('advisories');
+  });
 });

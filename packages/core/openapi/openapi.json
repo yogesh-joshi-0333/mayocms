@@ -17071,6 +17071,37 @@
         ]
       }
     },
+    "/api/v1/tools/legal-templates": {
+      "post": {
+        "operationId": "post_api_v1_tools_legal_templates",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
     "/api/v1/tools/maintenance": {
       "get": {
         "operationId": "get_api_v1_tools_maintenance",

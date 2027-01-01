@@ -25,6 +25,7 @@ import { restoreKeepingAudit, recordAudit, previewAuditRetention, runAuditRetent
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { enqueueLinkCheck, getLinkReport, isSafeReplaceTarget, replaceLinkEverywhere } from '../services/content/link-checker.js';
 import { findReplaceInContent } from '../services/content/find-replace.js';
+import { insertLegalTemplates } from '../services/content/legal-templates.js';
 
 import { canViewWholeSite } from './mcp.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
@@ -558,6 +559,20 @@ export function toolsRouter(): Router {
     const state = clearMaintenanceSchedule(getBaseDir());
     resetMaintenanceCache();
     res.status(200).json({ success: true, data: state, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  /**
+   * POST /api/v1/tools/legal-templates — insert the starter privacy, terms and
+   * returns texts as draft pages (task 199). Drafts only: nothing is published
+   * by itself, and a page with the same address is skipped, never overwritten.
+   */
+  router.post('/legal-templates', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const result = await insertLegalTemplates(getDatabase(getDbPath()).db, req.userSession!.user.id);
+    await audit(req, 'legal_templates.inserted', 'page', null, {
+      added: result.added.map((a) => a.slug),
+      skipped: result.skipped,
+    });
+    res.status(200).json({ success: true, data: result, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
   /**

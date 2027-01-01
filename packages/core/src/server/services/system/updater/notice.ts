@@ -9,6 +9,7 @@ import { checkForUpdate, type UpdateCheck } from '../system-info.js';
 import { checkForRelease, type ReleaseCheck } from './service.js';
 import { UpdateError } from './manifest.js';
 import { isPackageInstall, readUpdateState } from './updater.js';
+import { supportStatus, type SupportStatus } from '../support-status.js';
 
 export interface UpdateNotice {
   current: string;
@@ -25,6 +26,8 @@ export interface UpdateNotice {
   note?: string;
   /** How the most recent update ended, when that is worth telling an admin. */
   lastUpdate?: { status: 'pending-health' | 'rolled-back' | 'failed'; from?: string; to?: string; message?: string };
+  /** Whether the running version still gets security fixes (task 197); computed locally, works offline. */
+  support: SupportStatus;
 }
 
 export interface NoticeDeps {
@@ -36,7 +39,7 @@ export interface NoticeDeps {
 
 const OK_TTL_MS = 6 * 60 * 60 * 1000;
 const FAIL_TTL_MS = 15 * 60 * 1000;
-let cache: { key: string; expiresAt: number; value: Omit<UpdateNotice, 'canUpdateInPlace' | 'supervised' | 'lastUpdate'> } | null = null;
+let cache: { key: string; expiresAt: number; value: Omit<UpdateNotice, 'canUpdateInPlace' | 'supervised' | 'lastUpdate' | 'support'> } | null = null;
 
 export function resetUpdateNoticeCache(): void {
   cache = null;
@@ -79,5 +82,5 @@ export async function getUpdateNotice(siteDir: string, deps: NoticeDeps = {}): P
     state.status === 'pending-health' || state.status === 'rolled-back' || state.status === 'failed'
       ? { status: state.status, from: state.from, to: state.to, message: state.message }
       : undefined;
-  return { ...cache.value, canUpdateInPlace: isPackageInstall(siteDir), supervised: (deps.env ?? process.env).MAYO_SUPERVISED === '1', ...(lastUpdate ? { lastUpdate } : {}) };
+  return { ...cache.value, canUpdateInPlace: isPackageInstall(siteDir), supervised: (deps.env ?? process.env).MAYO_SUPERVISED === '1', support: supportStatus(current, new Date(now())), ...(lastUpdate ? { lastUpdate } : {}) };
 }
