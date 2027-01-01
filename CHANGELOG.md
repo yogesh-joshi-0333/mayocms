@@ -79,6 +79,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - API: a known `/api/v1` address called with the wrong method answers 405 `METHOD_NOT_ALLOWED` with an `Allow` header (unknown addresses stay 404), and the OpenAPI description now documents the status codes handlers actually send (202/204/400/401/403/404/409/412/413/422/429), not only 200/201
 
 ### Fixed
+- PostgreSQL rejected a media upload that had no variants data: `media_assets.variants_json` was `NOT NULL` only on PostgreSQL, unlike SQLite and MySQL. A new migration makes it nullable on PostgreSQL too (no change on the other engines)
 - A site made with `create-mayo` uses the same safe version of `domutils` as this repository, so `npm audit` shows no high finding on a new site
 - The start of the server no longer prints lines of the `.env` reader
 - A wrong link, database or file now gets a clear answer instead of "internal server error": a broken `%` code in an address (400), a database address that does not answer during setup (the wizard checks it on Continue), a damaged ZIP, a damaged backup, a busy database, a full disk and a folder Mayo may not write to. A page that cannot be made shows a short error page instead of a blank one.
