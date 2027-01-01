@@ -95,6 +95,20 @@ describe('settings transfer and validation (phase 9)', () => {
     expect((await api('/settings/history', admin)).status).toBe(403);
   });
 
+  it('a file that was just exported can be imported again, crawler list included', async () => {
+    const untouched = (await api('/settings/export', owner)).json.data;
+    const same = await api('/settings/import', owner, 'POST', { file: untouched, dryRun: true });
+    expect(same.status, same.text).toBe(200);
+    expect(same.json.data.diff).toEqual([]);
+
+    const changed = { ...untouched, site: { ...untouched.site, aiCrawlersBlocked: 'GPTBot,ClaudeBot' } };
+    expect((await api('/settings/import', owner, 'POST', { file: changed })).status).toBe(200);
+    expect((await api('/settings', owner)).json.data.aiCrawlersBlocked).toEqual(['GPTBot', 'ClaudeBot']);
+    const wrong = { ...untouched, site: { ...untouched.site, aiCrawlersBlocked: 'NotABot' } };
+    expect((await api('/settings/import', owner, 'POST', { file: wrong })).status).toBe(422);
+    expect((await api('/settings/import', owner, 'POST', { file: untouched })).status).toBe(200);
+  });
+
   it('import dry-run shows a diff and changes nothing; import applies and records history + audit (159)', async () => {
     const file = { version: 1, site: { siteTitle: 'Imported', postsPerPage: 5 }, server: { MAX_UPLOAD_SIZE_MB: '44' } };
     const dry = await api('/settings/import', owner, 'POST', { file, dryRun: true });

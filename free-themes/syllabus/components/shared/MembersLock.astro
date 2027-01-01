@@ -28,7 +28,7 @@ const pw = Astro.url.searchParams.get('pw');
     <p>Sign in to keep reading{settings.registrationOpen ? ', or create a free account' : ''}.</p>
     <p class="members-lock-actions">
       <a class="btn btn-solid" href={signInHref(Astro.url.pathname)}>Sign in to read</a>
-      {settings.registrationOpen && <a class="btn btn-outline" href="/register">Create account</a>}
+      {settings.registrationOpen && <a class="btn btn-outline" href={`/register?next=${encodeURIComponent(Astro.url.pathname)}`}>Create account</a>}
     </p>
     </>
   )}

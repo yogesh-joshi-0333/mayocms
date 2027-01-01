@@ -3,14 +3,18 @@ import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { confirmDialog } from '../components/Dialog';
 import { ArrowLeft, Loader2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { brandStyle, plainErrorMessage, plainStatusLabel } from '../ui';
+import { brandStyle, counted, plainErrorMessage, plainStatusLabel } from '../ui';
 import { formatSiteDateTime, SiteDateSettings } from '../../shared/site-date';
 
 import type { SiteBrandingSettings } from '../types';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
+import { RichTextInput } from '../components/RichTextInput';
+import { CheckList } from '../components/CheckList';
+import { fetchAllItems } from '../fetch-all';
+import { isPictureUrl } from '../../shared/picture-url';
 import type { AccessibleModel, ModelField } from './model-types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
-import { PageSizeSelect, type AdminPageSize } from '../components/AdminList';
+import { PageSizeSelect, SortButton, type AdminPageSize, type SortDirection } from '../components/AdminList';
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -47,26 +51,26 @@ function recordLabel(rec: Rec): string {
   return hit ? String(hit[1]) : rec.id;
 }
 
+/** Columns without an order of their own. */
+const UNSORTED = new Set<ModelField['type']>(['belongsTo', 'computed', 'multiselect', 'repeater', 'media']);
+
 function cellText(f: ModelField, v: unknown, settings: SiteDateSettings = {}): string {
   if (v === null || v === undefined) return '';
   if (f.type === 'boolean') return v ? 'Yes' : 'No';
   if (f.type === 'datetime') return formatSiteDateTime(String(v), settings);
-  if (Array.isArray(v)) return f.type === 'multiselect' ? v.join(', ') : `${v.length} linked`;
+  if (Array.isArray(v)) return f.type === 'multiselect' ? v.join(', ') : f.type === 'repeater' ? counted(v.length, 'row') : `${v.length} linked`;
   if (typeof v === 'object') return JSON.stringify(v);
   const s = String(v).replace(/<[^>]*>/g, '');
   return s.length > 60 ? `${s.slice(0, 57)}…` : s;
 }
 
-/** Options for relation fields: the target model's records (first 100). */
+/** Options for relation fields: the target model's records. */
 function useRelationOptions(model: AccessibleModel) {
   const [options, setOptions] = useState<Record<string, Rec[]>>({});
   useEffect(() => {
     const targets = [...new Set(model.fields.flatMap((f) => (f.target ? [f.target] : [])))];
     void Promise.all(
-      targets.map(async (t) => {
-        const { ok, json } = await call('GET', `/api/v1/models/${t}?limit=100&sort=created_at`);
-        return [t, ok ? (json.data as { items: Rec[] }).items : []] as const;
-      })
+      targets.map(async (t) => [t, await fetchAllItems<Rec>(`/api/v1/models/${t}?sort=created_at`).catch(() => [])] as const)
     ).then((entries) => setOptions(Object.fromEntries(entries)));
   }, [model]);
   return options;
@@ -88,6 +92,12 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
   const [perPage, setPerPage] = useState<AdminPageSize>(20);
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<Record<string, string>>({});
+  const [sort, setSort] = useState<{ field: string; direction: SortDirection }>({ field: 'created_at', direction: 'desc' });
+  const sortBy = (field: string) => {
+    setPage(1);
+    setSort((s) => ({ field, direction: s.field === field && s.direction === 'asc' ? 'desc' : 'asc' }));
+  };
+  const sortedAs = (field: string) => (sort.field === field ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -98,7 +108,7 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
-    const params = new URLSearchParams({ page: String(page), limit: String(perPage) });
+    const params = new URLSearchParams({ page: String(page), limit: String(perPage), sort: `${sort.direction === 'desc' ? '-' : ''}${sort.field}` });
     if (search.trim()) params.set('search', search.trim());
     for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v);
     try {
@@ -113,7 +123,7 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
     } finally {
       setLoading(false);
     }
-  }, [model.slug, page, perPage, search, filters]);
+  }, [model.slug, page, perPage, search, filters, sort]);
 
   useEffect(() => {
     void load();
@@ -200,9 +210,11 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
             <thead>
               <tr className="text-left text-slate-400">
                 {columns.map((c) => (
-                  <th key={c.name} scope="col" className="px-2 py-2 font-medium">{c.label}</th>
+                  <th key={c.name} scope="col" aria-sort={sortedAs(c.name)} className="px-2 py-2 font-medium">
+                    {UNSORTED.has(c.type) ? c.label : <SortButton field={c.name} label={c.label} sort={sort} onSort={sortBy} />}
+                  </th>
                 ))}
-                <th scope="col" className="px-2 py-2 font-medium">Updated</th>
+                <th scope="col" aria-sort={sortedAs('updated_at')} className="px-2 py-2 font-medium"><SortButton field="updated_at" label="Updated" sort={sort} onSort={sortBy} /></th>
                 <th scope="col" className="px-2 py-2"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -215,7 +227,9 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
                       <td key={c.name} className="px-2 py-2 text-slate-100">
                         {i === 0 && model.can.update && text
                           ? <button type="button" onClick={() => onNavigate(`${base}/edit/${rec.id}`)} className="text-left font-medium hover:underline">{text}</button>
-                          : text}
+                          : c.type === 'media' && isPictureUrl(rec[c.name])
+                            ? <img src={String(rec[c.name])} alt="" loading="lazy" className="h-10 w-14 rounded object-cover" />
+                            : text}
                       </td>
                     );
                   })}
@@ -250,9 +264,60 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
   );
 }
 
+type Row = Record<string, unknown>;
+
+/** The rows as the API takes them: empty rows left out, numbers as numbers. */
+export function rowsToSave(columns: NonNullable<ModelField['subFields']>, rows: Row[]): Row[] {
+  return rows
+    .map((row) => Object.fromEntries(columns.map((c) => {
+      const v = row[c.name];
+      if (c.type === 'boolean') return [c.name, Boolean(v)];
+      return [c.name, v === '' || v === undefined || v === null ? null : c.type === 'number' ? Number(v) : v];
+    })))
+    .filter((row) => Object.values(row).some((v) => v !== null && v !== false));
+}
+
+function RowsInput({ field, value, onChange }: { field: ModelField; value: Row[]; onChange: (rows: Row[]) => void }) {
+  const columns = field.subFields ?? [];
+  const setCell = (r: number, name: string, v: unknown) => onChange(value.map((row, i) => (i === r ? { ...row, [name]: v } : row)));
+  return (
+    <div role="group" aria-labelledby={`record-${field.name}-label`} className="space-y-2">
+      {value.map((row, r) => (
+        <div key={r} className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-800 p-2">
+          {columns.map((c) => {
+            const id = `record-${field.name}-${r}-${c.name}`;
+            const v = row[c.name];
+            return (
+              <div key={c.name} className="min-w-32 flex-1">
+                <label htmlFor={id} className="block text-xs text-slate-300 mb-1">{c.label}</label>
+                {c.type === 'boolean' ? (
+                  <input id={id} type="checkbox" checked={Boolean(v)} onChange={(e) => setCell(r, c.name, e.target.checked)} />
+                ) : c.type === 'select' ? (
+                  <select id={id} required={c.required} value={String(v ?? '')} onChange={(e) => setCell(r, c.name, e.target.value)} className={inputCls}>
+                    <option value="">—</option>
+                    {(c.options ?? []).map((o) => <option key={o} value={o}>{c.optionLabels?.[o] ?? o}</option>)}
+                  </select>
+                ) : (
+                  <input id={id} type={c.type} step={c.type === 'number' ? 'any' : undefined} required={c.required} value={String(v ?? '')} onChange={(e) => setCell(r, c.name, e.target.value)} className={inputCls} />
+                )}
+              </div>
+            );
+          })}
+          <button type="button" onClick={() => onChange(value.filter((_, i) => i !== r))} aria-label={`Remove row ${r + 1}`} className="p-2 rounded text-red-400 hover:bg-red-500/10">
+            <Trash2 className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      ))}
+      <button type="button" onClick={() => onChange([...value, {}])} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-sm text-slate-200 hover:bg-slate-800">
+        <Plus className="w-4 h-4" aria-hidden="true" /> Add row
+      </button>
+    </div>
+  );
+}
+
 const STATUS_FIELD: ModelField = { id: 'status', name: 'status', label: 'Status', type: 'select', options: ['draft', 'published'] };
 
-/** Linked ids that are not among the loaded options (only the first 100 are): they need an option too, or a save drops the link. */
+/** Linked ids that are not among the loaded options (a hidden or deleted record): they need an option too, or a save drops the link. */
 export function unlistedIds(value: unknown, options: Array<{ id: unknown }> = []): string[] {
   const linked = (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string' && v !== '');
   const known = new Set(options.map((o) => String(o.id)));
@@ -260,7 +325,7 @@ export function unlistedIds(value: unknown, options: Array<{ id: unknown }> = []
 }
 
 export function toInput(f: Pick<ModelField, 'type'>, v: unknown, timezone?: string | null): unknown {
-  if (v === null || v === undefined) return f.type === 'manyToMany' || f.type === 'multiselect' ? [] : f.type === 'boolean' ? false : '';
+  if (v === null || v === undefined) return f.type === 'manyToMany' || f.type === 'multiselect' || f.type === 'repeater' ? [] : f.type === 'boolean' ? false : '';
   if (f.type === 'json') return JSON.stringify(v, null, 2);
   if (f.type === 'datetime') return isoToSiteInput(v, timezone); // the zone the list shows
   return v;
@@ -299,6 +364,7 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
       const v = values[f.name];
       if (f.type === 'computed' || (f === STATUS_FIELD && !model.can.publish)) continue;
       if (f.type === 'number') body[f.name] = v === '' ? null : Number(v);
+      else if (f.type === 'repeater') body[f.name] = rowsToSave(f.subFields ?? [], v as Row[]);
       else if (f.type === 'datetime') body[f.name] = siteInputToIso(v, settings.timezone);
       else if (f.type === 'json') {
         try {
@@ -308,6 +374,8 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
         }
       } else body[f.name] = v === '' ? null : v;
     }
+    // The browser checks the other required fields itself.
+    for (const f of fields) if (f.required && f.type === 'richtext' && !values[f.name]) issues[f.name] = 'Please fill in this field.';
     setFieldErrors(issues);
     if (Object.keys(issues).length > 0) return;
     setSaving(true);
@@ -337,7 +405,9 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
       case 'boolean':
         return <input {...common} type="checkbox" checked={Boolean(v)} onChange={(e) => set(f.name, e.target.checked)} />;
       case 'richtext':
-        return <textarea {...common} rows={6} required={f.required} value={String(v)} onChange={(e) => set(f.name, e.target.value)} className={inputCls} />;
+        return <RichTextInput id={id} labelId={`${id}-label`} value={String(v)} onChange={(html) => set(f.name, html)} invalid={Boolean(fieldErrors[f.name])} describedBy={describedBy} className={inputCls} />;
+      case 'repeater':
+        return <RowsInput field={f} value={v as Row[]} onChange={(rows) => set(f.name, rows)} />;
       case 'json':
         return <textarea {...common} rows={5} required={f.required} value={String(v)} onChange={(e) => set(f.name, e.target.value)} className={`${inputCls} font-mono`} />;
       case 'select':
@@ -345,7 +415,7 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
           <select {...common} required={f.required} value={String(v)} onChange={(e) => set(f.name, e.target.value)} className={inputCls}>
             <option value="">—</option>
             {(f.options ?? []).map((o) => (
-              <option key={o} value={o}>{o}</option>
+              <option key={o} value={o}>{f.optionLabels?.[o] ?? o}</option>
             ))}
           </select>
         );
@@ -362,39 +432,24 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
           </select>
         );
       case 'multiselect':
-        return (
-          <select
-            {...common}
-            multiple
-            value={v as string[]}
-            onChange={(e) => set(f.name, [...e.target.selectedOptions].map((o) => o.value))}
-            className={`${inputCls} min-h-24`}
-          >
-            {(f.options ?? []).map((o) => (
-              <option key={o} value={o}>{o}</option>
-            ))}
-          </select>
-        );
+        return <CheckList labelledBy={`record-${f.name}-label`} empty="No choices yet." value={v as string[]} options={(f.options ?? []).map((o) => [o, f.optionLabels?.[o] ?? o])} onChange={(ids) => set(f.name, ids)} />;
       case 'manyToMany':
         return (
-          <select
-            {...common}
-            multiple
+          <CheckList
+            labelledBy={`record-${f.name}-label`}
+            empty="No records to link yet."
             value={v as string[]}
-            onChange={(e) => set(f.name, [...e.target.selectedOptions].map((o) => o.value))}
-            className={`${inputCls} min-h-24`}
-          >
-            {(relationOptions[f.target!] ?? []).map((r) => (
-              <option key={r.id} value={r.id}>{recordLabel(r)}</option>
-            ))}
-            {unlistedIds(v, relationOptions[f.target!]).map((rid) => (
-              <option key={rid} value={rid}>Linked record {rid}</option>
-            ))}
-          </select>
+            options={[
+              ...(relationOptions[f.target!] ?? []).map((r): [string, string] => [r.id, recordLabel(r)]),
+              ...unlistedIds(v, relationOptions[f.target!]).map((rid): [string, string] => [rid, `Linked record ${rid}`]),
+            ]}
+            onChange={(ids) => set(f.name, ids)}
+          />
         );
       case 'media':
         return (
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
+            {isPictureUrl(v) && <img src={v} alt="" className="h-12 w-16 rounded object-cover shrink-0" />}
             <input {...common} required={f.required} value={String(v)} onChange={(e) => set(f.name, e.target.value)} className={inputCls} />
             <button type="button" onClick={() => setMediaFor(f.name)} className="px-3 py-2 rounded text-sm text-slate-200 hover:bg-slate-800 shrink-0">
               Choose
@@ -437,11 +492,11 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
         <form onSubmit={(e) => void submit(e)} className="rounded-3xl glass p-6 space-y-4">
           {fields.map((f) => (
             <div key={f.name} className={f.type === 'boolean' ? 'flex items-center gap-2' : ''}>
-              <label htmlFor={`record-${f.name}`} className={`block text-sm font-medium text-slate-200 ${f.type === 'boolean' ? 'order-2' : 'mb-1'}`}>
+              <label id={`record-${f.name}-label`} htmlFor={`record-${f.name}`} className={`block text-sm font-medium text-slate-200 ${f.type === 'boolean' ? 'order-2' : 'mb-1'}`}>
                 {f.label}
                 {f.type === 'computed' && ' (computed)'}
                 {f === STATUS_FIELD && !model.can.publish && ' (needs the publish permission to change)'}
-                {f.required && <span aria-hidden="true"> *</span>}
+                {f.required && <span aria-hidden="true" className="text-red-400"> *</span>}
               </label>
               {f.help && <p className="text-xs text-slate-400 mb-1">{f.help}</p>}
               {control(f)}

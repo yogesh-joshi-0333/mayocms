@@ -29,7 +29,7 @@ const btn = `display: inline-block; padding: 0.55rem 1.1rem; border-radius: 8px;
       <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
         <a href={`/login?next=${encodeURIComponent(Astro.url.pathname)}`} style={btn}>Sign in to read</a>
         {settings.registrationOpen && what === 'article' && (
-          <a href="/register" style="display: inline-block; padding: 0.55rem 1.1rem; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 0.9rem; color: #0f172a; background: #e2e8f0;">Create account</a>
+          <a href={`/register?next=${encodeURIComponent(Astro.url.pathname)}`} style="display: inline-block; padding: 0.55rem 1.1rem; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 0.9rem; color: #0f172a; background: #e2e8f0;">Create account</a>
         )}
       </div>
   )}

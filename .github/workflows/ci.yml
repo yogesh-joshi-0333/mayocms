@@ -1,16 +1,17 @@
 name: CI
 
 # What runs, and why (kept simple on purpose):
-#  - Every job name below is a required check, so none may be renamed or removed. A job that has nothing to do for a
-#    change finishes in seconds (its steps are skipped) and counts as passed.
-#  - A pull request runs only quick checks: Linux lint, build and typecheck, plus the database suites when database code
-#    changed, the browser tests when the UI changed, and the dependency audit when dependencies changed. The test suite
-#    is also run on Linux in 4 shards (job "suite") on every code change, and locally before a push (AGENTS.md).
-#  - The per-system runs (test, install, installer on Windows, macOS and Linux) are slow, so they run only once a week,
-#    by hand, and on a pull request labelled "full-ci" (output "allos"). Add the label before a release.
-#  - Everything else runs on every push to main, once a week, by hand, and on a pull request labelled "full-ci".
+#  - "pr-gate" is the one check that decides: it waits for every other job and fails when one failed or was cancelled.
+#    main requires it, and also the older job names below, so none of those may be renamed or removed. A job that has
+#    nothing to do for a change is skipped or finishes in seconds and counts as passed.
+#  - A pull request runs only quick checks: Linux lint, build and typecheck and the test suite in 4 shards on every code
+#    change, plus the database suites when database code changed, the browser tests when the UI changed, and the
+#    dependency audit when dependencies changed.
+#  - A push to main runs lint, build, typecheck and the 4 shards: the pull request already ran the rest, this proves the
+#    merged result.
+#  - Everything (all three systems, Node 24, coverage, the databases, browser tests, installers) runs every night, by
+#    hand, and on a pull request labelled "full-ci" (output "allos"). Add the label before a release.
 #  - If the "changes" job itself fails, everything runs (never silently skip).
-#  - Every job is stopped after 5 minutes.
 
 on:
   push:
@@ -19,15 +20,15 @@ on:
     branches: [main, master]
     types: [opened, synchronize, reopened, labeled]
   schedule:
-    - cron: "17 3 * * 1"
+    - cron: "17 20 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push to the same pull request cancels the older run. Runs on main are never cancelled.
+# A newer push to the same pull request cancels the older run. A nightly run has its own group, so a push cannot take its place.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -60,20 +61,21 @@ jobs:
             files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' || true)
           fi
           has() { printf '%s\n' "$files" | grep -Eq "$1" && echo true || echo false; }
-          # The per-system runs (Windows, macOS, Linux): only weekly, by hand, or with the "full-ci" label.
+          # The per-system runs (Windows, macOS, Linux): only nightly, by hand, or with the "full-ci" label.
           allos=false
           if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ] || [ "$FULL_LABEL" = "true" ]; then allos=true; fi
           full=false
-          # Not a pull request, an explicit label, a workflow change, or no file list: run everything.
-          if [ "$EVENT" != "pull_request" ] || [ "$FULL_LABEL" = "true" ] || [ -z "$files" ] || [ "$(has '^\.github/workflows/')" = "true" ]; then full=true; fi
+          # Nightly, by hand, an explicit label, a workflow change, or no file list: run everything.
+          if [ "$allos" = "true" ] || [ "$(has '^\.github/workflows/')" = "true" ]; then full=true; fi
+          if [ "$EVENT" = "pull_request" ] && [ -z "$files" ]; then full=true; fi
           install=$(has '^(scripts/e2e-install\.mjs|packages/create-mayo/|docs/site/homepage/install\.(sh|ps1)|packages/core/package\.json|package(-lock)?\.json)')
           db=$(has '^(packages/core/(src/server/db/|src/server/services/db/|tests/setup/|drizzle|scripts/)|scripts/test-db\.mjs|package-lock\.json)')
-          web=$(has '^(packages/core/(src/admin/|src/client/|themes/|tests/e2e/|playwright)|package-lock\.json)')
+          web=$(has '^(packages/core/(src/admin/|src/client/|themes/|tests/e2e/|playwright)|free-themes/|package-lock\.json)')
           deps=$(has '(^|/)package(-lock)?\.json$')
           # Documentation-only changes need no tests.
           other=$(printf '%s\n' "$files" | grep -Evc '^(docs/|.*\.md$|LICENSE|\.github/(ISSUE_TEMPLATE|pull_request_template))' || true)
           code=true
-          if [ "$full" = "false" ] && [ "${other:-0}" = "0" ] && [ "$install" = "false" ]; then code=false; fi
+          if [ "$EVENT" = "pull_request" ] && [ "$full" = "false" ] && [ "${other:-0}" = "0" ] && [ "$install" = "false" ]; then code=false; fi
           if [ "$full" = "true" ]; then code=true; install=true; db=true; web=true; deps=true; fi
           { echo "full=$full"; echo "allos=$allos"; echo "code=$code"; echo "install=$install"; echo "db=$db"; echo "web=$web"; echo "deps=$deps"; } >> "$GITHUB_OUTPUT"
           echo "scope: full=$full allos=$allos code=$code install=$install db=$db web=$web deps=$deps"
@@ -115,7 +117,7 @@ jobs:
         run: npm test
 
   # The unit and integration suite on Linux, split into 4 shards, on every pull request that changes code (MAYO-01), so a
-  # change cannot merge without the suite having run. Windows and macOS stay in "test" (allos).
+  # change cannot merge without the suite having run (main requires it through pr-gate). Windows and macOS stay in "test" (allos).
   suite:
     needs: changes
     if: ${{ !cancelled() }}
@@ -160,7 +162,7 @@ jobs:
       - run: node scripts/e2e-install.mjs
 
   # Fails if test coverage of src/server drops below the thresholds in vitest.config.ts. It runs the whole suite
-  # again, so it only runs on main, weekly and on request.
+  # again, so it only runs nightly and on request.
   coverage:
     needs: changes
     if: ${{ !cancelled() }}
@@ -185,7 +187,7 @@ jobs:
 
   # Proves a real user install works: pack both packages, create a site with create-mayo,
   # install mayocms from the tarball, start it, run setup, log in, open /admin.
-  # Linux on every code change; Windows when installation files changed; macOS on main.
+  # Nightly, by hand and with the "full-ci" label.
   install:
     needs: changes
     if: ${{ !cancelled() }}
@@ -286,7 +288,7 @@ jobs:
           path: packages/core/test-results/
           retention-days: 7
 
-  # Dependency audit of production packages, when dependencies changed (and weekly: new advisories appear over time).
+  # Dependency audit of production packages, when dependencies changed (and nightly: new advisories appear over time).
   audit:
     needs: changes
     if: ${{ !cancelled() }}
@@ -308,124 +310,86 @@ jobs:
       - if: env.RUN == 'true'
         run: npm audit --omit=dev --audit-level=high
 
-  # The database suites run the whole test suite on each server, so they only run when database code changed
-  # (and on main and weekly). The database files live on a RAM disk (--tmpfs): the tests create a database per file,
-  # and that is the slowest thing in them.
-  postgres:
+  # The whole test suite on each database server, in shards, when database code changed (and nightly). Not a smaller
+  # "database only" selection: timing faults that only a real server shows were found in tests about other things.
+  # The database files live on a RAM disk (--tmpfs): the tests create a database per file, the slowest thing in them.
+  database:
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (needs.changes.outputs.db != 'false' || needs.changes.outputs.full != 'false') }}
     runs-on: ubuntu-latest
-    # The whole suite on a real database server: about 4 minutes, so 5 was too tight.
-    timeout-minutes: 20
-    env:
-      RUN: ${{ (needs.changes.outputs.db != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { db: postgres, shard: 1/3 }
+          - { db: postgres, shard: 2/3 }
+          - { db: postgres, shard: 3/3 }
+          - { db: mysql, shard: 1/4 }
+          - { db: mysql, shard: 2/4 }
+          - { db: mysql, shard: 3/4 }
+          - { db: mysql, shard: 4/4 }
+          - { db: mariadb, shard: 1/2 }
+          - { db: mariadb, shard: 2/2 }
     services:
-      postgres:
-        image: postgres:16-alpine
+      server:
+        image: ${{ matrix.db == 'postgres' && 'postgres:16-alpine' || matrix.db == 'mysql' && 'mysql:8.0' || 'mariadb:11.4' }}
         env:
           POSTGRES_USER: mayo
           POSTGRES_PASSWORD: mayo_test_password
           POSTGRES_DB: mayo_test
-        ports:
-          - 5432:5432
-        options: >-
-          --tmpfs /var/lib/postgresql/data:rw
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
-    steps:
-      - if: env.RUN == 'true'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - if: env.RUN == 'true'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "26"
-          cache: "npm"
-      - if: env.RUN == 'true'
-        run: npm ci --prefer-offline --no-audit --no-fund
-      - if: env.RUN == 'true'
-        run: npm run build
-      # The whole suite; every test file gets its own database next to DATABASE_URL's (tests/setup/server-database.ts).
-      - name: Run the full test suite on PostgreSQL
-        if: env.RUN == 'true'
-        env:
-          DATABASE_URL: postgres://mayo:mayo_test_password@127.0.0.1:5432/mayo_test
-        run: npm run test:postgres
-
-  mysql:
-    needs: changes
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    # The whole suite on a real database server: about 4 minutes, so 5 was too tight.
-    timeout-minutes: 30
-    env:
-      RUN: ${{ (needs.changes.outputs.db != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
-    services:
-      mysql:
-        image: mysql:8.0
-        env:
           MYSQL_ROOT_PASSWORD: mayo_root_password
           MYSQL_DATABASE: mayo_test
-          MYSQL_USER: mayo
-          MYSQL_PASSWORD: mayo_test_password
-        ports:
-          - 3306:3306
-        options: >-
-          --tmpfs /var/lib/mysql:rw
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -pmayo_root_password" --health-interval 5s --health-timeout 5s --health-retries 20
-    steps:
-      - if: env.RUN == 'true'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - if: env.RUN == 'true'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "26"
-          cache: "npm"
-      - if: env.RUN == 'true'
-        run: npm ci --prefer-offline --no-audit --no-fund
-      - if: env.RUN == 'true'
-        run: npm run build
-      - name: Run the full test suite on MySQL
-        if: env.RUN == 'true'
-        env:
-          # root: every test file creates and drops its own database next to this one.
-          DATABASE_URL: mysql://root:mayo_root_password@127.0.0.1:3306/mayo_test
-          # db:switch drops and recreates its own database, so it needs root.
-          DATABASE_SWITCH_MYSQL_URL: mysql://root:mayo_root_password@127.0.0.1:3306/mayo_switch
-        run: npm run test:mysql
-
-  mariadb:
-    needs: changes
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    # The whole suite on a real database server: about 4 minutes, so 5 was too tight.
-    timeout-minutes: 12
-    env:
-      RUN: ${{ (needs.changes.outputs.db != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
-    services:
-      mariadb:
-        image: mariadb:11.4
-        env:
           MARIADB_ROOT_PASSWORD: mayo_root_password
           MARIADB_DATABASE: mayo_test
         ports:
-          - 3306:3306
+          - ${{ matrix.db == 'postgres' && '5432:5432' || '3306:3306' }}
         options: >-
-          --tmpfs /var/lib/mysql:rw
-          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
+          --tmpfs ${{ matrix.db == 'postgres' && '/var/lib/postgresql/data' || '/var/lib/mysql' }}:rw
+          --health-cmd "${{ matrix.db == 'postgres' && 'pg_isready' || matrix.db == 'mysql' && 'mysqladmin ping -h 127.0.0.1 -pmayo_root_password' || 'healthcheck.sh --connect --innodb_initialized' }}"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
-      - if: env.RUN == 'true'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - if: env.RUN == 'true'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "26"
           cache: "npm"
-      - if: env.RUN == 'true'
-        run: npm ci --prefer-offline --no-audit --no-fund
-      - if: env.RUN == 'true'
-        run: npm run build
-      - name: Run the full test suite on MariaDB
-        if: env.RUN == 'true'
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npm run build
+      # Every test file gets its own database next to DATABASE_URL's (tests/setup/server-database.ts), so MySQL and
+      # MariaDB need root. db:switch drops and recreates its own database.
+      - name: Run the test suite on ${{ matrix.db }}
         env:
-          DATABASE_URL: mariadb://root:mayo_root_password@127.0.0.1:3306/mayo_test
-          DATABASE_SWITCH_MYSQL_URL: mariadb://root:mayo_root_password@127.0.0.1:3306/mayo_switch
-        run: npm run test:mysql
+          DATABASE_URL: ${{ matrix.db == 'postgres' && 'postgres://mayo:mayo_test_password@127.0.0.1:5432/mayo_test' || format('{0}://root:mayo_root_password@127.0.0.1:3306/mayo_test', matrix.db) }}
+          DATABASE_SWITCH_MYSQL_URL: ${{ matrix.db != 'postgres' && format('{0}://root:mayo_root_password@127.0.0.1:3306/mayo_switch', matrix.db) || '' }}
+        run: npm run test:${{ matrix.db == 'postgres' && 'postgres' || 'mysql' }} -- --shard=${{ matrix.shard }}
+
+  # main still requires these three names; the work is in "database".
+  database-names:
+    needs: database
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        db: [postgres, mysql, mariadb]
+    name: ${{ matrix.db }}
+    steps:
+      - env:
+          RESULT: ${{ needs.database.result }}
+        run: |
+          echo "database suites: $RESULT"
+          [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ]
+
+  # The one check that decides: every job above passed, or had nothing to do for this change.
+  pr-gate:
+    needs: [changes, test, suite, node24, coverage, install, installer, e2e, audit, database, database-names]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped") and .changes.result == "success" and .suite.result == "success" and .test.result == "success"' > /dev/null

@@ -121,6 +121,16 @@ describe('TASK 8: Smaller Fixes (Symlink ZIP Rejection & CLI user:create)', () =
     expect(loginRes.status).toBe(200);
   });
 
+  it('user:create says in plain words what is wrong, and creates nobody', async () => {
+    const run = (...args: string[]) => runCli(['user:create', ...args], { baseDir: tempBaseDir, dbPath });
+    await expect(run('zoe', 'not-an-email')).rejects.toThrow("'not-an-email' is not an email address.");
+    await expect(run('a b', 'zoe@example.com')).rejects.toThrow(/3 to 30 letters/);
+    await expect(run('CliUser', 'zoe@example.com')).rejects.toThrow('An account with this login already exists.');
+    await expect(run('zoe', 'CLI@example.com')).rejects.toThrow('An account with this email address already exists.');
+    await expect(run('zoe', 'zoe@example.com', '--role=chef')).rejects.toThrow(/no role 'chef'. Roles: .*editor/);
+    expect(await run('zoe', 'zoe@example.com', '--role=author')).toContain("Created user 'zoe' (author)");
+  });
+
   it('user:reset-password without a password generates one and prints it (so it never sits in the shell history)', async () => {
     const out = await runCli(['user:reset-password', 'cliuser'], { baseDir: tempBaseDir, dbPath });
     const generatedPassword = out.split('New password: ')[1]?.trim() ?? '';

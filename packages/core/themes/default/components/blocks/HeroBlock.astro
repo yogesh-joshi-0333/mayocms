@@ -34,14 +34,13 @@ function sanitizeUrl(raw: string): string {
 const safeCtaUrl = sanitizeUrl(ctaUrl);
 ---
 
-<section class="my-8 rounded-2xl bg-slate-900 text-white px-6 py-12 text-center shadow-lg">
-  <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight">{title}</h2>
-  {subtitle && <p class="mt-3 text-slate-300 max-w-2xl mx-auto text-base">{subtitle}</p>}
+<section class="ap-hero">
+  <h2>{title}</h2>
+  {subtitle && <p>{subtitle}</p>}
   {
     ctaLabel && (
       <a
         href={safeCtaUrl}
-        class="inline-block mt-6 px-6 py-3 rounded-lg font-semibold text-sm text-white transition hover:opacity-90"
         style={`background-color: ${accentColor}; color: ${readableTextColor(accentColor)};`}
       >
         {ctaLabel}

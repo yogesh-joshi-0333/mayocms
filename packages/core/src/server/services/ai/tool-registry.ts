@@ -212,6 +212,18 @@ export function userHas(user: AuthenticatedUser, perm: string): boolean {
   return Array.isArray(user.permissions) && user.permissions.some((p) => p === perm);
 }
 
+/**
+ * Whether a tool may be listed to this caller (#173): signed-in tools always,
+ * `editor` tools for whole-site viewers, others only with their permission.
+ * Listing is not access — `prepareTool` and each tool's `deny` still decide.
+ */
+export function toolVisibleTo(user: AuthenticatedUser, tool: AiTool): boolean {
+  if (!user || typeof user !== 'object') return false;
+  if (tool.permission === null) return true;
+  if (tool.permission === 'editor') return canViewWholeSiteUser(user);
+  return userHas(user, tool.permission);
+}
+
 /** Whole-site views (drafts, all media, settings) are for editors and up, not subscribers. */
 export function canViewWholeSiteUser(user: AuthenticatedUser): boolean {
   if (!user || typeof user !== 'object') return false;

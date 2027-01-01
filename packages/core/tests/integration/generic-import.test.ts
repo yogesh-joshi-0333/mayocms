@@ -70,6 +70,14 @@ describe('generic import (tasks 76/77): CSV, Markdown, Ghost, model CSV', () => 
     expect(await rawQuery("SELECT status, published_at FROM posts WHERE slug = 'undated'")).toEqual([{ status: 'draft', published_at: null }]);
   });
 
+  it('a Ghost export of more than one run is carried on by sending it again, and no post is dropped in silence', async () => {
+    const posts = Array.from({ length: 1003 }, (_, i) => ({ id: String(i), title: `Old ${i}`, slug: `old-${i}`, html: '<p>x</p>', status: 'draft' }));
+    const body = { format: 'ghost', content: JSON.stringify({ db: [{ data: { posts } }] }) };
+    expect((await send('/api/v1/tools/import-generic', { ...body, preview: true })).json.data).toMatchObject({ imported: 1003, remaining: 0 });
+    expect((await send('/api/v1/tools/import-generic', body)).json.data).toMatchObject({ imported: 1000, remaining: 3 });
+    expect((await send('/api/v1/tools/import-generic', body)).json.data).toMatchObject({ imported: 3, skippedDuplicates: 1000, remaining: 0 });
+  }, 120_000);
+
   it('dry run writes nothing, real run imports, a repeat run skips duplicates (resume)', async () => {
     const preview = await send('/api/v1/tools/import-generic', { format: 'csv', content: csv, preview: true });
     expect(preview.status).toBe(200);

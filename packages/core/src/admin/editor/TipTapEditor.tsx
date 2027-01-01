@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { formDialog, promptDialog } from '../components/Dialog';
 import { getSchema, useEditor, useEditorState, EditorContent, type Editor } from '@tiptap/react';
-import { Selection } from '@tiptap/pm/state';
+import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import ImageExtension from '@tiptap/extension-image';
@@ -41,6 +41,8 @@ import {
 import { blockOutline, findHeadingSkips, insertedImageAlt, slashMatches, type InserterItem } from './editor-a11y';
 import { InserterPanel, ListViewPanel } from './EditorPanels';
 import { countEditorText, countInBlocks, replaceInBlocks } from './editor-text-tools';
+import { blockForm, blockToEdit } from './block-edit';
+import { handOnClipboard, pastedPictures, stepPastSelectedBlock, wordListsToHtml } from './editor-paste';
 import { buildShortcode, type PluginBlockItem } from './plugin-blocks';
 import {
   AudioBlock,
@@ -58,9 +60,11 @@ import {
   TocBlock,
   UnknownBlock,
   VideoBlock,
+  keepOnCopy,
 } from './custom-blocks';
 import { canLoadBlock, protectBlocks, restoreBlocks } from './unknown-blocks';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
+import { typedLink } from '../../shared/typed-link';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
 
 interface TipTapEditorProps {
@@ -79,7 +83,11 @@ const ImageBlock = ImageExtension.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
-      decorative: { default: false, rendered: false },
+      decorative: {
+        default: false,
+        parseHTML: (el) => el.hasAttribute('data-decorative'),
+        renderHTML: ({ decorative }) => (decorative === true ? { 'data-decorative': '' } : {}),
+      },
     };
   },
 });
@@ -99,11 +107,13 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
   const [replaceText, setReplaceText] = useState('');
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [announcement, setAnnouncement] = useState('');
+  const [fileNote, setFileNote] = useState<{ text: string; failed: boolean } | null>(null);
   const [docBlocks, setDocBlocks] = useState<Array<Record<string, unknown>>>(initialBlocks);
   const editorRef = useRef<Editor | null>(null);
   const announce = (message: string) => setAnnouncement(message);
   const tableToolsRef = useRef<HTMLDivElement>(null);
   const askLinkRef = useRef<() => void>(() => {});
+  const editBlockRef = useRef<() => void>(() => {});
   // Blocks from active plugins (each inserts one of the plugin's shortcodes).
   const [pluginBlocks, setPluginBlocks] = useState<PluginBlockItem[]>([]);
   useEffect(() => {
@@ -122,19 +132,29 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
   const slashItems = [
     { id: 'heading', label: 'Heading', category: 'Text', keywords: 'title h2 subtitle' },
     { id: 'list', label: 'Bullet List', category: 'Text', keywords: 'bullets points' },
+    { id: 'numbered', label: 'Numbered List', category: 'Text', keywords: 'ordered steps 1 2 3' },
     { id: 'quote', label: 'Quote', category: 'Text', keywords: 'blockquote citation' },
     { id: 'image', label: 'Image', category: 'Media', keywords: 'photo picture upload' },
     { id: 'gallery', label: 'Gallery', category: 'Media', keywords: 'photos pictures grid album' },
+    { id: 'video', label: 'Video file', category: 'Media', keywords: 'movie clip mp4 player' },
+    { id: 'audio', label: 'Audio file', category: 'Media', keywords: 'sound music podcast mp3 player' },
+    { id: 'beforeAfter', label: 'Before / after pictures', category: 'Media', keywords: 'compare comparison photos' },
     { id: 'hero', label: 'Hero', category: 'Layout', keywords: 'banner headline cover' },
     { id: 'columns', label: 'Columns (2 or 3)', category: 'Layout', keywords: 'grid side by side' },
     { id: 'button', label: 'Button', category: 'Layout', keywords: 'link call to action cta' },
     { id: 'callout', label: 'Callout', category: 'Layout', keywords: 'note warning box' },
     { id: 'table', label: 'Table', category: 'Layout', keywords: 'rows columns grid data' },
+    { id: 'details', label: 'Show more (details)', category: 'Layout', keywords: 'accordion faq toggle collapse hidden summary' },
+    { id: 'divider', label: 'Divider line', category: 'Layout', keywords: 'separator horizontal rule hr' },
+    { id: 'toc', label: 'Contents list', category: 'Layout', keywords: 'table of contents toc headings links' },
+    { id: 'pattern', label: 'Saved pattern', category: 'Layout', keywords: 'reusable template blocks' },
     { id: 'embed', label: 'Embed (video / map)', category: 'Interactive', keywords: 'video map youtube vimeo' },
     { id: 'form', label: 'Form', category: 'Interactive', keywords: 'contact signup fields' },
     { id: 'footnote', label: 'Footnote', category: 'Text', keywords: 'note reference citation endnote' },
     { id: 'code', label: 'Code block', category: 'Text', keywords: 'code snippet programming syntax' },
   ] as const;
+  /** Typed, so a block that can be inserted but is missing from the menu does not compile. */
+  type BlockId = (typeof slashItems)[number]['id'] | 'save-pattern' | 'plugin';
   const slashFound = slashQuery === null ? [] : slashMatches(slashItems, slashQuery);
   const slashOpen = slashFound.length > 0;
   const inserterItems: InserterItem[] = [
@@ -156,22 +176,8 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       Placeholder.configure({
         placeholder: 'Type "/" for blocks or start writing...',
       }),
-      HeroBlock,
-      CalloutBlock,
-      GalleryBlock,
-      FormEmbedBlock,
-      EmbedBlock,
-      TocBlock,
-      DetailsBlock,
-      BeforeAfterBlock,
-      VideoBlock,
-      AudioBlock,
-      FootnoteBlock,
-  FootnoteBlock,
-      ColumnsBlock,
-      ButtonBlock,
-      DesignBlock,
-      UnknownBlock,
+      ...[HeroBlock, CalloutBlock, GalleryBlock, FormEmbedBlock, EmbedBlock, TocBlock, DetailsBlock, BeforeAfterBlock,
+        VideoBlock, AudioBlock, FootnoteBlock, ColumnsBlock, ButtonBlock, DesignBlock, UnknownBlock].map(keepOnCopy),
       TableKit.configure({ table: { resizable: false } }),
     ],
     []
@@ -181,6 +187,36 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     const schema = getSchema(extensions);
     return protectBlocks(initialBlocks, (b) => canLoadBlock(schema, b));
   });
+
+  /** Uploads pasted or dropped pictures to the media library and puts each at the cursor. */
+  const addPictures = async (files: File[]) => {
+    const pictures = files.filter((f) => f.type.startsWith('image/'));
+    const problems = files.filter((f) => !pictures.includes(f)).map((f) => `${f.name}: only pictures can be dropped here. Add other files in the media library.`);
+    for (const [i, file] of pictures.entries()) {
+      setFileNote({ text: pictures.length > 1 ? `Uploading picture ${i + 1} of ${pictures.length}…` : 'Uploading the picture…', failed: false });
+      try {
+        const body = new FormData();
+        body.append('file', file);
+        const res = await fetch('/api/v1/media/upload', { method: 'POST', body });
+        const json = (await res.json().catch(() => null)) as { data?: MediaAsset; error?: { message?: string } } | null;
+        if (!res.ok || !json?.data) {
+          problems.push(`${file.name}: ${json?.error?.message ?? 'the picture could not be uploaded.'}`);
+          continue;
+        }
+        const instance = editorRef.current;
+        if (!instance || instance.isDestroyed) return;
+        const { alt, decorative } = insertedImageAlt(json.data);
+        instance
+          .chain()
+          .insertContentAt(instance.state.selection.to, { type: 'image', attrs: { src: json.data.variants.large ?? json.data.url, alt, decorative } })
+          .run();
+        announce('Image inserted with no description. You will be reminded before publishing.');
+      } catch {
+        problems.push(`${file.name}: could not reach the site. Check your connection and try again.`);
+      }
+    }
+    setFileNote(problems.length > 0 ? { text: problems.join(' '), failed: true } : null);
+  };
 
   const editor = useEditor({
     extensions,
@@ -199,7 +235,44 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
         class:
           'prose prose-invert max-w-none min-h-[280px] p-4 focus:outline-none text-slate-100 text-sm leading-relaxed',
       },
+      transformPastedHTML: wordListsToHtml,
+      handleTextInput: (view) => {
+        stepPastSelectedBlock(view);
+        return false;
+      },
+      handlePaste: (view, event) => {
+        stepPastSelectedBlock(view);
+        const pictures = pastedPictures(event.clipboardData);
+        if (pictures.length === 0) return false;
+        void addPictures(pictures);
+        return true;
+      },
+      handleDrop: (view, event) => {
+        const files = Array.from(event.dataTransfer?.files ?? []);
+        if (files.length === 0) return false;
+        // Without this the browser opens the dropped file and leaves the page.
+        event.preventDefault();
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        if (at) {
+          // After the paragraph under the pointer, never in the middle of a word.
+          const spot = view.state.doc.resolve(at.pos);
+          view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(spot.depth > 0 ? spot.end() : at.pos), -1)));
+        }
+        void addPictures(files);
+        return true;
+      },
+      handleDoubleClickOn: (view, _pos, node, nodePos, _event, direct) => {
+        if (!direct || !node.isAtom || !blockForm(node.type.name, node.attrs)) return false;
+        view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, nodePos)));
+        editBlockRef.current();
+        return true;
+      },
       handleKeyDown: (view, event) => {
+        if (event.key === 'F2' && blockToEdit(view.state)) {
+          event.preventDefault();
+          editBlockRef.current();
+          return true;
+        }
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
           event.preventDefault();
           askLinkRef.current();
@@ -265,6 +338,8 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
   // Re-render when the cursor enters or leaves a table, so the table tools show only there.
   const inTable = useEditorState({ editor, selector: ({ editor: e }) => e?.isActive('table') ?? false });
   editorRef.current = editor;
+  useEffect(() => (editor ? handOnClipboard(editor.view) : undefined), [editor]);
+  const editTarget = useEditorState({ editor, selector: ({ editor: e }) => (e ? blockToEdit(e.state) : null) });
 
   const topLevelPositions = (instance: Editor) => {
     const positions: Array<{ offset: number; size: number }> = [];
@@ -327,8 +402,16 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     announce(`Replaced ${result.count} ${result.count === 1 ? 'match' : 'matches'}.`);
   };
 
+  /** Every insert starts here: a new block comes after the selected one, never in its place. */
+  const insertChain = () => {
+    stepPastSelectedBlock(editor.view);
+    // The chain's own focus() waits for the next frame; letters typed before that went to the old place and were lost.
+    editor.view.focus();
+    return editor.chain().focus();
+  };
+
   const handleInsertTable = () => {
-    editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+    insertChain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
   };
 
   const tableActions = [
@@ -375,43 +458,53 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       values = answer;
     }
     // Its own paragraph: that is what the server expands into the plugin's (sanitised) HTML.
-    editor
-      .chain()
-      .focus()
-      .insertContent({ type: 'paragraph', content: [{ type: 'text', text: buildShortcode(block.shortcode, block.fields, values) }] })
+    insertChain().insertContent({ type: 'paragraph', content: [{ type: 'text', text: buildShortcode(block.shortcode, block.fields, values) }] })
       .run();
   };
 
-  const handleInsertColumns = async () => {
-    const answer = await formDialog({
-      title: 'Insert columns',
-      fields: [{ name: 'cols', label: 'Number of columns', options: [{ value: '2', label: '2 columns' }, { value: '3', label: '3 columns' }] }],
-      confirmText: 'Insert',
-    });
+  /** Inserts a block that holds text, with a sample in it that is selected: the first letter typed replaces it. */
+  const insertWithSample = (block: { type: string; attrs: Record<string, unknown> }, sample: string) => {
+    const text = { type: 'text', text: sample };
+    const inside = block.type === 'details' ? [{ type: 'paragraph', content: [text] }] : [text];
+    insertChain()
+      .insertContent({ ...block, content: inside })
+      .command(({ tr }) => {
+        const { $from } = tr.selection;
+        if ($from.parent.textContent === sample) tr.setSelection(TextSelection.create(tr.doc, $from.start(), $from.end()));
+        return true;
+      })
+      .run();
+  };
+  /** Inserting asks for the same fields that Edit shows later. */
+  const insertWithForm = async (type: string, attrs: Record<string, unknown>, sample?: string) => {
+    const form = blockForm(type, attrs);
+    const answer = form && (await formDialog({ title: `Insert ${form.name}`, message: form.message, fields: form.fields, confirmText: 'Insert' }));
     if (!answer) return;
-    const cols = answer.cols === '3' ? 3 : 2;
-    const items = Array.from({ length: cols }, (_, idx) => `Column ${idx + 1} content`);
-    editor.chain().focus().insertContent({ type: 'columns', attrs: { columns: cols, items } }).run();
+    const block = { type, attrs: { ...attrs, ...form.attrs(answer) } };
+    if (sample) insertWithSample(block, sample);
+    else insertChain().insertContent(block).run();
+  };
+  const handleInsertColumns = () => insertWithForm('columns', { columns: 2, items: [] });
+  const handleInsertButton = () => insertWithForm('button', { label: '', url: '', style: 'primary' });
+  const handleInsertHero = () => insertWithForm('hero', { title: '', subtitle: '', ctaLabel: '', ctaUrl: '' });
+
+  editBlockRef.current = async () => {
+    const target = blockToEdit(editor.state);
+    const before = target && editor.state.doc.nodeAt(target.pos);
+    const form = before && blockForm(target.type, before.attrs);
+    if (!form) return;
+    const answer = await formDialog({ title: `Edit ${form.name}`, message: form.message, fields: form.fields, confirmText: 'Save' });
+    const node = editor.state.doc.nodeAt(target.pos);
+    // A picture upload that ended meanwhile may have moved the block.
+    if (!answer || node?.type !== before.type) return;
+    const attrs = { ...node.attrs, ...form.attrs(answer) };
+    editor.view.focus();
+    const chain = editor.chain().command(({ tr }) => Boolean(tr.setNodeMarkup(target.pos, undefined, attrs)));
+    (target.selected ? chain.setNodeSelection(target.pos) : chain).focus().run();
+    announce(`Changed the ${form.name}.`);
   };
 
-  const handleInsertButton = async () => {
-    const answer = await formDialog({
-      title: 'Insert button',
-      fields: [
-        { name: 'label', label: 'Button text', defaultValue: 'Get Started', required: true },
-        { name: 'url', label: 'Link (URL or page path)', defaultValue: '/', placeholder: 'https://… or /contact' },
-        { name: 'style', label: 'Style', options: [{ value: 'primary', label: 'Primary' }, { value: 'secondary', label: 'Secondary' }, { value: 'outline', label: 'Outline' }] },
-      ],
-      confirmText: 'Insert',
-    });
-    if (!answer) return;
-    const label = answer.label!.trim();
-    const url = answer.url?.trim() || '#';
-    const style = answer.style === 'secondary' || answer.style === 'outline' ? answer.style : 'primary';
-    editor.chain().focus().insertContent({ type: 'button', attrs: { label, url, style } }).run();
-  };
-
-  function runSlashCommand(id: (typeof slashItems)[number]['id']) {
+  function runSlashCommand(id: BlockId) {
     if (!editor) return;
     const { from } = editor.state.selection;
     editor.chain().focus().deleteRange({ from: Math.max(1, from - 1 - (slashQuery?.length ?? 0)), to: from }).run();
@@ -420,12 +513,14 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
   }
 
   /** Inserts a block by id; shared by the slash menu and the inserter panel. */
-  function runInsert(id: string) {
+  function runInsert(id: BlockId) {
     if (!editor) return;
     const item = inserterItems.find((i) => i.id === id);
     if (item) announce(`${item.label} block: choose where it goes, then keep writing.`);
     if (id === 'heading') editor.chain().focus().toggleHeading({ level: 2 }).run();
     else if (id === 'list') editor.chain().focus().toggleBulletList().run();
+    else if (id === 'numbered') editor.chain().focus().toggleOrderedList().run();
+    else if (id === 'divider') insertChain().setHorizontalRule().run();
     else if (id === 'quote') editor.chain().focus().toggleBlockquote().run();
     else if (id === 'image') setMediaModalMode('image');
     else if (id === 'gallery') setMediaModalMode('gallery');
@@ -436,11 +531,11 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     else if (id === 'table') handleInsertTable();
     else if (id === 'form') void handleInsertForm();
     else if (id === 'embed') void handleInsertEmbed();
-    else if (id === 'toc') editor.chain().focus().insertContent({ type: 'toc', attrs: { title: 'Contents', maxLevel: 3 } }).run();
-    else if (id === 'details') void handleInsertDetails();
-    else if (id === 'beforeAfter') void handleInsertBeforeAfter();
-    else if (id === 'video') void handleInsertMediaFile('video');
-    else if (id === 'audio') void handleInsertMediaFile('audio');
+    else if (id === 'toc') insertChain().insertContent({ type: 'toc', attrs: { title: 'Contents', maxLevel: 3 } }).run();
+    else if (id === 'details') void insertWithForm('details', { summary: 'Show more', open: false }, 'Write the hidden part here.');
+    else if (id === 'beforeAfter') void insertWithForm('beforeAfter', { beforeUrl: '', afterUrl: '', beforeLabel: 'Before', afterLabel: 'After', alt: '' });
+    else if (id === 'video') void insertWithForm('video', { src: '', title: '', poster: '' });
+    else if (id === 'audio') void insertWithForm('audio', { src: '', title: '' });
     else if (id === 'pattern') void handleInsertPattern();
     else if (id === 'save-pattern') void handleSavePattern();
     else if (id === 'plugin') void handleInsertPluginBlock();
@@ -465,7 +560,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       confirmText: 'Insert',
     });
     const formSlug = answer?.slug?.trim();
-    if (formSlug) editor.chain().focus().insertContent({ type: 'form', attrs: { formSlug } }).run();
+    if (formSlug) insertChain().insertContent({ type: 'form', attrs: { formSlug } }).run();
   };
 
   const handleInsertEmbed = async () => {
@@ -491,80 +586,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
         // keep the blank title
       }
     }
-    editor.chain().focus().insertContent({ type: 'embed', attrs: { url, title } }).run();
-  };
-
-  const handleInsertDetails = async () => {
-    const answer = await formDialog({
-      title: 'Insert details',
-      message: 'Visitors see the summary line and open it to read what is inside. No script is needed.',
-      fields: [{ name: 'summary', label: 'Summary line', defaultValue: 'Show more', required: true }],
-      confirmText: 'Insert',
-    });
-    const summary = answer?.summary?.trim();
-    if (!summary) return;
-    editor
-      .chain()
-      .focus()
-      .insertContent({
-        type: 'details',
-        attrs: { summary, open: false },
-        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Write the hidden part here.' }] }],
-      })
-      .run();
-  };
-
-  const handleInsertBeforeAfter = async () => {
-    const answer = await formDialog({
-      title: 'Insert before / after pictures',
-      message: 'Paste each picture address (from Media, copy the file address), or an https address.',
-      fields: [
-        { name: 'beforeUrl', label: 'Before picture address', placeholder: '/uploads/…', required: true },
-        { name: 'afterUrl', label: 'After picture address', placeholder: '/uploads/…', required: true },
-        { name: 'beforeLabel', label: 'Before label', defaultValue: 'Before' },
-        { name: 'afterLabel', label: 'After label', defaultValue: 'After' },
-        { name: 'alt', label: 'Description (alt text)', placeholder: 'e.g. The kitchen' },
-      ],
-      confirmText: 'Insert',
-    });
-    if (!answer?.beforeUrl?.trim() || !answer?.afterUrl?.trim()) return;
-    editor
-      .chain()
-      .focus()
-      .insertContent({
-        type: 'beforeAfter',
-        attrs: {
-          beforeUrl: answer.beforeUrl.trim(),
-          afterUrl: answer.afterUrl.trim(),
-          beforeLabel: answer.beforeLabel?.trim() || 'Before',
-          afterLabel: answer.afterLabel?.trim() || 'After',
-          alt: answer.alt?.trim() ?? '',
-        },
-      })
-      .run();
-  };
-
-  const handleInsertMediaFile = async (kind: 'video' | 'audio') => {
-    const answer = await formDialog({
-      title: kind === 'video' ? 'Insert video file' : 'Insert audio file',
-      message: 'Paste the file address (from Media, copy the file address), or an https address. It loads only when a visitor presses play.',
-      fields: [
-        { name: 'src', label: 'File address', placeholder: kind === 'video' ? '/uploads/clip.mp4' : '/uploads/song.mp3', required: true },
-        { name: 'title', label: 'Title', placeholder: kind === 'video' ? 'Video: …' : 'Audio: …' },
-        ...(kind === 'video' ? [{ name: 'poster', label: 'Poster picture address (optional)', placeholder: '/uploads/poster.jpg' }] : []),
-      ],
-      confirmText: 'Insert',
-    });
-    const src = answer?.src?.trim();
-    if (!src) return;
-    editor
-      .chain()
-      .focus()
-      .insertContent({
-        type: kind,
-        attrs: { src, title: answer?.title?.trim() ?? '', ...(kind === 'video' ? { poster: answer?.poster?.trim() ?? '' } : {}) },
-      })
-      .run();
+    insertChain().insertContent({ type: 'embed', attrs: { url, title } }).run();
   };
 
   /** Insert a saved reusable pattern (task 69): its blocks are copied in, then edited freely. */
@@ -578,7 +600,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       // fall through to the empty message
     }
     if (items.length === 0) {
-      announce('No patterns saved yet. Use "Save this post as a pattern" in the inserter first.');
+      setFileNote({ text: 'No patterns are saved yet. Use "Save this post as a pattern" under Add block first.', failed: true });
       return;
     }
     const answer = await formDialog({
@@ -588,7 +610,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     });
     const chosen = answer ? items[Number(answer.pattern)] : undefined;
     if (!chosen) return;
-    editor.chain().focus().insertContent(chosen.blocks as never).run();
+    insertChain().insertContent(chosen.blocks as never).run();
     announce(`Pattern "${chosen.name}" inserted.`);
   };
 
@@ -608,32 +630,11 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
         body: JSON.stringify({ name, blocks: docBlocks }),
       });
       const json = (await res.json().catch(() => null)) as { success?: boolean; error?: { message?: string } } | null;
-      announce(res.ok && json?.success ? `Pattern "${name}" saved.` : (json?.error?.message ?? 'The pattern could not be saved.'));
+      const saved = res.ok && json?.success === true;
+      setFileNote({ text: saved ? `Pattern "${name}" saved. Insert it with Add block, Saved pattern.` : (json?.error?.message ?? 'The pattern could not be saved.'), failed: !saved });
     } catch {
-      announce('The pattern could not be saved. Check the connection and retry.');
+      setFileNote({ text: 'The pattern could not be saved. Check the connection and retry.', failed: true });
     }
-  };
-
-  const handleInsertHero = async () => {
-    const answer = await formDialog({
-      title: 'Insert hero',
-      fields: [
-        { name: 'title', label: 'Headline', defaultValue: 'Build Faster with Zero JS', required: true },
-        { name: 'subtitle', label: 'Subtitle', defaultValue: 'Modern publishing powered by Astro + Express.' },
-      ],
-      confirmText: 'Insert',
-    });
-    if (!answer) return;
-    const title = answer.title!.trim();
-    const subtitle = answer.subtitle ?? '';
-    editor
-      .chain()
-      .focus()
-      .insertContent({
-        type: 'hero',
-        attrs: { title, subtitle, ctaLabel: 'Learn More', ctaUrl: '#' },
-      })
-      .run();
   };
 
   const handleInsertFootnote = async () => {
@@ -644,7 +645,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       confirmText: 'Insert',
     });
     const note = answer?.note?.trim().slice(0, 2000);
-    if (note) editor.chain().focus().insertContent({ type: 'footnote', attrs: { note } }).run();
+    if (note) insertChain().insertContent({ type: 'footnote', attrs: { note } }).run();
   };
 
   const handleInsertCode = async () => {
@@ -656,20 +657,11 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     });
     if (!answer) return;
     const language = answer.language?.trim() || null;
-    editor.chain().focus().insertContent({ type: 'codeBlock', attrs: { language }, content: [{ type: 'text', text: 'code' }] }).run();
+    insertChain().insertContent({ type: 'codeBlock', attrs: { language }, content: [{ type: 'text', text: 'code' }] }).run();
   };
 
-  const handleInsertCallout = () => {
-    editor
-      .chain()
-      .focus()
-      .insertContent({
-        type: 'callout',
-        attrs: { variant: 'info', title: 'Note' },
-        content: [{ type: 'text', text: 'Important callout message...' }],
-      })
-      .run();
-  };
+  const handleInsertCallout = () =>
+    insertWithSample({ type: 'callout', attrs: { variant: 'info', title: 'Note' } }, 'Write the message here.');
 
   const handleMediaSelect = async (asset: MediaAsset) => {
     const src = asset.variants.large ?? asset.url;
@@ -707,18 +699,17 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
       decorative = answer.choice === 'decorative';
       alt = decorative ? '' : (answer.alt ?? '').trim();
     }
-    if (mode === 'gallery') {
-      editor
-        .chain()
-        .focus()
-        .insertContent({ type: 'gallery', attrs: { images: [{ url: src, alt, decorative }] } })
+    const { selection } = editor.state;
+    if (mode === 'gallery' && selection instanceof NodeSelection && selection.node.type.name === 'gallery') {
+      const images = [...((selection.node.attrs.images as unknown[] | null) ?? []), { url: src, alt, decorative }];
+      editor.chain().updateAttributes('gallery', { images }).setNodeSelection(selection.from).focus().run();
+      announce(`Picture added. The gallery has ${images.length}.`);
+    } else if (mode === 'gallery') {
+      insertChain().insertContent({ type: 'gallery', attrs: { images: [{ url: src, alt, decorative }] } })
         .run();
       announce(decorative ? 'Gallery inserted with a decorative image.' : 'Gallery inserted.');
     } else {
-      editor
-        .chain()
-        .focus()
-        .setImage({ src, alt, decorative } as { src: string; alt: string })
+      insertChain().setImage({ src, alt, decorative } as { src: string; alt: string })
         .run();
       announce(
         decorative
@@ -732,8 +723,25 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
 
   askLinkRef.current = async () => {
     if (!editor) return;
-    const href = await promptDialog({ title: 'Add a link', label: 'Link (URL or page path)', defaultValue: editor.getAttributes('link').href ?? 'https://', confirmText: 'Add link' });
-    if (href?.trim()) editor.chain().focus().extendMarkRange('link').setLink({ href: href.trim() }).run();
+    const current = editor.getAttributes('link').href as string | undefined;
+    const answer = await promptDialog({
+      title: current ? 'Change the link' : 'Add a link',
+      message: current ? 'Empty the box to remove the link.' : undefined,
+      label: 'Link (address or page path)',
+      defaultValue: current ?? 'https://',
+      confirmText: current ? 'Save' : 'Add link',
+    });
+    if (answer === null) return;
+    const href = typedLink(answer);
+    if (current) {
+      const chain = editor.chain().focus().extendMarkRange('link');
+      (href ? chain.setLink({ href }) : chain.unsetLink()).run();
+    } else if (href && editor.state.selection.empty) {
+      // Nothing selected: the address itself becomes the text.
+      editor.chain().focus().insertContent({ type: 'text', text: answer.trim(), marks: [{ type: 'link', attrs: { href } }] }).run();
+    } else if (href) {
+      editor.chain().focus().setLink({ href }).run();
+    }
   };
 
   const btnClass = (active: boolean) =>
@@ -990,7 +998,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           onClose={() => setInserterOpen(false)}
           onPick={(id) => {
             setInserterOpen(false);
-            runInsert(id);
+            runInsert(id as BlockId);
           }}
         />
       )}
@@ -1073,9 +1081,19 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
         </div>
       )}
 
+      {editTarget && !editTarget.selected && (
+        <div role="toolbar" aria-label={`${editTarget.type === 'details' ? 'Details' : 'Callout'} tools`} className="flex items-center gap-1 px-2 py-1.5 border-b border-slate-800 bg-slate-900">
+          <button type="button" onClick={() => editBlockRef.current()} className="px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800">
+            {editTarget.type === 'details' ? 'Change the summary line' : 'Change the callout'}
+          </button>
+        </div>
+      )}
+
       {/* Bubble Menu for Selected Text */}
       <BubbleMenu
         editor={editor}
+        pluginKey="textBubble"
+        shouldShow={({ state, from, to }) => !(state.selection instanceof NodeSelection) && state.doc.textBetween(from, to).length > 0}
         className="flex items-center gap-1 p-1 rounded-lg bg-slate-900 border border-slate-700 shadow-lg"
       >
         <button
@@ -1096,12 +1114,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
         </button>
         <button
           type="button"
-          onClick={async () => {
-            const href = await promptDialog({ title: 'Add a link', label: 'Link (URL or page path)', defaultValue: editor.getAttributes('link').href ?? 'https://', confirmText: 'Add link' });
-            if (href?.trim()) {
-              editor.chain().focus().setLink({ href: href.trim() }).run();
-            }
-          }}
+          onClick={() => askLinkRef.current()}
           aria-label="Bubble link"
           className="p-1.5 rounded text-xs text-slate-200 hover:bg-slate-800"
         >
@@ -1114,6 +1127,26 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
           className="p-1.5 rounded text-xs text-slate-200 hover:bg-slate-800"
         >
           <Heading2 className="w-3.5 h-3.5" />
+        </button>
+      </BubbleMenu>
+
+      {/* The selected block: change it or take it out. */}
+      <BubbleMenu
+        editor={editor}
+        pluginKey="blockBubble"
+        shouldShow={({ state }) => blockToEdit(state)?.selected === true}
+        className="flex items-center gap-1 p-1 rounded-lg bg-slate-900 border border-slate-700 shadow-lg"
+      >
+        <button type="button" onClick={() => editBlockRef.current()} title="Edit (F2 or double-click)" className="px-2.5 py-1.5 rounded text-xs font-medium text-slate-200 hover:bg-slate-800">
+          Edit
+        </button>
+        {editTarget?.type === 'gallery' && (
+          <button type="button" onClick={() => setMediaModalMode('gallery')} className="px-2.5 py-1.5 rounded text-xs font-medium text-slate-200 hover:bg-slate-800">
+            Add picture
+          </button>
+        )}
+        <button type="button" onClick={() => editor.chain().focus().deleteSelection().run()} className="px-2.5 py-1.5 rounded text-xs font-medium text-red-300 hover:bg-slate-800">
+          Remove
         </button>
       </BubbleMenu>
 
@@ -1141,6 +1174,17 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
         </div>
       )}
 
+      {fileNote && (
+        <p
+          role={fileNote.failed ? 'alert' : 'status'}
+          className={`mx-4 mt-3 flex items-start gap-3 rounded-lg border px-3 py-2 text-xs ${fileNote.failed ? 'border-red-500/30 bg-red-500/10 text-red-300' : 'border-slate-700 bg-slate-900 text-slate-200'}`}
+        >
+          <span className="flex-1">{fileNote.text}</span>
+          <button type="button" onClick={() => setFileNote(null)} className="underline font-medium">
+            Close
+          </button>
+        </p>
+      )}
       {/* Editor Surface */}
       <EditorContent editor={editor} />
       <p className="border-t border-slate-800 px-4 py-1.5 text-xs text-slate-400">

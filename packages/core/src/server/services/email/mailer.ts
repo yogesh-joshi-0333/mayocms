@@ -26,6 +26,8 @@ export interface MailMessage {
   text: string;
   /** Optional HTML part, sent as multipart/alternative next to `text`. Callers must pass sanitised HTML. */
   html?: string;
+  /** Where an answer should go, when that is not the site (a visitor's address). An address that is not valid is left out. */
+  replyTo?: string;
 }
 
 export interface MailResult {
@@ -62,7 +64,14 @@ const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 
 function encodeHeader(value: string): string {
   // RFC 2047 encoded-word for non-ASCII subjects/names.
-  return /^[\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+  if (/^[\x20-\x7e]*$/.test(value)) return value;
+  // One encoded word holds at most 75 characters, so a long value becomes several on folded lines, never splitting a character.
+  const words: string[] = [''];
+  for (const char of value) {
+    if (Buffer.byteLength(words[words.length - 1] + char, 'utf8') > 45) words.push('');
+    words[words.length - 1] += char;
+  }
+  return words.map((w) => `=?UTF-8?B?${Buffer.from(w, 'utf8').toString('base64')}?=`).join('\r\n ');
 }
 
 export function buildMimeMessage(from: string, msg: MailMessage, now: Date = new Date()): string {
@@ -78,6 +87,7 @@ export function buildMimeMessage(from: string, msg: MailMessage, now: Date = new
   const headers = [
     `From: ${from}`,
     `To: ${msg.to}`,
+    ...(msg.replyTo && EMAIL_RE.test(msg.replyTo) ? [`Reply-To: ${msg.replyTo}`] : []),
     `Subject: ${encodeHeader(msg.subject)}`,
     `Date: ${now.toUTCString()}`,
     `Message-ID: <${randomBytes(12).toString('hex')}@${domain}>`,
@@ -140,14 +150,17 @@ export async function smtpSend(config: SmtpConfig, msg: MailMessage): Promise<vo
         w(reply);
       }
     });
-    s.on('error', (err) => {
-      failure = err;
+    const fail = (err: Error) => {
+      failure ??= err;
       if (waiter) {
         const w = waiter;
         waiter = null;
         w('');
       }
-    });
+    };
+    s.on('error', fail);
+    // A server that hangs up without an answer would otherwise be waited for until the deadline.
+    s.on('close', () => fail(new Error('The mail server closed the connection.')));
   };
   attach(socket);
 
@@ -191,8 +204,16 @@ export async function smtpSend(config: SmtpConfig, msg: MailMessage): Promise<vo
       if (!encrypted && !isLocalHost(config.host) && !config.allowInsecureAuth) {
         throw new Error('Refusing to send SMTP credentials over an unencrypted connection.');
       }
-      const token = Buffer.from(`\0${config.user}\0${config.pass}`, 'utf8').toString('base64');
-      await send(`AUTH PLAIN ${token}`, [235]);
+      const base64 = (value: string) => Buffer.from(value, 'utf8').toString('base64');
+      const methods = /^250[ -]AUTH[ =](.*)$/im.exec(caps)?.[1]?.toUpperCase().split(/\s+/) ?? [];
+      if (methods.includes('LOGIN') && !methods.includes('PLAIN')) {
+        // Some providers (Microsoft 365) offer only this one.
+        await send('AUTH LOGIN', [334]);
+        await send(base64(config.user), [334]);
+        await send(base64(config.pass), [235]);
+      } else {
+        await send(`AUTH PLAIN ${base64(`\0${config.user}\0${config.pass}`)}`, [235]);
+      }
     }
 
     await send(`MAIL FROM:<${fromAddress}>`, [250]);

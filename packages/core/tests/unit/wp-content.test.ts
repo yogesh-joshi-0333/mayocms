@@ -28,6 +28,13 @@ describe('WordPress content conversion', () => {
     expect(blocks).toEqual([...stored, p(t('Added.'))]);
   });
 
+  it('keeps underline and the first number of a list when another tool saves the post', () => {
+    const html = '<p><u>one</u></p>\n<ol start="4"><li>four</li></ol>';
+    const blocks = fromEditableHtml(html);
+    expect(blocks[1]?.attrs).toEqual({ start: 4 });
+    expect(toEditableHtml(blocks)).toBe(html);
+  });
+
   it('reads Gutenberg and classic HTML, and escapes nothing twice', () => {
     const blocks = fromEditableHtml(
       '<!-- wp:heading --><h2 class="wp-block-heading">One &amp; two</h2><!-- /wp:heading -->\n' +

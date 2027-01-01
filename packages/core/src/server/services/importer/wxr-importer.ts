@@ -17,7 +17,8 @@ import { createRedirect, invalidateRedirectCache, RedirectError } from '../conte
 import { hashPostPassword, POST_PASSWORD_MAX } from '../content/post-password.js';
 import { syncPostToFts } from '../content/search-service.js';
 import { parseGutenbergToTipTap } from './gutenberg-parser.js';
-import { convertShortcodes, oldSiteLinks, PictureCopier, rewriteAddresses, type WpAttachment } from './wxr-content.js';
+import { decodeHtml } from './html-entities.js';
+import { classicText, convertShortcodes, oldSiteLinks, PictureCopier, rewriteAddresses, type WpAttachment } from './wxr-content.js';
 import { slugifyImportedSlug, slugifyText } from '../slugify.js';
 
 export interface ImportReport {
@@ -195,8 +196,9 @@ export async function importWxrXml(
     ['wp:tag', 'post_tag', 'wp:tag_slug', 'wp:tag_name'],
   ] as const) {
     for (const xml of xmlContent.match(new RegExp(`<${block}>[\\s\\S]*?</${block}>`, 'gi')) ?? []) {
-      const slug = slugifyImportedSlug(extractTag(xml, slugTag), extractTag(xml, nameTag)) || slugify(extractTag(xml, nameTag));
-      if (slug) await ensureTerm(taxonomy, slug, extractTag(xml, nameTag) || slug);
+      const name = decodeHtml(extractTag(xml, nameTag));
+      const slug = slugifyImportedSlug(extractTag(xml, slugTag), name) || slugify(name);
+      if (slug) await ensureTerm(taxonomy, slug, name || slug);
     }
   }
 
@@ -218,7 +220,8 @@ export async function importWxrXml(
       report.skippedTypes![wpType] = (report.skippedTypes![wpType] ?? 0) + 1;
       continue;
     }
-    const title = extractTag(itemXml, 'title') || 'Untitled';
+    // Titles are stored as HTML text ("Tom &amp; Jerry"); here they are plain text.
+    const title = decodeHtml(extractTag(itemXml, 'title')) || 'Untitled';
     const mayoStatus = postMeta(itemXml, '_mayo_status');
     const fileStatus: MayoStatus = MAYO_STATUSES.has(mayoStatus)
       ? (mayoStatus as MayoStatus)
@@ -308,11 +311,11 @@ export async function importWxrXml(
   let done = 0;
   for (const { itemXml, title, wpId, wpType, status, slug, from, to, fingerprint } of plans) {
     try {
-      const rawHtml = extractTag(itemXml, 'content:encoded').replace(/\[\/?caption[^[\]]*\]/gi, '');
+      const rawHtml = classicText(extractTag(itemXml, 'content:encoded')).replace(/\[\/?caption[^[\]]*\]/gi, '');
       const contentBlocks = convertShortcodes(parseGutenbergToTipTap(rawHtml), wpId, attachments, report.shortcodes!);
       const itemTerms: string[] = [];
       for (const [, taxonomy, termSlug, label] of itemXml.matchAll(/<category\s+[^>]*domain="(category|post_tag)"[^>]*nicename="([^"]+)"[^>]*>([\s\S]*?)<\/category>/gi)) {
-        const termName = decodeXmlText(label!.trim());
+        const termName = decodeHtml(decodeXmlText(label!.trim()));
         itemTerms.push(await ensureTerm(taxonomy!, slugifyImportedSlug(termSlug!, termName) || slugify(termName), termName || termSlug!));
       }
       if (options.preview) {

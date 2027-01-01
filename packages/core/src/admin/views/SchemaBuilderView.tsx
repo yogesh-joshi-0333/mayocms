@@ -94,7 +94,8 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
   useEffect(() => {
     setTypeDraft(activeType ? { ...activeType } : null);
     setEditField(null);
-  }, [activeType]);
+    // Only another type resets the form: adding or moving a field must not undo settings that are still being typed.
+  }, [activeType?.id]);
 
   const run = async (work: () => Promise<void>, done?: string) => {
     setError(null);
@@ -259,7 +260,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                 <div>
                   <h2 id="type-settings" className="text-lg font-bold text-slate-100">{activeType.pluralName}: settings</h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Public URL: <code className="text-blue-300">/{activeType.slug}</code> • API: <code className="text-blue-300">/api/v1/content/{activeType.slug}</code> (the slug cannot change)
+                    Public URL: <code className="text-blue-300">/{activeType.slug === 'page' ? 'address-of-the-page' : activeType.slug}</code> • API: <code className="text-blue-300">/api/v1/content/{activeType.slug}</code> (the slug cannot change)
                   </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

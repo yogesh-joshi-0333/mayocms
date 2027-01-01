@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 export const freeThemesDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'free-themes');
 export const KIT_THEMES = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons', 'kindred', 'hearth', 'loupe', 'podium', 'garland', 'vita', 'cadence'];
 
-const MAC_PARTS = ['components/Pager.astro', 'components/kit.ts', 'components/quotes.ts', 'pages/[...slug].astro'];
+const MAC_PARTS = ['components/Fields.astro', 'components/Pager.astro', 'components/anchors.ts', 'components/kit.ts', 'components/quotes.ts', 'pages/[...slug].astro'];
 
 function walk(dir) {
   return readdirSync(dir).flatMap((name) => {

@@ -986,6 +986,7 @@ function fieldSchema(f: ModelField, dialect?: DatabaseConnection['dialect']): z.
       return f.required ? arr.refine((v) => v.length > 0, 'Pick at least one.') : arr;
     }
     case 'media':
+      return z.string().min(1).max(MYSQL_KEY_LENGTH); // an address; storage on another host makes it long
     case 'belongsTo':
       return z.string().min(1).max(100);
     case 'json':

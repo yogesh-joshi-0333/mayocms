@@ -2,7 +2,7 @@ import { brandStyle, plainErrorMessage } from '../ui';
 import { formatSiteDateTime } from '../../shared/site-date';
 import { confirmDialog } from '../components/Dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { KeyRound, Loader2, Plus, RotateCcw, Send, Trash2, Webhook, X } from 'lucide-react';
+import { KeyRound, Loader2, Pencil, Plus, RotateCcw, Send, Trash2, Webhook, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
 import { BusyButton } from '../components/BusyButton';
@@ -58,6 +58,9 @@ export function sendFailure(reason: string): string {
   return reason;
 }
 
+/** The log opens under the list: bring it into view. */
+const showLogSection = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest' });
+
 const input = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -75,6 +78,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [editing, setEditing] = useState<WebhookRecord | null>(null);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [picked, setPicked] = useState<string[]>(['save_post']);
@@ -124,14 +128,29 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
     body: JSON.stringify(body),
   });
 
-  const handleCreate = (e: FormEvent) => {
+  /** The same form makes a new webhook (`null`) and changes one. */
+  const openForm = (hook: WebhookRecord | null) => {
+    setError(null);
+    setSecret(null);
+    setEditing(hook);
+    setName(hook?.name ?? '');
+    setUrl(hook?.url ?? '');
+    setPicked(hook?.events ?? ['save_post']);
+    setShowCreate(true);
+  };
+
+  const handleSave = (e: FormEvent) => {
     e.preventDefault();
+    if (editing) {
+      void run(async () => {
+        await api(`/api/v1/webhooks/${editing.id}`, json('PUT', { name, url, events: picked }));
+        setShowCreate(false);
+      }, `Saved "${name}".`);
+      return;
+    }
     void run(async () => {
       const created = await api<{ secret: string }>('/api/v1/webhooks', json('POST', { name, url, events: picked }));
       setSecret(created.secret);
-      setName('');
-      setUrl('');
-      setPicked(['save_post']);
     });
   };
 
@@ -154,6 +173,13 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
     }
   };
 
+  // A delivery that was just queued shows its result without a click.
+  useEffect(() => {
+    if (!logFor || !deliveries.some((d) => d.status === 'pending' && Date.now() - Date.parse(d.createdAt) < 60_000)) return;
+    const timer = setTimeout(() => void showLog(logFor, logPage), 2000);
+    return () => clearTimeout(timer);
+  });
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -167,10 +193,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
         </div>
         <button
           type="button"
-          onClick={() => {
-            setSecret(null);
-            setShowCreate(true);
-          }}
+          onClick={() => openForm(null)}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold shrink-0"
           style={brandStyle(settings.adminColor)}
         >
@@ -188,7 +211,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
         </div>
       )}
 
-      {loading ? (
+      {loading && hooks.length === 0 ? (
         <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
       ) : loadError && hooks.length === 0 ? (
         <LoadErrorState what="webhooks" detail={loadError} onRetry={() => void load()} />
@@ -202,6 +225,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                 <p className="text-base font-bold text-slate-100">{hook.name}</p>
                 <p className="text-xs font-mono text-slate-400 truncate">{hook.url}</p>
                 <p className="text-xs text-slate-300 mt-1">{hook.events.map((e) => EVENT_LABELS[e] ?? e).join(', ')}</p>
+                {!hook.isActive && <p className="text-xs text-amber-300 mt-1">Off: nothing is sent. Mayo also turns a webhook off after several failed deliveries in a row; the delivery log says why.</p>}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <label className="flex items-center gap-2 text-sm text-slate-200">
@@ -214,7 +238,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                 </label>
                 <BusyButton
                   type="button"
-                  onClick={() => run(() => api(`/api/v1/webhooks/${hook.id}/test`, { method: 'POST' }).then(() => undefined), 'Test event queued. Check the delivery log in a few seconds.')}
+                  onClick={() => run(async () => { await api(`/api/v1/webhooks/${hook.id}/test`, { method: 'POST' }); await showLog(hook); }, 'Test sent. The delivery log below shows the answer.')}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
                 >
                   <Send className="w-3.5 h-3.5" aria-hidden="true" /> Send test
@@ -235,6 +259,9 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                 <button type="button" onClick={() => void showLog(hook)} className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100">
                   Delivery log
                 </button>
+                <button type="button" onClick={() => openForm(hook)} aria-label={`Edit webhook ${hook.name}`} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800">
+                  <Pencil className="w-4 h-4" aria-hidden="true" />
+                </button>
                 <BusyButton
                   type="button"
                   aria-label={`Delete webhook ${hook.name}`}
@@ -252,7 +279,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
       )}
 
       {logFor && (
-        <section aria-labelledby="delivery-log" className="rounded-3xl glass p-6 space-y-3">
+        <section key={logFor.id} ref={showLogSection} aria-labelledby="delivery-log" className="rounded-3xl glass p-6 space-y-3 scroll-mt-24">
           <div className="flex items-center justify-between">
             <h2 id="delivery-log" className="text-lg font-bold text-slate-100">Delivery log — {logFor.name}</h2>
             <span className="flex items-center gap-2">
@@ -382,7 +409,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
           <div role="dialog" aria-modal="true" aria-labelledby="new-webhook-title" className="max-w-lg w-full rounded-3xl glass-strong p-6 shadow-2xl my-8">
             <ModalKeys onClose={() => setShowCreate(false)} error={error} />
             <div className="flex items-center justify-between mb-4">
-              <h2 id="new-webhook-title" className="text-lg font-bold text-slate-100">New webhook</h2>
+              <h2 id="new-webhook-title" className="text-lg font-bold text-slate-100">{editing ? 'Edit webhook' : 'New webhook'}</h2>
               <button type="button" onClick={() => setShowCreate(false)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -399,7 +426,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleCreate} className="space-y-4">
+              <form onSubmit={handleSave} className="space-y-4">
                 <div>
                   <label htmlFor="webhook-name" className="block text-xs font-medium text-slate-300 mb-1">Name</label>
                   <input id="webhook-name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Slack: new posts" className={input} />
@@ -428,7 +455,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">Cancel</button>
                   <button type="submit" disabled={picked.length === 0} className="px-4 py-2 rounded text-sm font-semibold disabled:opacity-50" style={brandStyle(settings.adminColor)}>
-                    Create webhook
+                    {editing ? 'Save' : 'Create webhook'}
                   </button>
                 </div>
               </form>

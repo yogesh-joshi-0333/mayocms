@@ -92,7 +92,7 @@ export interface FootnoteContext { notes: string[] }
 export function footnoteSectionHtml(ctx: FootnoteContext): string {
   if (ctx.notes.length === 0) return '';
   const items = ctx.notes.map((note, i) =>
-    `<li id="fn-${i + 1}">${escapeHtml(note)} <a href="#fnref-${i + 1}" aria-label="Back to footnote ${i + 1} reference">\u21a9</a></li>`).join('');
+    `<li id="fn-${i + 1}">${escapeHtml(note)} <a href="#fnref-${i + 1}" aria-label="Back to footnote ${i + 1} reference">\u21a9\ufe0e</a></li>`).join('');
   return `<section class="mayo-footnotes" aria-label="Footnotes"><ol>${items}</ol></section>`;
 }
 
@@ -158,13 +158,13 @@ function renderListItemAt(item: TipTapNode, depth: number, ctx?: FootnoteContext
   if (depth > MAX_RENDER_DEPTH) return '';
   if (!Array.isArray(item.content)) return escapeHtml(extractPlainText(item));
   return item.content
-    .map((child) => {
-      if (child.type === 'paragraph') return renderInlineAt(child.content, depth + 1, ctx);
+    .map((child, i, all) => {
+      if (child.type === 'paragraph') return paragraphGap(all[i - 1]) + renderInlineAt(child.content, depth + 1, ctx);
       if (child.type === 'bulletList') {
         return `<ul class="ap-ul">${(child.content ?? []).map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ul>`;
       }
       if (child.type === 'orderedList') {
-        return `<ol class="ap-ol">${(child.content ?? []).map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ol>`;
+        return `<ol class="ap-ol"${listStartAttr(child)}>${(child.content ?? []).map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ol>`;
       }
       return renderInlineAt([child], depth + 1, ctx);
     })
@@ -178,10 +178,13 @@ export function renderInlineHtml(nodes?: TipTapNode[], shared?: FootnoteContext)
   return ctx.notes.length ? `${html}${footnoteSectionHtml(ctx)}` : html;
 }
 
+/** Between two paragraphs drawn inside one element (a quote, a list item, a callout): an empty line, or their words run together. */
+const paragraphGap = (previous: TipTapNode | undefined): string => (previous?.type === 'paragraph' ? '<br /><br />' : '');
+
 function renderInlineAt(nodes: TipTapNode[] | undefined, depth: number, ctx?: FootnoteContext): string {
   if (!Array.isArray(nodes) || depth > MAX_RENDER_DEPTH) return '';
   return nodes
-    .map((node) => {
+    .map((node, i) => {
       if (node.type === 'hardBreak') return '<br />';
       if (node.type === 'footnote') {
         const note = typeof node.attrs?.note === 'string' ? node.attrs.note.trim().slice(0, 2000) : '';
@@ -197,6 +200,7 @@ function renderInlineAt(nodes: TipTapNode[] | undefined, depth: number, ctx?: Fo
             if (mark.type === 'bold') html = `<strong>${html}</strong>`;
             else if (mark.type === 'italic') html = `<em>${html}</em>`;
             else if (mark.type === 'strike') html = `<s>${html}</s>`;
+            else if (mark.type === 'underline') html = `<u>${html}</u>`;
             else if (mark.type === 'code') html = `<code>${html}</code>`;
             else if (mark.type === 'link') {
               const safeHref = escapeHtml(sanitizeHref(String(mark.attrs?.href ?? '#')));
@@ -207,18 +211,24 @@ function renderInlineAt(nodes: TipTapNode[] | undefined, depth: number, ctx?: Fo
         return html;
       }
       if (Array.isArray(node.content)) {
-        if (node.type === 'paragraph') return renderInlineAt(node.content, depth + 1, ctx);
+        if (node.type === 'paragraph') return paragraphGap(nodes[i - 1]) + renderInlineAt(node.content, depth + 1, ctx);
         if (node.type === 'bulletList') {
           return `<ul class="ap-ul">${node.content.map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ul>`;
         }
         if (node.type === 'orderedList') {
-          return `<ol class="ap-ol">${node.content.map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ol>`;
+          return `<ol class="ap-ol"${listStartAttr(node)}>${node.content.map((li) => `<li>${renderListItemAt(li, depth + 1, ctx)}</li>`).join('')}</ol>`;
         }
         return renderInlineAt(node.content, depth + 1, ctx);
       }
       return '';
     })
     .join('');
+}
+
+/** ` start="4"` for a numbered list that does not begin at 1, else nothing. */
+export function listStartAttr(list: TipTapNode): string {
+  const start = Number(list.attrs?.start ?? 1);
+  return Number.isSafeInteger(start) && start !== 1 ? ` start="${start}"` : '';
 }
 
 function spanAttr(name: string, value: unknown): string {
@@ -304,6 +314,11 @@ function renderGalleryHtml(attrs: Record<string, unknown> | undefined): string {
   return items ? `<div class="mayo-gallery">${items}</div>` : '';
 }
 
+/** Plain text with its line breaks. */
+function textLines(text: string): string {
+  return escapeHtml(text).replace(/\r?\n/g, '<br />');
+}
+
 function linkHtml(label: string, url: unknown): string {
   return `<a href="${escapeHtml(safeUrl(url) ?? '#')}">${escapeHtml(label)}</a>`;
 }
@@ -354,7 +369,7 @@ function renderLayoutBlockAt(b: TipTapNode, depth: number, options: BlocksToHtml
     case 'columns': {
       const cols = attrs?.columns === 3 ? 3 : 2;
       const items = Array.isArray(attrs?.items) ? attrs.items.slice(0, cols) : [];
-      return `<div class="mayo-columns mayo-columns-${cols}">${items.map((t) => `<div>${escapeHtml(String(t))}</div>`).join('')}</div>`;
+      return `<div class="mayo-columns mayo-columns-${cols}">${items.map((t) => `<div>${textLines(String(t))}</div>`).join('')}</div>`;
     }
     case 'hero': {
       const title = str(attrs?.title);
@@ -363,14 +378,16 @@ function renderLayoutBlockAt(b: TipTapNode, depth: number, options: BlocksToHtml
       return (
         '<section class="mayo-hero">' +
         (title ? `<h2>${escapeHtml(title)}</h2>` : '') +
-        (subtitle ? `<p>${escapeHtml(subtitle)}</p>` : '') +
+        (subtitle ? `<p>${textLines(subtitle)}</p>` : '') +
         (cta ? `<p>${linkHtml(cta, attrs?.ctaUrl)}</p>` : '') +
         '</section>'
       );
     }
     case 'callout': {
       const variant = attrs?.variant === 'warning' || attrs?.variant === 'success' ? attrs.variant : 'info';
-      return `<aside class="mayo-callout mayo-callout-${variant}"><p>${renderInlineAt(b.content, depth + 1, ctx)}</p></aside>`;
+      // "Note" is the title nobody chose, and these themes never showed it.
+      const title = typeof attrs?.title === 'string' && attrs.title !== 'Note' ? attrs.title.trim() : '';
+      return `<aside class="mayo-callout mayo-callout-${variant}">${title ? `<p class="mayo-callout-title"><strong>${escapeHtml(title)}</strong></p>` : ''}<p>${renderInlineAt(b.content, depth + 1, ctx)}</p></aside>`;
     }
     case 'codeBlock': {
       const language = typeof attrs?.language === 'string' && CODE_LANGUAGES.has(attrs.language) ? attrs.language : null;
@@ -395,9 +412,9 @@ function renderLayoutBlockAt(b: TipTapNode, depth: number, options: BlocksToHtml
       const side = (src: string, label: string, fallback: string) => {
         const name = label.trim() || fallback;
         const imgAlt = alt ? `${alt} (${name.toLowerCase()})` : name;
-        return `<figure><img src="${escapeHtml(src)}" alt="${escapeHtml(imgAlt)}" loading="lazy" /><figcaption>${escapeHtml(name)}</figcaption></figure>`;
+        return `<figure style="flex:1 1 14rem;margin:0"><img src="${escapeHtml(src)}" alt="${escapeHtml(imgAlt)}" loading="lazy" style="display:block;width:100%;height:auto" /><figcaption>${escapeHtml(name)}</figcaption></figure>`;
       };
-      return `<div class="mayo-before-after">${side(before, str(attrs?.beforeLabel), 'Before')}${side(after, str(attrs?.afterLabel), 'After')}</div>`;
+      return `<div class="mayo-before-after" style="display:flex;flex-wrap:wrap;gap:1rem">${side(before, str(attrs?.beforeLabel), 'Before')}${side(after, str(attrs?.afterLabel), 'After')}</div>`;
     }
     case 'video':
     case 'audio': {
@@ -408,7 +425,7 @@ function renderLayoutBlockAt(b: TipTapNode, depth: number, options: BlocksToHtml
       const poster = b.type === 'video' && safeUrl(attrs?.poster) ? ` poster="${escapeHtml(safeUrl(attrs?.poster)!)}"` : '';
       const caption = title ? `<figcaption>${escapeHtml(title)}</figcaption>` : '';
       // preload="none": no media request until the visitor presses play. The link is the no-player fallback.
-      return `<figure class="mayo-media"><${b.type} controls preload="none" src="${escapeHtml(src)}"${poster}${label}><a href="${escapeHtml(src)}">${escapeHtml(title || `Open the ${b.type} file`)}</a></${b.type}>${caption}</figure>`;
+      return `<figure class="mayo-media"><${b.type} controls preload="none" style="display:block;width:100%${b.type === 'video' ? ';height:auto' : ''}" src="${escapeHtml(src)}"${poster}${label}><a href="${escapeHtml(src)}">${escapeHtml(title || `Open the ${b.type} file`)}</a></${b.type}>${caption}</figure>`;
     }
     case 'horizontalRule':
       return '<hr />';

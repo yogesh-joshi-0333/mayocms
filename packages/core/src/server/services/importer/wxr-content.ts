@@ -28,6 +28,37 @@ const parseUrl = (url: string): URL | null => {
 };
 const cleanPath = (p: string) => p.replace(/\/+$/, '') || '/';
 
+const LINE_TAG = 'address|article|aside|blockquote|br|center|dd|details|div|dl|dt|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul';
+const ENDS_WITH_LINE_TAG = new RegExp(`</?(?:${LINE_TAG})(?:\\s[^<>]*)?>\\s*$`, 'i');
+const STARTS_WITH_LINE_TAG = new RegExp(`^\\s*</?(?:${LINE_TAG})[\\s/>]`, 'i');
+
+/**
+ * Text from the old WordPress editor is stored without `<p>` and `<br>`: a single line end is a line break, as WordPress
+ * shows it. Captions are stored as a shortcode around the picture. Text from the block editor is returned as it is.
+ */
+export function classicText(html: string): string {
+  if (html.includes('<!-- wp:')) return html;
+  const lines = html
+    .replace(/\r\n?/g, '\n')
+    .replace(/\[caption\b[^\]]*\]/gi, '<figure>')
+    // The caption is the text after the picture (and its link).
+    .replace(/(<img\s[^<>]*>(?:[ \t]{0,8}<\/a>)?)([^\n[]*)\[\/caption\]/gi, '$1<figcaption>$2</figcaption></figure>')
+    .replace(/\[\/caption\]/gi, '</figure>')
+    .split('\n');
+  let inPre = false;
+  return lines
+    .map((line, i) => {
+      const next = lines[i + 1];
+      const opened = line.toLowerCase().lastIndexOf('<pre');
+      const closed = line.toLowerCase().lastIndexOf('</pre');
+      if (opened !== closed) inPre = opened > closed;
+      const insideTag = line.lastIndexOf('<') > line.lastIndexOf('>');
+      const breaks = next?.trim() && line.trim() && !inPre && !insideTag && !ENDS_WITH_LINE_TAG.test(line) && !STARTS_WITH_LINE_TAG.test(next);
+      return breaks ? `${line}<br>` : line;
+    })
+    .join('\n');
+}
+
 /** Turns `[gallery ids="1,2"]` (alone in a paragraph) into a gallery block and counts other shortcodes. */
 export function convertShortcodes(nodes: TipTapNode[], postWpId: string, attachments: Map<string, WpAttachment>, left: Record<string, number>): TipTapNode[] {
   return nodes.map((node) => {
@@ -54,6 +85,7 @@ export async function rewriteAddresses(
   for (const node of nodes) {
     if (node.type === 'image' && typeof node.attrs?.src === 'string') node.attrs.src = await image(node.attrs.src);
     if (node.type === 'gallery') for (const img of node.attrs!.images as Array<{ url: string }>) img.url = await image(img.url);
+    if (node.type === 'button' && typeof node.attrs?.url === 'string') node.attrs.url = await link(node.attrs.url);
     for (const mark of node.marks ?? []) {
       if (mark.type === 'link' && typeof mark.attrs?.href === 'string') mark.attrs = { ...mark.attrs, href: await link(mark.attrs.href) };
     }

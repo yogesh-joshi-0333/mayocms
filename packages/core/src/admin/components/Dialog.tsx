@@ -41,6 +41,8 @@ export interface FormField {
   required?: boolean;
   /** Hide what is typed (a password). */
   secret?: boolean;
+  /** A box for several lines. */
+  multiline?: boolean;
 }
 
 export interface FormOptions {
@@ -130,7 +132,7 @@ export function DialogView({ req, onDone }: { req: Request; onDone: () => void }
   const [values, setValues] = useState<Record<string, string>>(() =>
     req.kind === 'form' ? Object.fromEntries(req.opts.fields.map((f) => [f.name, f.defaultValue ?? f.options?.[0]?.value ?? ''])) : {}
   );
-  const firstFieldRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null);
+  const firstFieldRef = useRef<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const confirmRef = useRef<HTMLButtonElement | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
@@ -262,7 +264,7 @@ export function DialogView({ req, onDone }: { req: Request; onDone: () => void }
             {req.kind === 'form' && (
               <div className="mt-4 space-y-3">
                 {req.opts.fields.map((f, i) => {
-                  const id = `mayo-dialog-${f.name}`;
+                  const id = `mayo-dialog-field-${f.name}`;
                   const common = {
                     id,
                     value: values[f.name] ?? '',
@@ -287,6 +289,17 @@ export function DialogView({ req, onDone }: { req: Request; onDone: () => void }
                             </option>
                           ))}
                         </select>
+                      ) : f.multiline ? (
+                        <textarea
+                          {...common}
+                          rows={3}
+                          ref={i === 0 ? (el) => { firstFieldRef.current = el; } : undefined}
+                          placeholder={f.placeholder}
+                          onChange={(e) => {
+                            setValues((v) => ({ ...v, [f.name]: e.target.value }));
+                            setError(null);
+                          }}
+                        />
                       ) : (
                         <input
                           {...common}
