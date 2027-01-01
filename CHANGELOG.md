@@ -69,6 +69,14 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - API: a known `/api/v1` address called with the wrong method answers 405 `METHOD_NOT_ALLOWED` with an `Allow` header (unknown addresses stay 404), and the OpenAPI description now documents the status codes handlers actually send (202/204/400/401/403/404/409/412/413/422/429), not only 200/201
 
 ### Fixed
+- Import from a file: a file with more than 1000 posts is imported whole, in rounds with progress; several files can be chosen at once; a file over the upload limit is refused before the upload, with what to do instead
+- Settings: an exported settings file can be imported again (admin and command line)
+- Moving a site: `site:import` works on a new host whose database is still empty, planned changes, reviews and ordinary plugin settings travel along, and an unknown old address is pointed out
+- Backups: a copied site folder keeps the real backup dates, `backup:prune --keep` no longer counts safety backups, and a backup leaves no `-wal`/`-shm` files beside it
+- Command line: `user:create` checks login, email and role in plain words; a site moved with only its database is recognised as set up; `cron:status` no longer says "never ran" for times only the running server knows
+- Sitemap: a parent category is listed when only its sub-categories have posts, as its page shows them
+- Member sign-in, registration and account pages: a Show button in password boxes, the password rule beside the new password, no zoom jump on phones
+- Development mode starts in about half the time (one readable log stream instead of a thread per logger)
 - Main flows walked end to end and repaired: every form field type can be saved and is drawn by all themes, design changes survive a cancelled or failed save, sub-menus open by touch, public sign-in links to the password reset, member pages and every admin action say when the connection drops, model record dates use the site time zone, emptied number boxes no longer become 0, and Models, Routes, Forms and records ask before unsaved work is lost
 - Version reporting no longer hard-codes the old release: the plugin `init` hook carries the installed Mayo version from `package.json`, and the canonical error answer carries the same API version as every other error answer, so a version bump cannot leave either one stale
 - Combined core batch fixes: public asset addresses keep their case, backup actions are audited once, pending off-site backup copies stay within the owner retention cap, WordPress import brings unreferenced attachments into the media library, `media:usage-rebuild` runs from the CLI, and content bulk visibility changes work from the admin

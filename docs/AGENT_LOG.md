@@ -8394,3 +8394,13 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Models, Routes and Forms: the form opens in view with the cursor in it, a failed save is told beside the Save button, and `useDraftGuard` asks before typed work is lost.
 - Verified by: full local suite (710 files, 3840 tests; 7 failed: 2 need the right to create symlinks on Windows, 5 were tests that described older rules and now pass), browser suites flows, accessibility, editor-phone, editor-text-styles and setup-wizard (59 passed), typecheck, build, lint 0 errors.
 - Still open: the design editor library logs one error in the console when a design is swapped (no effect seen); server errors are shown at the top of a form, not beside the field. Not checked: Firefox, Safari, a real screen reader.
+
+## 2027-01-01 — core flows, second round: moving data in and out
+- Importers run in rounds of `GENERIC_IMPORT_POSTS_PER_RUN` (1000) and report `remaining`; the admin card loops until done. Tried with 5,000 posts.
+- `validateSite` turns the exported `aiCrawlersBlocked` text back into a list: before, no exported settings file could be imported.
+- `importSiteTransfer` runs the migrations first. Backup dates come from the stamp in the file name (`backupTimeMs`), because copying a folder changes file times; the copy is switched to `journal_mode = DELETE`.
+- `requireSetUpSite()` in the CLI uses the server's own rule (`restoreInstalledMarker`).
+- `addShowPasswordButtons()` (public pages) attaches the submit listener after the box is back in its form; the first version did not, and only the browser showed it.
+- An `EmptyState` or `LoadErrorState` inside a `.glass` panel is drawn flat by one style rule.
+- Verified by: see the pull request. Each fix has a test, except the two style changes (looked at in the browser).
+- Still open: with a very large import file the server answers up to about 3 seconds late at the start of a round, while the file is read; command line start takes about 4 seconds on Windows. Not checked: Firefox, Safari, a real screen reader.
