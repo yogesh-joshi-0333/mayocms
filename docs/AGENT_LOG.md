@@ -8547,4 +8547,5 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Learned: a fallback to default values after a failed load is a way to lose data as soon as the screen has a Save button. Show a retry instead.
 - Learned: drivers put the real reason of a connection error in `cause` or `AggregateError.errors`; reading only `err.code` gives the general sentence.
 - Verified by: `database-url`, `error-handler-client-errors`, `validation-message`, `startup-and-health`, `setup-failed-server-db`, `login-ip-limit`, `create-mayo`, the browser flow "when the site settings do not load".
-- Still open: the start of the server takes 12 to 19 seconds on a slow Windows computer; not looked into.
+- Second sweep after the fixes: 433 addresses, 3721 requests, no fault of the server left; `router.param('slug')` now checks theme and plugin names for every route, and refusals are warnings in the log.
+- Start of the server on a slow Windows computer, 8 seconds alone: a profile shows it is the opening and checking of about 1270 small files by Node and the system, not work of Mayo. The Node compile cache did not help. Only one bundled server file would, which is not done.
