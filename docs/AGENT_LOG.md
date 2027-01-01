@@ -8599,3 +8599,11 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Still open: plain-text feed/sitemap/vCard 404 responses in `app.ts` lack `X-Robots-Tag` unlike the themed 404; perf numbers in CI (123-125), forms private upload/webhook (130) and stats charts UI (131) remain.
 - Second sweep after the fixes: 433 addresses, 3721 requests, no fault of the server left; `router.param('slug')` now checks theme names for every route (plugins already did), and refusals are warnings in the log.
 - Start of the server on a slow Windows computer, 8 seconds alone: a profile shows it is the opening and checking of about 1270 small files by Node and the system, not work of Mayo. The Node compile cache did not help. Only one bundled server file would, which is not done.
+
+## 2027-01-01 — full-CI red on main: PostgreSQL media drift and a flaky theme test
+- Found while running full CI (Windows/macOS/Linux + PostgreSQL/MySQL/MariaDB) for #599. Both failures were pre-existing on `main`, not from #599.
+- `media_assets.variants_json` was `NOT NULL` only in the PostgreSQL schema/baseline; SQLite (migration 0001) and MySQL (baseline) ship it nullable. #598's new `wave2-media` test inserts a media row without variants, so it passed on the 4 SQLite PR shards but broke PostgreSQL shard 1/3 — which fail-fast-cancelled the MySQL/MariaDB shards (they were not really failing).
+- Fix: new PG migration `0033_media_variants_nullable.sql` (`ALTER TABLE media_assets ALTER COLUMN variants_json DROP NOT NULL`), `pg-schema.ts` drops `.notNull()`, journal + lock updated. No change on SQLite/MySQL.
+- `astro-theme-build.test.ts` "too much memory" case expected exactly `THEME_BUILD_MEMORY`; a 24 MB budget can die another way first on a macOS runner. It now accepts `THEME_BUILD_MEMORY|FAILED|TIMEOUT` (the real guarantee: the constrained build is refused and cleaned up); the separate timeout case and the cleanup/running-state checks stay exact.
+- Verified: `wave2-media` on local MariaDB (4 pass), `migrations-lock` + `pg-search-index` (9 pass), the theme test on Windows, server typecheck. PostgreSQL itself not run locally (no PostgreSQL/Docker here) — relying on CI.
+
