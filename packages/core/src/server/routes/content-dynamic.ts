@@ -189,7 +189,7 @@ const CreatePostSchema = PostFieldsSchema.extend({
   status: STATUS.optional().default('draft'),
   visibility: z.enum(['public', 'members', 'password']).optional().default('public'),
   locale: PostFieldsSchema.shape.locale.default('en'),
-});
+}).strict(); // reject unknown fields: a wrong name like `content` instead of `contentBlocks` must error, not silently drop the body
 
 /**
  * Updating has NO defaults: a field left out of a PATCH keeps its value. (Deriving this from
@@ -198,7 +198,7 @@ const CreatePostSchema = PostFieldsSchema.extend({
 const UpdatePostSchema = PostFieldsSchema.partial().extend({
   /** The `updatedAt` the caller loaded. When the post was saved since, the update is refused (409 POST_CONFLICT). */
   baseUpdatedAt: z.string().optional(),
-});
+}).strict();
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
