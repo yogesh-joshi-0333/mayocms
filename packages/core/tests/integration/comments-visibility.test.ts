@@ -93,6 +93,14 @@ describe('comments only on posts the visitor can read', () => {
     expect((await comment('sub', ids.members!)).status).toBe(201);
   });
 
+  it('WP comments API hides comments on members-only posts from anonymous callers (H2)', async () => {
+    const marker = 'MEMBERS-ONLY-COMMENT-LEAK-CHECK';
+    const made = await comment('owner', ids.members!, { content: marker }); // owner => approved at once
+    expect(made.status).toBe(201);
+    const list = await (await fetch(`${baseUrl}/wp-json/wp/v2/comments`)).text();
+    expect(list).not.toContain(marker);
+  });
+
   it('lets an editor-level user comment on a draft they are working on', async () => {
     expect((await comment('owner', ids.draft!)).status).toBe(201);
   });

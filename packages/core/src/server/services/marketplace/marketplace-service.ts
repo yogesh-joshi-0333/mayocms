@@ -17,7 +17,7 @@ import {
   installPluginFromZip,
   syncPluginsWithDatabase,
 } from '../plugins/plugin-loader.js';
-import { assertResolvesToPublicHost, isPrivateOrReservedIp } from '../plugins/plugin-http.js';
+import { isPrivateOrReservedIp, pinnedRequest, resolvePublicAddress } from '../plugins/plugin-http.js';
 import { getThemesRootDir, installThemeFromZip, listInstalledThemes } from '../themes/theme-service.js';
 import { canBuildThemes } from '../themes/astro-theme-builder.js';
 import { getTrustedMarketplaceKeys, verifyCatalogEntry, verifyPackageSignature } from './package-signing.js';
@@ -458,12 +458,11 @@ function assertStoreUrl(item: MarketplaceItem, registryUrl: string): void {
 const STORE_ERRORS = new Set(['LICENCE_INVALID', 'LICENCE_SITE_LIMIT', 'LICENCE_UPDATES_EXPIRED', 'LICENCE_REVOKED', 'STORE_UNAVAILABLE']);
 
 /** The store's own refusal, passed on with a known code and a short plain-text message. */
-async function storeError(res: Response): Promise<MarketplaceError> {
-  const body = (await res.json().catch(() => null)) as { error?: { code?: unknown; message?: unknown } } | null;
+function storeError(status: number, body: { error?: { code?: unknown; message?: unknown } } | null): MarketplaceError {
   const code = String(body?.error?.code ?? '');
-  if (!STORE_ERRORS.has(code)) return new MarketplaceError('DOWNLOAD_FAILED', `Failed to download package (HTTP ${res.status}).`, 502);
+  if (!STORE_ERRORS.has(code)) return new MarketplaceError('DOWNLOAD_FAILED', `Failed to download package (HTTP ${status}).`, 502);
   const message = stripAllTags(String(body?.error?.message ?? 'The store refused this licence.')).slice(0, 200);
-  return new MarketplaceError(code, message, res.status >= 400 && res.status < 500 ? res.status : 502);
+  return new MarketplaceError(code, message, status >= 400 && status < 500 ? status : 502);
 }
 
 /** Forgets a licence key and tells the store this site no longer uses it. */
@@ -506,7 +505,7 @@ export async function installOrUpdateFromMarketplace(
   slug: string,
   kind: 'plugin' | 'theme',
   baseDir: string,
-  options: { registryUrl?: string; fetchFn?: typeof fetch; licenceKey?: string; allowDowngrade?: boolean; allowServerCode?: boolean } = {}
+  options: { registryUrl?: string; fetchFn?: typeof fetch; lookup?: (hostname: string) => Promise<Array<{ address: string; family?: number }>>; licenceKey?: string; allowDowngrade?: boolean; allowServerCode?: boolean } = {}
 ): Promise<{ slug: string; kind: 'plugin' | 'theme'; version: string; requiresConsent: boolean; signedBy: string | null }> {
   try {
     assertPackagesAreKept(kind);
@@ -570,40 +569,74 @@ export async function installOrUpdateFromMarketplace(
         400
       );
     }
-    // The name must also resolve to public addresses only (no internal hosts behind a public name).
+  }
+
+  const reqHeaders: Record<string, string> = licence
+    ? { 'Content-Type': 'application/json', 'User-Agent': 'Mayo-Marketplace/1.0' }
+    : { 'User-Agent': 'Mayo-Marketplace/1.0' };
+  const reqBody = licence ? JSON.stringify({ licence, slug, site: siteName() }) : undefined;
+
+  let status: number;
+  let buf: Buffer;
+  let errorBody: { error?: { code?: unknown; message?: unknown } } | null = null;
+
+  if ((options.fetchFn && !options.lookup) || isLocalTestRegistry) {
+    // Test injection or a localhost test registry: use the provided/plain fetch.
+    const fetchImpl = options.fetchFn ?? fetch;
+    let res: Response;
     try {
-      await assertResolvesToPublicHost(dlHost);
+      res = await fetchImpl(item.downloadUrl, {
+        ...(licence ? { method: 'POST', headers: reqHeaders, body: reqBody } : { headers: reqHeaders }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch {
+      throw new MarketplaceError('DOWNLOAD_FAILED', 'Failed to download package (network error or redirect).', 502);
+    }
+    status = res.status;
+    if (res.ok) {
+      if (licence) await saveLicence(db, baseDir, kind, slug, { key: licence, origin: new URL(registryUrl).origin, site: siteName() });
+      buf = await readCapped(res);
+    } else {
+      errorBody = (await res.json().catch(() => null)) as typeof errorBody;
+      buf = Buffer.alloc(0);
+    }
+  } else {
+    // Real download: resolve the host once, reject private/reserved addresses, and PIN the
+    // connection to that exact vetted IP so a second DNS answer cannot redirect it to an internal
+    // host (DNS rebinding). The licence key in the POST body only ever reaches the pinned address.
+    let pinned;
+    try {
+      pinned = await resolvePublicAddress(new URL(item.downloadUrl).hostname, options.lookup);
     } catch {
       throw new MarketplaceError('UNSAFE_DOWNLOAD_URL', 'Marketplace package downloadUrl must point to a public host.', 400);
     }
+    let r;
+    try {
+      r = await pinnedRequest(new URL(item.downloadUrl), pinned, {
+        method: licence ? 'POST' : 'GET',
+        headers: reqHeaders,
+        body: reqBody,
+        maxBytes: MAX_PACKAGE_BYTES,
+        deadlineMs: 30_000,
+      });
+    } catch {
+      throw new MarketplaceError('DOWNLOAD_FAILED', 'Failed to download package (network error, redirect or over the size limit).', 502);
+    }
+    status = r.status;
+    if (status >= 200 && status < 300) {
+      if (licence) await saveLicence(db, baseDir, kind, slug, { key: licence, origin: new URL(registryUrl).origin, site: siteName() });
+      buf = r.raw;
+    } else {
+      try { errorBody = JSON.parse(r.body) as typeof errorBody; } catch { errorBody = null; }
+      buf = Buffer.alloc(0);
+    }
   }
 
-  const fetchImpl = options.fetchFn ?? fetch;
-  let res: Response;
-  try {
-    res = await fetchImpl(item.downloadUrl, {
-      ...(licence
-        ? {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mayo-Marketplace/1.0' },
-            body: JSON.stringify({ licence, slug, site: siteName() }),
-          }
-        : { headers: { 'User-Agent': 'Mayo-Marketplace/1.0' } }),
-      redirect: 'error',
-      signal: AbortSignal.timeout(30_000),
-    });
-  } catch {
-    throw new MarketplaceError('DOWNLOAD_FAILED', 'Failed to download package (network error or redirect).', 502);
+  if (status < 200 || status >= 300) {
+    if (licence) throw storeError(status, errorBody);
+    throw new MarketplaceError('DOWNLOAD_FAILED', `Failed to download package (HTTP ${status}).`, 502);
   }
-  if (!res.ok) {
-    if (licence) throw await storeError(res);
-    throw new MarketplaceError('DOWNLOAD_FAILED', `Failed to download package (HTTP ${res.status}).`, 502);
-  }
-
-  // The store has counted this site now, so keep the key even if the checks below fail.
-  if (licence) await saveLicence(db, baseDir, kind, slug, { key: licence, origin: new URL(registryUrl).origin, site: siteName() });
-
-  const buf = await readCapped(res);
 
   if (item.sha256) {
     const actualHash = createHash('sha256').update(buf).digest('hex');
