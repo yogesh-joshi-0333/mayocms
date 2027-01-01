@@ -405,6 +405,8 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
   /** Every insert starts here: a new block comes after the selected one, never in its place. */
   const insertChain = () => {
     stepPastSelectedBlock(editor.view);
+    // The chain's own focus() waits for the next frame; letters typed before that went to the old place and were lost.
+    editor.view.focus();
     return editor.chain().focus();
   };
 
@@ -496,6 +498,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(fu
     // A picture upload that ended meanwhile may have moved the block.
     if (!answer || node?.type !== before.type) return;
     const attrs = { ...node.attrs, ...form.attrs(answer) };
+    editor.view.focus();
     const chain = editor.chain().command(({ tr }) => Boolean(tr.setNodeMarkup(target.pos, undefined, attrs)));
     (target.selected ? chain.setNodeSelection(target.pos) : chain).focus().run();
     announce(`Changed the ${form.name}.`);

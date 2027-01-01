@@ -8474,3 +8474,8 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Learned: reading the end of a growing string (`buf.endsWith`) inside a character loop costs its whole length each time; 500 KB of short lines took 83 seconds before the test with long input showed it. Ask the source text instead.
 - Verified by: `import-markdown.test.ts`, `generic-import.test.ts` (unit and integration), the same files imported on a running site and read on its pages; `backup`, `backup:verify`, `backup:restore`, `site:export` (locked) and `site:import` to a new folder and address, then its pages opened with no old address left.
 - Still open: a Ghost export holds no picture files, so they must be uploaded by hand; changing to another post type without saving still drops typed settings.
+
+## 2027-01-01 — two timing faults found by the checks of the core flows branch
+- Editor: after an insert dialog the editor's own `focus()` waits for the next frame, so letters typed before it went to the old cursor and were lost. `insertChain` and the block edit now call `editor.view.focus()` first. The browser test delays frames by 250 ms; it fails without the fix.
+- Jobs: `recoverStaleJobs` ran two updates before every job even with nothing to recover; three workers deadlocked on MySQL. It now writes only when there is something to recover, inside `execTransaction`, which tries again after a deadlock.
+- Learned: an intermittent browser failure was a real fault, not a slow machine. Delay the frame in the test to make it happen every time.

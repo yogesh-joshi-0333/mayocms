@@ -77,6 +77,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Import of Markdown files: lists inside lists, pictures with a title or inside a sentence, plain web addresses, line breaks, backslash characters and bold inside italic come through as written; the first heading is no longer repeated under the same title; a file name like `2024-05-06-my-post.md` gives the date and address; very long broken files no longer hold up the site
 - Import of CSV files: dates written day first (15/03/2024) are read, a date that is not understood is reported and the post stays a draft, and blank lines inside a cell keep separate paragraphs. The report says how many posts arrived as drafts
 - Import of Ghost exports: links and pictures that use Ghost's own address are kept, the report says which posts need their picture files, and highlighted notes stay one line; feed titles that were encoded twice are read as words
+- Editor: letters typed right after a block was inserted are no longer lost on a slow computer
+- Jobs: several workers side by side no longer stop each other on MySQL while they look for interrupted jobs
 - Post types: adding, moving or deleting a field no longer undoes settings that were typed but not saved yet
 - Customise: following a link or searching inside the preview keeps the preview open instead of leaving it blank
 - Menus, parent page, linked posts and records, categories and tags: pickers offer every item, not only the first 100 or 500, and a menu link to an older post is no longer called "not published / deleted"; long lists can be searched

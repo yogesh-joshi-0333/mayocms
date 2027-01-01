@@ -50,7 +50,7 @@ test('create and publish a post with a table (keyboard), then see it on the site
   await expect(slashMenu).toBeVisible();
   // Typing a name narrows the list; removing it brings the full list back.
   await page.keyboard.type('tab');
-  await expect(slashMenu.getByRole('option')).toHaveText(['/Table']);
+  await expect(slashMenu.getByRole('option')).toHaveText(['/Table', '/Contents list']); // a contents list is also a "table of contents"
   for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
   for (let i = 0; i < 20; i++) {
     if ((await slashMenu.getByRole('option', { selected: true }).textContent()) === '/Table') break;
@@ -248,6 +248,11 @@ test('a block can be changed after it is in the text, and a copy keeps what is i
 });
 
 test('every kind of block is in the menu, and the sample text gives way to what you type', async ({ page }) => {
+  // A slow computer: the next frame comes late, and letters typed before it must still land in the new block.
+  await page.addInitScript(() => {
+    const next = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (run) => next(() => setTimeout(() => run(performance.now()), 250));
+  });
   await page.goto('/admin/content/post/new');
   await waitForAdmin(page);
   const editor = page.getByRole('textbox', { name: 'Content editor' });
