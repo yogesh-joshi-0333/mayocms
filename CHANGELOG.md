@@ -4,6 +4,9 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ## [Unreleased]
 
+### Fixed
+- Creating or updating a post now rejects an unknown field (for example sending `content` instead of `contentBlocks`) with a clear 400, instead of accepting it and silently saving an empty body
+
 ### Security
 - The Visual Design CSS sanitizer no longer overflows the stack on deeply nested `@media`/`@supports`/`@container` rules (a shadowed counter disabled the nesting limit) — a saved design block could crash the page render
 - A site export no longer carries a webhook's previous (rotated) signing secret
