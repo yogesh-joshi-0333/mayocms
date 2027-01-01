@@ -420,6 +420,8 @@ export async function getAlternates(postId: string, origin: string): Promise<Arr
 }
 
 export interface RouteSeo {
+  /** Head title override (a term archive's SEO title, task 116); themes may still pass their own. */
+  mayoTitle?: string;
   mayoBreadcrumbs?: Crumb[];
   mayoPrev?: string;
   mayoNext?: string;
@@ -546,10 +548,11 @@ export async function getRouteSeo(
           : null,
       });
     } else {
+      const termCanonical = normalizeCanonicalOverride(route.term?.canonicalUrl);
       out.mayoPageJsonLd = buildCollectionJsonLd({
-        name: route.kind === 'index' ? settings.siteTitle : (route.archive?.pluralName ?? settings.siteTitle),
-        description: route.kind === 'index' ? settings.siteTagline : route.archive?.description,
-        url: canonical,
+        name: route.kind === 'index' ? settings.siteTitle : (cleanMetaText(route.term?.seoTitle, 160) ?? route.archive?.pluralName ?? settings.siteTitle),
+        description: route.kind === 'index' ? settings.siteTagline : (cleanMetaText(route.term?.seoDescription, 320) ?? route.archive?.description),
+        url: termCanonical ? (termCanonical.startsWith('/') ? canonicalUrl(siteUrl, termCanonical) : termCanonical) : canonical,
         siteTitle: settings.siteTitle,
         items: (route.posts ?? [])
           .filter((post) => !post.locked)
@@ -586,6 +589,17 @@ export async function getRouteSeo(
     out.mayoCanonical = canonicalUrl(siteUrl, url.pathname, url.search);
     const feed = archiveFeedPaths(route.kind, route.term?.slug ?? route.slugOrType);
     if (feed) out.mayoFeed = feed;
+    // A term's own SEO fields (task 116), re-checked like a post's: canonical
+    // override, robots, head title and description. An empty archive's
+    // noindex still wins below — there is nothing to list either way.
+    const termCanonical = normalizeCanonicalOverride(route.term?.canonicalUrl);
+    if (termCanonical) out.mayoCanonical = termCanonical.startsWith('/') ? canonicalUrl(siteUrl, termCanonical) : termCanonical;
+    const termRobots = normalizeSeoRobots(route.term?.seoRobots);
+    if (termRobots) out.mayoRobots = termRobots;
+    const termTitle = cleanMetaText(route.term?.seoTitle, 160);
+    if (termTitle) out.mayoTitle = termTitle;
+    const termDescription = cleanMetaText(route.term?.seoDescription, 320);
+    if (termDescription) out.mayoDescription = termDescription;
     const robots = emptyArchiveRobots(route.posts?.length);
     if (robots) out.mayoRobots = robots;
     if (!out.mayoBreadcrumbs) {

@@ -35,7 +35,7 @@ const wpHeadHtml = await applyThemeFilter('wp_head', '', { path: currentPath });
 const slotHeadHtml = await getSlot('head', { path: currentPath });
 
 const {
-  title = settings.siteTitle,
+  title = Astro.locals.mayoTitle ?? settings.siteTitle,
   description: givenDescription,
   type = 'website',
   publishedAt,
