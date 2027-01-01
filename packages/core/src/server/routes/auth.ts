@@ -217,7 +217,7 @@ export function authRouter(): Router {
         ? (req.body as { email: string }).email
         : undefined;
     if (!(await checkLoginRateLimit(clientIp, rawIdentifier))) {
-      res.status(429).json({
+      res.status(429).set('Retry-After', '900').json({
         success: false,
         error: {
           code: 'RATE_LIMIT_EXCEEDED',
@@ -1405,7 +1405,7 @@ export function authRouter(): Router {
           success: false,
           error: {
             code: 'VALIDATION_ERROR',
-            message: parsed.error.issues[0]?.message ?? 'Invalid registration details.',
+            message: plainValidationMessage(parsed.error.issues, 'Invalid registration details.'),
             details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
             httpStatus: 400,
           },
@@ -1672,7 +1672,7 @@ export function authRouter(): Router {
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: parsed.error.issues[0]?.message ?? 'Invalid profile update.',
+          message: plainValidationMessage(parsed.error.issues, 'Invalid profile update.'),
           httpStatus: 400,
         },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },

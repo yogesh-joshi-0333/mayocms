@@ -5,6 +5,7 @@
  * and provides typed defaults across the entire server runtime.
  */
 
+import { plainIssueMessage } from '../http/validation-message.js';
 import { existsSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { OFFICIAL_MARKETPLACE_URL, parseMarketplaceKeys } from '../services/marketplace/package-signing.js';
@@ -236,7 +237,7 @@ export function loadEnvConfig(forceReload: boolean = false): EnvConfig {
   const siteDir = getSiteDir();
   const envPath = join(siteDir, '.env');
   if (existsSync(envPath)) {
-    dotenv.config({ path: envPath, override: false });
+    dotenv.config({ path: envPath, override: false, quiet: true });
   }
 
   // Hosts name the database address in their own way (POSTGRES_URL, MYSQL_URL ...): use it as DATABASE_URL.
@@ -270,7 +271,7 @@ export function loadEnvConfig(forceReload: boolean = false): EnvConfig {
         const raw = process.env[key];
         // Never echo a secret-named value into a startup log, even a malformed one.
         const shown = raw !== undefined && !/KEY|SECRET|TOKEN|PASSWORD|PASS|CREDENTIAL|DATABASE_URL|DSN/i.test(key) ? ` (got "${raw}")` : '';
-        return `${key}: ${i.message}${shown}`;
+        return `${key}: ${plainIssueMessage(i, 'the value').replace(/\.$/, '')}${shown}`;
       })
     );
   }

@@ -218,17 +218,17 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data),
-          });
-          const json = await res.json();
+          }).catch(() => null);
+          const json = await res?.json().catch(() => null);
           if (statusEl) {
             statusEl.style.display = 'block';
-            if (res.ok && json.success) {
+            if (res?.ok && json?.success) {
               statusEl.style.color = '#059669';
               statusEl.textContent = json.data.message;
               el.reset();
             } else {
               statusEl.style.color = '#dc2626';
-              statusEl.textContent = (json.error && json.error.message) || 'Failed to post comment.';
+              statusEl.textContent = json?.error?.message || 'Your comment was not sent. Check your connection and try again.';
             }
           }
         });

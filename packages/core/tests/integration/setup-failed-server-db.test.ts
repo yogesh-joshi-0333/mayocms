@@ -58,7 +58,8 @@ describe('setup: SQLite after a failed server database install', () => {
   it('installs on SQLite and forgets the failed PostgreSQL choice', async () => {
     // Nothing listens on port 1, so the PostgreSQL install fails.
     const failed = await install({ databaseType: 'postgres', databaseUrl: 'postgresql://u:p@127.0.0.1:1/mayo' });
-    expect(failed.status).toBeGreaterThanOrEqual(400);
+    expect(failed.status).toBe(400);
+    expect(((await failed.json()) as { error: { message: string } }).error.message).toMatch(/Nothing answered at the database address/);
     expect(existsSync(join(tempBaseDir, 'data', 'installed.lock'))).toBe(false);
 
     const res = await install({ databaseType: 'sqlite' });

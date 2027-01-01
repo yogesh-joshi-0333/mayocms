@@ -5,6 +5,7 @@
  * signed one-click unsubscribe, which can only turn one category's email off.
  */
 
+import { plainValidationMessage } from '../http/validation-message.js';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
@@ -73,7 +74,7 @@ export function notificationsRouter(): Router {
     const parsed = PreferenceSchema.safeParse(req.body);
     if (!parsed.success) {
       answer(res, 400, {
-        code: 'VALIDATION_ERROR', message: 'Invalid notification preference.', httpStatus: 400,
+        code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid notification preference.'), httpStatus: 400,
         details: parsed.error.flatten(),
       });
       return;

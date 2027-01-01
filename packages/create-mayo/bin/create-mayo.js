@@ -128,6 +128,8 @@ async function main() {
     },
     // npm 12 and later run install scripts only for packages named here; without them the database cannot open.
     allowScripts: { 'better-sqlite3': true, argon2: true },
+    // The same safe versions the Mayo repository uses; npm reads this only from the package file of the site itself.
+    overrides: { domutils: '^4.1.2' },
     engines: { node: '^24.11.0 || ^26.13.0' },
   };
 

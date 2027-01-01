@@ -8,10 +8,10 @@ import { createServer, type Server } from 'node:http';
 import { createApp } from './app.js';
 import { loadEnvConfig, nodeEnvWarning } from './config/env.js';
 import { loadSiteConfig } from './config/site-config.js';
-import { getDatabase } from './db/client.js';
+import { detectDatabaseDialect, getDatabase } from './db/client.js';
 import { runDialectMigrations } from './db/migrate.js';
 import { createLogger } from './logger.js';
-import { formatStartupError } from './startup-errors.js';
+import { assertDatabaseFileKept, formatStartupError } from './startup-errors.js';
 import { listenWithPortPrompt } from './listen.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -56,7 +56,9 @@ export async function startServer(): Promise<Server> {
     );
   }
 
+  const databaseServer = detectDatabaseDialect() !== 'sqlite';
   try {
+    if (!databaseServer) assertDatabaseFileKept(siteDir, env.DATABASE_PATH);
     const connection = getDatabase(env.DATABASE_PATH);
     await runDialectMigrations(connection);
     // Saved page-cache limits apply from the first visitor; defaults stand if unreadable.
@@ -134,7 +136,7 @@ export async function startServer(): Promise<Server> {
 
     return server;
   } catch (error) {
-    process.stderr.write(`${formatStartupError(error, { siteDir: getSiteDir(), port: PORT })}\n`);
+    process.stderr.write(`${formatStartupError(error, { siteDir: getSiteDir(), port: PORT, databasePath: env.DATABASE_PATH, databaseServer })}\n`);
     // Full error only when asked for (LOG_LEVEL=debug); users get the one-line instruction above.
     if (process.env.LOG_LEVEL === 'debug' || process.env.LOG_LEVEL === 'trace') logger.debug({ err: error }, 'Startup failure details');
     process.exit(1);

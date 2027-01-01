@@ -504,7 +504,7 @@ export function mediaRouter(): Router {
           success: false,
           error: {
             code: 'VALIDATION_ERROR',
-            message: 'Invalid crop coordinates.',
+            message: plainValidationMessage(parsed.error.issues, 'Invalid crop coordinates.'),
             httpStatus: 400,
           },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },

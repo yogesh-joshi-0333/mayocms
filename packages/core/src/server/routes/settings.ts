@@ -299,7 +299,7 @@ export function settingsRouter(): Router {
     if (!parsed.success) {
       res.status(422).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid locale configuration.', details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })), httpStatus: 422 },
+        error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid locale configuration.'), details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })), httpStatus: 422 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
@@ -346,7 +346,7 @@ export function settingsRouter(): Router {
     if (!parsed.success) {
       res.status(422).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid telemetry setting.', details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })), httpStatus: 422 },
+        error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid telemetry setting.'), details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })), httpStatus: 422 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;

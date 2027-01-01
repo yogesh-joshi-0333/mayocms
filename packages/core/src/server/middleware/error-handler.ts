@@ -10,6 +10,7 @@
 import type { Request, Response, NextFunction, ErrorRequestHandler } from 'express';
 import type { Logger } from 'pino';
 import { API_VERSION } from '../http/api-version.js';
+import { knownDatabaseError } from '../db/database-url.js';
 import { redactUrl } from '../logger.js';
 
 export interface AppError extends Error {
@@ -42,6 +43,10 @@ interface ClientError {
 export function toClientError(err: unknown): ClientError | null {
   const e = err as { type?: string; name?: string; code?: string; status?: number; statusCode?: number; expose?: boolean; message?: string } | null;
   if (!e || typeof e !== 'object') return null;
+  // A broken % code in the address, like /posts/%E0%A4%A.
+  if (err instanceof URIError) {
+    return { httpStatus: 400, code: 'BAD_ADDRESS', message: 'The address holds a broken % code. Check the link.' };
+  }
   if (e.type === 'entity.parse.failed') {
     return { httpStatus: 400, code: 'INVALID_JSON', message: 'The request body is not valid JSON.' };
   }
@@ -59,6 +64,37 @@ export function toClientError(err: unknown): ClientError | null {
     return { httpStatus: status, code: 'BAD_REQUEST', message: String(e.message ?? 'Bad request.') };
   }
   return null;
+}
+
+/** Trouble on the server itself that the owner can put right: said in plain words, without paths or addresses. */
+function serverTrouble(err: AppError): ClientError | null {
+  const cause = err.cause;
+  const code = String(err.code ?? (cause as { code?: unknown } | undefined)?.code ?? '');
+  if (/^SQLITE_BUSY/.test(code)) return { httpStatus: 503, code: 'DATABASE_BUSY', message: 'The database is busy. Please try again in a moment.' };
+  if (code === 'ENOSPC' || code === 'SQLITE_FULL') return { httpStatus: 507, code: 'DISK_FULL', message: 'The disk of the server is full. Free some space, then try again.' };
+  if (/^(EACCES|EPERM|EROFS|ENOTDIR|SQLITE_READONLY.*)$/.test(code)) return { httpStatus: 500, code: 'FOLDER_NOT_WRITABLE', message: 'Mayo may not write to its own folder on the server. Check the permissions of the site folder.' };
+  if (/^Failed query/.test(err.message) && knownDatabaseError(cause)) return { httpStatus: 503, code: 'DATABASE_UNAVAILABLE', message: 'The database does not answer. Please try again in a moment.' };
+  return null;
+}
+
+function wantsPage(req: Request): boolean {
+  const isApi = /^\/(?:api|wp-json|admin)(?:\/|$)/.test(req.path);
+  return !isApi && (req.headers.accept ?? '').includes('text/html') && (req.method === 'GET' || req.method === 'HEAD');
+}
+
+function sendErrorPage(res: Response, httpStatus: number, advice: string): void {
+  const title = httpStatus >= 500 ? 'Something went wrong' : 'That page could not be shown';
+  const safe = advice.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  res
+    .status(httpStatus)
+    .set('X-Robots-Tag', 'noindex, follow')
+    .set('Cache-Control', 'no-store')
+    .type('text/html')
+    .send(
+      `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+        `<title>${httpStatus} — ${title}</title></head><body><main><h1>${title}</h1>` +
+        `<p>${safe} You can also go to the <a href="/">home page</a>.</p></main></body></html>`
+    );
 }
 
 export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
@@ -90,6 +126,10 @@ export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
         { method: req.method, url: redactUrl(req.originalUrl), statusCode: clientError.httpStatus, code: clientError.code },
         `Client error: ${clientError.message}`
       );
+      if (wantsPage(req)) {
+        sendErrorPage(res, clientError.httpStatus, clientError.message);
+        return;
+      }
       res.status(clientError.httpStatus).json({
         success: false,
         error: clientError,
@@ -98,8 +138,9 @@ export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
       return;
     }
 
-    const httpStatus = err.httpStatus ?? 500;
-    const code = err.code ?? 'INTERNAL_SERVER_ERROR';
+    const trouble = err.httpStatus === undefined ? serverTrouble(err) : null;
+    const httpStatus = trouble?.httpStatus ?? err.httpStatus ?? 500;
+    const code = trouble?.code ?? err.code ?? 'INTERNAL_SERVER_ERROR';
 
     // Log internal error details (never sent to client)
     logger.error(
@@ -115,20 +156,8 @@ export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
 
     // A person opening a public page gets a readable page, not JSON (task 119): same status,
     // noindex, never cached, and no error detail. API/admin callers keep the JSON shape below.
-    const wantsHtml = (req.headers.accept ?? '').includes('text/html');
-    const isApi = /^\/(?:api|wp-json|admin)(?:\/|$)/.test(req.path);
-    if (wantsHtml && !isApi && (req.method === 'GET' || req.method === 'HEAD')) {
-      const title = httpStatus >= 500 ? 'Something went wrong' : 'That page could not be shown';
-      res
-        .status(httpStatus)
-        .set('X-Robots-Tag', 'noindex, follow')
-        .set('Cache-Control', 'no-store')
-        .type('text/html')
-        .send(
-          `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-            `<title>${httpStatus} — ${title}</title></head><body><main><h1>${title}</h1>` +
-            `<p>Please try again in a moment, or go to the <a href="/">home page</a>.</p></main></body></html>`
-        );
+    if (wantsPage(req)) {
+      sendErrorPage(res, httpStatus, 'Please try again in a moment.');
       return;
     }
 
@@ -139,7 +168,7 @@ export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
         code,
         message:
           httpStatus >= 500
-            ? 'An internal server error occurred. Please try again later.'
+            ? trouble?.message ?? 'An internal server error occurred. Please try again later.'
             : err.message,
         httpStatus,
       },

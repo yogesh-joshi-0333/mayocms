@@ -8,6 +8,7 @@
  * migration is needed. All raw SQL takes identifiers from validated names only and values as parameters.
  */
 
+import { plainValidationMessage } from '../../http/validation-message.js';
 import { MAX_PATTERN_INPUT } from './safe-pattern.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -217,7 +218,7 @@ function parseInput(input: unknown): ModelDefinition {
   if (!parsed.success) {
     throw new SchemaError(
       'VALIDATION_ERROR',
-      parsed.error.issues[0]?.message ?? 'Invalid model.',
+      plainValidationMessage(parsed.error.issues, 'Invalid model.'),
       400,
       parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))
     );

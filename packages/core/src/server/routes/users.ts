@@ -818,7 +818,7 @@ export function usersRouter(): Router {
     }
     const roleId = parsed.data.id ?? slugifyRoleId(parsed.data.name);
     if (!roleId || roleId.length < 2 || !/^[a-z0-9-]+$/.test(roleId)) {
-      sendUsersError(res, 400, 'VALIDATION_ERROR', 'Invalid role ID.');
+      sendUsersError(res, 400, 'VALIDATION_ERROR', 'The role ID needs at least 2 characters: lowercase letters, numbers and hyphens. Use a longer name.');
       return;
     }
     const { db } = getDatabase(getDbPath());
@@ -1259,7 +1259,7 @@ export function usersRouter(): Router {
   router.post('/roles/import', requirePermission('users:manage'), async (req: Request, res: Response) => {
     const parsed = ImportRolesSchema.safeParse(req.body);
     if (!parsed.success) {
-      sendError(res, 400, 'VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Invalid roles file.');
+      sendError(res, 400, 'VALIDATION_ERROR', plainValidationMessage(parsed.error.issues, 'Invalid roles file.'));
       return;
     }
     const { dryRun, overwrite } = parsed.data;
@@ -1392,7 +1392,7 @@ export function usersRouter(): Router {
     if (!roleId || roleId.length < 2 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(roleId)) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid role ID.', httpStatus: 400 },
+        error: { code: 'VALIDATION_ERROR', message: 'The role ID needs at least 2 characters: lowercase letters, numbers and hyphens. Use a longer name.', httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
@@ -2683,7 +2683,7 @@ export function usersRouter(): Router {
   router.post('/availability/bulk', requirePermission('users:manage'), async (req: Request, res: Response) => {
     const parsed = BulkAvailabilitySchema.safeParse(req.body);
     if (!parsed.success) {
-      sendError(res, 400, 'VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Invalid availability check.');
+      sendError(res, 400, 'VALIDATION_ERROR', plainValidationMessage(parsed.error.issues, 'Invalid availability check.'));
       return;
     }
     if (parsed.data.usernames.length === 0 && parsed.data.emails.length === 0) {
@@ -3195,7 +3195,7 @@ export function usersRouter(): Router {
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Invalid invitation.',
+          message: plainValidationMessage(parsed.error.issues, 'Invalid invitation.'),
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
@@ -3494,7 +3494,7 @@ export function usersRouter(): Router {
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: parsed.error.issues[0]?.message ?? 'Invalid user update payload.',
+          message: plainValidationMessage(parsed.error.issues, 'Invalid user update payload.'),
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },

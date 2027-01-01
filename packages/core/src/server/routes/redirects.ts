@@ -1,3 +1,4 @@
+import { plainValidationMessage } from '../http/validation-message.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getDbPath } from '../config/paths.js';
@@ -146,7 +147,7 @@ export function redirectsRouter(): Router {
   router.post('/', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
     const parsed = CreateRedirectSchema.safeParse(req.body);
     if (!parsed.success) {
-      sendError(res, 400, 'VALIDATION_ERROR', 'Invalid redirect payload.', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+      sendError(res, 400, 'VALIDATION_ERROR', plainValidationMessage(parsed.error.issues, 'Invalid redirect.'), parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
       return;
     }
 

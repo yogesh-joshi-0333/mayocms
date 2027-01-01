@@ -14,6 +14,7 @@
  * - Turned off completely with MAYO_DISABLE_FILE_EDIT=1. The route layer allows super-admins only.
  */
 
+import { plainIssueMessage } from '../../http/validation-message.js';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { getSiteDir } from '../../config/paths.js';
@@ -176,7 +177,7 @@ export async function saveThemeFile(
     }
     const parsed = ThemeManifestSchema.safeParse(json);
     if (!parsed.success) {
-      throw new ThemeError('INVALID_THEME_MANIFEST', `Invalid theme.json: ${parsed.error.issues.map((i) => i.message).join(', ')}`, 400);
+      throw new ThemeError('INVALID_THEME_MANIFEST', `Invalid theme.json: ${parsed.error.issues.map((i) => plainIssueMessage(i)).join(' ')}`, 400);
     }
     if (parsed.data.slug !== slug) throw new ThemeError('INVALID_THEME_MANIFEST', 'The theme slug cannot be changed here.', 400);
     if ((parsed.data.type ?? 'template') !== type) throw new ThemeError('INVALID_THEME_MANIFEST', 'The theme type cannot be changed here.', 400);

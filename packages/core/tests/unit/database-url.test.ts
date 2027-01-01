@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyDatabaseUrlAlias, DATABASE_URL_NAMES, explainDatabaseError, findDatabaseUrl, hostKeepsNoFiles } from '../../src/server/db/database-url.js';
+import { applyDatabaseUrlAlias, DATABASE_URL_NAMES, explainDatabaseError, findDatabaseUrl, hostKeepsNoFiles, knownDatabaseError } from '../../src/server/db/database-url.js';
 import { DATABASE_URL_NAMES as BOOT_NAMES, configure, missingSettings } from '../../../../api/_boot.mjs';
 
 describe('database address names (HO12)', () => {
@@ -44,6 +44,13 @@ describe('database address names (HO12)', () => {
       seen.add(text);
     }
     expect(seen.size).toBe(cases.length);
+  });
+  it('finds the reason inside a failed query and in a list of tried addresses', () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:1'), { code: 'ECONNREFUSED' });
+    expect(explainDatabaseError(Object.assign(new Error('Failed query'), { cause: refused }))).toMatch(/Nothing answered/);
+    expect(explainDatabaseError(new AggregateError([refused], ''))).toMatch(/Nothing answered/);
+    expect(explainDatabaseError(new Error('Connection terminated unexpectedly'))).toMatch(/closed the connection/);
+    expect(knownDatabaseError(new Error('UNIQUE constraint failed'))).toBeNull();
   });
   it('knows hosts without a lasting disk', () => {
     expect(hostKeepsNoFiles({ VERCEL: '1' })).toBe(true);

@@ -8,6 +8,7 @@
  * that is not a theme-relative image path) stays listed, active and served.
  */
 
+import { plainIssueMessage } from '../../http/validation-message.js';
 import { z } from 'zod';
 import { isMayoRange } from '../shared/mayo-range.js';
 
@@ -191,7 +192,7 @@ export function validateThemeManifest(raw: unknown): ThemeManifestReport {
   if (parsed.success) return { manifest: parsed.data, errors: [], warnings };
   return {
     manifest: null,
-    errors: parsed.error.issues.map((i) => `${i.path.join('.') || 'theme.json'}: ${i.message}`),
+    errors: parsed.error.issues.map((i) => `${i.path.join('.') || 'theme.json'}: ${plainIssueMessage(i, 'the value').replace(/\.$/, '')}`),
     warnings,
   };
 }
