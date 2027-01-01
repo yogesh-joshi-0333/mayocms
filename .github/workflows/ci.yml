@@ -113,6 +113,9 @@ jobs:
         run: npm run build
       - if: (env.RUN == 'true' || env.LINT == 'true') && matrix.os == 'ubuntu-latest'
         run: npm run typecheck
+      # Flaky-test quarantine policy (task 196, docs/ci.md): a skip without a valid QUARANTINE marker, or past its expiry, fails CI.
+      - if: (env.RUN == 'true' || env.LINT == 'true') && matrix.os == 'ubuntu-latest'
+        run: npm run ci:quarantine
       - if: env.RUN == 'true'
         run: npm test
 
