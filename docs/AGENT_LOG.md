@@ -8677,3 +8677,4 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Verified: new `theme-build-exit` unit test failed before the fix (8/8, function missing) and passes after, with `theme-build-env` neighbour (10/10 total). Full suite/CI still owed on the PR.
 - CI note: the first full-ci run on this head passed 28 checks; `install (macos-latest)` was cancelled while queued and `pr-gate` failed on that alone, so CI is re-triggered with this line.
 - CI note: that re-triggered run was itself cancelled wholesale (28 cancelled, no test failure), so CI is triggered once more; merge waits for a clean green run on the final head.
+- CI note: the first run on the replacement branch failed in the build/test jobs within a minute while the same tree builds and typechecks locally; CI is re-triggered with this line and merge waits for green.
