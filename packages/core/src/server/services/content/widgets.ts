@@ -46,7 +46,7 @@ function validateWidget(raw: unknown): Widget | null {
         : null;
     }
     case 'links': {
-      if (!Array.isArray(raw.links) || raw.links.length > 50) return null;
+      if (!Array.isArray(raw.links) || raw.links.length === 0 || raw.links.length > 50) return null;
       const links: Array<{ label: string; url: string }> = [];
       for (const link of raw.links) {
         if (!isRecord(link) || typeof link.label !== 'string' || !link.label.trim() || link.label.length > 120) return null;
@@ -129,8 +129,22 @@ export async function getWidgetAreas(db: MayoDB): Promise<WidgetAreas> {
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, WIDGETS_KEY)));
   if (!row?.value) return { sidebar: [], footer: [] };
   try {
-    const parsed = validateWidgets(JSON.parse(row.value));
-    return parsed.valid ? parsed.areas : { sidebar: [], footer: [] };
+    const parsed: unknown = JSON.parse(row.value);
+    if (!isRecord(parsed)) return { sidebar: [], footer: [] };
+    // Salvage per widget: one broken stored widget (an old shape, a hand-edited
+    // row) must not empty both areas on the site or in the admin, where the
+    // next save would then delete the good widgets for real.
+    const areas: WidgetAreas = { sidebar: [], footer: [] };
+    for (const area of WIDGET_AREAS) {
+      const list = parsed[area];
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (areas[area].length >= MAX_WIDGETS_PER_AREA) break;
+        const widget = validateWidget(item);
+        if (widget) areas[area].push(widget);
+      }
+    }
+    return areas;
   } catch {
     return { sidebar: [], footer: [] };
   }

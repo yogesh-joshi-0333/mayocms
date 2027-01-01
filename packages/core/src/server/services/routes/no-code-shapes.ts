@@ -6,7 +6,7 @@
  * Populated by listNoCodeRoutes(); app.ts loads it once before plugins activate at boot.
  */
 
-import { routeShapeKey } from './developer-patterns.js';
+import { patternCovers } from './developer-patterns.js';
 
 let getPaths: string[] = [];
 
@@ -14,7 +14,7 @@ export function setNoCodeGetPaths(paths: string[]): void {
   getPaths = [...paths];
 }
 
-/** The no-code GET path with the same shape as `path` (`/courses/:slug` vs `/courses/:id`), or null. */
+/** The no-code GET path that answers every address `path` can (`/courses/:slug` vs `/courses/intro`), or null. */
 export function noCodeGetConflict(path: string): string | null {
-  return getPaths.find((p) => routeShapeKey(p) === routeShapeKey(path)) ?? null;
+  return getPaths.find((p) => patternCovers(p, path)) ?? null;
 }

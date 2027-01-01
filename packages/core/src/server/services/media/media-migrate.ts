@@ -45,10 +45,18 @@ function contentTypeFor(key: string, fallback: string): string {
   return CONTENT_TYPES[posix.extname(key).slice(1).toLowerCase()] ?? fallback;
 }
 
-/** Every storage key one asset names: its main file plus variant files beside it. */
-function assetKeys(row: typeof mediaAssets.$inferSelect): Array<{ key: string; contentType: string }> {
+/**
+ * Every storage key one asset names: its main file plus variant files
+ * beside it. A variant address whose last segment decodes to a climb out
+ * of the asset's folder is named in `refused`, never copied.
+ */
+function assetKeys(row: typeof mediaAssets.$inferSelect): {
+  keys: Array<{ key: string; contentType: string }>;
+  refused: string[];
+} {
   const dir = posix.dirname(row.fileName);
   const keys = [{ key: row.fileName, contentType: row.mimeType }];
+  const refused: string[] = [];
   let variants: MediaAssetVariants = {};
   try {
     variants = row.variantsJson ? (JSON.parse(row.variantsJson) as MediaAssetVariants) : {};
@@ -59,11 +67,21 @@ function assetKeys(row: typeof mediaAssets.$inferSelect): Array<{ key: string; c
     if (!url) continue;
     // Variant addresses are frozen URLs from upload time; the file itself
     // lives beside the main file under the address's last segment (the same
-    // derivation delete/replace use), whatever host the address names.
-    const key = `${dir}/${posix.basename(new URL(url, 'http://local').pathname)}`;
+    // derivation delete/replace use), whatever host the address names. The
+    // segment is percent-encoded in the address (`pic%20one-thumb.webp`)
+    // but the stored key is not, so decode once — and refuse a segment
+    // that decodes to a path (`..%2fsecret.webp`) instead of following it
+    // out of the asset's folder.
+    let name = posix.basename(new URL(url, 'http://local').pathname);
+    try { name = decodeURIComponent(name); } catch { /* a bare % stays literal */ }
+    if (!name || name === '.' || name === '..' || /[/\\\u0000-\u001f\u007f]/.test(name)) {
+      refused.push(url);
+      continue;
+    }
+    const key = dir === '.' ? name : `${dir}/${name}`;
     keys.push({ key, contentType: contentTypeFor(key, 'application/octet-stream') });
   }
-  return keys;
+  return { keys, refused };
 }
 
 async function targetHasIdentical(target: StorageProvider, key: string, bytes: Buffer): Promise<boolean> {
@@ -93,14 +111,21 @@ export async function migrateMediaStorage(
   const dryRun = options.dryRun === true;
   const rows = await execAll(db.select().from(mediaAssets).orderBy(asc(mediaAssets.createdAt), asc(mediaAssets.id)));
   const wanted = new Map<string, string>();
+  const refused: string[] = [];
   for (const row of rows) {
-    for (const { key, contentType } of assetKeys(row)) {
+    const found = assetKeys(row);
+    refused.push(...found.refused);
+    for (const { key, contentType } of found.keys) {
       if (!wanted.has(key)) wanted.set(key, contentType);
     }
   }
   const report: MediaMigrateReport = {
     dryRun, assets: rows.length, objects: wanted.size,
-    copied: 0, skipped: 0, missing: 0, failed: 0, bytesCopied: 0, failures: [],
+    copied: 0, skipped: 0, missing: 0, failed: refused.length, bytesCopied: 0,
+    failures: refused.slice(0, 20).map((key) => ({
+      key,
+      error: 'variant address points outside the media file folder, so it was not copied',
+    })),
   };
   const noteFailure = (key: string, err: unknown) => {
     if (report.failures.length < 20) {

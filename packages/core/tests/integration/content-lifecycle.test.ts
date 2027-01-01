@@ -11,7 +11,10 @@ import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/clien
 import { execAll, execGet, execRun } from '../../src/server/db/async-adapter.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { getLocaleConfig } from '../../src/server/services/content/i18n-service.js';
-import { publishDueScheduledPosts } from '../../src/server/services/content/scheduler.js';
+import { applyDueScheduledChanges, publishDueScheduledPosts } from '../../src/server/services/content/scheduler.js';
+import {
+  addReviewComment, getScheduledChange, listReviewComments, setScheduledChange,
+} from '../../src/server/services/content/content-lifecycle.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = Record<string, any>;
@@ -389,6 +392,37 @@ describe('content lifecycle: full revisions, autosave, lock, scheduled change, e
     const tooLong = await send('POST', '/api/v1/content/post', { title: 'x'.repeat(251) });
     expect(tooLong.status).toBe(400);
     expect(tooLong.json.error.message).toBe('Title must be at most 250 characters.');
+  });
+
+  it('review comments added at the same time are all kept, none overwritten', async () => {
+    const postId = randomUUID();
+    const author = { id: adminId, displayName: 'Admin' };
+    const added = await Promise.all(
+      Array.from({ length: 12 }, (_, i) => addReviewComment(db(), postId, author, `note ${i}`))
+    );
+    expect(added.every(Boolean)).toBe(true);
+    const items = await listReviewComments(db(), postId);
+    expect(items).toHaveLength(12);
+    expect(new Set(items.map((c) => c.body)).size).toBe(12);
+  });
+
+  it('a replacement scheduled change set while the old one applies is not wiped', async () => {
+    const post = await makePost('replace-during-apply');
+    const dueAt = new Date(Date.now() - 60_000).toISOString();
+    await setScheduledChange(db(), post.id, {
+      at: dueAt, title: 'First plan title', requestedBy: adminId, createdAt: dueAt,
+    });
+    const applying = applyDueScheduledChanges(db(), new Date().toISOString());
+    const replacementAt = new Date(Date.now() + 3_600_000).toISOString();
+    await setScheduledChange(db(), post.id, {
+      at: replacementAt, title: 'Replacement title', requestedBy: adminId,
+      createdAt: new Date().toISOString(),
+    });
+    expect(await applying).toBe(1);
+    expect((await getPost(post.id)).title).toBe('First plan title');
+    const kept = await getScheduledChange(db(), post.id);
+    expect(kept?.title).toBe('Replacement title');
+    expect(kept?.at).toBe(replacementAt);
   });
 
   // SQLite only: the driver shows the SQL. Autosaves share the settings table, and this runs on every public page.

@@ -295,7 +295,11 @@ export function validateRegexPattern(raw: string): RegexRedirectPattern {
     }
     if (ch === '(') {
       if (pattern.startsWith('(?:', i)) i += 2;
-      else groupCount++;
+      else if (pattern[i + 1] === '?') {
+        // (?i:…), (?<name>…), (?'name'…): the scanner cannot count these as
+        // captures, so a $1 target could reuse a group that does not exist.
+        throw invalidPattern('Regex pattern must not use lookarounds, named groups or inline flags; use (?:…) for a non-capturing group.');
+      } else groupCount++;
       stack.push({ risky: false, variable: 0, worst: 0 });
       lastWasQuantifier = false; lastGroupRisky = null; continue;
     }
@@ -467,7 +471,8 @@ interface LoopCandidate {
  * Refuses a rule that would send visitors round in a circle. Exact chains are followed exactly;
  * a regex rule is followed with a sample capture (`x` for each group), so `^/a/(.*)$` -> `/a/$1`
  * and a target that lands back on a pattern are caught, while a loop that only closes for some
- * other capture value is left to the browser's own redirect limit. At most 25 hops are followed.
+ * other capture value is left to the browser's own redirect limit. The whole stored chain is
+ * followed, however long: a loop that only closes after many hops is still a loop.
  */
 async function assertNoLoop(
   db: MayoDB,
@@ -506,19 +511,28 @@ async function assertNoLoop(
 
   const visited = new Set<string>(candidateRegex ? [] : [candidate.fromPath]);
   let cursor: string | null = directTarget;
-  for (let steps = 0; steps < 25 && cursor; steps++) {
-    if (visited.has(cursor) || candidateRegex?.test(cursor)) {
+  // Exact hops visit distinct paths, so the stored rules bound the walk; the
+  // extra margin covers regex hops that mint a new path each time. A chain
+  // still going at the cap is refused rather than waved through unchecked.
+  const maxSteps = all.length + (pending?.length ?? 0) + 25;
+  for (let steps = 0; steps < maxSteps && cursor; steps++) {
+    if (visited.has(cursor) || (cursor.length <= MAX_REGEX_MATCH_PATH_LENGTH && candidateRegex?.test(cursor))) {
       throw new RedirectError('REDIRECT_LOOP', `Redirect loop detected involving '${cursor}'.`, 400);
     }
     visited.add(cursor);
     let nextTo = exact.get(cursor);
-    if (nextTo === undefined) {
+    // Regex rules never run on a longer path at request time, so they cannot
+    // carry a loop through one either.
+    if (nextTo === undefined && cursor.length <= MAX_REGEX_MATCH_PATH_LENGTH) {
       for (const rule of patterns) {
         const match = rule.regex.exec(cursor);
         if (match) { nextTo = substituteRegexTarget(rule.toUrl, match.slice(1)); break; }
       }
     }
     cursor = nextTo ? extractComparablePath(nextTo) : null; // '' is a 410: the chain ends there.
+  }
+  if (cursor) {
+    throw new RedirectError('REDIRECT_LOOP', `Redirect chain through '${cursor}' is too long to prove it ends; shorten it first.`, 400);
   }
 }
 
@@ -557,7 +571,9 @@ async function flattenTarget(
     byFrom.set(normalizeRedirectPath(row.fromPath), { toUrl: row.toUrl, statusCode: row.statusCode });
   }
   let current = toUrl;
-  for (let steps = 0; steps < 25; steps++) {
+  // One hop per stored exact rule at most; a stored cycle simply stops at
+  // the cap instead of spinning.
+  for (let steps = 0; steps <= byFrom.size; steps++) {
     const path = extractComparablePath(current);
     if (!path) break;
     const next = byFrom.get(path);
@@ -601,6 +617,18 @@ export async function getRedirect(db: MayoDB, id: string) {
   return (await execGet(db.select().from(redirects).where(eq(redirects.id, id)))) ?? null;
 }
 
+/** A creation time after every stored regex rule, so oldest-first priority is creation order even within one millisecond, after an import, or under clock skew. */
+async function nextRegexCreatedAt(db: MayoDB, excludeId?: string): Promise<string> {
+  const { redirects } = schemaFor(db);
+  const latest = await execGet(
+    db.select({ id: redirects.id, createdAt: redirects.createdAt }).from(redirects)
+      .where(eq(redirects.isRegex, true)).orderBy(desc(redirects.createdAt), desc(redirects.id)).limit(1)
+  );
+  const now = Date.now();
+  const latestMs = latest && latest.id !== excludeId ? Date.parse(latest.createdAt) : Number.NaN;
+  return new Date(Number.isNaN(latestMs) || latestMs < now ? now : latestMs + 1).toISOString();
+}
+
 export async function createRedirect(
   db: MayoDB,
   input: { fromPath: string; toUrl?: string; statusCode: RedirectStatusCode; isRegex?: boolean }
@@ -620,7 +648,7 @@ export async function createRedirect(
   const flat = await flattenTarget(db, input.statusCode, toUrl, undefined, isRegex);
 
   const id = randomUUID();
-  const createdAt = new Date().toISOString();
+  const createdAt = isRegex ? await nextRegexCreatedAt(db) : new Date().toISOString();
   await execRun(
     db.insert(redirects).values({
       id,
@@ -667,7 +695,11 @@ export async function updateRedirect(
   await execRun(
     db
       .update(redirects)
-      .set({ fromPath: nextFrom, toUrl: flat.toUrl, statusCode: flat.statusCode, isRegex: nextIsRegex })
+      .set({
+        fromPath: nextFrom, toUrl: flat.toUrl, statusCode: flat.statusCode, isRegex: nextIsRegex,
+        // A rule that only now becomes a pattern joins the back of the regex queue.
+        ...(nextIsRegex && !existing.isRegex ? { createdAt: await nextRegexCreatedAt(db, id) } : {}),
+      })
       .where(eq(redirects.id, id))
   );
   invalidateRedirectCache();
@@ -793,6 +825,30 @@ export function postPublicPath(postTypeSlug: string, slug: string): string {
   return postTypeSlug === 'page' ? `/${slug}` : `/${postTypeSlug}/${slug}`;
 }
 
+/** `toUrl` rewritten from the old address to the new one (query kept), or null when it points elsewhere. */
+function retargetInbound(toUrl: string, from: string, to: string): string | null {
+  if (!toUrl) return null;
+  if (toUrl.startsWith('/')) {
+    const cut = toUrl.search(/[?#]/);
+    const pathPart = cut === -1 ? toUrl : toUrl.slice(0, cut);
+    const suffix = cut === -1 ? '' : toUrl.slice(cut);
+    try {
+      return normalizeRedirectPath(pathPart) === from ? `${to}${suffix}` : null;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const target = new URL(toUrl);
+    if (target.host !== new URL(getEnvConfig().SITE_URL).host) return null;
+    if (normalizeRedirectPath(target.pathname) !== from) return null;
+    target.pathname = to;
+    return target.href;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Keeps old links alive when a published post gets a new slug: adds a 301 from the old address to the
  * new one. Redirects that already pointed at the old address are moved on to the new one (no chains),
@@ -817,14 +873,29 @@ export async function redirectOnSlugChange(
     const rowFrom = normalizeRedirectPath(row.fromPath);
     if (rowFrom === to) {
       await execRun(db.delete(redirects).where(eq(redirects.id, row.id)));
-    } else if (row.toUrl === from) {
-      await execRun(db.update(redirects).set({ toUrl: to }).where(eq(redirects.id, row.id)));
+    } else {
+      // Inbound rules may spell the old address with a trailing slash, a
+      // query or the site's own host; move those on too, keeping the query.
+      const moved = retargetInbound(row.toUrl, from, to);
+      if (moved) await execRun(db.update(redirects).set({ toUrl: moved }).where(eq(redirects.id, row.id)));
     }
   }
   const taken = all.some((r) => normalizeRedirectPath(r.fromPath) === from);
   if (taken) {
     invalidateRedirectCache();
     return false;
+  }
+  try {
+    // A pattern (or chain) that sends the new address back to the old one
+    // would turn this auto-redirect into a loop; the owner's rule wins and
+    // the old address simply answers 404 until they sort it out.
+    await assertNoLoop(db, { fromPath: from, toUrl: to });
+  } catch (err) {
+    if (err instanceof RedirectError && err.code === 'REDIRECT_LOOP') {
+      invalidateRedirectCache();
+      return false;
+    }
+    throw err;
   }
   await execRun(
     db.insert(redirects).values({ id: randomUUID(), fromPath: from, toUrl: to, statusCode: 301, isRegex: false, hits: 0, createdAt: new Date().toISOString() })
@@ -845,7 +916,10 @@ function csvCell(value: string | number): string {
 
 /** All redirects as CSV (`from,to,status,hits,regex`); importing the file back reads the same columns. */
 export async function exportRedirectsCsv(db: MayoDB): Promise<string> {
-  const rows = await execAll(db.select().from(schemaFor(db).redirects).orderBy(desc(schemaFor(db).redirects.createdAt)));
+  // Oldest first, the order rules run in: importing the file back (here or on
+  // another site) recreates regex rules in the same priority order.
+  const { redirects } = schemaFor(db);
+  const rows = await execAll(db.select().from(redirects).orderBy(asc(redirects.createdAt), asc(redirects.id)));
   const lines = rows.map((r) => [r.fromPath, r.toUrl, r.statusCode, r.hits, r.isRegex ? 'true' : 'false'].map(csvCell).join(','));
   return ['from,to,status,hits,regex', ...lines].join('\n') + '\n';
 }
@@ -861,7 +935,12 @@ function parseCsv(text: string): string[][] {
       if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
       else if (ch === '"') quoted = false;
       else cell += ch;
-    } else if (ch === '"') quoted = true;
+    } else if (ch === '"') {
+      // A quote only opens a quoted cell at the cell's start; inside an
+      // unquoted cell it is an ordinary character.
+      if (cell.trim() === '') { cell = ''; quoted = true; }
+      else cell += ch;
+    }
     else if (ch === ',') { row.push(cell); cell = ''; }
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && text[i + 1] === '\n') i++;
@@ -870,6 +949,7 @@ function parseCsv(text: string): string[][] {
       row = [];
     } else cell += ch;
   }
+  if (quoted) throw new RedirectError('INVALID_CSV', 'The CSV file has an unterminated quoted cell.', 400);
   row.push(cell);
   if (row.some((c) => c.trim() !== '')) rows.push(row);
   return rows;
@@ -896,9 +976,20 @@ export async function importRedirectsCsv(db: MayoDB, csv: string, dryRun: boolea
   let rows = parseCsv(csv.replace(/^\uFEFF/, ''));
   let firstLine = 1;
   let columns: Record<string, number> | null = null;
-  if (rows[0] && rows[0][0]?.trim().toLowerCase() === 'from') {
+  // The export header, or the API's own field names (fromPath, toUrl, …).
+  const headerName = (name: string): string => {
+    const key = name.trim().toLowerCase().replace(/[_\-\s]/g, '');
+    const aliases: Record<string, string> = {
+      from: 'from', frompath: 'from', source: 'from',
+      to: 'to', tourl: 'to', target: 'to', destination: 'to',
+      status: 'status', statuscode: 'status', code: 'status',
+      regex: 'regex', isregex: 'regex', hits: 'hits',
+    };
+    return aliases[key] ?? key;
+  };
+  if (rows[0] && headerName(rows[0][0] ?? '') === 'from') {
     columns = {};
-    rows[0].forEach((name, index) => { columns![name.trim().toLowerCase()] = index; });
+    rows[0].forEach((name, index) => { columns![headerName(name)] = index; });
     rows = rows.slice(1);
     firstLine = 2;
   }
@@ -1107,8 +1198,18 @@ export async function listNotFound(db: MayoDB, limit = 100) {
   // what is stored.
   await flushNotFoundLog(db).catch(() => {});
   const { notFoundLog, posts } = schemaFor(db);
-  const rows = await execAll(
-    db.select().from(notFoundLog).orderBy(desc(notFoundLog.hits), desc(notFoundLog.lastSeenAt)).limit(Math.min(Math.max(limit, 1), 500))
+  // Fetch the whole kept log, then filter: covered or live lines must not
+  // eat the caller's page.
+  const stored = await execAll(
+    db.select().from(notFoundLog).orderBy(desc(notFoundLog.hits), desc(notFoundLog.lastSeenAt)).limit(MAX_NOT_FOUND_PATHS)
+  );
+  if (stored.length === 0) return stored;
+  // An address a redirect rule now covers is not missing any more, exact or
+  // pattern (making an exact rule clears its line; a pattern covers many).
+  const rules = await loadRedirectRules(db);
+  const rows = stored.filter(
+    (r) => !rules.exact.has(r.path)
+      && !(r.path.length <= MAX_REGEX_MATCH_PATH_LENGTH && rules.patterns.some((rule) => rule.regex.test(r.path)))
   );
   if (rows.length === 0) return rows;
   // An address that has a live page by now is not missing any more: a redirect made from it
@@ -1121,7 +1222,7 @@ export async function listNotFound(db: MayoDB, limit = 100) {
     db.select({ type: posts.postTypeSlug, slug: posts.slug }).from(posts).where(and(inArray(posts.slug, slugs), eq(posts.status, 'published')))
   );
   const livePaths = new Set(live.map((p) => postPublicPath(p.type, p.slug)));
-  return rows.filter((r) => !livePaths.has(r.path));
+  return rows.filter((r) => !livePaths.has(r.path)).slice(0, Math.min(Math.max(limit, 1), 500));
 }
 
 /** Drops one log line (a redirect now covers it, or the owner dismissed it), buffered or stored. */

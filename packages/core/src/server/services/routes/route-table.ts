@@ -8,7 +8,7 @@
  */
 
 import type { DatabaseConnection } from '../../db/client.js';
-import { getDeveloperRoutePatterns, patternsOverlap, routeShapeKey } from './developer-patterns.js';
+import { getDeveloperRoutePatterns, patternCovers, patternsOverlap, type WherePattern } from './developer-patterns.js';
 import { listNoCodeRoutes, methodsOf, type NoCodeRoute } from './no-code-routes.js';
 import { listPluginPages } from '../plugins/plugin-pages.js';
 
@@ -155,15 +155,36 @@ export const CORE_ROUTES: Array<{ method: string; path: string }> = [
 
 const label = (r: { method: string; path: string; source: RouteSource }) => `${r.method} ${r.path} (${r.source})`;
 
-function covers(earlier: RouteTableEntry, later: RouteTableEntry): boolean {
-  if (earlier.method !== 'ALL' && earlier.method !== later.method) return false;
-  if (routeShapeKey(earlier.path) === routeShapeKey(later.path)) return true;
-  // A core prefix mount (/api/*) answers everything under it.
-  if (earlier.path.endsWith('/*')) {
-    const prefix = earlier.path.slice(0, -2);
-    return later.path === prefix || later.path.startsWith(`${prefix}/`);
+/** A table entry plus the developer `where` patterns that narrow it (not part of the API answer). */
+type Entry = RouteTableEntry & { where?: Record<string, WherePattern> };
+
+/** Express answers HEAD through the GET route, so a GET route shadows a later HEAD one. */
+const methodCovers = (earlier: string, later: string) =>
+  earlier === 'ALL' || earlier === later || (earlier === 'GET' && later === 'HEAD');
+const methodsOverlap = (a: string, b: string) => methodCovers(a, b) || methodCovers(b, a);
+
+function covers(earlier: Entry, later: Entry): boolean {
+  if (!methodCovers(earlier.method, later.method)) return false;
+  // Same shape is the narrow case; a broader earlier pattern (`/:slug`,
+  // `/docs/*splat`, `/items/:id?`, a core `/:slug.md`) shadows just as surely.
+  return patternCovers(earlier.path, later.path, earlier.where, later.where);
+}
+
+/** No-code serving order (mirrors `specificity` in no-code-routes.ts): literal segments before params, longer first. */
+function noCodeOrder(a: string, b: string): number {
+  const sa = a.split('/').slice(1);
+  const sb = b.split('/').slice(1);
+  for (let i = 0; i < Math.min(sa.length, sb.length); i++) {
+    const d = Number(sa[i]!.startsWith(':')) - Number(sb[i]!.startsWith(':'));
+    if (d !== 0) return d;
   }
-  return false;
+  return sb.length - sa.length;
+}
+
+/** Plugin-page serving order (mirrors `match` in plugin-pages.ts): fewer params first, then longer paths. */
+function pluginOrder(a: string, b: string): number {
+  const params = (p: string) => p.split('/').filter((s) => s.startsWith(':')).length;
+  return params(a) - params(b) || b.length - a.length;
 }
 
 export interface RouteTable {
@@ -176,24 +197,34 @@ export interface RouteTable {
  * `noCodeRoutes` directly (tests); with neither, no-code routes are left out.
  */
 export async function listAllRoutes(options: { conn?: DatabaseConnection; noCodeRoutes?: NoCodeRoute[] } = {}): Promise<RouteTable> {
-  const items: RouteTableEntry[] = [
+  const entries: Entry[] = [
     ...CORE_ROUTES.map((r) => ({ source: 'core' as const, ...r })),
-    ...getDeveloperRoutePatterns().map((r) => ({ source: 'developer' as const, method: r.method, path: r.path, ...(r.name ? { name: r.name } : {}) })),
+    ...getDeveloperRoutePatterns().map((r) => ({
+      source: 'developer' as const,
+      method: r.method,
+      path: r.path,
+      ...(r.name ? { name: r.name } : {}),
+      ...(r.where ? { where: r.where } : {}),
+    })),
   ];
   const noCode = options.noCodeRoutes ?? (options.conn ? await listNoCodeRoutes(options.conn) : []);
-  for (const route of noCode) {
-    for (const method of methodsOf(route)) items.push({ source: 'no-code', method, path: route.path });
+  // Listed in serving order, not saved/claimed order: both routers reorder.
+  for (const route of [...noCode].sort((x, y) => noCodeOrder(x.path, y.path))) {
+    for (const method of methodsOf(route)) entries.push({ source: 'no-code', method, path: route.path });
   }
-  for (const page of listPluginPages()) items.push({ source: 'plugin', method: 'GET', path: page.path, owner: page.plugin });
+  for (const page of [...listPluginPages()].sort((x, y) => pluginOrder(x.path, y.path))) {
+    entries.push({ source: 'plugin', method: 'GET', path: page.path, owner: page.plugin });
+  }
 
-  items.forEach((entry, index) => {
-    const earlier = items.slice(0, index);
+  entries.forEach((entry, index) => {
+    const earlier = entries.slice(0, index);
     const shadow = earlier.find((e) => covers(e, entry));
     if (shadow) entry.shadowedBy = label(shadow);
     const overlaps = earlier
-      .filter((e) => e !== shadow && (e.method === 'ALL' || e.method === entry.method) && patternsOverlap(e.path, entry.path))
+      .filter((e) => e !== shadow && methodsOverlap(e.method, entry.method) && patternsOverlap(e.path, entry.path, e.where, entry.where))
       .map(label);
     if (overlaps.length > 0) entry.overlaps = overlaps;
   });
+  const items: RouteTableEntry[] = entries.map(({ where: _where, ...entry }) => entry);
   return { items, conflicts: items.filter((r) => r.shadowedBy) };
 }

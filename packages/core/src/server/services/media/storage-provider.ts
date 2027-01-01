@@ -5,7 +5,7 @@
  */
 
 import { createHash, createHmac } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { getEnvConfig } from '../../config/env.js';
 import { storageContentDisposition } from './upload-headers.js';
@@ -30,6 +30,19 @@ export interface StorageProvider {
   presignPut?(key: string, options: PresignPutOptions): Promise<PresignedUpload>;
   /** Size/type/etag of a stored object, or null when it is not there. */
   headObject?(key: string): Promise<StorageObjectHead | null>;
+  /**
+   * Bytes `start`..`end` (both included, at most 16 MiB) of a stored
+   * object, so a direct upload's real type can be sniffed from its first
+   * bytes before the whole file is fetched or made public (task 75).
+   */
+  getObjectRange?(key: string, start: number, end: number): Promise<Buffer>;
+}
+
+/** A byte range a storage can answer from memory without risking the box. */
+function assertObjectRange(start: number, end: number): void {
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end - start + 1 > 16 * 1024 * 1024) {
+    throw new Error('Object range must be whole byte positions, start at or after 0, end at or after start, and at most 16 MiB.');
+  }
 }
 
 export interface PresignGetOptions {
@@ -97,6 +110,44 @@ function encodeStorageKey(key: string): string {
     if (decoded === '.' || decoded === '..') return decoded.replace(/\./g, '%2E');
     return encodeURIComponent(decoded);
   }).join('/');
+}
+
+/** One key segment with a single %XX decode (imported/older keys), as above. */
+function decodeKeySegment(seg: string): string {
+  try { return decodeURIComponent(seg); } catch { return seg; }
+}
+
+/**
+ * The key as S3 path segments: decoded once like `encodeStorageKey`, then
+ * SigV4-encoded. Header-signed requests, presigned links and public links
+ * must all spell the object the same way, or a presigned link to an
+ * imported `%20` key (or one with `!'()*`) names a different object than
+ * the upload wrote.
+ */
+function encodeS3Key(key: string): string {
+  return cleanStorageKey(key).split('/').map((seg) => {
+    const decoded = decodeKeySegment(seg);
+    if (decoded === '.' || decoded === '..') return decoded.replace(/\./g, '%2E');
+    return awsEncode(decoded);
+  }).join('/');
+}
+
+/** The configured prefix as S3 path segments (literal: a `%` in it stays a `%`). */
+function encodeS3Prefix(prefix?: string): string {
+  const normalized = normalizePrefix(prefix);
+  return normalized ? `${normalized.slice(0, -1).split('/').map(awsEncode).join('/')}/` : '';
+}
+
+/** A base address with any query/fragment dropped, so appending a key stays in the path. */
+function cleanBaseUrl(base: string): string {
+  try {
+    const url = new URL(base);
+    url.search = '';
+    url.hash = '';
+    return url.toString().replace(/\/+$/, '');
+  } catch {
+    return base.split(/[?#]/)[0]!.replace(/\/+$/, '');
+  }
 }
 
 export class LocalStorageProvider implements StorageProvider {
@@ -177,6 +228,34 @@ export class LocalStorageProvider implements StorageProvider {
     await rm(await this.assertRealPathInside(key), { force: true });
   }
 
+  async headObject(key: string): Promise<StorageObjectHead | null> {
+    try {
+      const info = await stat(await this.assertRealPathInside(key));
+      return info.isFile() ? { size: info.size, contentType: null, etag: null } : null;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw err;
+    }
+  }
+
+  async getObjectRange(key: string, start: number, end: number): Promise<Buffer> {
+    assertObjectRange(start, end);
+    let handle;
+    try {
+      handle = await open(await this.assertRealPathInside(key), 'r');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`Storage object '${key}' not found.`);
+      throw err;
+    }
+    try {
+      const buffer = Buffer.alloc(end - start + 1);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+      return buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+  }
+
   getPublicUrl(key: string): string {
     return `/uploads/${encodeStorageKey(key)}`;
   }
@@ -212,13 +291,20 @@ const RETRY_DELAYS_MS = [200, 600];
 /** Send a request again after a network error or a 5xx/429 answer (twice, short pauses). */
 async function fetchWithRetry(fetchFn: typeof fetch, url: string, init: RequestInit, sign: () => RequestInit): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
+    let delay = RETRY_DELAYS_MS[attempt] ?? 0;
     try {
       const res = await fetchFn(url, { ...init, ...sign() });
       if ((res.status < 500 && res.status !== 429) || attempt >= RETRY_DELAYS_MS.length) return res;
+      // Honour the storage's own back-off (capped, so a stray header
+      // cannot park an upload for minutes), and free the connection:
+      // an unread error body holds its socket until it times out.
+      const retryAfter = Number(res.headers.get('retry-after'));
+      if (Number.isFinite(retryAfter) && retryAfter > 0) delay = Math.min(retryAfter * 1000, 5000);
+      await res.body?.cancel().catch(() => undefined);
     } catch (err) {
       if (attempt >= RETRY_DELAYS_MS.length) throw err;
     }
-    await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
+    await new Promise((r) => setTimeout(r, delay));
   }
 }
 
@@ -238,15 +324,31 @@ export class S3StorageProvider implements StorageProvider {
     if (!config.endpoint || !config.bucket || !config.accessKeyId || !config.secretAccessKey) {
       throw new Error('S3 storage requires S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY.');
     }
+    // A bucket spelled with slashes or spaces would climb out of the
+    // bucket/prefix in every address built from it; a query, fragment or
+    // password in the endpoint would do the same to the object path.
+    // Refuse plainly instead of signing addresses to somewhere else.
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(config.bucket) || config.bucket.includes('..')) {
+      throw new Error('S3_BUCKET must be one bucket name, like mayo-media, without slashes or spaces.');
+    }
+    if (!config.region || /[\s\u0000-\u001f\u007f/]/.test(config.region)) {
+      throw new Error('S3_REGION must be one region name, like eu-central-1 or auto.');
+    }
+    for (const [name, value] of [['S3_ENDPOINT', config.endpoint], ['S3_PUBLIC_URL', config.publicUrl]] as const) {
+      if (!value) continue;
+      let parsed: URL;
+      try { parsed = new URL(value); } catch { throw new Error(`${name} must be a full address, like https://s3.example.com.`); }
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+        throw new Error(`${name} must be an http(s) address without a password, query or fragment.`);
+      }
+    }
     this.config = config;
     this.fetchFn = fetchFn;
   }
 
   private buildObjectUrl(key: string): URL {
     const base = this.config.endpoint.replace(/\/+$/, '');
-    const prefix = normalizePrefix(this.config.keyPrefix);
-    const encodedPrefix = prefix ? `${prefix.slice(0, -1).split('/').map(encodeURIComponent).join('/')}/` : '';
-    return new URL(`${base}/${this.config.bucket}/${encodedPrefix}${encodeStorageKey(key)}`);
+    return new URL(`${base}/${awsEncode(this.config.bucket)}/${encodeS3Prefix(this.config.keyPrefix)}${encodeS3Key(key)}`);
   }
 
   private signHeaders(
@@ -357,11 +459,13 @@ export class S3StorageProvider implements StorageProvider {
       throw new Error('Presigned link expiry must be a whole number of seconds between 1 and 604800 (7 days).');
     }
     const endpoint = new URL(this.config.endpoint.replace(/\/+$/, ''));
-    const cleanKey = normalizePrefix(this.config.keyPrefix) + cleanStorageKey(key);
     const canonicalPath =
       endpoint.pathname.replace(/\/+$/, '') +
       '/' +
-      [this.config.bucket, ...cleanKey.split('/')].map(awsEncode).join('/');
+      awsEncode(this.config.bucket) +
+      '/' +
+      encodeS3Prefix(this.config.keyPrefix) +
+      encodeS3Key(key);
     const now = options.now ?? new Date();
     const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
     const dateStamp = amzDate.slice(0, 8);
@@ -414,6 +518,11 @@ export class S3StorageProvider implements StorageProvider {
   }
 
   async presignPut(key: string, options: PresignPutOptions): Promise<PresignedUpload> {
+    // The type is signed into a header the browser must send back exactly;
+    // anything that cannot travel in one header is refused, not signed.
+    if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+\/[!#$%&'*+\-.^_`|~0-9A-Za-z]+(;[^\u0000-\u001f\u007f]*)?$/.test(options.contentType)) {
+      throw new Error('Presigned upload content type must be one media type, like image/webp.');
+    }
     const expiresInSeconds = options.expiresInSeconds ?? 900;
     const now = options.now ?? new Date();
     const url = this.presign('PUT', key, {
@@ -444,6 +553,21 @@ export class S3StorageProvider implements StorageProvider {
       contentType: res.headers.get('content-type'),
       etag: res.headers.get('etag')?.replace(/^"|"$/g, '') ?? null,
     };
+  }
+
+  async getObjectRange(key: string, start: number, end: number): Promise<Buffer> {
+    assertObjectRange(start, end);
+    const url = this.buildObjectUrl(key);
+    const res = await fetchWithRetry(this.fetchFn, url.toString(), { method: 'GET' }, () => ({
+      headers: this.signHeaders('GET', url, sha256Hex(''), { range: `bytes=${start}-${end}` }),
+    }));
+    if (res.status === 404) throw new Error(`Storage object '${key}' not found.`);
+    if (!res.ok) {
+      throw new Error(`S3 GET failed (${res.status}): ${await res.text()}`);
+    }
+    // A storage that ignores Range answers 200 with the whole object;
+    // only the asked-for bytes are handed back either way.
+    return Buffer.from(await res.arrayBuffer()).subarray(0, end - start + 1);
   }
 }
 
@@ -487,6 +611,26 @@ export class VercelBlobStorageProvider implements StorageProvider {
     await del(this.getPublicUrl(key));
   }
 
+  async headObject(key: string): Promise<StorageObjectHead | null> {
+    const res = await this.fetchFn(this.getPublicUrl(key), { method: 'HEAD' });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`Vercel Blob HEAD failed (${res.status}).`);
+    const size = Number(res.headers.get('content-length'));
+    return {
+      size: Number.isFinite(size) ? size : 0,
+      contentType: res.headers.get('content-type'),
+      etag: res.headers.get('etag')?.replace(/^"|"$/g, '') ?? null,
+    };
+  }
+
+  async getObjectRange(key: string, start: number, end: number): Promise<Buffer> {
+    assertObjectRange(start, end);
+    const res = await this.fetchFn(this.getPublicUrl(key), { headers: { range: `bytes=${start}-${end}` } });
+    if (res.status === 404) throw new Error(`Storage object '${key}' not found.`);
+    if (!res.ok) throw new Error(`Vercel Blob GET failed (${res.status}).`);
+    return Buffer.from(await res.arrayBuffer()).subarray(0, end - start + 1);
+  }
+
   getPublicUrl(key: string): string {
     return blobPublicUrl(this.storeId, key);
   }
@@ -500,13 +644,11 @@ function blobPublicUrl(storeId: string, key: string): string {
 }
 
 function s3PublicUrl(config: Pick<S3StorageConfig, 'endpoint' | 'bucket' | 'publicUrl' | 'keyPrefix'>, key: string): string {
-  const prefix = normalizePrefix(config.keyPrefix);
-  const encodedPrefix = prefix ? `${prefix.slice(0, -1).split('/').map(encodeURIComponent).join('/')}/` : '';
-  const cleanKey = encodedPrefix + encodeStorageKey(key);
+  const cleanKey = encodeS3Prefix(config.keyPrefix) + encodeS3Key(key);
   if (config.publicUrl) {
-    return `${config.publicUrl.replace(/\/+$/, '')}/${cleanKey}`;
+    return `${cleanBaseUrl(config.publicUrl)}/${cleanKey}`;
   }
-  return new URL(`${config.endpoint.replace(/\/+$/, '')}/${config.bucket}/${cleanKey}`).toString();
+  return new URL(`${cleanBaseUrl(config.endpoint)}/${awsEncode(config.bucket)}/${cleanKey}`).toString();
 }
 
 /**
@@ -521,7 +663,7 @@ export function mediaPublicUrl(rawKey: string): string {
     try { return encodeURIComponent(decodeURIComponent(seg)); } catch { return encodeURIComponent(seg); }
   }).join('/');
   const env = getEnvConfig();
-  if (env.MEDIA_BASE_URL) return `${env.MEDIA_BASE_URL.replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`;
+  if (env.MEDIA_BASE_URL) return `${cleanBaseUrl(env.MEDIA_BASE_URL)}/${key.replace(/^\/+/, '')}`;
   // The storage address builders encode the raw key themselves; passing the
   // already-encoded key would double-encode spaces and the like.
   if (env.STORAGE_PROVIDER === 'vercel-blob' && env.BLOB_STORE_ID) {

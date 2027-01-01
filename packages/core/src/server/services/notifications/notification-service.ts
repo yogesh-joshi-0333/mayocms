@@ -125,6 +125,11 @@ export async function applyUnsubscribe(
   const expected = Buffer.from(sign(await getUnsubscribeSecret(db), userId, category));
   const given = Buffer.from(token);
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return false;
+  // The link outlives the account: a deleted person's old link is refused
+  // plainly instead of failing on the preference row's foreign key.
+  const { users } = schemaFor(db);
+  const user = await execGet(db.select({ id: users.id }).from(users).where(eq(users.id, userId)));
+  if (!user) return false;
   await setPreference(db, userId, category, { emailMode: 'off' });
   return true;
 }
@@ -165,7 +170,13 @@ export async function notify(db: MayoDB, input: NotifyInput): Promise<NotifyResu
     const pref = (await getPreferences(db, userId)).find((p) => p.category === input.category)!;
     if (!pref.inApp && pref.emailMode === 'off') { result.skipped += 1; continue; }
     const id = randomUUID();
-    const emailState = pref.emailMode === 'digest' ? 'digest' : 'none';
+    // Instant email with no mail server configured waits as a digest row
+    // (like a digest preference) instead of being silently dropped: once
+    // mail is configured the digest job delivers it, and switching the
+    // category off meanwhile still stops it there.
+    const emailState = pref.emailMode === 'digest'
+      || (pref.emailMode === 'instant' && user.email && !isEmailConfigured())
+      ? 'digest' : 'none';
     await execRun(db.insert(notifications).values({
       id, userId, category: input.category, title, body, link,
       emailState, readAt: pref.inApp ? null : new Date().toISOString(),
@@ -220,7 +231,8 @@ export async function listNotifications(
   options: { unreadOnly?: boolean; page?: number; perPage?: number } = {},
 ): Promise<{ items: NotificationRow[]; total: number; unread: number }> {
   const { notifications } = schemaFor(db);
-  const page = Math.max(1, Math.trunc(options.page ?? 1) || 1);
+  // Capped so an absurd ?page= cannot overflow the database offset.
+  const page = Math.min(10_000, Math.max(1, Math.trunc(options.page ?? 1) || 1));
   const perPage = Math.min(100, Math.max(1, Math.trunc(options.perPage ?? 20) || 20));
   const mine = eq(notifications.userId, userId);
   const filter = options.unreadOnly ? and(mine, isNull(notifications.readAt)) : mine;
@@ -265,12 +277,34 @@ export async function markRead(db: MayoDB, userId: string, id: string | null): P
  */
 /** Digest subject signed with the white-label brand (task 170); Mayo only when unset. */
 export function digestSubject(brand: string, count: number): string {
-  const name = brand.trim() || 'Mayo';
+  // The brand is a stored setting and the subject is a mail header: collapse
+  // line breaks/control characters (never header injection, never a send
+  // that fails on the header check) and cap the length, character-safe.
+  const cleaned = brand.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const name = [...cleaned].slice(0, 80).join('').trim() || 'Mayo';
   return `Your ${name} digest (${count} update${count === 1 ? '' : 's'})`;
+}
+
+/**
+ * Plain-text digest entries. Titles are flattened to one line and every body
+ * line is indented, so stored text can never forge another digest entry or
+ * an unsubscribe line at the start of a line.
+ */
+export function digestLines(
+  rows: Array<{ title: string; body: string; link: string | null }>,
+  base: string,
+): string[] {
+  return rows.flatMap((r) => [
+    `• ${r.title.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Notification'}`,
+    ...(r.body ? r.body.split(/\r\n|\r|\n/).map((line) => `  ${line}`) : []),
+    ...(r.link ? [`  ${base}${r.link}`] : []),
+  ]);
 }
 
 /** One digest email never carries more than this many updates; the rest stay waiting for the next run. */
 const DIGEST_MAX_PER_EMAIL = 50;
+/** One digest run reads at most this many waiting rows (oldest first); the rest wait for the next run. */
+const DIGEST_MAX_PER_RUN = 1000;
 
 export async function sendNotificationDigests(db: MayoDB): Promise<{ people: number; sent: number; failed: number }> {
   const { notifications, users } = schemaFor(db);
@@ -279,7 +313,8 @@ export async function sendNotificationDigests(db: MayoDB): Promise<{ people: num
       id: notifications.id, userId: notifications.userId, category: notifications.category,
       title: notifications.title, body: notifications.body, link: notifications.link,
     }).from(notifications).where(eq(notifications.emailState, 'digest'))
-      .orderBy(notifications.createdAt, notifications.id),
+      .orderBy(notifications.createdAt, notifications.id)
+      .limit(DIGEST_MAX_PER_RUN),
   ) as Array<{ id: string; userId: string; category: string; title: string; body: string; link: string | null }>;
   const byUser = new Map<string, typeof waiting>();
   for (const row of waiting) byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), row]);
@@ -294,7 +329,14 @@ export async function sendNotificationDigests(db: MayoDB): Promise<{ people: num
     const user = await execGet(
       db.select({ email: users.email, status: users.status }).from(users).where(eq(users.id, userId)),
     ) as { email: string; status: string } | undefined;
-    if (!user?.email || user.status !== 'active') continue;
+    if (!user?.email || user.status !== 'active') {
+      // Nobody can receive these: stop them waiting (and blocking the oldest
+      // rows of every later run). The bell rows themselves stay untouched.
+      for (const row of allRows) {
+        await execRun(db.update(notifications).set({ emailState: 'none' }).where(eq(notifications.id, row.id)));
+      }
+      continue;
+    }
     // A category switched to email-off after the row was queued is not emailed.
     const prefs = await getPreferences(db, userId);
     const rows = [];
@@ -308,7 +350,7 @@ export async function sendNotificationDigests(db: MayoDB): Promise<{ people: num
     // A long outage must not turn into one enormous email: send the oldest
     // updates now and leave the rest in 'digest' for the next run.
     rows.splice(DIGEST_MAX_PER_EMAIL);
-    const lines = rows.flatMap((r) => [`• ${r.title}`, ...(r.body ? [`  ${r.body}`] : []), ...(r.link ? [`  ${base}${r.link}`] : [])]);
+    const lines = digestLines(rows, base);
     const categories = [...new Set(rows.map((r) => r.category))].filter(isNotificationCategory);
     const unsubscribes = await Promise.all(categories.map(async (c) => `Stop ${c} emails: ${await unsubscribeUrl(db, userId, c)}`));
     const mail = await sendMail({

@@ -528,15 +528,24 @@ export async function createDatabaseBackup(options: {
   const fileName = `${prefix}-${stamp}-${suffix}.db`;
   const destPath = resolveBackupFilePath(fileName, backupsDir);
 
-  await options.sqlite.backup(destPath);
-  // The copy inherits the live database's WAL mode; every later look at it would leave -wal and -shm files beside it.
-  const copy = new Database(destPath);
   try {
-    copy.pragma('journal_mode = DELETE');
-  } finally {
-    copy.close();
+    await options.sqlite.backup(destPath);
+    verifySqliteBackupIntegrity(destPath);
+    // The copy inherits the live database's WAL mode; every later look at it would leave -wal and -shm files beside it.
+    const copy = new Database(destPath);
+    try {
+      copy.pragma('journal_mode = DELETE');
+    } finally {
+      copy.close();
+    }
+    verifySqliteBackupIntegrity(destPath);
+  } catch (err) {
+    // A failed or partial backup must not stay in the folder: listed as the
+    // newest backup it would make the scheduler skip its next run and could
+    // push a good older backup out of retention.
+    removeBackupFile(destPath, { force: true });
+    throw err;
   }
-  verifySqliteBackupIntegrity(destPath);
 
   if (options.maxRetained && options.maxRetained > 0) {
     pruneOldBackups(backupsDir, options.maxRetained, fileName);

@@ -34,6 +34,21 @@ export const SUPPORTED_WEBHOOK_EVENTS = [
   'form_submitted',
   'wp_logout',
   'switch_theme',
+  // Core hooks that already fire elsewhere (task 145). Deliberately not
+  // bridged: privacy_erase (carries an email), page_view (per-visit volume),
+  // wp_login_failed (sign-in noise), job_failed (a failing webhook job could
+  // re-trigger itself) and before_delete_post (awaited, pre-delete).
+  'created_term',
+  'delete_term',
+  'transition_comment_status',
+  'delete_comment',
+  'edit_comment',
+  'profile_update',
+  'set_user_role',
+  'delete_user',
+  'password_reset',
+  'delete_attachment',
+  'updated_option',
   'webhook:test',
   '*',
 ] as const;
@@ -56,6 +71,17 @@ export const WEBHOOK_EVENT_REGISTRY: Array<{ event: string; description: string;
   { event: 'comment_post', description: 'A comment was posted.', dataFields: ['commentId', 'postId', 'status', 'authorName', 'userId', 'parentId', 'content'], note: 'Contains the comment text and author name.' },
   { event: 'form_submitted', description: 'A form was submitted.', dataFields: ['form', 'submissionId'], note: 'Visitor-typed fields are never sent; read the submission through the admin API.' },
   { event: 'switch_theme', description: 'The active theme changed.', dataFields: ['slug', 'name'] },
+  { event: 'created_term', description: 'A category, tag or other term was created.', dataFields: ['termId', 'taxonomy', 'slug', 'name', 'parentId'] },
+  { event: 'delete_term', description: 'A category, tag or other term was deleted.', dataFields: ['termId', 'taxonomy', 'slug', 'name', 'parentId'] },
+  { event: 'transition_comment_status', description: 'A comment changed status (approved, pending, spam, trash).', dataFields: ['commentId', 'postId', 'oldStatus', 'newStatus'] },
+  { event: 'delete_comment', description: 'A comment was deleted for good.', dataFields: ['commentId', 'postId'] },
+  { event: 'edit_comment', description: 'A moderator edited a comment.', dataFields: ['commentId', 'postId', 'status', 'authorName', 'content'], note: 'Contains the comment text and author name.' },
+  { event: 'profile_update', description: 'A user profile was updated.', dataFields: ['userId', 'username', 'displayName', 'roleId', 'status'] },
+  { event: 'set_user_role', description: 'A user role was changed.', dataFields: ['userId', 'oldRole', 'newRole'] },
+  { event: 'delete_user', description: 'A user account was deleted.', dataFields: ['userId', 'roleId'] },
+  { event: 'password_reset', description: 'A user reset their password (never the password itself).', dataFields: ['userId'] },
+  { event: 'delete_attachment', description: 'A media file was deleted for good.', dataFields: ['mediaId'] },
+  { event: 'updated_option', description: 'Site settings changed (setting keys only, never values).', dataFields: ['keys'] },
   { event: 'webhook:test', description: 'A test delivery from the admin.', dataFields: ['webhookId', 'message'] },
   { event: '*', description: 'Every event above.', dataFields: [] },
 ];
@@ -285,6 +311,9 @@ export async function createWebhook(
   const nowIso = new Date().toISOString();
   const id = randomUUID();
   const secret = input.secret?.trim() || randomBytes(24).toString('hex');
+  if (secret.length < 8) {
+    throw new WebhookError('INVALID_WEBHOOK_SECRET', 'Webhook secret must be at least 8 characters.');
+  }
 
   await execRun(db.insert(webhooks)
     .values({
@@ -598,6 +627,9 @@ export async function redeliverWebhookDelivery(db: MayoDB, webhookId: string, de
   try {
     const parsed = JSON.parse(original.payloadJson) as Record<string, unknown>;
     parsed.id = id;
+    // A replay is a new delivery: a stale payload timestamp would look like
+    // a replayed capture to a receiver that checks it.
+    parsed.timestamp = new Date().toISOString();
     payloadJson = JSON.stringify(parsed);
   } catch {
     // A payload that is not JSON is copied as it was.
@@ -881,23 +913,10 @@ export function registerWebhookEventBridge(getDb: () => MayoDB): void {
   if (bridgeRegistered) return;
   bridgeRegistered = true;
 
-  const bridgedEvents = [
-    'save_post',
-    'transition_post_status',
-    'deleted_post',
-    'record_created',
-    'record_updated',
-    'record_deleted',
-    'wp_login',
-    'user_register',
-    'add_attachment',
-    'activated_plugin',
-    'deactivated_plugin',
-    'comment_post',
-    'form_submitted',
-    'wp_logout',
-    'switch_theme',
-  ];
+  // Every supported event except the admin test and the `*` wildcard is a
+  // core hook: deriving the list keeps a new event from being subscribable
+  // but never firing (or firing but not subscribable).
+  const bridgedEvents = SUPPORTED_WEBHOOK_EVENTS.filter((e) => e !== 'webhook:test' && e !== '*');
 
   for (const eventName of bridgedEvents) {
     pluginEngine.hooks.on(eventName, async (payload) => {

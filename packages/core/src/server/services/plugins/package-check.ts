@@ -145,6 +145,26 @@ export function checkPluginPackage(dirArg: string): PackageCheckReport {
   if (m.blocks?.length && !has('shortcodes')) {
     report.warnings.push('"blocks" insert this plugin\'s shortcodes; without the "shortcodes" permission they never render.');
   }
+  if (m.jobs?.length && !has('schedules')) {
+    report.errors.push('Plugins with "jobs" must request the "schedules" permission, or the declared jobs can never queue or run.');
+  }
+  // A menu child opens one of this plugin's own model/taxonomy screens; an
+  // undeclared name links to a screen that does not exist (warning: the rest
+  // of the package still installs).
+  const ownModels = new Set(
+    ((m.models ?? []) as Array<Record<string, unknown>>).map((model) => model.slug).filter((slug): slug is string => typeof slug === 'string')
+  );
+  const ownTaxonomies = new Set((m.content?.taxonomies ?? []).map((taxonomy) => taxonomy.slug));
+  for (const item of m.admin?.menu ?? []) {
+    for (const child of item.children) {
+      if (child.model && !ownModels.has(child.model)) {
+        report.warnings.push(`Admin menu "${item.id}" child "${child.id}" opens model "${child.model}", which this plugin does not declare in "models".`);
+      }
+      if (child.taxonomy && !ownTaxonomies.has(child.taxonomy)) {
+        report.warnings.push(`Admin menu "${item.id}" child "${child.id}" opens taxonomy "${child.taxonomy}", which this plugin does not declare in "content.taxonomies".`);
+      }
+    }
+  }
   for (const style of m.assets?.styles ?? []) {
     const full = insideDir(dir, style);
     if (!full || !existsSync(full)) report.errors.push(`Declared stylesheet not found: ${style}`);

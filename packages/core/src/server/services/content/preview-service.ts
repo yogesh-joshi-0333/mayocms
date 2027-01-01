@@ -26,16 +26,32 @@ async function getPreviewEpoch(db: MayoDB, postId: string): Promise<number> {
   return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
+// Mayo is one Node process, so a per-post queue serialises epoch changes
+// with token issuing: two revokes at the same moment each move the epoch
+// (unserialised both read the same value and wrote the same next one), and
+// a token is always issued wholly before or wholly after a revoke.
+const postQueues = new Map<string, Promise<unknown>>();
+function serialisePost<T>(postId: string, work: () => Promise<T>): Promise<T> {
+  const prev = postQueues.get(postId) ?? Promise.resolve();
+  const run = prev.then(work, work);
+  const settled = run.then(() => undefined, () => undefined);
+  postQueues.set(postId, settled);
+  void settled.then(() => { if (postQueues.get(postId) === settled) postQueues.delete(postId); });
+  return run;
+}
+
 /** Revokes every preview link issued so far for one post (new links keep working). Returns the new epoch. */
-export async function revokePreviewLinks(db: MayoDB, postId: string): Promise<number> {
-  const next = (await getPreviewEpoch(db, postId)) + 1;
-  await execRun(
-    db
-      .insert(siteSettings)
-      .values({ key: `preview_epoch:${postId}`, value: String(next), isPublic: false })
-      .onConflictDoUpdate({ target: siteSettings.key, set: { value: String(next) } })
-  );
-  return next;
+export function revokePreviewLinks(db: MayoDB, postId: string): Promise<number> {
+  return serialisePost(postId, async () => {
+    const next = (await getPreviewEpoch(db, postId)) + 1;
+    await execRun(
+      db
+        .insert(siteSettings)
+        .values({ key: `preview_epoch:${postId}`, value: String(next), isPublic: false })
+        .onConflictDoUpdate({ target: siteSettings.key, set: { value: String(next) } })
+    );
+    return next;
+  });
 }
 
 export async function getPreviewSecret(db: MayoDB): Promise<string> {
@@ -54,15 +70,17 @@ function sign(secret: string, payload: string): string {
   return createHmac('sha256', secret).update(payload).digest('base64url');
 }
 
-export async function createPreviewToken(
+export function createPreviewToken(
   db: MayoDB,
   postId: string,
   now: number = Date.now(),
   ttlMs: number = PREVIEW_TTL_MS
 ): Promise<string> {
-  const exp = now + clampPreviewTtl(ttlMs);
-  const payload = `${postId}.${exp}.${await getPreviewEpoch(db, postId)}`;
-  return `${payload}.${sign(await getPreviewSecret(db), payload)}`;
+  return serialisePost(postId, async () => {
+    const exp = now + clampPreviewTtl(ttlMs);
+    const payload = `${postId}.${exp}.${await getPreviewEpoch(db, postId)}`;
+    return `${payload}.${sign(await getPreviewSecret(db), payload)}`;
+  });
 }
 
 export type PreviewTokenResult = { status: 'ok'; postId: string } | { status: 'revoked' } | { status: 'invalid' };

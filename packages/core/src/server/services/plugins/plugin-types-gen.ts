@@ -3,8 +3,9 @@
  * @description `mayo plugin:types <dir>` (#136): generate `mayo-plugin.d.ts`
  * from a plugin's own `plugin.json`, so the author's editor knows this
  * plugin's settings keys and value types, its model records and inputs, and
- * the exact permission / capability / secret / hook / service names it
- * declared — on top of the hand-written, drift-checked `mayocms/plugin`
+ * the exact permission / capability / secret / hook / service / job /
+ * dashboard-widget names it declared — on top of the hand-written,
+ * drift-checked `mayocms/plugin`
  * contract types. Pure text generation from the parsed manifest; no plugin
  * code runs. Regenerate after editing plugin.json.
  */
@@ -124,6 +125,10 @@ export function generatePluginTypes(m: PluginManifest): string {
     lines.push('', `/** Services other plugins call with permission services:${m.slug}/<name>. */`, `export type ${P}Service = ${union(m.provides.services.map((s) => s.name))};`);
   }
   if (m.requires?.length) lines.push('', `/** Plugins this one needs (checked on activation). */`, `export type ${P}Requires = ${union(m.requires.map((r) => r.slug))};`);
+  if (m.jobs?.length) lines.push('', `/** One-off job names declared in plugin.json (queue with ctx.schedules.at, handle with ctx.schedules.on). */`, `export type ${P}Job = ${union(m.jobs.map((j) => j.name))};`);
+  if (m.dashboardWidgets?.length) {
+    lines.push('', `/** Dashboard widget ids declared in plugin.json (Mayo renders the cards). */`, `export type ${P}DashboardWidget = ${union(m.dashboardWidgets.map((w) => w.id))};`);
+  }
 
   return `${lines.join('\n')}\n`;
 }

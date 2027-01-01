@@ -87,8 +87,11 @@ export async function renderMetrics(
 
   let dbUp = 1;
   const counts = new Map<string, number>();
+  const queueCounts = new Map<string, Map<string, number>>();
   let oldestPendingSeconds = 0;
   let duePending = 0;
+  let stuckRunning = 0;
+  let oldestRunningSeconds = 0;
   let querySeconds = 0;
   const queryStart = performance.now();
   try {
@@ -111,6 +114,38 @@ export async function renderMetrics(
         .where(sql`${backgroundJobs.status} IN ('pending', 'failed') AND ${backgroundJobs.runAt} <= ${new Date(nowMs).toISOString()}`)
     );
     duePending = Number(due[0]?.n ?? 0);
+    const byQueue = await execAll<{ queue: string; status: string; n: number | string }>(
+      db
+        .select({ queue: backgroundJobs.queue, status: backgroundJobs.status, n: sql<number>`count(*)` })
+        .from(backgroundJobs)
+        .groupBy(backgroundJobs.queue, backgroundJobs.status)
+    );
+    for (const row of byQueue) {
+      // Queue names are validated on enqueue, but a legacy or hand-edited
+      // row must not break the label syntax or grow the series without bound.
+      const queue = String(row.queue ?? 'default').replace(/[^a-z0-9_-]/gi, '_').slice(0, 64) || 'default';
+      const entry = queueCounts.get(queue) ?? new Map<string, number>();
+      entry.set(row.status, (entry.get(row.status) ?? 0) + Number(row.n));
+      queueCounts.set(queue, entry);
+    }
+    // Running far longer than the stale-job recovery window (15 minutes,
+    // STALE_RUNNING_JOB_MS in the job queue): cut off mid-run.
+    const stuckCutoff = new Date(nowMs - 15 * 60 * 1000).toISOString();
+    const stuck = await execAll<{ n: number | string; v: string | null }>(
+      db
+        .select({ n: sql<number>`count(*)`, v: sql<string | null>`min(${backgroundJobs.lockedAt})` })
+        .from(backgroundJobs)
+        .where(sql`${backgroundJobs.status} = 'running' AND ${backgroundJobs.lockedAt} < ${stuckCutoff}`)
+    );
+    stuckRunning = Number(stuck[0]?.n ?? 0);
+    const running = await execAll<{ v: string | null }>(
+      db
+        .select({ v: sql<string | null>`min(${backgroundJobs.lockedAt})` })
+        .from(backgroundJobs)
+        .where(sql`${backgroundJobs.status} = 'running'`)
+    );
+    const rt = running[0]?.v ? Date.parse(running[0].v.includes('T') ? running[0].v : `${running[0].v.replace(' ', 'T')}Z`) : NaN;
+    if (Number.isFinite(rt)) oldestRunningSeconds = Math.max(0, Math.round((nowMs - rt) / 1000));
   } catch {
     dbUp = 0;
   } finally {
@@ -147,6 +182,30 @@ export async function renderMetrics(
   add('mayo_process_available_memory_bytes', 'Memory still available to the process.', 'gauge', [['', process.availableMemory?.() || mem.rss]]);
   add('mayo_process_constrained_memory_bytes', 'Memory limit of the container, 0 when there is none.', 'gauge', [['', process.constrainedMemory() ?? 0]]);
   add('mayo_jobs', 'Background jobs by status.', 'gauge', JOB_STATUSES.map((s) => [`{status="${s}"}`, counts.get(s) ?? 0] as [string, number]));
+  // Per-queue counts for the monitoring page/alerts (task 163), bounded:
+  // the 20 busiest queues by name, everything else folded into "other", so
+  // a plugin inventing queue names cannot grow the series without limit.
+  const queueTotals = [...queueCounts.entries()]
+    .map(([queue, byStatus]) => ({ queue, byStatus, total: [...byStatus.values()].reduce((a, b) => a + b, 0) }))
+    .sort((a, b) => b.total - a.total || a.queue.localeCompare(b.queue));
+  const namedQueues = queueTotals.slice(0, 20);
+  const otherQueues = queueTotals.slice(20);
+  const queueSamples: Array<[string, number]> = [];
+  for (const { queue, byStatus } of [...namedQueues].sort((a, b) => a.queue.localeCompare(b.queue))) {
+    for (const status of JOB_STATUSES) {
+      const n = byStatus.get(status);
+      if (n) queueSamples.push([`{queue="${queue}",status="${status}"}`, n]);
+    }
+  }
+  if (otherQueues.length > 0) {
+    for (const status of JOB_STATUSES) {
+      const n = otherQueues.reduce((sum, q) => sum + (q.byStatus.get(status) ?? 0), 0);
+      if (n) queueSamples.push([`{queue="other",status="${status}"}`, n]);
+    }
+  }
+  if (queueSamples.length > 0) add('mayo_jobs_by_queue', 'Background jobs by queue and status (busiest 20 queues, rest as other).', 'gauge', queueSamples);
+  add('mayo_jobs_stuck_running', 'Jobs still marked running past the stale-job recovery window.', 'gauge', [['', stuckRunning]]);
+  add('mayo_jobs_oldest_running_seconds', 'Age of the longest-running job.', 'gauge', [['', oldestRunningSeconds]]);
   add('mayo_jobs_oldest_pending_seconds', 'Age of the oldest due waiting job (pending or failed past its run time).', 'gauge', [['', oldestPendingSeconds]]);
   add('mayo_jobs_due_pending', 'Waiting jobs (pending or failed) whose time has come and that are waiting to run.', 'gauge', [['', duePending]]);
   add('mayo_process_start_time_seconds', 'When this process started, as seconds since the epoch.', 'gauge', [['', Math.round(nowMs / 1000 - process.uptime())]]);

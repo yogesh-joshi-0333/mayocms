@@ -43,12 +43,12 @@ export interface SecurityScanReport {
   findings: SecurityFinding[];
 }
 
-const SCANNABLE_EXTENSIONS = new Set(['.js', '.cjs', '.mjs', '.ts', '.mts', '.cts', '.astro']);
+const SCANNABLE_EXTENSIONS = new Set(['.js', '.cjs', '.mjs', '.ts', '.mts', '.cts', '.jsx', '.tsx', '.astro']);
 
 const CRITICAL_RULES: Array<{ rule: string; pattern: RegExp; message: string }> = [
   {
     rule: 'NO_FS_ACCESS',
-    pattern: /(?:require\s*\(\s*['"`](?:node:)?fs(?:\/promises)?['"`]\s*\)|from\s+['"`](?:node:)?fs(?:\/promises)?['"`])/,
+    pattern: /(?:\(\s*['"`](?:node:)?fs(?:\/promises)?['"`]\s*\)|(?:from|import)\s*['"`](?:node:)?fs(?:\/promises)?['"`])/,
     message: 'Direct filesystem module import/require is blocked for security.',
   },
   {
@@ -58,7 +58,7 @@ const CRITICAL_RULES: Array<{ rule: string; pattern: RegExp; message: string }> 
   },
   {
     rule: 'NO_CHILD_PROCESS',
-    pattern: /(?:require\s*\(\s*['"`](?:node:)?child_process['"`]\s*\)|from\s+['"`](?:node:)?child_process['"`]|\b(?:execSync|execFileSync|spawnSync)\s*\()/,
+    pattern: /(?:\(\s*['"`](?:node:)?child_process['"`]\s*\)|(?:from|import)\s*['"`](?:node:)?child_process['"`]|\b(?:execSync|execFileSync|spawnSync)\s*\()/,
     message: 'Shell / child_process execution is blocked.',
   },
   {
@@ -95,12 +95,12 @@ export const SECURITY_SCAN_RULES: ReadonlyArray<{ rule: string; severity: Securi
 function collectFiles(dir: string, excludeDotEntries = false): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === '.git') continue;
-    // `plugin:pack`/`theme:pack` leave every dot entry out of the ZIP, so the
-    // pre-pack check must not scan dev-only dot folders (.husky, .github, ...)
-    // that never ship. The installer scan keeps the default: a hand-made ZIP
-    // can contain dot entries, and those are scanned on upload.
-    if (excludeDotEntries && entry.name.startsWith('.')) continue;
+    // `plugin:pack`/`theme:pack` leave dot entries and node_modules out of the
+    // ZIP, so the pre-pack check must not scan dev-only folders (.husky,
+    // .github, node_modules, ...) that never ship. The installer scan keeps
+    // the default: a hand-made ZIP can contain all of them and the entry can
+    // import from them, so they are scanned on upload like any other file.
+    if (excludeDotEntries && (entry.name.startsWith('.') || entry.name === 'node_modules')) continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
       files.push(...collectFiles(full, excludeDotEntries));
@@ -125,7 +125,15 @@ export function scanPackageSecurity(
 
   for (const filePath of files) {
     const rel = relative(directory, filePath);
-    const content = readFileSync(filePath, 'utf8');
+    // `require('node:\x66s')` and `ev\u0061l(...)` run exactly like the plain
+    // spellings, so decode ASCII escapes before the rules see the text.
+    const content = readFileSync(filePath, 'utf8').replace(
+      /\\(?:x([0-9a-fA-F]{2})|u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4}))/g,
+      (whole, hex, braced, uni) => {
+        const code = parseInt(hex ?? braced ?? uni, 16);
+        return code >= 0x20 && code < 0x7f ? String.fromCharCode(code) : whole;
+      }
+    );
 
     for (const rule of CRITICAL_RULES) {
       if (rule.pattern.test(content)) {
@@ -525,7 +533,6 @@ export async function activatePluginInWorkerSandbox(
           );
         } else if (msg.type === 'register_page' && !isRestart) {
           const pagePath = String(msg.path);
-          if (grantedSet.has('site:session')) allowVisitor(pluginSlug);
           const problem = grantedSet.has('site:pages') ? claimPluginPage(pagePath, pluginSlug) : null;
           if (!grantedSet.has('site:pages') || problem) {
             if (!settled) {
@@ -536,6 +543,9 @@ export async function activatePluginInWorkerSandbox(
             }
             return;
           }
+          // Only once the registration is accepted: a refused activation must
+          // not leave visitor recognition switched on for this plugin.
+          if (grantedSet.has('site:session')) allowVisitor(pluginSlug);
           const name = pageFilterName(pagePath);
           filters.on(
             name,
@@ -656,7 +666,6 @@ export async function activatePluginInWorkerSandbox(
             return;
           }
           const prefix = String(msg.prefix);
-          if (grantedSet.has('site:session')) allowVisitor(pluginSlug);
           const routes = (msg.routes as Array<{ method: string; path: string; idx: number; auth?: unknown }>) ?? [];
           const subRouter = Router();
           // Who is calling (session cookie or application password); never rejects by itself.
@@ -749,6 +758,9 @@ export async function activatePluginInWorkerSandbox(
               });
             }
           }
+          // Only once every route validated: a refused mount must not leave
+          // visitor recognition switched on for this plugin.
+          if (grantedSet.has('site:session')) allowVisitor(pluginSlug);
           mountApiRouter(prefix, subRouter);
         } else if (msg.type === 'api_call') {
           const apiId = Number(msg.id);

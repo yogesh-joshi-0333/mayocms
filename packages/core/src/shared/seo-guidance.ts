@@ -6,7 +6,7 @@
  * a sentence tells the writer what to do.
  */
 
-import { truncateSeoText } from './seo.js';
+import { isNoindexRobots, normalizeCanonicalOverride, normalizeSeoRobots, truncateSeoText } from './seo.js';
 
 export interface SeoGuidanceInput {
   title: string;
@@ -15,6 +15,10 @@ export interface SeoGuidanceInput {
   excerpt?: string | null;
   slug?: string;
   siteUrl?: string;
+  /** Canonical override as typed; the preview shows it, junk is dropped like the server drops it. */
+  canonicalUrl?: string | null;
+  /** Per-page robots setting; pass it (even empty) to get the indexing check. */
+  seoRobots?: string | null;
   /** Heading levels in order, e.g. [2, 3, 2]. The page title is the h1. */
   headings?: number[];
   /** A decorative picture renders alt="" on purpose and needs no description. */
@@ -24,7 +28,7 @@ export interface SeoGuidanceInput {
 }
 
 export interface SeoCheck {
-  id: 'title' | 'description' | 'slug' | 'headings' | 'image-alt' | 'internal-links';
+  id: 'title' | 'description' | 'slug' | 'indexing' | 'headings' | 'image-alt' | 'internal-links';
   status: 'ok' | 'warn' | 'missing';
   message: string;
   fix: string;
@@ -39,11 +43,19 @@ export function seoGuidance(input: SeoGuidanceInput): SeoGuidance {
   // One line, as a search result shows it; the preview is cut where the
   // check below says search results cut it, like the description already was.
   const title = (input.seoTitle?.trim() || input.title.trim()).replace(/\s+/g, ' ');
-  const rawDescription = input.description?.trim() || input.excerpt?.trim() || '';
+  // Measured as search results show it: one line, runs of space collapsed.
+  const rawDescription = (input.description?.trim() || input.excerpt?.trim() || '').replace(/\s+/g, ' ');
   const description = rawDescription ? truncateSeoText(rawDescription, 155) : '';
   const slug = (input.slug ?? '').trim().replace(/^\/+|\/+$/g, '');
   const base = (input.siteUrl ?? '').trim().replace(/\/+$/, '');
-  const url = slug ? `${base}/${slug}` : base || '/';
+  const canonical = normalizeCanonicalOverride(input.canonicalUrl);
+  const url = canonical
+    ? canonical.startsWith('/')
+      ? `${base}${canonical}`
+      : canonical
+    : slug
+      ? `${base}/${slug}`
+      : base || '/';
   const checks: SeoCheck[] = [];
 
   checks.push(
@@ -67,10 +79,21 @@ export function seoGuidance(input: SeoGuidanceInput): SeoGuidance {
   checks.push(
     !slug
       ? { id: 'slug', status: 'missing', message: 'No address yet.', fix: 'Give the page a short address with its main words.' }
-      : slug.length > 60 || /[^a-z0-9-]/.test(slug)
+      : slug.length > 60 || !/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/.test(slug)
         ? { id: 'slug', status: 'warn', message: 'Address is long or has unusual characters.', fix: 'Keep the address short, lower-case, with hyphens between words.' }
         : { id: 'slug', status: 'ok', message: 'Address is short and readable.', fix: 'Nothing to change.' }
   );
+
+  if (input.seoRobots !== undefined) {
+    const robots = normalizeSeoRobots(input.seoRobots);
+    checks.push(
+      isNoindexRobots(input.seoRobots)
+        ? { id: 'indexing', status: 'warn', message: 'Search engines are told to hide this page, so it will not appear in search results.', fix: 'That is right for a private or thank-you page; otherwise set Search engines back to Normal.' }
+        : robots === 'nofollow'
+          ? { id: 'indexing', status: 'warn', message: 'Search engines may list this page but are told not to follow its links.', fix: 'That is rarely needed; set Search engines back to Normal unless you mean it.' }
+          : { id: 'indexing', status: 'ok', message: 'Search engines may list this page.', fix: 'Nothing to change.' }
+    );
+  }
 
   const headings = input.headings ?? [];
   let skipped = false;

@@ -30,6 +30,46 @@ const VIMEO_ID = /^[0-9]{5,15}$/;
 const VIMEO_HASH = /^[A-Za-z0-9]{6,32}$/;
 const SPOTIFY_ID = /^[A-Za-z0-9]{10,30}$/;
 const SPOTIFY_KINDS = new Set(['track', 'album', 'playlist', 'episode', 'show', 'artist']);
+const YOUTUBE_PLAYLIST_ID = /^[A-Za-z0-9_-]{10,64}$/;
+/** A plain decimal coordinate (no `1..2`, no exponent, no hex). */
+const COORD = /^-?\d+(?:\.\d+)?$/;
+
+function parseCoord(raw: string, min: number, max: number): number | null {
+  if (!COORD.test(raw)) return null;
+  const n = Number(raw);
+  return n >= min && n <= max ? n : null;
+}
+
+/** A maps search text that may be carried into the embed URL, or null. */
+function mapsQuery(raw: string | null | undefined): string | null {
+  const q = (raw ?? '').trim();
+  if (!q || q.length > 200 || /[\u0000-\u001f\u007f<>]/.test(q)) return null;
+  return q;
+}
+
+function googleMapsEmbed(query: string): NormalizedEmbed {
+  return { url: `https://www.google.com/maps?q=${encodeURIComponent(query)}&output=embed`, host: 'www.google.com', provider: 'google-maps' };
+}
+
+function osmEmbed(lat: number, lon: number, zoom: number, marker: boolean): NormalizedEmbed | null {
+  if (!(zoom >= 1 && zoom <= 19)) return null;
+  // Roughly the area a share link at this zoom shows; exact tiles are the provider's business.
+  const lonHalf = 180 / 2 ** (zoom - 1);
+  const latHalf = lonHalf * 0.6;
+  const west = Math.max(-180, lon - lonHalf);
+  const east = Math.min(180, lon + lonHalf);
+  const south = Math.max(-90, lat - latHalf);
+  const north = Math.min(90, lat + latHalf);
+  if (west >= east || south >= north) return null;
+  const fmt = (n: number) => String(Number(n.toFixed(6)));
+  const bbox = `${fmt(west)},${fmt(south)},${fmt(east)},${fmt(north)}`;
+  const markerPart = marker ? `&marker=${encodeURIComponent(`${fmt(lat)},${fmt(lon)}`)}` : '';
+  return {
+    url: `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik${markerPart}`,
+    host: 'www.openstreetmap.org',
+    provider: 'openstreetmap',
+  };
+}
 
 /**
  * Turns a pasted watch/share/embed URL into the embed URL Mayo will frame, or
@@ -38,15 +78,17 @@ const SPOTIFY_KINDS = new Set(['track', 'album', 'playlist', 'episode', 'show', 
  * surprise parameters never reach the iframe.
  */
 export function normalizeEmbedUrl(raw: unknown): NormalizedEmbed | null {
-  if (typeof raw !== 'string' || raw.length > 1000) return null;
+  // 4096, not 1000: a copied Google Maps /maps/embed?pb=… value alone can pass 1000 chars.
+  if (typeof raw !== 'string' || raw.length > 4096) return null;
   let u: URL;
   try {
     u = new URL(raw.trim());
   } catch {
     return null;
   }
-  if (u.protocol !== 'https:' || u.username || u.password) return null;
-  const host = u.hostname.toLowerCase();
+  // No credentials, no non-default port: the allow-list is exact hosts on 443.
+  if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
+  const host = u.hostname.toLowerCase().replace(/\.$/, '');
 
   if (host === 'youtu.be') {
     const id = u.pathname.slice(1);
@@ -56,10 +98,16 @@ export function normalizeEmbedUrl(raw: unknown): NormalizedEmbed | null {
     const watch = u.pathname === '/watch' ? (u.searchParams.get('v') ?? '') : '';
     const embed = u.pathname.match(/^\/(?:embed|shorts|live)\/([^/]+)$/)?.[1] ?? '';
     const id = watch || embed;
-    return YOUTUBE_ID.test(id) ? youtube(id, youtubeStartSeconds(u)) : null;
+    if (id !== 'videoseries' && YOUTUBE_ID.test(id)) return youtube(id, youtubeStartSeconds(u));
+    // Playlist share/embed links (a watch link naming a video keeps the video above).
+    const list = u.pathname === '/playlist' || u.pathname === '/embed/videoseries' ? (u.searchParams.get('list') ?? '') : '';
+    if (YOUTUBE_PLAYLIST_ID.test(list)) {
+      return { url: `https://www.youtube-nocookie.com/embed/videoseries?list=${list}`, host: 'www.youtube-nocookie.com', provider: 'youtube' };
+    }
+    return null;
   }
   if (host === 'vimeo.com' || host === 'www.vimeo.com') {
-    const m = u.pathname.match(/^\/([0-9]+)(?:\/([^/]+))?$/);
+    const m = u.pathname.match(/^\/(?:channels\/[A-Za-z0-9_-]+\/|groups\/[A-Za-z0-9_-]+\/videos\/)?([0-9]+)(?:\/([^/]+))?$/);
     const id = m?.[1] ?? '';
     const hash = m?.[2] ?? u.searchParams.get('h') ?? '';
     if (!VIMEO_ID.test(id) || (hash && !VIMEO_HASH.test(hash))) return null;
@@ -73,26 +121,77 @@ export function normalizeEmbedUrl(raw: unknown): NormalizedEmbed | null {
   }
   if (host === 'open.spotify.com') {
     const parts = u.pathname.split('/').filter(Boolean);
-    if (parts[0]?.startsWith('intl-')) parts.shift();
-    const [kind, id] = parts[0] === 'embed' ? [parts[1], parts[2]] : [parts[0], parts[1]];
+    if (parts[0] && /^intl-[a-z]{2}(?:-[a-z]{2})?$/.test(parts[0])) parts.shift();
+    // Exact shape only: surplus segments are refused, not silently dropped.
+    const [kind, id] = parts[0] === 'embed' && parts.length === 3 ? [parts[1], parts[2]]
+      : parts.length === 2 ? [parts[0], parts[1]] : [undefined, undefined];
     if (!kind || !id || !SPOTIFY_KINDS.has(kind) || !SPOTIFY_ID.test(id)) return null;
     return { url: `https://open.spotify.com/embed/${kind}/${id}`, host, provider: 'spotify' };
   }
-  if (host === 'www.google.com' && u.pathname === '/maps/embed') {
-    const pb = u.searchParams.get('pb') ?? '';
-    if (!/^[A-Za-z0-9!._~%-]+$/.test(pb) || pb.length > 2000) return null;
-    return { url: `https://www.google.com/maps/embed?pb=${encodeURIComponent(pb)}`, host, provider: 'google-maps' };
+  if (host === 'www.google.com' || host === 'google.com' || host === 'maps.google.com') {
+    if (u.pathname === '/maps/embed') {
+      const pb = u.searchParams.get('pb') ?? '';
+      if (!/^[A-Za-z0-9!._~%-]+$/.test(pb) || pb.length > 3500) return null;
+      return { url: `https://www.google.com/maps/embed?pb=${encodeURIComponent(pb)}`, host: 'www.google.com', provider: 'google-maps' };
+    }
+    // The links people actually copy: a place, a search, or a bare map position.
+    const place = u.pathname.match(/^\/maps\/place\/([^/]+)(?:\/@([^/]+))?(?:\/.*)?$/);
+    if (place) {
+      let name: string;
+      try {
+        name = decodeURIComponent(place[1].replace(/\+/g, ' '));
+      } catch {
+        return null;
+      }
+      if (place[2]) {
+        const [lat, lon] = place[2].split(',');
+        if (parseCoord(lat ?? '', -90, 90) === null || parseCoord(lon ?? '', -180, 180) === null) return null;
+      }
+      const q = mapsQuery(name);
+      return q ? googleMapsEmbed(q) : null;
+    }
+    const at = u.pathname.match(/^\/maps\/@([^/]+)(?:\/.*)?$/);
+    if (at) {
+      const [lat, lon] = at[1].split(',');
+      if (parseCoord(lat ?? '', -90, 90) === null || parseCoord(lon ?? '', -180, 180) === null) return null;
+      return googleMapsEmbed(`${lat},${lon}`);
+    }
+    if (u.pathname === '/maps' || u.pathname === '/maps/' || u.pathname === '/maps/search' || u.pathname === '/maps/search/' || (host === 'maps.google.com' && u.pathname === '/')) {
+      const q = mapsQuery(u.searchParams.get('q') ?? u.searchParams.get('query'));
+      return q ? googleMapsEmbed(q) : null;
+    }
+    return null;
   }
-  if (host === 'www.openstreetmap.org' && u.pathname === '/export/embed.html') {
-    const bbox = u.searchParams.get('bbox') ?? '';
-    if (!/^-?[0-9.]+,-?[0-9.]+,-?[0-9.]+,-?[0-9.]+$/.test(bbox)) return null;
-    const marker = u.searchParams.get('marker') ?? '';
-    const markerPart = /^-?[0-9.]+,-?[0-9.]+$/.test(marker) ? `&marker=${encodeURIComponent(marker)}` : '';
-    return {
-      url: `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik${markerPart}`,
-      host,
-      provider: 'openstreetmap',
-    };
+  if (host === 'www.openstreetmap.org' || host === 'openstreetmap.org') {
+    if (u.pathname === '/export/embed.html') {
+      const [west, south, east, north] = (u.searchParams.get('bbox') ?? '').split(',');
+      const w = parseCoord(west ?? '', -180, 180);
+      const s = parseCoord(south ?? '', -90, 90);
+      const e = parseCoord(east ?? '', -180, 180);
+      const n = parseCoord(north ?? '', -90, 90);
+      if (w === null || s === null || e === null || n === null || w >= e || s >= n) return null;
+      const [mlat, mlon] = (u.searchParams.get('marker') ?? '').split(',');
+      const markerOk = parseCoord(mlat ?? '', -90, 90) !== null && parseCoord(mlon ?? '', -180, 180) !== null;
+      return {
+        url: `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(`${west},${south},${east},${north}`)}&layer=mapnik${markerOk ? `&marker=${encodeURIComponent(`${mlat},${mlon}`)}` : ''}`,
+        host: 'www.openstreetmap.org',
+        provider: 'openstreetmap',
+      };
+    }
+    // Share links: /#map=zoom/lat/lon or /?mlat=…&mlon=…&zoom=…
+    const hash = u.hash.match(/^#map=(\d+(?:\.\d+)?)\/([^/&]+)\/([^/&]+)/);
+    if (hash) {
+      const lat = parseCoord(hash[2], -90, 90);
+      const lon = parseCoord(hash[3], -180, 180);
+      return lat === null || lon === null ? null : osmEmbed(lat, lon, Number(hash[1]), true);
+    }
+    const mlat = parseCoord(u.searchParams.get('mlat') ?? '', -90, 90);
+    const mlon = parseCoord(u.searchParams.get('mlon') ?? '', -180, 180);
+    if (mlat !== null && mlon !== null) {
+      const zoom = Number(u.searchParams.get('zoom') ?? 15);
+      return osmEmbed(mlat, mlon, Number.isFinite(zoom) ? zoom : 15, true);
+    }
+    return null;
   }
   return null;
 }
@@ -139,22 +238,44 @@ const escapeAttr = (v: string): string =>
  * click). Direct: a sandboxed, lazy iframe. A non-allow-listed URL renders
  * nothing — content can never frame an arbitrary site.
  */
+/**
+ * Least-privilege frame policy per provider (mirrored in parts.js for the
+ * click-to-load swap): media players get autoplay/encrypted-media/PiP, maps
+ * get no Permissions-Policy grants at all, and nobody gets sensors, clipboard,
+ * forms, downloads, top-navigation or popup-escape. The sandbox tokens are the
+ * minimum the providers need to play/render (scripts + their own origin).
+ */
+function framePolicy(embed: NormalizedEmbed): { allow: string | null; style: string } {
+  const base = 'display:block;width:100%;border:0';
+  if (embed.provider === 'google-maps' || embed.provider === 'openstreetmap') {
+    return { allow: null, style: `${base};aspect-ratio:4/3` };
+  }
+  if (embed.provider === 'spotify') {
+    const kind = new URL(embed.url).pathname.split('/')[2];
+    const height = kind === 'track' || kind === 'episode' ? 152 : 352;
+    return { allow: 'autoplay; encrypted-media; picture-in-picture', style: `${base};height:${height}px` };
+  }
+  return { allow: 'autoplay; encrypted-media; picture-in-picture', style: `${base};aspect-ratio:16/9` };
+}
+
 export function renderEmbedHtml(attrs: { url?: unknown; title?: unknown } | undefined, clickToLoad: boolean): string {
   const embed = normalizeEmbedUrl(attrs?.url);
   if (!embed) return '';
-  const title = (typeof attrs?.title === 'string' && attrs.title.trim() ? attrs.title.trim() : `Embedded content from ${embed.host}`).slice(0, 200);
+  const cleanTitle = typeof attrs?.title === 'string' ? attrs.title.replace(/[\u0000-\u001f\u007f]/g, ' ').trim() : '';
+  const title = (cleanTitle || `Embedded content from ${embed.host}`).slice(0, 200);
   if (clickToLoad) {
     return (
       `<div class="mayo-embed" data-mayo-embed="${escapeAttr(embed.url)}" data-mayo-embed-title="${escapeAttr(title)}">` +
-      `<button type="button" class="mayo-embed-load">Load embedded content from ${escapeAttr(embed.host)}</button> ` +
+      `<button type="button" class="mayo-embed-load" aria-label="Load embedded content: ${escapeAttr(title)} (${escapeAttr(embed.host)})">Load embedded content from ${escapeAttr(embed.host)}</button> ` +
       `<a href="${escapeAttr(embed.url)}" rel="noopener noreferrer" target="_blank">${escapeAttr(title)}</a></div>`
     );
   }
+  const { allow, style } = framePolicy(embed);
   return (
-    `<div class="mayo-embed"><iframe style="display:block;width:100%;aspect-ratio:16/9;border:0" src="${escapeAttr(embed.url)}" title="${escapeAttr(title)}" ` +
+    `<div class="mayo-embed"><iframe style="${style}" src="${escapeAttr(embed.url)}" title="${escapeAttr(title)}" ` +
     'loading="lazy" referrerpolicy="strict-origin-when-cross-origin" ' +
     'sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" ' +
-    'allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>'
+    `${allow ? `allow="${allow}" ` : ''}allowfullscreen></iframe></div>`
   );
 }
 
@@ -168,6 +289,7 @@ export function oembedEndpointFor(raw: unknown): string | null {
   if (!embed) return null;
   if (embed.provider === 'youtube') {
     const id = new URL(embed.url).pathname.split('/').pop()!;
+    if (id === 'videoseries') return null; // Playlist: no single-video oEmbed answer to trust.
     return `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}&format=json`;
   }
   if (embed.provider === 'vimeo') {
@@ -205,7 +327,12 @@ export function parseOembedResponse(data: unknown): OembedInfo | null {
   if (thumb) {
     try {
       const u = new URL(thumb);
-      if (u.protocol === 'https:' && !u.username && !u.password) thumbnailUrl = u.toString();
+      // Only the providers' own image hosts: a provider answer must not be able to
+      // point the editor's browser at an arbitrary (e.g. intranet) address.
+      const imageHosts = new Set(['i.ytimg.com', 'i.vimeocdn.com', 'i.scdn.co']);
+      if (u.protocol === 'https:' && !u.username && !u.password && !u.port && imageHosts.has(u.hostname.toLowerCase())) {
+        thumbnailUrl = u.toString();
+      }
     } catch {
       thumbnailUrl = null;
     }

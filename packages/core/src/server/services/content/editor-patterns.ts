@@ -17,6 +17,14 @@ export const MAX_PATTERNS = 50;
 const MAX_PATTERN_BYTES = 200_000;
 const MAX_TOTAL_BYTES = 1_000_000;
 
+/** A refusal the admin may see as-is; anything else is a server fault, not a message for the client. */
+export class PatternValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PatternValidationError';
+  }
+}
+
 export interface EditorPattern {
   id: string;
   name: string;
@@ -32,15 +40,15 @@ export function validatePatternInput(input: { name?: unknown; blocks?: unknown }
   blocks: Array<Record<string, unknown>>;
 } {
   const name = typeof input?.name === 'string' ? input.name.trim() : '';
-  if (!name || name.length > 80) throw new Error('Give the pattern a name of at most 80 characters.');
+  if (!name || name.length > 80) throw new PatternValidationError('Give the pattern a name of at most 80 characters.');
   if (!Array.isArray(input.blocks) || input.blocks.length === 0) {
-    throw new Error('A pattern needs at least one block.');
+    throw new PatternValidationError('A pattern needs at least one block.');
   }
   if (JSON.stringify(input.blocks).length > MAX_PATTERN_BYTES) {
-    throw new Error('This pattern is too large to save. Split it into smaller patterns.');
+    throw new PatternValidationError('This pattern is too large to save. Split it into smaller patterns.');
   }
   const check = validateContentBlocks(input.blocks);
-  if (!check.valid) throw new Error(`These blocks cannot be saved as a pattern: ${check.message}`);
+  if (!check.valid) throw new PatternValidationError(`These blocks cannot be saved as a pattern: ${check.message}`);
   return { name, blocks: input.blocks as Array<Record<string, unknown>> };
 }
 
@@ -51,13 +59,36 @@ async function readPatterns(db: MayoDB): Promise<EditorPattern[]> {
   try {
     const parsed = JSON.parse(row.value) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (p): p is EditorPattern =>
-        typeof p === 'object' && p !== null &&
-        typeof (p as EditorPattern).id === 'string' &&
-        typeof (p as EditorPattern).name === 'string' &&
-        Array.isArray((p as EditorPattern).blocks),
-    );
+    // The stored row is re-checked with the same rules as a create: a damaged or
+    // hand-edited row must not offer the editor blocks a post save would refuse,
+    // and duplicate ids/names would make rename/delete hit the wrong pattern.
+    const kept: EditorPattern[] = [];
+    const seenIds = new Set<string>();
+    const seenNames = new Set<string>();
+    for (const p of parsed as Array<Partial<EditorPattern>>) {
+      if (kept.length >= MAX_PATTERNS) break;
+      if (typeof p !== 'object' || p === null || typeof p.id !== 'string' || !p.id) continue;
+      if (seenIds.has(p.id)) continue;
+      let checked: { name: string; blocks: Array<Record<string, unknown>> };
+      try {
+        checked = validatePatternInput({ name: p.name, blocks: p.blocks });
+      } catch {
+        continue;
+      }
+      const nameKey = checked.name.toLowerCase();
+      if (seenNames.has(nameKey)) continue;
+      seenIds.add(p.id);
+      seenNames.add(nameKey);
+      kept.push({
+        id: p.id,
+        name: checked.name,
+        blocks: checked.blocks,
+        createdBy: typeof p.createdBy === 'string' ? p.createdBy : null,
+        createdAt: typeof p.createdAt === 'string' ? p.createdAt : '',
+        ...(typeof p.updatedAt === 'string' ? { updatedAt: p.updatedAt } : {}),
+      });
+    }
+    return kept;
   } catch {
     return [];
   }
@@ -67,7 +98,7 @@ async function writePatterns(db: MayoDB, patterns: EditorPattern[]): Promise<voi
   const { siteSettings } = schemaFor(db);
   const value = JSON.stringify(patterns);
   if (value.length > MAX_TOTAL_BYTES) {
-    throw new Error('Saved patterns are full. Delete one before saving another.');
+    throw new PatternValidationError('Saved patterns are full. Delete one before saving another.');
   }
   const updatedAt = new Date().toISOString();
   await execRun(
@@ -90,10 +121,10 @@ export async function createEditorPattern(
   const { name, blocks } = validatePatternInput(input);
   const patterns = await readPatterns(db);
   if (patterns.length >= MAX_PATTERNS) {
-    throw new Error(`At most ${MAX_PATTERNS} patterns can be saved. Delete one first.`);
+    throw new PatternValidationError(`At most ${MAX_PATTERNS} patterns can be saved. Delete one first.`);
   }
   if (patterns.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
-    throw new Error(`A pattern named "${name}" already exists.`);
+    throw new PatternValidationError(`A pattern named "${name}" already exists.`);
   }
   const pattern: EditorPattern = {
     id: randomUUID(),
@@ -120,14 +151,14 @@ export async function updateEditorPattern(
   const current = patterns.find((p) => p.id === id);
   if (!current) return null;
   if (input?.name === undefined && input?.blocks === undefined) {
-    throw new Error('Give a new name, new blocks, or both.');
+    throw new PatternValidationError('Give a new name, new blocks, or both.');
   }
   const { name, blocks } = validatePatternInput({
     name: input.name === undefined ? current.name : input.name,
     blocks: input.blocks === undefined ? current.blocks : input.blocks,
   });
   if (patterns.some((p) => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
-    throw new Error(`A pattern named "${name}" already exists.`);
+    throw new PatternValidationError(`A pattern named "${name}" already exists.`);
   }
   const updated: EditorPattern = { ...current, name, blocks, updatedAt: new Date().toISOString() };
   await writePatterns(db, patterns.map((p) => (p.id === id ? updated : p)));

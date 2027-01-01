@@ -50,7 +50,7 @@ import {
   type BackupInfo,
 } from './backup-service.js';
 import { BATCH, eachBatch, keyColumns, runtimeKey, snapshot, type LooseDb } from './batches.js';
-import { BOOKKEEPING_TABLES, modelTablesOf, rowsForTarget, writeRuntimeTables } from './db-switch.js';
+import { BOOKKEEPING_TABLES, modelTablesOf, writeRuntimeTables } from './db-switch.js';
 
 type Row = Record<string, unknown>;
 type DrizzleSelect = { select: (f: Record<string, unknown>) => { from: (t: never) => { where: (c: unknown) => PromiseLike<unknown[]> | { all: () => unknown[] } } } };
@@ -363,7 +363,7 @@ async function writeBackupData(conn: DatabaseConnection, backup: OpenBackup): Pr
         for await (const rows of backup.rows('core', key)) {
           expected += rows.length;
           for (let i = 0; i < rows.length; i += CHUNK) {
-            const q = db.insert(tables[key]).values(rowsForTarget(key, rows.slice(i, i + CHUNK))).toSQL();
+            const q = db.insert(tables[key]).values(rows.slice(i, i + CHUNK)).toSQL();
             await sql.run(q.sql, q.params);
           }
         }

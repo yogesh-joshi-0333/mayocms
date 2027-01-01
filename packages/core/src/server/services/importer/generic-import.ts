@@ -90,8 +90,40 @@ function toIso(raw: unknown, dayFirst = false): string | null {
 }
 
 function splitList(raw: unknown): string[] {
-  if (Array.isArray(raw)) return raw.map((v) => String(v).trim()).filter(Boolean).slice(0, 50);
-  return String(raw ?? '').split(/[;,|]/).map((v) => v.trim()).filter(Boolean).slice(0, 50);
+  if (Array.isArray(raw)) {
+    // A JSON list of term ids (WordPress REST `tags: [3, 5]`) names nothing here;
+    // a list of term objects names them. Only words become terms.
+    return raw.flatMap((v) => {
+      if (typeof v === 'string') return [v];
+      if (v && typeof v === 'object') {
+        const term = v as Record<string, unknown>;
+        const name = term.name ?? term.slug ?? term.title;
+        return typeof name === 'string' ? [name] : [];
+      }
+      return [];
+    }).map((v) => v.trim().replace(/^["']|["']$/g, '')).filter(Boolean).slice(0, 50);
+  }
+  return String(raw ?? '').split(/[;,|]/).map((v) => v.trim().replace(/^["']|["']$/g, '')).filter(Boolean).slice(0, 50);
+}
+
+/**
+ * Visibility (`public` | `members` | `paid` | `tiers` | anything else) -> Mayo
+ * visibility. Anything restricted, and any unrecognised non-empty value, becomes
+ * members-only: an import must never widen access to a post. Only an explicit
+ * `public` (or an old export with no field) stays public.
+ */
+function toVisibility(raw: unknown): GenericVisibility {
+  const value = String(raw ?? '').trim().toLowerCase();
+  return value === '' || value === 'public' ? 'public' : 'members';
+}
+
+/** A text field that may arrive wrapped, as WordPress REST writes it: `{ rendered: "..." }`. */
+function textOf(raw: unknown): string {
+  if (raw && typeof raw === 'object') {
+    const rendered = (raw as Record<string, unknown>).rendered;
+    return typeof rendered === 'string' ? rendered : '';
+  }
+  return raw === undefined || raw === null ? '' : String(raw);
 }
 
 /** A body that is HTML becomes blocks through the WordPress-import parser; plain text becomes paragraphs. */
@@ -126,11 +158,15 @@ function makePost(input: Partial<GenericPost> & { title: string }): GenericPost 
 // CSV
 // ---------------------------------------------------------------------------
 
-/** RFC 4180 CSV with a header row. Comma or semicolon (detected from the header), BOM and CRLF handled. */
+/** RFC 4180 CSV with a header row. Comma, semicolon or tab (detected from the header, or a spreadsheet `sep=` line), BOM and CRLF handled. */
 export function parseCsv(text: string): Array<Record<string, string>> {
-  const src = text.replace(/^﻿/, '');
+  let src = text.replace(/^﻿/, '');
+  // A spreadsheet in a semicolon country writes `sep=;` before the header.
+  const sep = /^sep=(.)\r?\n/i.exec(src);
+  if (sep) src = src.slice(sep[0].length);
   const firstLine = src.split(/\r?\n/, 1)[0] ?? '';
-  const delimiter = (firstLine.match(/;/g)?.length ?? 0) > (firstLine.match(/,/g)?.length ?? 0) ? ';' : ',';
+  const count = (ch: string) => firstLine.split(ch).length - 1;
+  const delimiter = sep ? sep[1]! : count('\t') > count(',') && count('\t') >= count(';') ? '\t' : count(';') > count(',') ? ';' : ',';
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -165,20 +201,27 @@ const pick = (row: Record<string, unknown>, names: string[]): unknown => {
   const byLower = new Map(Object.entries(row).map(([k, v]) => [k.trim().toLowerCase(), v]));
   for (const name of names) {
     const value = byLower.get(name);
-    if (value !== undefined && String(value).trim() !== '') return value;
+    if (value === undefined) continue;
+    if (Array.isArray(value) ? value.length > 0 : textOf(value).trim() !== '') return value;
   }
   return undefined;
 };
 
 /** `firstRow`: the number a person sees for the first row (2 in a sheet with a header, 1 in a JSON list). */
-export function rowsToPosts(rows: Array<Record<string, unknown>>, firstRow = 2): { posts: GenericPost[]; errors: GenericImportReport['errors'] } {
+export function rowsToPosts(rows: Array<Record<string, unknown> | unknown>, firstRow = 2): { posts: GenericPost[]; errors: GenericImportReport['errors'] } {
   const posts: GenericPost[] = [];
   const errors: GenericImportReport['errors'] = [];
+  const objects = rows.filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null && !Array.isArray(r));
   const dateOf = (row: Record<string, unknown>) => pick(row, ['publishedat', 'published_at', 'date', 'published']);
   // One date with a day above 12 in front (15/03/2024) says how the whole file is written.
-  const dayFirst = rows.some((row) => Number(SHORT_DATE.exec(String(dateOf(row) ?? '').trim())?.[1]) > 12);
-  rows.forEach((row, i) => {
-    const title = String(pick(row, ['title', 'name', 'headline']) ?? '').trim();
+  const dayFirst = objects.some((row) => Number(SHORT_DATE.exec(String(dateOf(row) ?? '').trim())?.[1]) > 12);
+  rows.forEach((rawRow, i) => {
+    if (typeof rawRow !== 'object' || rawRow === null || Array.isArray(rawRow)) {
+      errors.push({ item: `Row ${i + firstRow}`, error: 'This row is not an object of fields, so it was skipped.' });
+      return;
+    }
+    const row = rawRow as Record<string, unknown>;
+    const title = htmlText(textOf(pick(row, ['title', 'name', 'headline']))).trim();
     if (!title) {
       errors.push({ item: `Row ${i + firstRow}`, error: 'No title. Every row needs a title.' });
       return;
@@ -190,16 +233,18 @@ export function rowsToPosts(rows: Array<Record<string, unknown>>, firstRow = 2):
     const status = badDate || (draft !== undefined && ['true', '1', 'yes'].includes(String(draft).trim().toLowerCase()))
       ? 'draft' as const
       : toStatus(pick(row, ['status', 'state']));
+    const excerptRaw = textOf(pick(row, ['excerpt', 'summary', 'description']));
     posts.push(makePost({
       title,
-      slug: String(pick(row, ['slug', 'url', 'permalink']) ?? ''),
-      excerpt: String(pick(row, ['excerpt', 'summary', 'description']) ?? '') || null,
-      contentBlocks: bodyToBlocks(String(pick(row, ['content', 'body', 'html', 'text']) ?? '')),
+      slug: textOf(pick(row, ['slug', 'url', 'permalink'])),
+      excerpt: (/<[a-z][^>]*>/i.test(excerptRaw) ? htmlText(excerptRaw) : excerptRaw) || null,
+      contentBlocks: bodyToBlocks(textOf(pick(row, ['content', 'body', 'html', 'text']))),
       status,
+      visibility: toVisibility(pick(row, ['visibility', 'access'])),
       publishedAt,
       tags: splitList(pick(row, ['tags', 'tag'])),
       categories: splitList(pick(row, ['categories', 'category'])),
-      postTypeSlug: String(pick(row, ['type', 'posttype', 'post_type']) ?? 'post').trim() || 'post',
+      postTypeSlug: textOf(pick(row, ['type', 'posttype', 'post_type']) ?? 'post').trim() || 'post',
     }));
   });
   return { posts, errors };
@@ -209,13 +254,32 @@ export function rowsToPosts(rows: Array<Record<string, unknown>>, firstRow = 2):
 // Markdown
 // ---------------------------------------------------------------------------
 
-/** One Markdown file: optional `---` frontmatter (title, slug, date, tags, categories, draft/status, excerpt, type). */
+/** One Markdown file: optional `---` (YAML) or `+++` (TOML, Hugo) frontmatter (title, slug, date, tags, categories, draft/published/status, visibility, excerpt, type). `filename` may carry its folder (`my-trip/index.md`, `_drafts/note.md`). */
 export function parseMarkdownPost(text: string, filename?: string): GenericPost {
-  let body = text.replace(/^﻿/, '');
+  let body = text.replace(/^﻿/, '').replace(/\r\n/g, '\n');
   const meta: Record<string, string> = {};
-  const front = /^---\n([\s\S]*?)\n---\n?/.exec(body.replace(/\r\n/g, '\n'));
+  const toml = /^\+\+\+\n([\s\S]*?)\n\+\+\+\n?/.exec(body);
+  if (toml) {
+    body = body.slice(toml[0].length);
+    for (const line of toml[1]!.split('\n')) {
+      const m = /^([\w-]+)\s*=\s*(.+)$/.exec(line.trim());
+      if (!m) continue;
+      const raw = m[2]!.trim();
+      let value = raw.replace(/^\[|\]$/g, '');
+      if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+        try {
+          const parsed: unknown = JSON.parse(raw);
+          if (typeof parsed === 'string') value = parsed;
+        } catch {
+          value = raw.slice(1, -1);
+        }
+      } else value = value.replace(/^'|'$/g, '');
+      meta[m[1]!.toLowerCase()] = value;
+    }
+  }
+  const front = toml ? null : /^---\n([\s\S]*?)\n---\n?/.exec(body);
   if (front) {
-    body = body.replace(/\r\n/g, '\n').slice(front[0].length);
+    body = body.slice(front[0].length);
     let listKey = '';
     for (const line of front[1]!.split('\n')) {
       const entry = /^\s*-\s+(.+)$/.exec(line);
@@ -245,19 +309,28 @@ export function parseMarkdownPost(text: string, filename?: string): GenericPost 
   const blocks = markdownToBlocks(body);
   const firstHeading = blocks.find((b) => b.type === 'heading');
   const headingText = firstHeading ? extractPlainText(firstHeading as TipTapNode).trim() : '';
-  // Jekyll and many note folders put the date in front of the name: 2024-05-06-my-post.md
-  const [, fileDate, fileName = ''] = /^(\d{4}-\d{2}-\d{2})?[-_ ]?(.*)$/.exec((filename ?? '').replace(/\.[^.]+$/, ''))!;
+  // Jekyll and many note folders put the date in front of the name: 2024-05-06-my-post.md.
+  // A page bundle (`my-trip/index.md`) is named by its folder, and a `_drafts`
+  // folder (Jekyll) holds drafts whatever the frontmatter says.
+  const parts = (filename ?? '').replace(/\\/g, '/').split('/').filter(Boolean);
+  const base = (parts[parts.length - 1] ?? '').replace(/\.[^.]+$/, '');
+  const stem = /^(index|_index)$/i.test(base) ? parts[parts.length - 2] ?? base : base;
+  const inDrafts = parts.slice(0, -1).some((p) => p.toLowerCase() === '_drafts');
+  const [, fileDate, fileName = ''] = /^(\d{4}-\d{2}-\d{2})?[-_ ]?(.*)$/.exec(stem)!;
   const title = meta.title || headingText || fileName.replace(/[-_]+/g, ' ').trim() || 'Untitled';
   // The page shows the title itself; the same words as first heading would stand there twice.
   if (firstHeading && blocks[0] === firstHeading && headingText === title.trim()) blocks.shift();
-  const draft = ['true', '1', 'yes'].includes((meta.draft ?? '').toLowerCase());
-  const notDraft = ['false', '0', 'no'].includes((meta.draft ?? '').toLowerCase());
+  const truthy = (v?: string) => ['true', '1', 'yes'].includes((v ?? '').toLowerCase());
+  const falsy = (v?: string) => ['false', '0', 'no'].includes((v ?? '').toLowerCase());
+  const draft = inDrafts || truthy(meta.draft) || falsy(meta.published);
+  const live = falsy(meta.draft) || truthy(meta.published);
   return makePost({
     title,
-    slug: meta.slug || (fileDate ? fileName : ''),
+    slug: meta.slug || (fileDate || stem !== base ? fileName : ''),
     excerpt: meta.excerpt || meta.description || null,
     contentBlocks: blocks,
-    status: draft ? 'draft' : toStatus(meta.status, notDraft ? 'published' : 'draft'),
+    status: draft ? 'draft' : toStatus(meta.status, live ? 'published' : 'draft'),
+    visibility: toVisibility(meta.visibility),
     publishedAt: toIso(meta.date ?? meta.published_at ?? fileDate),
     tags: splitList((meta.tags ?? '').replace(/^\[|\]$/g, '')),
     categories: splitList((meta.categories ?? meta.category ?? '').replace(/^\[|\]$/g, '')),
@@ -317,7 +390,13 @@ export function parseFeed(xml: string): GenericPost[] {
   }
   for (const entry of xml.match(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry>/gi) ?? []) {
     const title = htmlText(xmlTag(entry, 'title')) || 'Untitled';
-    const link = /<link[^>]*href="([^"]+)"/i.exec(entry)?.[1] ?? '';
+    // An entry may name itself first (`rel="self"` is the feed); the post's own
+    // address is the alternate link, or a link with no relation at all.
+    const links = [...entry.matchAll(/<link\b[^>]*>/gi)].map((m) => ({
+      href: /href="([^"]+)"/i.exec(m[0])?.[1] ?? '',
+      rel: (/rel="([^"]+)"/i.exec(m[0])?.[1] ?? '').toLowerCase(),
+    })).filter((l) => l.href);
+    const link = (links.find((l) => l.rel === 'alternate') ?? links.find((l) => !l.rel) ?? links[0])?.href ?? '';
     const body = xmlTag(entry, 'content') || xmlTag(entry, 'summary');
     posts.push(makePost({
       title,
@@ -332,17 +411,6 @@ export function parseFeed(xml: string): GenericPost[] {
   return posts;
 }
 
-/**
- * Ghost visibility (`public` | `members` | `paid` | `tiers`) -> Mayo visibility.
- * Anything restricted, and any unrecognised non-empty value, becomes
- * members-only: an import must never widen access to a post. Only an explicit
- * `public` (or an old export with no field) stays public.
- */
-function ghostVisibility(raw: unknown): GenericVisibility {
-  const value = String(raw ?? '').trim().toLowerCase();
-  return value === '' || value === 'public' ? 'public' : 'members';
-}
-
 /** Ghost's JSON export (`db[0].data.posts`, tags joined through `posts_tags`). */
 export function parseGhostExport(jsonText: string): GenericPost[] {
   const parsed = JSON.parse(jsonText) as { db?: Array<{ data?: Record<string, unknown> }> };
@@ -350,7 +418,12 @@ export function parseGhostExport(jsonText: string): GenericPost[] {
   if (!data || !Array.isArray(data.posts)) throw new Error('This is not a Ghost export (no db[0].data.posts).');
   const tagName = new Map<string, string>();
   for (const tag of (data.tags as Array<Record<string, unknown>> | undefined) ?? []) {
-    if (tag.id) tagName.set(String(tag.id), String(tag.name ?? tag.slug ?? ''));
+    // Ghost internal tags (`#...`, visibility internal) organise the old site's
+    // back room; they are not public terms here.
+    const name = String(tag.name ?? tag.slug ?? '');
+    if (tag.id && String(tag.visibility ?? '').toLowerCase() !== 'internal' && !name.startsWith('#')) {
+      tagName.set(String(tag.id), name);
+    }
   }
   const tagsOf = new Map<string, string[]>();
   for (const link of (data.posts_tags as Array<Record<string, unknown>> | undefined) ?? []) {
@@ -365,7 +438,7 @@ export function parseGhostExport(jsonText: string): GenericPost[] {
     contentBlocks: bodyToBlocks(String(post.html ?? '').replaceAll('__GHOST_URL__', '')
       .replace(/<div class="kg-callout-emoji">([^<]*)<\/div>\s*<div class="kg-callout-text">([\s\S]*?)<\/div>/g, '<p>$1 $2</p>')),
     status: toStatus(post.status),
-    visibility: ghostVisibility(post.visibility),
+    visibility: toVisibility(post.visibility),
     publishedAt: toIso(post.published_at ?? post.created_at),
     tags: tagsOf.get(String(post.id)) ?? [],
     postTypeSlug: post.type === 'page' ? 'page' : 'post',
@@ -399,7 +472,7 @@ export function parseHtmlPost(html: string, filename?: string): GenericPost {
   const h1 = /<h1(?:\s[^>]*)?>([\s\S]*?)<\/h1>/i.exec(html)?.[1] ?? '';
   const titleTag = /<title(?:\s[^>]*)?>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '';
   const title = htmlText(h1) || metaContent(html, 'og:title') || htmlText(titleTag).replace(/\s*[|\u2013-]\s*Medium\s*$/i, '')
-    || (filename ? filename.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') : 'Untitled');
+    || (filename ? filename.replace(/\\/g, '/').split('/').pop()!.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') : 'Untitled');
   const subtitle = /<section[^>]+class=["'][^"']*p-summary[^"']*["'][^>]*>([\s\S]*?)<\/section>/i.exec(html)?.[1] ?? '';
   const excerpt = htmlText(subtitle) || metaContent(html, 'og:description') || metaContent(html, 'description') || null;
   const publishedAt = toIso(/<time[^>]+datetime=["']([^"']+)["']/i.exec(html)?.[1] ?? metaContent(html, 'article:published_time'));
@@ -436,7 +509,7 @@ export function parseHtmlPost(html: string, filename?: string): GenericPost {
 
 export function detectGenericFormat(content: string, filename?: string): GenericImportFormat | null {
   const name = (filename ?? '').toLowerCase();
-  if (name.endsWith('.csv')) return 'csv';
+  if (/\.(csv|tsv)$/.test(name)) return 'csv';
   if (/\.(html|htm)$/.test(name)) return 'html';
   if (/\.(md|markdown)$/.test(name)) return 'markdown';
   const trimmed = content.trimStart();
@@ -451,9 +524,28 @@ export function detectGenericFormat(content: string, filename?: string): Generic
     }
   }
   if (/^<(rss|feed)[\s>]/i.test(trimmed) || trimmed.startsWith('<?xml')) return 'rss';
-  if (/^---\n/.test(trimmed) || /^#{1,6}\s/.test(trimmed)) return 'markdown';
+  if (/^(---|\+\+\+)\n/.test(trimmed) || /^#{1,6}\s/.test(trimmed)) return 'markdown';
   if (/^<!doctype html|^<html[\s>]/i.test(trimmed) || trimmed.includes('e-content')) return 'html';
   return null;
+}
+
+/**
+ * Posts whose pictures point at files beside the text (`images/beach.png`):
+ * the picture files do not come along, so say so instead of dropping the
+ * picture in silence. Read from the source text, because a relative picture
+ * address is refused by the sanitizer
+ * by the sanitizer and leaves no block behind, so the blocks alone cannot
+ * tell that a picture was there.
+ */
+function sourcePictureWarning(content: string): GenericImportReport['errors'] {
+  const refs = [
+    ...content.matchAll(/!\[[^\]]*\]\(\s*<?([^\s()>]+)/g),
+    ...content.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["']/gi),
+  ].map((m) => m[1]!);
+  const local = refs.filter((src) => !/^(https?:)?\/\//i.test(src) && !src.startsWith('/') && !/^data:/i.test(src));
+  return local.length
+    ? [{ item: 'Pictures', error: `This post points to ${local.length} picture ${local.length === 1 ? 'file' : 'files'} beside the text (like ${local[0]}). Those files are not imported: upload the pictures to the media library and change the addresses (Tools → Find and replace).` }]
+    : [];
 }
 
 export function parseGenericImport(
@@ -469,10 +561,12 @@ export function parseGenericImport(
       if (!Array.isArray(parsed)) {
         throw new Error('A JSON import must be an array of rows, like [{"title": "...", "content": "..."}]. A Mayo export goes through the WordPress/Mayo import instead.');
       }
-      return rowsToPosts(parsed.filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null), 1);
+      return rowsToPosts(parsed, 1);
     }
-    case 'markdown':
-      return { posts: [parseMarkdownPost(content, filename)], errors: [] };
+    case 'markdown': {
+      const posts = [parseMarkdownPost(content, filename)];
+      return { posts, errors: sourcePictureWarning(content) };
+    }
     case 'rss': {
       const posts = parseFeed(content);
       if (posts.length === 0) throw new Error('No items or entries were found in this feed file.');
@@ -483,8 +577,10 @@ export function parseGenericImport(
       const pictures = posts.filter((p) => JSON.stringify(p.contentBlocks).includes('"/content/images/')).length;
       return { posts, errors: pictures ? [{ item: 'Pictures', error: `A Ghost export holds no picture files. ${pictures} ${pictures === 1 ? 'post points' : 'posts point'} to /content/images/: upload the pictures and change the addresses (Tools → Find and replace).` }] : [] };
     }
-    case 'html':
-      return { posts: [parseHtmlPost(content, filename)], errors: [] };
+    case 'html': {
+      const posts = [parseHtmlPost(content, filename)];
+      return { posts, errors: sourcePictureWarning(content) };
+    }
   }
 }
 
@@ -495,7 +591,18 @@ export function parseGenericImport(
 const ZIP_MAX_ENTRIES = 500;
 const ZIP_MAX_ENTRY_BYTES = 5 * 1024 * 1024;
 const ZIP_MAX_TOTAL_BYTES = 25 * 1024 * 1024;
-const ZIP_IMPORTABLE = /\.(md|markdown|csv|json|xml|rss|atom|html|htm)$/i;
+const ZIP_IMPORTABLE = /\.(md|markdown|csv|tsv|json|xml|rss|atom|html|htm)$/i;
+
+/** Text of an uploaded file: UTF-8, or UTF-16 with its byte-order mark (a spreadsheet's "Unicode text" export). */
+export function decodeImportText(buffer: Buffer): string {
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) return buffer.subarray(2).toString('utf16le');
+  if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    const swapped = Buffer.from(buffer.subarray(2));
+    swapped.swap16();
+    return swapped.toString('utf16le');
+  }
+  return buffer.toString('utf8');
+}
 
 /**
  * Posts from a zip archive: every Markdown/CSV/JSON/feed/Ghost/HTML entry is parsed on its
@@ -529,6 +636,16 @@ export function parseGenericZipImport(buffer: Buffer): {
   // pages (no posts/) imports every page.
   const inPostsFolder = (name: string) => name.replace(/\\/g, '/').split('/').slice(0, -1).includes('posts');
   const hasPostsHtml = sorted.some((e) => !e.isDirectory && /\.html?$/i.test(e.entryName) && inPostsFolder(e.entryName));
+  // A real Medium export is known by its story markup; then nothing outside
+  // posts/ is a post, whatever its file type (account JSON/CSV included).
+  const isMedium = sorted.some((e) => {
+    if (e.isDirectory || !/\.html?$/i.test(e.entryName) || !inPostsFolder(e.entryName) || e.header.size > ZIP_MAX_ENTRY_BYTES) return false;
+    try {
+      return /e-content|medium\.com/i.test(decodeImportText(e.getData()));
+    } catch {
+      return false;
+    }
+  });
   for (const entry of sorted) {
     const name = entry.entryName.replace(/\\/g, '/');
     const base = name.split('/').pop() ?? '';
@@ -538,6 +655,7 @@ export function parseGenericZipImport(buffer: Buffer): {
       continue;
     }
     if (!ZIP_IMPORTABLE.test(base)) continue;
+    if (isMedium && !inPostsFolder(name)) continue;
     if (hasPostsHtml && /\.html?$/i.test(base) && !inPostsFolder(name)) continue;
     const size = entry.header.size;
     if (size > ZIP_MAX_ENTRY_BYTES) {
@@ -550,13 +668,14 @@ export function parseGenericZipImport(buffer: Buffer): {
       break;
     }
     try {
-      const content = entry.getData().toString('utf8');
+      const content = decodeImportText(entry.getData());
       const format = detectGenericFormat(content, base);
       if (!format) {
         errors.push({ item: name, error: 'This file was not recognised as Markdown, CSV, JSON, HTML, a feed or a Ghost export.' });
         continue;
       }
-      const parsed = parseGenericImport(content, format, base);
+      // The whole path, not just the name: `my-trip/index.md` and `_drafts/` mean something.
+      const parsed = parseGenericImport(content, format, name);
       files += 1;
       posts.push(...parsed.posts);
       errors.push(...parsed.errors.map((e) => ({ item: `${name}: ${e.item}`, error: e.error })));
@@ -568,6 +687,49 @@ export function parseGenericZipImport(buffer: Buffer): {
     throw new Error('No Markdown, CSV, JSON, HTML, feed or Ghost files were found in this zip.');
   }
   return { posts, errors, files };
+}
+
+/**
+ * Posts from several uploaded files at once (a Markdown folder, loose Medium
+ * HTML, a zip among them): each file is read on its own, a zip is opened
+ * wherever it stands in the list, and one bad file is reported without
+ * stopping the rest. Nothing chosen is dropped in silence.
+ */
+export function parseGenericUploads(uploads: Array<{ name: string; buffer: Buffer }>): {
+  posts: GenericPost[];
+  errors: GenericImportReport['errors'];
+  files: number;
+  format: string;
+} {
+  const posts: GenericPost[] = [];
+  const errors: GenericImportReport['errors'] = [];
+  const formats = new Set<string>();
+  let files = 0;
+  for (const upload of uploads) {
+    const name = upload.name || 'File';
+    try {
+      const isZip = /\.zip$/i.test(name) || upload.buffer.subarray(0, 2).toString('latin1') === 'PK';
+      if (isZip) {
+        const parsed = parseGenericZipImport(upload.buffer);
+        posts.push(...parsed.posts);
+        errors.push(...parsed.errors);
+        files += parsed.files;
+        formats.add('zip');
+        continue;
+      }
+      const content = decodeImportText(upload.buffer);
+      const format = detectGenericFormat(content, name);
+      if (!format) throw new Error('This file was not recognised as Markdown, CSV, JSON, HTML, a feed or a Ghost export.');
+      const parsed = parseGenericImport(content, format, name);
+      posts.push(...parsed.posts);
+      errors.push(...parsed.errors.map((e) => ({ item: `${name}: ${e.item}`, error: e.error })));
+      files += 1;
+      formats.add(format);
+    } catch (err) {
+      errors.push({ item: name, error: err instanceof Error ? err.message : 'The file could not be read.' });
+    }
+  }
+  return { posts, errors, files, format: formats.size === 1 ? [...formats][0]! : 'files' };
 }
 
 // ---------------------------------------------------------------------------

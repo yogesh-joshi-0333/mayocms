@@ -19,7 +19,7 @@ import { scheduleNextPublishJob } from '../content/scheduler.js';
 import { purgeExpiredIdempotencyKeys } from '../http/idempotency.js';
 import { getSharedState, holdsSingletonLease } from '../shared/shared-state.js';
 import { getJobsPauseState } from './job-pause.js';
-import { scrubLine } from '../system/diagnostics.js';
+import { scrubLine, scrubProviderKeys } from '../system/diagnostics.js';
 import { readOpsRetention } from '../system/ops-retention.js';
 import { recordHeartbeat } from './cron-heartbeat.js';
 import { getPausedJobTypes } from './job-type-pause.js';
@@ -192,13 +192,13 @@ export function jobBackoffMs(type: string, attempt: number, capMs: number = 60_0
 
 const SECRET_KEY =
   /pass(word)?|secret|token|api[_-]?key|access[_-]?key|authorization|cookie|signature|private|session|csrf|credential|(^|[_-])(auth|dsn)([_-]|$)|database[_-]?url|connection[_-]?string/i;
-const SECRET_KEY_WORD = /(^|[_-])(otp|pin)([_-]|$)|^(otp|pin)(code)?$|^(verification|reset|one[-_]?time)(code)?$/i;
+const SECRET_KEY_WORD =
+  /(^|[_-])(otp|pin|mfa|totp|2fa)([_-]|$)|^(otp|pin|mfa|totp)(code)?$|^(verification|reset|one[-_]?time|recovery|backup|security|access|auth|invite|two[-_]?factor)(code|[_-]code)?$/i;
+/** Key-shaped names (signingKey, ssh_key, key) and other credential names the broad pattern misses. */
+const SECRET_KEY_NAME = /(?:^|[_-])key$|Key$|dsn$|Dsn$|magic[-_]?link|^(salt|hmac|jwt|bearer)$|basic[-_]?auth/i;
 /** A string that is itself a credential, whatever key it sits under. */
 const SECRET_VALUE =
   /^\s*(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}\s*$|^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@|^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-/** Provider key shapes that can hide inside a longer string under an innocent key. */
-const PROVIDER_KEY =
-  /\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{20,})\b/g;
 
 /** Copy of a payload with values of secret-looking keys replaced, for the admin API. */
 export function redactPayload(value: unknown, depth = 0): unknown {
@@ -207,14 +207,14 @@ export function redactPayload(value: unknown, depth = 0): unknown {
     if (SECRET_VALUE.test(value)) return '[redacted]';
     // A secret can hide in a URL query under an innocent key
     // (a callback URL carrying a token in its query string).
-    if (/[?&][^=\s&]*(?:token|secret|password|auth|sig|key)[^=\s&]*=/i.test(value)) return scrubLine(value);
-    return value.replace(PROVIDER_KEY, '[redacted]');
+    if (/[?&][^=\s&]*(?:token|secret|password|passwd|auth|sig|signature|key|code|otp|pin|session|credential)[^=\s&]*=/i.test(value)) return scrubLine(value);
+    return scrubProviderKeys(value);
   }
   if (Array.isArray(value)) return value.map((v) => redactPayload(v, depth + 1));
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = SECRET_KEY.test(k) || SECRET_KEY_WORD.test(k) ? '[redacted]' : redactPayload(v, depth + 1);
+      out[k] = SECRET_KEY.test(k) || SECRET_KEY_WORD.test(k) || SECRET_KEY_NAME.test(k) ? '[redacted]' : redactPayload(v, depth + 1);
     }
     return out;
   }
@@ -281,6 +281,18 @@ function toJobDTO(row: typeof backgroundJobs.$inferSelect): JobDTO {
   };
 }
 
+// Claim order breaks equal priority/runAt ties by createdAt, then id. Ids
+// are random, so jobs enqueued in the same millisecond would claim in
+// random order unless createdAt itself is strictly increasing within this
+// process. A burst can stamp createdAt a few milliseconds ahead of the
+// clock; runAt keeps the real time, so nothing is delayed. Across servers
+// the order stays best-effort, like the per-queue claim cap.
+let lastEnqueueMs = 0;
+function nextEnqueueStamp(): string {
+  lastEnqueueMs = Math.max(Date.now(), lastEnqueueMs + 1);
+  return new Date(lastEnqueueMs).toISOString();
+}
+
 /**
  * Queues a job. With `uniqueKey`, at most one job with that key waits in the
  * queue: enqueueing the same key again while it is pending returns the
@@ -340,6 +352,9 @@ export async function enqueueJob(
   // The owner's default tries apply only when the caller does not say
   // (webhook delivery, for example, passes its own and keeps it).
   const maxAttempts = options.maxAttempts ?? (await readRetrySettings(db)).defaultMaxAttempts;
+  // Stamped after the await above, as close to the insert as possible, so
+  // concurrent enqueues keep the order they actually reach the queue.
+  const stampIso = nextEnqueueStamp();
 
   try {
     await execRun(db.insert(backgroundJobs)
@@ -354,8 +369,8 @@ export async function enqueueJob(
         priority: options.priority ?? 0,
         queue,
         uniqueKey: options.uniqueKey ?? null,
-        createdAt: nowIso,
-        updatedAt: nowIso,
+        createdAt: stampIso,
+        updatedAt: stampIso,
       }));
   } catch (err) {
     // A concurrent enqueue with the same uniqueKey won the unique index:
@@ -824,11 +839,30 @@ export async function processNextJob(
     : undefined;
   // Claim one due job atomically inside a transaction
   const claimOnce = () => execTransaction(db, async (tx) => {
+    // A registered per-queue cap holds in every drain, not only a drain of
+    // that queue alone: queues already running at their cap are skipped, so
+    // other queues keep moving. Counted inside the claim transaction; two
+    // servers claiming in the same instant can still both pass the count,
+    // so the cap is exact in one process and best-effort across servers.
+    let fullQueueFilter = undefined;
+    if (queueConcurrency.size > 0) {
+      const runningRows = await execAll<{ queue: string; n: number | string }>(
+        tx
+          .select({ queue: backgroundJobs.queue, n: sql<number>`count(*)` })
+          .from(backgroundJobs)
+          .where(and(eq(backgroundJobs.status, 'running'), inArray(backgroundJobs.queue, [...queueConcurrency.keys()])))
+          .groupBy(backgroundJobs.queue)
+      );
+      const full = runningRows
+        .filter((row) => Number(row.n) >= (queueConcurrency.get(row.queue) ?? 1))
+        .map((row) => row.queue);
+      if (full.length > 0) fullQueueFilter = notInArray(backgroundJobs.queue, full);
+    }
     const candidate = await execGet(tx
       .select()
       .from(backgroundJobs)
-      .where(and(inArray(backgroundJobs.status, ['pending', 'failed']), lte(backgroundJobs.runAt, nowIso), typeFilter, queueFilter, excludeFilter))
-      .orderBy(desc(backgroundJobs.priority), backgroundJobs.runAt)
+      .where(and(inArray(backgroundJobs.status, ['pending', 'failed']), lte(backgroundJobs.runAt, nowIso), typeFilter, queueFilter, excludeFilter, fullQueueFilter))
+      .orderBy(desc(backgroundJobs.priority), backgroundJobs.runAt, backgroundJobs.createdAt, backgroundJobs.id)
       .limit(1));
 
     if (!candidate) return null;
@@ -981,6 +1015,7 @@ export function resetDeadJobNotices(): void { lastDeadNotice.clear(); }
  * inboxes. The payload is never included. Never throws. True when a notice was made.
  */
 export async function notifyDeadJob(db: MayoDB, type: string, attempts: number, error: string): Promise<boolean> {
+  let reservedAt: number | null = null;
   try {
     const { deadNoticeHours } = await readRetrySettings(db);
     if (deadNoticeHours === 0) return false;
@@ -988,9 +1023,16 @@ export async function notifyDeadJob(db: MayoDB, type: string, attempts: number, 
     const now = Date.now();
     const last = lastDeadNotice.get(type);
     if (last !== undefined && now - last < intervalMs) return false;
+    // Reserve the slot before awaiting, so two jobs of this type dying in
+    // the same moment send one notice between them, not two. The
+    // reservation is handed back below when no notice actually went out,
+    // so a mail outage does not silence the next notice.
+    lastDeadNotice.set(type, now);
+    reservedAt = now;
+    const release = () => { if (lastDeadNotice.get(type) === now) lastDeadNotice.delete(type); };
     const admins = await execAll(db.select({ id: users.id }).from(users)
       .where(and(eq(users.roleId, 'super-admin'), eq(users.status, 'active'))));
-    if (admins.length === 0) return false;
+    if (admins.length === 0) { release(); return false; }
     const result = await notify(db, {
       userIds: admins.map((a) => a.id),
       category: 'jobs',
@@ -1004,11 +1046,12 @@ export async function notifyDeadJob(db: MayoDB, type: string, attempts: number, 
       ].join('\n'),
       link: '/admin/tools?tab=jobs',
     });
-    // The throttle starts only once a notice actually went out, so a mail
-    // outage (or everyone opting out) does not silence the next notice.
-    if (result.created > 0) lastDeadNotice.set(type, now);
+    if (result.created === 0) release();
     return result.created > 0;
   } catch {
+    // Hand this call's reservation back: a failed notice must not throttle
+    // the next one (an earlier notice's throttle is left alone).
+    if (reservedAt !== null && lastDeadNotice.get(type) === reservedAt) lastDeadNotice.delete(type);
     return false;
   }
 }
@@ -1020,9 +1063,11 @@ export const MAX_DRAIN_CONCURRENCY = 8;
 
 /**
  * Per-queue drain concurrency (task 160): how many jobs of that named queue may
- * run at once when a drain takes that queue alone and the caller does not pass
- * its own `concurrency`. In-code registry only (no admin setting yet); queue
- * and priority themselves are stored in their own columns, never in the payload.
+ * run at once. The cap is checked at claim time in every drain (a mixed drain
+ * skips a queue already at its cap), and a drain of that queue alone also uses
+ * it as its concurrency when the caller does not pass its own. In-code
+ * registry only (no admin setting yet); queue and priority themselves are
+ * stored in their own columns, never in the payload.
  */
 const queueConcurrency = new Map<string, number>();
 

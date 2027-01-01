@@ -15,6 +15,7 @@ import { purgeExpiredMediaTrash } from '../media/media-service.js';
 import { cleanupScheduledChanges } from '../content/content-lifecycle.js';
 import { fireHook } from '../plugins/core-hooks.js';
 import { deliverWebhookJob, purgeOldWebhookDeliveries, scheduleNextWebhookPurge } from '../webhooks/webhook-service.js';
+import { deliverFormWebhook, FORM_WEBHOOK_JOB } from '../../../plugins/form-builder/form-webhook.js';
 import { runRevocationCheck, scheduleNextRevocationJob } from '../marketplace/revocations.js';
 import { runExternalLinkCheck, scheduleNextLinkCheck } from '../content/link-checker.js';
 import { enqueueJob, registerJobHandler, setJobRetryPolicy } from './job-queue.js';
@@ -38,6 +39,7 @@ export const WEBHOOK_RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 4
  */
 export const BUILTIN_JOB_RETRY_DELAYS_MS: Record<string, number[]> = {
   'webhook:deliver': WEBHOOK_RETRY_DELAYS_MS,
+  'form:webhook-deliver': WEBHOOK_RETRY_DELAYS_MS,
   'media:generate-variants': [30_000, 120_000, 600_000],
   'post:publish-due': [30_000, 60_000],
   'links:check': [300_000, 1_800_000],
@@ -58,6 +60,7 @@ export const BUILTIN_JOB_HANDLER_TYPES = [
   'content:trash-purge',
   'webhook:purge-deliveries',
   'webhook:deliver',
+  'form:webhook-deliver',
   'media:generate-variants',
   'editorial:due-reminders',
   'notifications:digest',
@@ -142,6 +145,14 @@ export function registerBuiltinJobHandlers(): void {
       throw new Error('webhook:deliver requires deliveryId');
     }
     await deliverWebhookJob(db, data.deliveryId);
+  });
+
+  registerJobHandler(FORM_WEBHOOK_JOB, async (payload, db) => {
+    const data = payload as { formId?: string; submissionId?: string } | null;
+    if (!data?.formId || !data?.submissionId) {
+      throw new Error('form:webhook-deliver requires formId and submissionId');
+    }
+    await deliverFormWebhook(db, data.formId, data.submissionId);
   });
 
   registerJobHandler('notifications:digest', async (payload, db) => {

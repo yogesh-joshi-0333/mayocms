@@ -99,6 +99,33 @@ describe('canonical host and path (task 119)', () => {
     expect(res.location).toBe('/about-us?page=2');
   });
 
+  it('301s public reserved addresses too (search, sign-in, discovery documents)', async () => {
+    // Reserved for the redirect manager is not exempt from one canonical
+    // host: /search and friends are public pages, not the admin or API.
+    for (const [path, location] of [
+      ['/search?q=hello', 'https://example.com/search?q=hello'],
+      ['/login', 'https://example.com/login'],
+      ['/register', 'https://example.com/register'],
+      ['/llms.txt', 'https://example.com/llms.txt'],
+      ['/opensearch.xml', 'https://example.com/opensearch.xml'],
+      ['/manifest.webmanifest', 'https://example.com/manifest.webmanifest'],
+      ['/sitemap.xml.gz', 'https://example.com/sitemap.xml.gz'],
+      ['/sitemap.txt', 'https://example.com/sitemap.txt'],
+      ['/search/feed.xml?q=hello', 'https://example.com/search/feed.xml?q=hello'],
+      ['/author/admin.vcf', 'https://example.com/author/admin.vcf'],
+      ['/about.md', 'https://example.com/about.md'],
+    ] as const) {
+      const res = await raw('GET', path, 'www.example.com');
+      expect(res.status, path).toBe(301);
+      expect(res.location, path).toBe(location);
+    }
+    // Per-visitor and operator addresses stay exempt, like the admin.
+    for (const path of ['/account', '/healthz', '/.well-known/webfinger?resource=acct:a@example.com']) {
+      const res = await raw('GET', path, 'www.example.com');
+      expect(res.status, path).not.toBe(301);
+    }
+  });
+
   it('leaves other hosts, the admin and writes alone; a missing page is a noindex 404', async () => {
     const staging = await raw('GET', '/about', 'staging.example.com');
     expect(staging.status).not.toBe(301);

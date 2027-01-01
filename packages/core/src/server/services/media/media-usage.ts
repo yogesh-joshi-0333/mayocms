@@ -1,7 +1,8 @@
 /**
  * @module services/media/media-usage.ts
- * @description Finds where a media asset is still used (posts, featured images, SEO images, custom
- * fields, settings, menus, avatars, term descriptions) so deleting it cannot silently break content.
+ * @description Finds where a media asset is still used (posts incl. excerpts, earlier versions
+ * and comments, featured images, SEO images, custom fields, settings, menus, avatars, term
+ * descriptions) so deleting it cannot silently break content.
  *
  * Scan-based, with a `media_usage` index table (task 63, migration 0041) holding the scan's
  * answer as rows: the unused filter and stats read rows instead of rescanning every post per
@@ -12,7 +13,7 @@
  */
 
 import { posix } from 'node:path';
-import { eq, like, or, inArray } from 'drizzle-orm';
+import { eq, or, inArray, sql, type SQL } from 'drizzle-orm';
 import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { mediaAssets, menus, posts, postCustomFields, siteSettings, terms, users } from '../../db/schema.js';
@@ -59,7 +60,7 @@ async function assetAddressIds(db: MayoDB, mediaId: string): Promise<string[]> {
 
 /** Every place that references the asset, by scanning content (the authoritative answer). */
 async function scanMediaReferrers(db: MayoDB, mediaId: string): Promise<MediaReferrer[]> {
-  const { posts, postCustomFields, siteSettings, menus, terms, users } = schemaFor(db);
+  const { posts, postCustomFields, postRevisions, comments, siteSettings, menus, terms, users } = schemaFor(db);
   const out: MediaReferrer[] = [];
   const seen = new Set<string>();
   const push = (referrer: MediaReferrer) => {
@@ -69,8 +70,13 @@ async function scanMediaReferrers(db: MayoDB, mediaId: string): Promise<MediaRef
     out.push(referrer);
   };
   const addressIds = await assetAddressIds(db, mediaId);
-  const needles = addressIds.map((a) => `%${escapeLike(a)}%`);
-  const mentions = (value: string | null | undefined) => Boolean(value && addressIds.some((a) => value.includes(a)));
+  // Addresses are case-insensitive in practice (a copied link may be upper-cased),
+  // and LIKE is case-sensitive on PostgreSQL, so both sides are lowered.
+  const needles = addressIds.map((a) => `%${escapeLike(a.toLowerCase())}%`);
+  const mentions = (value: string | null | undefined) =>
+    Boolean(value && addressIds.some((a) => value.toLowerCase().includes(a.toLowerCase())));
+  const likeLower = (column: unknown, needle: string): SQL =>
+    sql`lower(coalesce(${column as never}, '')) like ${needle}`;
 
   const featured = await execAll(
     db.select({ id: posts.id, title: posts.title }).from(posts).where(eq(posts.featuredImageId, mediaId))
@@ -79,20 +85,56 @@ async function scanMediaReferrers(db: MayoDB, mediaId: string): Promise<MediaRef
 
   const rows = await execAll(
     db
-      .select({ id: posts.id, title: posts.title, ogImage: posts.ogImage, blocks: posts.contentBlocks })
+      .select({ id: posts.id, title: posts.title, excerpt: posts.excerpt, ogImage: posts.ogImage, blocks: posts.contentBlocks })
       .from(posts)
-      .where(or(...needles.flatMap((n) => [like(posts.contentBlocks, n), like(posts.ogImage, n)])))
+      .where(or(...needles.flatMap((n) => [likeLower(posts.contentBlocks, n), likeLower(posts.excerpt, n), likeLower(posts.ogImage, n)])))
   );
+  const postTitles = new Map<string, string>();
   for (const p of rows) {
+    postTitles.set(p.id, p.title);
     if (mentions(p.ogImage)) push({ kind: 'seo_image', id: p.id, label: p.title });
-    if (mentions(p.blocks)) push({ kind: 'post', id: p.id, label: p.title });
+    if (mentions(p.blocks) || mentions(p.excerpt)) push({ kind: 'post', id: p.id, label: p.title });
+  }
+  const titleOf = async (postIds: string[]): Promise<Map<string, string>> => {
+    const missing = [...new Set(postIds)].filter((id) => !postTitles.has(id));
+    if (missing.length > 0) {
+      for (const p of await execAll(db.select({ id: posts.id, title: posts.title }).from(posts).where(inArray(posts.id, missing)))) {
+        postTitles.set(p.id, p.title);
+      }
+    }
+    return postTitles;
+  };
+
+  // An earlier version still names the file: restoring it must not find a broken picture.
+  const revisionRows = await execAll(
+    db.select({ postId: postRevisions.postId, blocks: postRevisions.contentBlocks }).from(postRevisions)
+      .where(or(...needles.map((n) => likeLower(postRevisions.contentBlocks, n))))
+  );
+  if (revisionRows.length > 0) {
+    const titles = await titleOf(revisionRows.map((r) => r.postId));
+    for (const r of revisionRows) {
+      if (mentions(r.blocks)) push({ kind: 'post', id: r.postId, label: `${titles.get(r.postId) ?? r.postId} (earlier version)` });
+    }
+  }
+
+  // Approved and waiting comments are shown (or about to be); spam/trash comments are not content.
+  const commentRows = await execAll(
+    db.select({ postId: comments.postId, content: comments.content, status: comments.status }).from(comments)
+      .where(or(...needles.map((n) => likeLower(comments.content, n))))
+  );
+  const liveComments = commentRows.filter((c) => c.status === 'approved' || c.status === 'pending');
+  if (liveComments.length > 0) {
+    const titles = await titleOf(liveComments.map((c) => c.postId));
+    for (const c of liveComments) {
+      if (mentions(c.content)) push({ kind: 'post', id: c.postId, label: `${titles.get(c.postId) ?? c.postId} (comment)` });
+    }
   }
 
   const fields = await execAll(
     db
       .select({ postId: postCustomFields.postId })
       .from(postCustomFields)
-      .where(or(...needles.map((n) => like(postCustomFields.fieldValue, n))))
+      .where(or(...needles.map((n) => likeLower(postCustomFields.fieldValue, n))))
   );
   if (fields.length > 0) {
     const titles = new Map(
@@ -104,7 +146,7 @@ async function scanMediaReferrers(db: MayoDB, mediaId: string): Promise<MediaRef
   }
 
   const settings = await execAll(
-    db.select({ key: siteSettings.key }).from(siteSettings).where(or(...needles.map((n) => like(siteSettings.value, n))))
+    db.select({ key: siteSettings.key }).from(siteSettings).where(or(...needles.map((n) => likeLower(siteSettings.value, n))))
   );
   for (const s of settings) {
     // Private working state (the last import's progress/report) is not content using the file.
@@ -114,19 +156,19 @@ async function scanMediaReferrers(db: MayoDB, mediaId: string): Promise<MediaRef
 
   const menuRows = await execAll(
     db.select({ id: menus.id, name: menus.name, items: menus.itemsJson }).from(menus)
-      .where(or(...needles.map((n) => like(menus.itemsJson, n))))
+      .where(or(...needles.map((n) => likeLower(menus.itemsJson, n))))
   );
   for (const m of menuRows) if (mentions(m.items)) push({ kind: 'menu', id: m.id, label: m.name });
 
   const termRows = await execAll(
     db.select({ id: terms.id, name: terms.name, description: terms.description }).from(terms)
-      .where(or(...needles.map((n) => like(terms.description, n))))
+      .where(or(...needles.map((n) => likeLower(terms.description, n))))
   );
   for (const t of termRows) if (mentions(t.description)) push({ kind: 'term', id: t.id, label: t.name });
 
   const avatarRows = await execAll(
     db.select({ id: users.id, name: users.displayName, avatar: users.avatarUrl }).from(users)
-      .where(or(...needles.map((n) => like(users.avatarUrl, n))))
+      .where(or(...needles.map((n) => likeLower(users.avatarUrl, n))))
   );
   for (const u of avatarRows) if (mentions(u.avatar)) push({ kind: 'avatar', id: u.id, label: u.name });
 
@@ -153,12 +195,13 @@ async function writeUsageRows(db: MayoDB, rows: UsageRow[]): Promise<void> {
  * table. Returns how many rows and distinct assets the index now holds.
  */
 export async function rebuildMediaUsageIndex(db: MayoDB): Promise<{ rows: number; assets: number }> {
-  const { mediaAssets, mediaUsage, posts, postCustomFields, siteSettings, menus, terms, users } = schemaFor(db);
+  const { mediaAssets, mediaUsage, posts, postCustomFields, postRevisions, comments, siteSettings, menus, terms, users } = schemaFor(db);
   const now = new Date().toISOString();
   const byKey = new Map<string, UsageRow>();
   const add = (mediaId: string, kind: MediaReferrer['kind'], referrerId: string, label: string) => {
     const row: UsageRow = { mediaId, kind, referrerId: referrerId.slice(0, 191), label, updatedAt: now };
-    byKey.set(`${mediaId}|${kind}|${row.referrerId}`, row);
+    const key = `${mediaId}|${kind}|${row.referrerId}`;
+    if (!byKey.has(key)) byKey.set(key, row);
   };
 
   const assetRows = await execAll(db.select({ id: mediaAssets.id, fileName: mediaAssets.fileName }).from(mediaAssets));
@@ -178,7 +221,7 @@ export async function rebuildMediaUsageIndex(db: MayoDB): Promise<{ rows: number
   };
 
   const postRows = await execAll(
-    db.select({ id: posts.id, title: posts.title, featured: posts.featuredImageId, og: posts.ogImage, blocks: posts.contentBlocks }).from(posts)
+    db.select({ id: posts.id, title: posts.title, excerpt: posts.excerpt, featured: posts.featuredImageId, og: posts.ogImage, blocks: posts.contentBlocks }).from(posts)
   );
   const titles = new Map(postRows.map((p) => [p.id, p.title]));
   for (const p of postRows) {
@@ -187,6 +230,14 @@ export async function rebuildMediaUsageIndex(db: MayoDB): Promise<{ rows: number
     }
     scan(p.og, 'seo_image', p.id, p.title);
     scan(p.blocks, 'post', p.id, p.title);
+    scan(p.excerpt, 'post', p.id, p.title);
+  }
+  for (const r of await execAll(db.select({ postId: postRevisions.postId, blocks: postRevisions.contentBlocks }).from(postRevisions))) {
+    scan(r.blocks, 'post', r.postId, `${titles.get(r.postId) ?? r.postId} (earlier version)`);
+  }
+  for (const c of await execAll(db.select({ postId: comments.postId, content: comments.content, status: comments.status }).from(comments))) {
+    if (c.status !== 'approved' && c.status !== 'pending') continue;
+    scan(c.content, 'post', c.postId, `${titles.get(c.postId) ?? c.postId} (comment)`);
   }
   const fieldRows = await execAll(db.select({ postId: postCustomFields.postId, value: postCustomFields.fieldValue }).from(postCustomFields));
   for (const f of fieldRows) scan(f.value, 'custom_field', f.postId, titles.get(f.postId) ?? f.postId);

@@ -66,17 +66,33 @@ function decodeEntities(v: string): string {
     .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
 
-const escapeText = (v: string): string => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// XML 1.0 forbids most control characters; a numeric entity can still smuggle one in
+// (&#1;), and the rebuilt document must stay valid XML wherever it is served or inlined.
+const stripControls = (v: string): string => v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+const escapeText = (v: string): string => stripControls(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const escapeAttr = (v: string): string => escapeText(v).replace(/"/g, '&quot;');
 
 /** A paint/reference value is safe only as a plain colour/keyword or an in-document url(#id). */
 function safePaint(v: string): boolean {
   const t = v.trim();
   if (/^url\(\s*#[A-Za-z_][\w:.-]*\s*\)$/i.test(t)) return true;
-  return !/url\s*\(|expression|javascript:|data:|[<>"']/i.test(t);
+  return !/url\s*\(|image-set|cross-fade|expression|javascript:|data:|[<>"']/i.test(t);
 }
 
-/** Inline style: keep plain declarations only (no url(), no expressions, no imports). */
+/** Presentation properties an inline style may set; layout (position, inset, z-index, ...) never survives. */
+const ALLOWED_STYLE_PROPS = new Set([
+  'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity',
+  'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-miterlimit',
+  'color', 'opacity', 'visibility', 'display', 'clip-path', 'clip-rule', 'mask', 'filter',
+  'marker', 'marker-start', 'marker-mid', 'marker-end',
+  'font-family', 'font-size', 'font-weight', 'font-style', 'letter-spacing',
+  'text-anchor', 'dominant-baseline', 'alignment-baseline',
+  'stop-color', 'stop-opacity', 'flood-color', 'flood-opacity', 'lighting-color',
+  'shape-rendering', 'text-rendering', 'image-rendering', 'pointer-events', 'overflow', 'cursor',
+  'transform', 'transform-origin',
+]);
+
+/** Inline style: presentation declarations only (no url(), no expressions, no imports, no layout). */
 function safeStyle(v: string): string | null {
   const kept: string[] = [];
   for (const decl of v.split(';')) {
@@ -84,8 +100,8 @@ function safeStyle(v: string): string | null {
     if (!m) continue;
     const prop = m[1]!.toLowerCase();
     const value = m[2]!.trim();
-    if (!/^[a-z-]+$/.test(prop)) continue;
-    if (/url\s*\(|expression|javascript:|data:|@import|[<>"'\\]/i.test(value)) continue;
+    if (!ALLOWED_STYLE_PROPS.has(prop)) continue;
+    if (/url\s*\(|image-set|cross-fade|expression|javascript:|data:|@import|[<>"'\\]/i.test(value)) continue;
     kept.push(`${prop}:${value}`);
   }
   return kept.length ? kept.join(';') : null;
@@ -116,7 +132,7 @@ function cleanAttrs(raw: string): string {
       value = style;
     } else if (['fill', 'stroke', 'clip-path', 'mask', 'filter', 'marker-start', 'marker-mid', 'marker-end', 'color', 'stop-color', 'flood-color'].includes(name)) {
       if (!safePaint(value)) continue;
-    } else if (/javascript:|data:text|vbscript:/i.test(value)) {
+    } else if (/javascript:|data:text|vbscript:|url\s*\(|image-set/i.test(value)) {
       continue;
     }
     out += ` ${ATTR_CASE[name] ?? name}="${escapeAttr(value)}"`;

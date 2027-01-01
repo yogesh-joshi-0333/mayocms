@@ -62,7 +62,11 @@ export const BLOCK_REGISTRY: readonly BlockDefinition[] = [
     inserter: { id: 'quote', label: 'Quote', category: 'Text', keywords: 'blockquote citation' },
     sampleContent: [{ type: 'paragraph', content: text('Quoted') }],
   },
-  { name: 'codeBlock', version: 1, category: 'Text', attrs: { language: str }, rendered: true, sampleContent: text('code') },
+  {
+    name: 'codeBlock', version: 1, category: 'Text', attrs: { language: str }, rendered: true,
+    inserter: { id: 'code', label: 'Code block', category: 'Text', keywords: 'code snippet programming syntax' },
+    sampleContent: text('code'),
+  },
   {
     name: 'bulletList', version: 1, category: 'Text', attrs: {}, rendered: true,
     inserter: { id: 'list', label: 'Bullet List', category: 'Text', keywords: 'bullets points' },
@@ -70,11 +74,15 @@ export const BLOCK_REGISTRY: readonly BlockDefinition[] = [
   },
   {
     name: 'orderedList', version: 1, category: 'Text', attrs: { start: { kind: 'number' } }, rendered: true,
+    inserter: { id: 'numbered', label: 'Numbered List', category: 'Text', keywords: 'ordered steps 1 2 3' },
     sampleContent: [{ type: 'listItem', content: [{ type: 'paragraph', content: text('Item') }] }],
   },
   { name: 'listItem', version: 1, category: 'Structure', attrs: {}, rendered: false, sampleContent: [{ type: 'paragraph', content: text('Item') }] },
   { name: 'hardBreak', version: 1, category: 'Structure', attrs: {}, rendered: false },
-  { name: 'horizontalRule', version: 1, category: 'Layout', attrs: {}, rendered: true },
+  {
+    name: 'horizontalRule', version: 1, category: 'Layout', attrs: {}, rendered: true,
+    inserter: { id: 'divider', label: 'Divider line', category: 'Layout', keywords: 'separator horizontal rule hr' },
+  },
   { name: 'text', version: 1, category: 'Structure', attrs: {}, rendered: false },
   {
     name: 'image', version: 1, category: 'Media', rendered: true,
@@ -149,6 +157,49 @@ export const BLOCK_REGISTRY: readonly BlockDefinition[] = [
     attrs: { html: str },
     sampleAttrs: { html: '<p>Plugin output</p>' },
   },
+  {
+    name: 'toc', version: 1, category: 'Layout', rendered: true,
+    attrs: { title: { kind: 'string', maxLength: 100 }, maxLevel: { kind: 'number' } },
+    inserter: { id: 'toc', label: 'Contents list', category: 'Layout', keywords: 'table of contents toc headings links' },
+    sampleAttrs: { title: 'Contents', maxLevel: 3 },
+  },
+  {
+    name: 'details', version: 1, category: 'Layout', rendered: true,
+    attrs: { summary: { kind: 'string', maxLength: 300 }, open: { kind: 'boolean' } },
+    inserter: { id: 'details', label: 'Show more (details)', category: 'Layout', keywords: 'accordion faq toggle collapse hidden summary' },
+    sampleAttrs: { summary: 'Show more', open: false },
+    sampleContent: [{ type: 'paragraph', content: text('Hidden part') }],
+  },
+  {
+    name: 'beforeAfter', version: 1, category: 'Media', rendered: true,
+    attrs: {
+      beforeUrl: url, afterUrl: url,
+      beforeLabel: { kind: 'string', maxLength: 200 },
+      afterLabel: { kind: 'string', maxLength: 200 },
+      alt: { kind: 'string', maxLength: 200 },
+    },
+    inserter: { id: 'beforeAfter', label: 'Before / after pictures', category: 'Media', keywords: 'compare comparison photos' },
+    sampleAttrs: { beforeUrl: '/uploads/before.webp', afterUrl: '/uploads/after.webp', beforeLabel: 'Before', afterLabel: 'After', alt: 'The room' },
+  },
+  {
+    name: 'video', version: 1, category: 'Media', rendered: true,
+    attrs: { src: url, title: { kind: 'string', maxLength: 200 }, poster: url },
+    inserter: { id: 'video', label: 'Video file', category: 'Media', keywords: 'movie clip mp4 player' },
+    sampleAttrs: { src: '/uploads/clip.mp4', title: 'Demo' },
+  },
+  {
+    name: 'audio', version: 1, category: 'Media', rendered: true,
+    attrs: { src: url, title: { kind: 'string', maxLength: 200 } },
+    inserter: { id: 'audio', label: 'Audio file', category: 'Media', keywords: 'sound music podcast mp3 player' },
+    sampleAttrs: { src: '/uploads/song.mp3', title: 'Song' },
+  },
+  {
+    // Inline marker inside a paragraph; numbering and the notes list happen at render time.
+    name: 'footnote', version: 1, category: 'Text', rendered: false,
+    attrs: { note: { kind: 'string', maxLength: 2000 } },
+    inserter: { id: 'footnote', label: 'Footnote', category: 'Text', keywords: 'note reference citation endnote' },
+    sampleAttrs: { note: 'Source' },
+  },
 ];
 
 export const BLOCK_TYPES: readonly string[] = BLOCK_REGISTRY.map((b) => b.name);
@@ -159,16 +210,21 @@ export function getBlockDefinition(name: string): BlockDefinition | undefined {
   return BY_NAME.get(name);
 }
 
+/** Block types a writer can insert, in the order the slash menu and inserter show them. */
+const INSERTABLE_ORDER = [
+  'heading', 'bulletList', 'orderedList', 'blockquote', 'image', 'gallery', 'video', 'audio', 'beforeAfter',
+  'hero', 'columns', 'button', 'callout', 'table', 'details', 'horizontalRule', 'toc',
+  'embed', 'form', 'footnote', 'codeBlock',
+] as const;
+
 export interface InserterBlock extends BlockInserterEntry {
-  blockType: string;
+  blockType: (typeof INSERTABLE_ORDER)[number];
 }
 
-/** Slash-menu / inserter entries in registry order (the order writers see them). */
-export const INSERTABLE_BLOCKS: readonly InserterBlock[] = [
-  'heading', 'bulletList', 'blockquote', 'image', 'gallery', 'hero', 'columns', 'button', 'callout', 'table', 'embed', 'form',
-].map((name) => {
+/** Slash-menu / inserter entries, built from the one block definition above. */
+export const INSERTABLE_BLOCKS: readonly InserterBlock[] = INSERTABLE_ORDER.map((name) => {
   const def = BY_NAME.get(name)!;
-  return { ...def.inserter!, blockType: def.name };
+  return { ...def.inserter!, blockType: def.name as InserterBlock['blockType'] };
 });
 
 /**
