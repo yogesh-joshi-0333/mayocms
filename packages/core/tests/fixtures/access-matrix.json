@@ -321,6 +321,7 @@
     "POST /tools/jobs/scheduled/:id/enable": "deny,allow,allow,deny,deny,deny,deny,deny",
     "POST /tools/jobs/scheduled/:id/run": "deny,allow,allow,deny,deny,deny,deny,deny",
     "GET /tools/jobs/stats": "deny,allow,allow,deny,deny,deny,deny,deny",
+    "POST /tools/legal-templates": "deny,allow,allow,deny,deny,deny,deny,deny",
     "GET /tools/maintenance": "deny,allow,allow,deny,deny,deny,deny,deny",
     "PUT /tools/maintenance": "deny,allow,allow,deny,deny,deny,deny,deny",
     "DELETE /tools/maintenance/schedule": "deny,allow,allow,deny,deny,deny,deny,deny",
