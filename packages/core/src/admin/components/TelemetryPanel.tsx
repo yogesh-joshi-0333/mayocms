@@ -20,8 +20,8 @@ export function TelemetryPanel({ adminColor }: { adminColor?: string }) {
 
   const load = async (init?: RequestInit) => {
     const res = await fetch('/api/v1/settings/telemetry', init);
-    const json = (await res.json()) as { data?: TelemetryInfo };
-    if (!res.ok || !json.data) return setStatus({ ok: false, text: 'Could not load or save the telemetry setting.' });
+    const json = (await res.json()) as { data?: TelemetryInfo; error?: { message?: string } };
+    if (!res.ok || !json.data) return setStatus({ ok: false, text: json.error?.message ?? 'Could not load or save the telemetry setting.' });
     setInfo(json.data);
     if (init) setStatus({ ok: true, text: 'Saved.' });
   };

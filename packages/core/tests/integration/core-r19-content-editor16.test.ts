@@ -176,6 +176,17 @@ describe('core round 19 content/editor: find-replace, bulk visibility, menu dupl
     expect((await send('writer', 'POST', `/api/v1/menus/${menuId}/duplicate`)).status).toBe(403);
   });
 
+  it('says which menu item is wrong, and why', async () => {
+    const why = async (item: object) => {
+      const res = await send('owner', 'POST', '/api/v1/menus', { name: 'Wrong', items: [{ id: 'a', label: 'Home', url: '/' }, { id: 'b', label: 'Shop', ...item }] });
+      expect(res.status).toBe(400);
+      return ((await res.json()) as { error: { message: string } }).error.message;
+    };
+    expect(await why({ label: '', url: '/x' })).toBe('Menu item 2: Label is required.');
+    expect(await why({ url: '' })).toMatch(/^Menu item 2: Custom links need a URL/);
+    expect(await why({ url: 'javascript:alert(1)' })).toMatch(/^Menu item 2: Menu links must be/);
+  });
+
   it('comment move carries the thread, detaches a moved reply, and refuses trash/unknown targets', async () => {
     const from = await create('owner', { title: 'Comment from' });
     const to = await create('owner', { title: 'Comment to' });

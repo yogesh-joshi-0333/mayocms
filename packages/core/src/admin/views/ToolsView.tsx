@@ -1,5 +1,5 @@
 import { SectionTabs } from '../components/SectionTabs';
-import { counted, brandStyle, plainErrorMessage } from '../ui';
+import { counted, brandStyle, failureMessage, plainErrorMessage } from '../ui';
 import { confirmDialog } from '../components/Dialog';
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Bot, Database, Download, Loader2, RotateCcw, Search, Trash2, Upload, Wrench } from 'lucide-react';
@@ -254,7 +254,7 @@ export function ToolsView({ settings, isSuperAdmin = false, search = '' }: Tools
     setBackupMessage(null);
     try {
       const res = await fetch(`/api/v1/tools/backups/${encodeURIComponent(fileName)}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('The backup could not be deleted. Try again.');
+      if (!res.ok) throw new Error(await failureMessage(res, 'The backup could not be deleted. Try again.'));
       setBackupMessage(`Deleted backup: ${fileName}`);
       await loadBackups();
     } catch (err) {

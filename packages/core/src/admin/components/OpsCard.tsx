@@ -69,9 +69,9 @@ export function OpsCard({ timezone }: { timezone?: string | null }) {
 
   const clearSchedule = async () => {
     const res = await fetch('/api/v1/tools/maintenance/schedule', { method: 'DELETE' });
-    const json = (await res.json().catch(() => null)) as { data?: MaintenanceState } | null;
+    const json = (await res.json().catch(() => null)) as { data?: MaintenanceState; error?: { message?: string } } | null;
     if (json?.data) setMaintenance(json.data);
-    setNote(res.ok ? 'Planned maintenance window cancelled.' : 'That did not work. Try again.');
+    setNote(res.ok ? 'Planned maintenance window cancelled.' : json?.error?.message ?? 'That did not work. Try again.');
   };
 
   const runRetention = async () => {
@@ -83,12 +83,12 @@ export function OpsCard({ timezone }: { timezone?: string | null }) {
       danger: true,
     }))) return;
     const res = await fetch('/api/v1/tools/audit-retention/run', { method: 'POST' });
-    const json = (await res.json().catch(() => null)) as { data?: Retention } | null;
+    const json = (await res.json().catch(() => null)) as { data?: Retention; error?: { message?: string } } | null;
     if (json?.data) {
       setRetention(json.data);
       setNote(`Purged ${json.data.purged ?? 0} old audit entries.`);
     } else {
-      setNote('That did not work. Try again.');
+      setNote(json?.error?.message ?? 'That did not work. Try again.');
     }
   };
 

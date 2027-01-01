@@ -8549,3 +8549,12 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - Verified by: `database-url`, `error-handler-client-errors`, `validation-message`, `startup-and-health`, `setup-failed-server-db`, `login-ip-limit`, `create-mayo`, the browser flow "when the site settings do not load".
 - Second sweep after the fixes: 433 addresses, 3721 requests, no fault of the server left; `router.param('slug')` now checks theme names for every route (plugins already did), and refusals are warnings in the log.
 - Start of the server on a slow Windows computer, 8 seconds alone: a profile shows it is the opening and checking of about 1270 small files by Node and the system, not work of Mayo. The Node compile cache did not help. Only one bundled server file would, which is not done.
+
+## 2027-01-01 — accounts, lost database, update and admin forms with refused input
+- Method: a local mail catcher and the real links (invitation, reset, confirm; old, cut, expired, used twice), password change, the whole two-factor flow, redirect loops; a separate MariaDB stopped and started under a running site, and one that accepts connections but stays silent; a site made with the version of 25 December (23 migrations older) opened with this one; every button of the admin pages pressed while the server refuses with a known sentence, which must then be on the screen.
+- Fixed: `requirePermission` and `requireAnyPermission` called the sign-in check with a callback that dropped its error, so a request got no answer at all when the database was down. The admin screens now use `failureMessage`.
+- Checked and good: after the database is back the site works again without a restart. The update kept posts, pages, users, media, menus, redirects, terms, settings, passwords and sessions.
+- Learned: in Express, a middleware called by hand with its own callback must pass the error on: `(err) => { if (err) return next(err); ... }`.
+- Learned: a fixed sentence such as "check every item has a label" hides the real reason. Use `failureMessage(res, fallback)`.
+- Verified by: `permission-check-error`, `core-r19-content-editor16`, `password-reset`, `two-factor`, the browser flow "when the server refuses a change, the admin shows the reason it gave".
+- Still open: a PostgreSQL or MySQL server that keeps the connection but never answers holds public pages until the connection breaks (no time limit on a query by default). Losing a PostgreSQL server was not tried on a real one, only MariaDB. The update was tried with a small site made by a script.

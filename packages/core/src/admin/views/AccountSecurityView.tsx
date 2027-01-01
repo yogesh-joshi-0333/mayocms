@@ -1,5 +1,5 @@
 import { PasswordInput } from '../components/PasswordInput';
-import { brandStyle, plainErrorMessage } from '../ui';
+import { brandStyle, failureMessage, plainErrorMessage } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { passkeyErrorText } from '../passkey-error';
 import { Fingerprint, KeyRound, UserCog } from 'lucide-react';
@@ -173,7 +173,7 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
         {pendingEmail !== false && (
           <p role="status" className="text-xs text-amber-300 mt-1">
             An email change is waiting{pendingEmail ? ` (link works until ${adminDateTime(pendingEmail)})` : ''}.{' '}
-            <button type="button" className="underline" disabled={busy} onClick={() => { setBusy(true); void fetch('/api/v1/auth/email/pending', { method: 'DELETE' }).then(() => { setPendingEmail(false); setMessage({ ok: true, text: 'Email change cancelled. The link no longer works.' }); }).catch(() => setMessage({ ok: false, text: 'Could not cancel the email change.' })).finally(() => setBusy(false)); }}>
+            <button type="button" className="underline" disabled={busy} onClick={() => { setBusy(true); void fetch('/api/v1/auth/email/pending', { method: 'DELETE' }).then(async (res) => { if (!res.ok) throw new Error(await failureMessage(res, 'Could not cancel the email change.')); setPendingEmail(false); setMessage({ ok: true, text: 'Email change cancelled. The link no longer works.' }); }).catch((err: unknown) => setMessage({ ok: false, text: plainErrorMessage(err, 'Could not cancel the email change.') })).finally(() => setBusy(false)); }}>
               Cancel it
             </button>
           </p>
@@ -598,8 +598,9 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                   attestation: AttestationConveyancePreference;
                   timeout: number;
                 };
+                error?: { message?: string };
               };
-              if (!optRes.ok || !optJson.data) throw new Error('Failed to start registration.');
+              if (!optRes.ok || !optJson.data) throw new Error(optJson.error?.message ?? 'Failed to start registration.');
 
               const cred = (await navigator.credentials.create({
                 publicKey: {
@@ -630,7 +631,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
                   attestationObject: toBase64Url(resp.attestationObject),
                 }),
               });
-              if (!verifyRes.ok) throw new Error('Failed to register passkey.');
+              if (!verifyRes.ok) throw new Error(await failureMessage(verifyRes, 'Failed to register passkey.'));
               setPasskeyName('');
               await loadData();
             } catch (err) {

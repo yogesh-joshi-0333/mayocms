@@ -160,13 +160,13 @@ export function BrokenLinksCard() {
     setBusy(true);
     try {
       const res = await fetch('/api/v1/tools/broken-links/run', { method: 'POST' });
-      const json = (await res.json().catch(() => null)) as { data?: { queued: boolean } } | null;
+      const json = (await res.json().catch(() => null)) as { data?: { queued: boolean }; error?: { message?: string } } | null;
       setMessage(
         res.ok
           ? json?.data?.queued
             ? 'Queued. It runs slowly in the background; come back in a few minutes.'
             : 'A check is already queued or running.'
-          : 'That did not work. Try again.'
+          : json?.error?.message ?? 'That did not work. Try again.'
       );
     } finally {
       setBusy(false);

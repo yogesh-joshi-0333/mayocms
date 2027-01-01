@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Wrench } from 'lucide-react';
 import { adminDateTime } from '../admin-dates';
+import { failureMessage } from '../ui';
 
 /** What GET and PUT /api/v1/tools/maintenance answer. */
 export interface MaintenanceState {
@@ -22,6 +23,8 @@ export function maintenanceSummary(state: MaintenanceState): string {
   if (!state.manual) return 'It is on now because of a planned window or an update, and ends by itself.';
   return `It is on now${state.endsAt ? ` until ${adminDateTime(state.endsAt)}` : ''}.`;
 }
+
+const FAILED = 'That did not work. Nothing was changed; try again.';
 
 export function MaintenanceCard() {
   const [state, setState] = useState<MaintenanceState | null>(null);
@@ -59,7 +62,7 @@ export function MaintenanceCard() {
     const json = res?.ok ? ((await res.json().catch(() => null)) as { data?: MaintenanceState } | null) : null;
     setBusy(false);
     if (!json?.data) {
-      setNotice('That did not work. Nothing was changed; try again.');
+      setNotice(res && !res.ok ? await failureMessage(res, FAILED) : FAILED);
       return;
     }
     setState(json.data);

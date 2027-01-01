@@ -2,7 +2,7 @@ import { NumberInput } from '../components/NumberInput';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { confirmDialog } from '../components/Dialog';
 import { Code2, Loader2, Pencil, Plus, Route as RouteIcon, Trash2, X } from 'lucide-react';
-import { brandStyle, plainErrorMessage, showOpenedForm } from '../ui';
+import { brandStyle, failureMessage, plainErrorMessage, showOpenedForm } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
 import { BusyButton } from '../components/BusyButton';
@@ -256,7 +256,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
     if (res.ok) {
       setNotice(`Deleted ${r.path}.`);
       await load();
-    } else setError('Unable to delete route.');
+    } else setError(await failureMessage(res, 'Unable to delete route.'));
   };
 
   const model = models.find((m) => m.slug === draft?.model);

@@ -195,7 +195,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
     if (!(await confirmDialog({ title: 'Delete this folder?', message: 'Its files and subfolders move up one level. No file is deleted.', confirmText: 'Delete folder', danger: true }))) return;
     const res = await fetch(`/api/v1/media/folders/${folder}`, { method: 'DELETE' });
     if (!res.ok) {
-      setError('Could not delete the folder.');
+      setError(await failureMessage(res, 'Could not delete the folder.'));
       return;
     }
     setFolder('');
@@ -211,7 +211,7 @@ export function MediaManager({ settings, selectable = false, onSelect, initialSe
         setBulkIds([]);
         await Promise.all([loadMedia(), loadFolders()]);
       } else {
-        setError('Could not move the files.');
+        setError(await failureMessage(res, 'Could not move the files.'));
       }
     } finally {
       setBulkBusy(false);

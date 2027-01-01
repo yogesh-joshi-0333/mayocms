@@ -486,9 +486,9 @@ export function authRouter(): Router {
   /** New set of recovery codes (old ones stop working). Needs the current password; shown once. */
   router.post('/totp/recovery-codes', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const password = z.object({ password: z.string().min(1).max(200) }).strict().parse(req.body).password;
+      z.object({ password: z.string().min(1).max(200) }).strict().parse(req.body);
+      await confirmCurrentPassword(req);
       const { db } = getDatabase(getDbPath());
-      await verifyCredentials(db, { identifier: req.userSession!.user.username, password });
       const recoveryCodes = await regenerateRecoveryCodes(db, req.userSession!.user.id);
       notifyCredentialChange(req.userSession!.user, 'recovery-codes');
       ok(res, { recoveryCodes });
@@ -500,9 +500,9 @@ export function authRouter(): Router {
   /** Turning 2FA off requires the current password. */
   router.post('/totp/disable', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const password = z.object({ password: z.string().min(1).max(200) }).strict().parse(req.body).password;
+      z.object({ password: z.string().min(1).max(200) }).strict().parse(req.body);
+      await confirmCurrentPassword(req);
       const { db } = getDatabase(getDbPath());
-      await verifyCredentials(db, { identifier: req.userSession!.user.username, password });
       const was = await disableTotp(db, req.userSession!.user.id);
       if (was === 'none') {
         throw new AuthError('TOTP_NOT_ENABLED', 'Two-factor authentication is not on for this account.', 409);
@@ -590,9 +590,12 @@ export function authRouter(): Router {
       .strict()
       .safeParse(req.body);
     if (!parsed.success) {
+      const message = parsed.error.issues[0]?.path[0] === 'token'
+        ? 'This link is not complete. Open the whole link from the email, or ask for a new one.'
+        : plainValidationMessage(parsed.error.issues, 'Enter a new password.');
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'A reset token and a new password are required.', httpStatus: 400 },
+        error: { code: 'VALIDATION_ERROR', message, httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;

@@ -34,12 +34,19 @@ const MenuItemSchema = z
     /** Id of the top-level item this one sits under (one submenu level). */
     parentId: z.string().max(64).nullish(),
   })
-  .refine((i) => i.type !== 'custom' || sanitizeHref(i.url) !== '#' || i.url === '#', {
-    message: 'Menu links must be http(s), mailto:, tel:, # or a site path.',
-  })
   .refine((i) => (i.type === 'custom' ? i.url.length > 0 : Boolean(i.refId)), {
     message: 'Custom links need a URL; page/post links need the selected item.',
+  })
+  .refine((i) => i.type !== 'custom' || sanitizeHref(i.url) !== '#' || i.url === '#', {
+    message: 'Menu links must be http(s), mailto:, tel:, # or a site path.',
   });
+
+/** Names the item that is wrong: a menu can hold up to 200 of them. */
+function menuProblem(issues: readonly z.ZodIssue[], fallback: string): string {
+  const [where, index] = issues[0]?.path ?? [];
+  const item = where === 'items' && typeof index === 'number' ? `Menu item ${index + 1}: ` : '';
+  return item + plainValidationMessage(issues, fallback);
+}
 
 const UpsertMenuSchema = z
   .object({
@@ -143,7 +150,7 @@ export function menusRouter(): Router {
     if (!parsed.success) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid menu payload.'), httpStatus: 400 },
+        error: { code: 'VALIDATION_ERROR', message: menuProblem(parsed.error.issues, 'Invalid menu payload.'), httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
@@ -189,7 +196,7 @@ export function menusRouter(): Router {
     if (!parsed.success) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: plainValidationMessage(parsed.error.issues, 'Invalid menu update.'), httpStatus: 400 },
+        error: { code: 'VALIDATION_ERROR', message: menuProblem(parsed.error.issues, 'Invalid menu update.'), httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;

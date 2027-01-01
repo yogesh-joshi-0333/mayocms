@@ -8,7 +8,7 @@
  *   is consumed and every session of that user is revoked.
  */
 
-import { plainValidationMessage } from '../../http/validation-message.js';
+import { plainIssueMessage } from '../../http/validation-message.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -175,14 +175,14 @@ export async function confirmPasswordReset(
 ): Promise<{ userId: string; activated: boolean; endedAppPasswords: number }> {
   const parsed = NewPasswordSchema.safeParse(newPassword);
   if (!parsed.success) {
-    throw new AuthError('WEAK_PASSWORD', plainValidationMessage(parsed.error.issues, 'Password is too weak.'), 400);
+    throw new AuthError('WEAK_PASSWORD', plainIssueMessage(parsed.error.issues[0]!, 'The password'), 400);
   }
 
   const row = await execGet(
     db.select().from(passwordResetTokens).where(eq(passwordResetTokens.tokenHash, hashToken(token)))
   );
   if (!row || row.purpose !== 'password_reset' || row.usedAt || new Date(row.expiresAt).getTime() <= now.getTime()) {
-    throw new AuthError('INVALID_RESET_TOKEN', 'This password reset link is invalid or has expired.', 400);
+    throw new AuthError('INVALID_RESET_TOKEN', 'This link is invalid, was used already or has expired. Ask for a new one.', 400);
   }
 
   const passwordHash = await hashPassword(parsed.data);
@@ -206,7 +206,7 @@ export async function confirmPasswordReset(
           .where(and(eq(passwordResetTokens.id, row.id), eq(passwordResetTokens.usedAt, usedAt)))
     );
     if (!consumed) {
-      throw new AuthError('INVALID_RESET_TOKEN', 'This password reset link is invalid or has expired.', 400);
+      throw new AuthError('INVALID_RESET_TOKEN', 'This link is invalid, was used already or has expired. Ask for a new one.', 400);
     }
     await execRun(
       tx.update(users).set({ passwordHash, updatedAt: now.toISOString() }).where(eq(users.id, row.userId))

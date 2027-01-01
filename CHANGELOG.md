@@ -78,6 +78,9 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - API: a known `/api/v1` address called with the wrong method answers 405 `METHOD_NOT_ALLOWED` with an `Allow` header (unknown addresses stay 404), and the OpenAPI description now documents the status codes handlers actually send (202/204/400/401/403/404/409/412/413/422/429), not only 200/201
 
 ### Fixed
+- A change sent while the PostgreSQL or MySQL server is down is answered at once with "The database does not answer"; before, the page waited without end
+- The admin shows the reason the server gives when it refuses a change, on 14 more screens (menus, quick draft, languages, privacy, jobs, maintenance, folders, routes, passkeys and others). Cancelling an email change no longer says "cancelled" when it was refused
+- The menu editor says which item is wrong ("Menu item 2: Label is required."). A link from an email that was cut off or used already says so, and a wrong password while turning off two-factor sign-in says "That password is not correct."
 - A site made with `create-mayo` uses the same safe version of `domutils` as this repository, so `npm audit` shows no high finding on a new site
 - The start of the server no longer prints lines of the `.env` reader
 - A wrong link, database or file now gets a clear answer instead of "internal server error": a broken `%` code in an address (400), a database address that does not answer during setup (the wizard checks it on Continue), a damaged ZIP, a damaged backup, a busy database, a full disk and a folder Mayo may not write to. A page that cannot be made shows a short error page instead of a blank one.
