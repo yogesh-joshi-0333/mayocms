@@ -8478,7 +8478,6 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
 - CLI (185) verified complete: registry + parseArgs, per-command help for every command, --version, exit codes 2/3/4, --json, doctor checks; cli-v2 + cli-docs tests pass (24).
 - Release (179/183) verified, not cut: release script refuses no-version (exit 2), non-newer version and non-main branch without writing anything; draft release notes exist. SBOM dry run found a real blocker: on a clean tarball install `npm sbom` fails (`ESBOMPROBLEMS`) because `@tiptap/extension-table` is pinned to 3.35.0 (pulling `@tiptap/core`/`pm` 3.35.0) while the other `@tiptap/*` packages resolve to 3.35.4. Fixing that is a dependency change and needs the owner's YES; the release workflow's SBOM step will hit the same failure until then. Workflow files were not touched.
 - Good first issues (200): candidates re-checked against the code; 6 already done (diagnostics docs, non-colon CLI docs test, unknown-command suggestion, backup:list --json, deploy health section, maintenance admin switch) replaced with 6 verified small gaps. Still candidates only — opening them needs the owner's YES.
-
 ## 2027-01-01 — jobs/ops/backup partly-close leftovers (tasks 160/161/163/164/165/166)
 - Verified first: priority/named queues/per-queue concurrency (migration 0036),
   per-type retry policies, cancel/purge, redacted inspector, dead-job notice,
