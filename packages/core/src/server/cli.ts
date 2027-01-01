@@ -581,6 +581,13 @@ async function runDoctor(baseDir: string, dbPath: string): Promise<{ ok: boolean
   return { ok: !checks.some((c) => c.status === 'fail'), checks };
 }
 
+/** Same rule as the server: a moved or restored database that has an owner is a set-up site, even without the marker file. */
+async function requireSetUpSite(baseDir: string, dbPath: string): Promise<void> {
+  const { isSystemInstalled, restoreInstalledMarker } = await import('./services/installer/health-check.js');
+  if (isSystemInstalled(baseDir) || (await restoreInstalledMarker(baseDir, dbPath))) return;
+  throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
+}
+
 const EXIT_CODES_HELP =
   'Exit codes: 0 done, 1 failed, 2 usage mistake (unknown command or flag), 3 doctor found a failure, 4 confirmation needed (add --yes).';
 
@@ -868,7 +875,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   if (command === 'plugin:run') {
     const [slug, name, ...rest] = args;
     if (!slug || !name) throw new Error('Usage: mayo plugin:run <slug> <command> [args...]');
-    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) throw new Error('This site is not set up yet.');
+    await requireSetUpSite(baseDir, dbPath);
     const [{ getDatabase }, { activatePluginRuntime, deactivatePluginRuntime, syncPluginsWithDatabase }, { pluginEngine }, { commandFilterName }] = await Promise.all([
       database(),
       import('./services/plugins/plugin-loader.js'),
@@ -892,9 +899,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   }
 
   if (command === 'models:sync') {
-    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
-      throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
-    }
+    await requireSetUpSite(baseDir, dbPath);
     const { getDatabase } = await database();
     const { describeModelSync, syncModelFiles } = await import('./services/schema/model-files.js');
     const report = await syncModelFiles(getDatabase(dbPath), baseDir, { confirm: args.includes('--confirm') });
@@ -1298,9 +1303,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     const slug = (args[0] ?? '').trim().toLowerCase();
     const { createModel, MODEL_FIELD_TYPES } = await import('./services/schema/model-service.js');
     const fields = modelFieldsFromFlag(args, MODEL_FIELD_TYPES);
-    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
-      throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
-    }
+    await requireSetUpSite(baseDir, dbPath);
     const { getDatabase } = await database();
     const { writeSiteAgentsFile } = await import('./services/ai/site-context.js');
     const model = await createModel(
@@ -1329,9 +1332,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       return args[i]!.includes('=') ? args[i]!.slice(args[i]!.indexOf('=') + 1) : args[i + 1];
     };
     const fields = parseFieldSpecs(flag('fields') ?? '');
-    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
-      throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
-    }
+    await requireSetUpSite(baseDir, dbPath);
     const { getDatabase } = await database();
     const { addCustomField, registerPostType } = await import('./services/schema/schema-service.js');
     const { writeSiteAgentsFile } = await import('./services/ai/site-context.js');
@@ -1602,9 +1603,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   }
 
   if (command === 'ai:context') {
-    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
-      throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
-    }
+    await requireSetUpSite(baseDir, dbPath);
     const { getDatabase } = await database();
     const { writeSiteAgentsFile } = await import('./services/ai/site-context.js');
     const file = join(baseDir, 'AGENTS.md');
