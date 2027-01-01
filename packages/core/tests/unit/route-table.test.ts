@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect, afterEach } from 'vitest';
 import { isReservedPath } from '../../src/server/services/content/redirect-service.js';
+import { CONSENT_SCRIPT_PATH } from '../../src/server/services/plugins/consent.js';
 import { CORE_ROUTES, listAllRoutes } from '../../src/server/services/routes/route-table.js';
 import { claimPluginPage, listPluginPages, releasePluginPages } from '../../src/server/services/plugins/plugin-pages.js';
 import { setDeveloperRoutePatterns } from '../../src/server/services/routes/developer-patterns.js';
@@ -35,6 +38,43 @@ describe('reserved paths cover the core mounts', () => {
   });
 });
 
+describe('route table covers what app.ts mounts (task 147)', () => {
+  it('every literal app.ts mount is in CORE_ROUTES with its method', () => {
+    // The snapshot below only guards CORE_ROUTES against itself; this reads
+    // app.ts so a new top-level mount cannot ship missing from the table
+    // (routes:list / shadow detection) or with the wrong method.
+    const app = readFileSync(join(__dirname, '../../src/server/app.ts'), 'utf8');
+    const mounts: Array<{ method: string; path: string }> = [];
+    for (const m of app.matchAll(/app\.(get|post|put|patch|delete|all|use)\(\s*(\[[^\]]*\]|'[^']*')/g)) {
+      for (const p of m[2]!.matchAll(/'([^']+)'/g)) {
+        if (p[1]!.startsWith('/')) mounts.push({ method: m[1]!.toUpperCase(), path: p[1]! });
+      }
+    }
+    // Mounted through a constant, not a literal.
+    mounts.push({ method: 'GET', path: CONSENT_SCRIPT_PATH });
+    expect(mounts.length).toBeGreaterThan(50);
+
+    const covers = (core: { method: string; path: string }, mount: { method: string; path: string }): boolean => {
+      // app.use mounts answer every method under their prefix.
+      if (core.method !== 'ALL' && mount.method !== 'USE' && core.method !== mount.method) return false;
+      if (core.path.endsWith('/*')) {
+        const prefix = core.path.slice(0, -2);
+        return mount.path === prefix || mount.path.startsWith(`${prefix}/`);
+      }
+      if (core.path === mount.path) return true;
+      if (!core.path.includes(':')) return false;
+      // Date/page params only match digits in app.ts (/sitemap-news.xml is
+      // its own route, not /sitemap-:page.xml).
+      const pattern = core.path
+        .replace(/:[A-Za-z_]+/g, (param) => ([':page', ':year', ':month', ':day'].includes(param) ? '\\d+' : '[^/]+'))
+        .replace(/\./g, '\\.');
+      return new RegExp(`^${pattern}$`).test(mount.path);
+    };
+    const uncovered = mounts.filter((mount) => !CORE_ROUTES.some((core) => covers(core, mount)));
+    expect(uncovered).toEqual([]);
+  });
+});
+
 describe('core route serving order (middleware-order snapshot, task 148)', () => {
   it('core mounts stay in the order app.ts serves them', () => {
     // A deliberate reorder must update this snapshot and app.ts together:
@@ -43,14 +83,15 @@ describe('core route serving order (middleware-order snapshot, task 148)', () =>
       'POST /csp-report',
       'GET /.well-known/security.txt',
       'GET /.well-known/change-password',
+      'GET /.well-known/gpc.json',
       'GET /.well-known/api-catalog',
       'GET /.well-known/passkey-endpoints',
       'GET /.well-known/host-meta',
       'GET /.well-known/host-meta.json',
-      'GET /.well-known/openid-configuration',
-      'GET /.well-known/oauth-authorization-server',
+      'ALL /.well-known/openid-configuration',
+      'ALL /.well-known/oauth-authorization-server',
       'GET /.well-known/oauth-authorization-server/*',
-      'GET /.well-known/oauth-protected-resource',
+      'ALL /.well-known/oauth-protected-resource',
       'GET /.well-known/oauth-protected-resource/*',
       'ALL /.well-known/caldav',
       'ALL /.well-known/carddav',
@@ -124,6 +165,9 @@ describe('core route serving order (middleware-order snapshot, task 148)', () =>
       'ALL /rsd.xml',
       'ALL /wlwmanifest.xml',
       'ALL /wp-includes/wlwmanifest.xml',
+      'GET /llms.txt',
+      'GET /llms-full.txt',
+      'GET /sitemap-news.xml',
       'GET /robots.txt',
       'GET /.well-known/tdmrep.json',
       'GET /wp-sitemap.xml',
@@ -138,6 +182,7 @@ describe('core route serving order (middleware-order snapshot, task 148)', () =>
       'GET /:slug.md',
       'GET /:type/:slug.md',
       'GET /ai.txt',
+      'GET /mayo-consent.js',
       'GET /mayo-service-worker.js',
       'GET /mayo-sw-register.js',
       'GET /offline',

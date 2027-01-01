@@ -164,7 +164,9 @@ describe('scheduling reliability and revocable previews', () => {
     expect(r.preview).toBe(true);
     const byId = new URL(`http://x/__preview?id=${id}`);
     expect((await resolveRoute(byId)).status).toBe(404);
-    expect((await resolveRoute(byId, { user: { roleId: 'editor', permissions: ['posts:update'] } })).status).toBe(200);
+    expect((await resolveRoute(byId, { user: { roleId: 'editor', permissions: ['posts:update', 'posts:edit-others'] } })).status).toBe(200);
+    // posts:update alone (a contributor) must not preview another author's draft.
+    expect((await resolveRoute(byId, { user: { roleId: 'contributor', permissions: ['posts:update'] } })).status).toBe(404);
     expect((await resolveRoute(byId, { user: { roleId: 'subscriber', permissions: [] } })).status).toBe(404);
   });
 });

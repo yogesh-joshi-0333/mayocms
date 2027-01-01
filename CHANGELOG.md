@@ -5,6 +5,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Breaking
+- Scoped API tokens can no longer use owner-only personal routes (notifications and their preferences, sessions, login history, security events/summary, passkeys, pending email, profile): they answer 403 `TOKEN_SCOPE`; use a signed-in session for those. Failed application-password/API-token guesses are now throttled per address, so an integration that keeps sending a revoked credential can use up the budget for others behind the same address for a while — fix the credential instead of retrying it
 - `GET /api/v1/content/:type?status=all` and the `all` count leave out items in the trash; ask for them with `status=trash`
 - Find and replace changes only the text readers see, no longer other values inside a block, and keeps a revision of each changed post
 - Reading the media library through the API now needs `media:read` or `posts:create`; `posts:read` alone is refused (403). Built-in writing roles keep their access

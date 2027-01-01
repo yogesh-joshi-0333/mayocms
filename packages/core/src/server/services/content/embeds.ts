@@ -26,6 +26,8 @@ export const EMBED_FRAME_SOURCES = [
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{6,20}$/;
 const VIMEO_ID = /^[0-9]{5,15}$/;
+/** Unlisted-video hash: vimeo.com/<id>/<hash> or player.vimeo.com/video/<id>?h=<hash>. */
+const VIMEO_HASH = /^[A-Za-z0-9]{6,32}$/;
 const SPOTIFY_ID = /^[A-Za-z0-9]{10,30}$/;
 const SPOTIFY_KINDS = new Set(['track', 'album', 'playlist', 'episode', 'show', 'artist']);
 
@@ -57,12 +59,17 @@ export function normalizeEmbedUrl(raw: unknown): NormalizedEmbed | null {
     return YOUTUBE_ID.test(id) ? youtube(id) : null;
   }
   if (host === 'vimeo.com' || host === 'www.vimeo.com') {
-    const id = u.pathname.match(/^\/([0-9]+)$/)?.[1] ?? '';
-    return VIMEO_ID.test(id) ? vimeo(id) : null;
+    const m = u.pathname.match(/^\/([0-9]+)(?:\/([^/]+))?$/);
+    const id = m?.[1] ?? '';
+    const hash = m?.[2] ?? u.searchParams.get('h') ?? '';
+    if (!VIMEO_ID.test(id) || (hash && !VIMEO_HASH.test(hash))) return null;
+    return vimeo(id, hash || undefined);
   }
   if (host === 'player.vimeo.com') {
     const id = u.pathname.match(/^\/video\/([0-9]+)$/)?.[1] ?? '';
-    return VIMEO_ID.test(id) ? vimeo(id) : null;
+    const hash = u.searchParams.get('h') ?? '';
+    if (!VIMEO_ID.test(id) || (hash && !VIMEO_HASH.test(hash))) return null;
+    return vimeo(id, hash || undefined);
   }
   if (host === 'open.spotify.com') {
     const parts = u.pathname.split('/').filter(Boolean);
@@ -93,8 +100,9 @@ export function normalizeEmbedUrl(raw: unknown): NormalizedEmbed | null {
 function youtube(id: string): NormalizedEmbed {
   return { url: `https://www.youtube-nocookie.com/embed/${id}`, host: 'www.youtube-nocookie.com', provider: 'youtube' };
 }
-function vimeo(id: string): NormalizedEmbed {
-  return { url: `https://player.vimeo.com/video/${id}`, host: 'player.vimeo.com', provider: 'vimeo' };
+function vimeo(id: string, hash?: string): NormalizedEmbed {
+  // Without the hash an unlisted video refuses to play in the frame.
+  return { url: `https://player.vimeo.com/video/${id}${hash ? `?h=${hash}` : ''}`, host: 'player.vimeo.com', provider: 'vimeo' };
 }
 
 /** Global setting value (`embeds_click_to_load`): ON unless explicitly saved off. */
@@ -148,8 +156,11 @@ export function oembedEndpointFor(raw: unknown): string | null {
     return `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}&format=json`;
   }
   if (embed.provider === 'vimeo') {
-    const id = embed.url.split('/').pop()!;
-    return `https://vimeo.com/api/oembed.json?url=${encodeURIComponent(`https://vimeo.com/${id}`)}`;
+    const u = new URL(embed.url);
+    const id = u.pathname.split('/').pop()!;
+    const hash = u.searchParams.get('h');
+    const page = `https://vimeo.com/${id}${hash ? `/${hash}` : ''}`;
+    return `https://vimeo.com/api/oembed.json?url=${encodeURIComponent(page)}`;
   }
   if (embed.provider === 'spotify') {
     const page = embed.url.replace('/embed/', '/');

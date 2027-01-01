@@ -18,10 +18,10 @@ describe('core users and roles admin', () => {
   let baseUrl: string;
   let adminCookie: string;
   const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
-  const send = (method: string, path: string, body?: unknown, cookie = '') =>
+  const send = (method: string, path: string, body?: unknown, cookie = '', headers: Record<string, string> = {}) =>
     fetch(`${baseUrl}${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', Origin: baseUrl, ...(cookie ? { Cookie: cookie } : {}) },
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl, ...(cookie ? { Cookie: cookie } : {}), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   const login = async (email: string, password: string) => {
@@ -122,5 +122,28 @@ describe('core users and roles admin', () => {
     const id = await userId('sam');
     expect((await send('PATCH', `/api/v1/users/${id}`, {}, adminCookie)).status).toBe(400);
     expect((await send('PATCH', '/api/v1/users/roles/editor', {}, adminCookie)).status).toBe(400);
+  });
+
+  it('role reads carry a stable ETag and stale If-Match writes answer 412 (task 141)', async () => {
+    const made = await send('POST', '/api/v1/users/roles', { id: 'etag-role', name: 'ETag Role', permissions: ['posts:read'] }, adminCookie);
+    expect(made.status).toBe(201);
+    const first = await send('GET', '/api/v1/users/roles/etag-role', undefined, adminCookie);
+    expect(first.status).toBe(200);
+    const etag = first.headers.get('etag');
+    expect(etag).toBeTruthy();
+    // Stable across reads (not the per-answer weak validator), and revalidates.
+    const again = await send('GET', '/api/v1/users/roles/etag-role', undefined, adminCookie, { 'If-None-Match': etag! });
+    expect(again.status).toBe(304);
+    // A stale writer is refused and changes nothing.
+    const stale = await send('PATCH', '/api/v1/users/roles/etag-role', { name: 'Stale Name' }, adminCookie, { 'If-Match': '"stale"' });
+    expect(stale.status).toBe(412);
+    expect((await stale.json()).error.code).toBe('PRECONDITION_FAILED');
+    const stalePerms = await send('POST', '/api/v1/users/roles/etag-role/permissions', { add: ['posts:create'] }, adminCookie, { 'If-Match': '"stale"' });
+    expect(stalePerms.status).toBe(412);
+    const after = await send('GET', '/api/v1/users/roles/etag-role', undefined, adminCookie);
+    expect((await after.json()).data).toMatchObject({ name: 'ETag Role', permissions: ['posts:read'] });
+    // The current ETag passes; no header keeps the old behaviour.
+    expect((await send('PATCH', '/api/v1/users/roles/etag-role', { name: 'Fresh Name' }, adminCookie, { 'If-Match': etag! })).status).toBe(200);
+    expect((await send('PATCH', '/api/v1/users/roles/etag-role', { name: 'No Header' }, adminCookie)).status).toBe(200);
   });
 });

@@ -128,6 +128,11 @@ describe('model API hardening (filters, ETag, batch, new field kinds)', () => {
     expect(ix, JSON.stringify(rows)).toBeTruthy();
     expect(ix!.unique, JSON.stringify(rows)).toBe(false);
     expect(await names('/api/v1/models/gadget?sku=A1')).toEqual(['100% cotton', 'alpha']);
+    // Shared list contract (task 140): meta.pagination mirrors data.pagination.
+    const list = await send('GET', '/api/v1/models/gadget?limit=2&page=1');
+    expect(list.status).toBe(200);
+    expect(list.json.meta.pagination).toEqual(list.json.data.pagination);
+    expect(list.json.meta.pagination).toMatchObject({ page: 1, limit: 2 });
   });
 
   it('filter operators in, nin, null, between and contains work and validate', async () => {

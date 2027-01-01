@@ -96,6 +96,28 @@ describe('plugin:certify (137)', () => {
     await expect(runCli(['plugin:certify', dir, '--strict'])).rejects.toThrow(/certif/i);
   });
 
+  it('warns when a dashboard widget names a permission nobody holds (task 155)', () => {
+    const typo = pluginDir('widget-typo', {
+      ...full,
+      slug: 'widget-typo',
+      dashboardWidgets: [{ id: 'stats', title: 'Stats', permission: 'setting:manage' }],
+    }, docs);
+    const typoReport = certifyPluginPackage(typo);
+    expect(typoReport.checks.some((c) => c.id === 'widget-permissions' && c.status === 'warn' && c.message.includes('setting:manage'))).toBe(true);
+
+    const known = pluginDir('widget-known', {
+      ...full,
+      slug: 'widget-known',
+      dashboardWidgets: [
+        { id: 'stats', title: 'Stats', permission: 'settings:manage' },
+        { id: 'things', title: 'Things', permission: 'widget-known:manage-things' },
+        { id: 'open', title: 'Open' },
+      ],
+    }, docs);
+    const knownReport = certifyPluginPackage(known);
+    expect(knownReport.checks.some((c) => c.id === 'widget-permissions' && c.status === 'warn')).toBe(false);
+  });
+
   it('fails a reserved slug and a package plugin:check refuses', async () => {
     const reserved = pluginDir('reserved', { ...full, slug: 'auth' }, docs);
     expect(certifyPluginPackage(reserved).grade).toBe('not-ready');

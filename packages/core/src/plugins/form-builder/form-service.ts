@@ -39,14 +39,66 @@ export interface FormFieldConfig {
   max?: number;
 }
 
-/** True when the field applies to this submission (no condition, or it matches). */
-export function formFieldVisible(field: FormFieldConfig, payload: Record<string, unknown>): boolean {
-  if (!field.showIf) return true;
-  const other = payload[field.showIf.field];
-  return String(other ?? '').trim() === field.showIf.equals;
+const TRUTHY = new Set(['true', 'on', 'yes', '1']);
+
+/**
+ * A field's answer as it will be stored, for comparing a condition against it:
+ * a ticked checkbox/consent is "yes" however it was sent (HTML "yes", JSON true,
+ * "on"), and a number compares by value ("5.0" is 5), not by spelling.
+ */
+function normalizedValue(field: FormFieldConfig, raw: unknown): string {
+  const str = raw === undefined || raw === null ? '' : String(raw).trim();
+  if (field.type === 'checkbox' || field.type === 'consent') {
+    return TRUTHY.has(str.toLowerCase()) || raw === true ? 'yes' : '';
+  }
+  if (field.type === 'number' && str && Number.isFinite(Number(str))) return String(Number(str));
+  return str;
 }
 
-const TRUTHY = new Set(['true', 'on', 'yes', '1']);
+/**
+ * The fields that apply to this submission. A conditional field is visible only
+ * when the field it depends on is itself visible and holds the named value, so
+ * a value sent for a hidden field cannot reveal (or make required) another one.
+ * A condition naming a field the form does not have, or a cycle of conditions,
+ * hides the field: the payload alone never proves a field was shown.
+ */
+export function visibleFormFields(fields: FormFieldConfig[], payload: Record<string, unknown>): Set<string> {
+  const byKey = new Map<string, FormFieldConfig>();
+  for (const field of fields) if (!byKey.has(field.key)) byKey.set(field.key, field);
+  const memo = new Map<string, boolean>();
+  const visiting = new Set<string>();
+  const visible = (field: FormFieldConfig): boolean => {
+    const known = memo.get(field.key);
+    if (known !== undefined) return known;
+    if (visiting.has(field.key)) return false;
+    visiting.add(field.key);
+    let result = true;
+    if (field.showIf) {
+      const controller = byKey.get(field.showIf.field);
+      result =
+        controller !== undefined &&
+        visible(controller) &&
+        normalizedValue(controller, payload[controller.key]) ===
+          normalizedValue(controller, field.showIf.equals);
+    }
+    visiting.delete(field.key);
+    memo.set(field.key, result);
+    return result;
+  };
+  return new Set(fields.filter(visible).map((f) => f.key));
+}
+
+/** True when the field applies to this submission (no condition, or it matches). */
+export function formFieldVisible(
+  field: FormFieldConfig,
+  payload: Record<string, unknown>,
+  fields?: FormFieldConfig[]
+): boolean {
+  if (!field.showIf) return true;
+  if (fields) return visibleFormFields(fields, payload).has(field.key);
+  const other = payload[field.showIf.field];
+  return String(other ?? '').trim() === field.showIf.equals.trim();
+}
 
 export interface FormDTO {
   id: string;
@@ -251,11 +303,12 @@ export async function submitForm(
     }
   }
 
+  const visible = visibleFormFields(form.fields, params.payload);
   const sanitizedData: Record<string, string> = {};
   for (const field of form.fields) {
     // A field hidden by its condition is neither required nor stored: the
     // visitor never saw it, so a value sent for it is not theirs to give.
-    if (!formFieldVisible(field, params.payload)) {
+    if (!visible.has(field.key)) {
       sanitizedData[field.key] = '';
       continue;
     }
@@ -289,8 +342,13 @@ export async function submitForm(
       );
     }
 
-    if (field.type === 'phone' && str && !/^\+?[0-9][0-9\s().-]{5,19}$/.test(str)) {
-      throw new FormError('VALIDATION_ERROR', `Field '${field.label}' must be a phone number.`, 400);
+    // Phone-shaped punctuation is not a number: 7 to 15 digits (15 is the
+    // longest international number), however they are spaced or bracketed.
+    if (field.type === 'phone' && str) {
+      const digits = str.replace(/\D/g, '').length;
+      if (!/^\+?[0-9][0-9\s().-]{5,19}$/.test(str) || digits < 7 || digits > 15) {
+        throw new FormError('VALIDATION_ERROR', `Field '${field.label}' must be a phone number.`, 400);
+      }
     }
 
     if (field.type === 'date' && str) {

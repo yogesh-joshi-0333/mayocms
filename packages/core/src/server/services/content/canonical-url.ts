@@ -53,26 +53,39 @@ export function canonicalHostRedirect(siteUrl: string, request: CanonicalRequest
     return null;
   }
   if (site.protocol !== 'http:' && site.protocol !== 'https:') return null;
-  const canonicalHost = site.hostname.toLowerCase();
+  // A trailing dot is the same host spelled the DNS way (`example.com.`), on
+  // either side: it names the canonical host, it is not a second copy to serve.
+  const canonicalHost = site.hostname.toLowerCase().replace(/\.$/, '');
   if (isLocalHost(canonicalHost)) return null;
 
   const twin = canonicalHost.startsWith('www.') ? canonicalHost.slice(4) : `www.${canonicalHost}`;
   // Host header without its port; a twin only exists for names, so an IP or bracketed
   // request host simply never matches a named canonical host.
   const requestHost = request.host.trim().toLowerCase();
-  const requestName = requestHost.replace(/:\d+$/, '');
-  const requestPort = /:(\d+)$/.exec(requestHost)?.[1] ?? '';
+  const rawName = requestHost.replace(/:\d+$/, '');
+  const requestName = rawName.replace(/\.$/, '');
+  const rawPort = /:(\d+)$/.exec(requestHost)?.[1] ?? '';
   if (requestName !== canonicalHost && requestName !== twin) return null;
-  // A twin on another port is another service (a preview on :8443 next to the site on :443): leave it.
+  // An explicit default port (`example.com:443` over https) is the same
+  // address spelled out, so it compares as no port — and still moves to the
+  // plain spelling below. Any other port is another service (a preview on
+  // :8443 next to the site on :443): leave it.
+  const defaultPort = request.protocol.toLowerCase() === 'https' ? '443' : '80';
+  const explicitDefaultPort = rawPort !== '' && String(Number(rawPort)) === defaultPort;
+  const requestPort = explicitDefaultPort ? '' : rawPort === '' ? '' : String(Number(rawPort));
   if (requestPort !== site.port) return null;
+  const spellingDiffers = rawName !== requestName || explicitDefaultPort || rawPort !== requestPort;
 
   const scheme = site.protocol.slice(0, -1);
   const forwarded = request.forwardedProto?.split(',')[0]?.trim().toLowerCase();
   const schemeDiffers = request.protocol.toLowerCase() !== scheme && forwarded !== scheme;
-  if (requestName === canonicalHost && !schemeDiffers) return null;
+  if (requestName === canonicalHost && !schemeDiffers && !spellingDiffers) return null;
 
   const path = request.path.startsWith('/') ? request.path : `/${request.path}`;
-  return `${site.origin}${path}${request.search}`;
+  // Built from the normalised host, not site.origin, so a SITE_URL itself
+  // spelled with a trailing dot still sends visitors to the plain address.
+  const origin = `${site.protocol}//${canonicalHost}${site.port ? `:${site.port}` : ''}`;
+  return `${origin}${path}${request.search}`;
 }
 
 /**

@@ -79,4 +79,29 @@ describe('public page cache ETag (121/122)', () => {
     expect(stale.status).toBe(200);
     await stale.text();
   });
+
+  it('signed-in and post-unlock visitors: private, no-store, never the public copy', async () => {
+    const login = await fetch(`${base}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: base },
+      body: JSON.stringify({ email: 'admin@example.com', password: 'Password123!' }),
+    });
+    expect(login.status).toBeLessThan(300);
+    const cookie = (login.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).join('; ');
+    expect(cookie).not.toBe('');
+    await login.text();
+
+    for (const headers of [{ Cookie: cookie }, { Cookie: 'mayo_pw_locked-post=unlocked' }]) {
+      const res = await fetch(`${base}/`, { headers });
+      expect(res.status).toBe(200);
+      // Not merely "no public header": a shared cache must be told outright
+      // never to keep this visitor's copy (task 121).
+      expect(res.headers.get('cache-control')).toContain('private');
+      expect(res.headers.get('cache-control')).toContain('no-store');
+      expect(res.headers.get('cache-control')).not.toContain('public');
+      expect(res.headers.get('cache-control')).not.toContain('s-maxage');
+      expect(res.headers.get('x-cache')).not.toBe('HIT');
+      await res.text();
+    }
+  });
 });

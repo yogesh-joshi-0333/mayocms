@@ -188,10 +188,13 @@ export function jobBackoffMs(type: string, attempt: number, capMs: number = 60_0
 
 const SECRET_KEY =
   /pass(word)?|secret|token|api[_-]?key|access[_-]?key|authorization|cookie|signature|private|session|csrf|credential|(^|[_-])(auth|dsn)([_-]|$)|database[_-]?url|connection[_-]?string/i;
-const SECRET_KEY_WORD = /(^|[_-])(otp|pin)([_-]|$)/i;
+const SECRET_KEY_WORD = /(^|[_-])(otp|pin)([_-]|$)|^(otp|pin)(code)?$|^(verification|reset|one[-_]?time)(code)?$/i;
 /** A string that is itself a credential, whatever key it sits under. */
 const SECRET_VALUE =
   /^\s*(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}\s*$|^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@|^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+/** Provider key shapes that can hide inside a longer string under an innocent key. */
+const PROVIDER_KEY =
+  /\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{20,})\b/g;
 
 /** Copy of a payload with values of secret-looking keys replaced, for the admin API. */
 export function redactPayload(value: unknown, depth = 0): unknown {
@@ -200,7 +203,8 @@ export function redactPayload(value: unknown, depth = 0): unknown {
     if (SECRET_VALUE.test(value)) return '[redacted]';
     // A secret can hide in a URL query under an innocent key
     // (a callback URL carrying a token in its query string).
-    return /[?&][^=\s&]*(?:token|secret|password|auth|sig|key)[^=\s&]*=/i.test(value) ? scrubLine(value) : value;
+    if (/[?&][^=\s&]*(?:token|secret|password|auth|sig|key)[^=\s&]*=/i.test(value)) return scrubLine(value);
+    return value.replace(PROVIDER_KEY, '[redacted]');
   }
   if (Array.isArray(value)) return value.map((v) => redactPayload(v, depth + 1));
   if (value && typeof value === 'object') {

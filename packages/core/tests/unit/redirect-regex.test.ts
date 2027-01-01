@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  importRedirectsCsv,
   MAX_REGEX_MATCH_PATH_LENGTH,
+  MAX_REGEX_REDIRECTS,
   RedirectError,
   substituteRegexTarget,
   validateRegexPattern,
   validateRegexTarget,
 } from '../../src/server/services/content/redirect-service.js';
+import { createDatabase } from '../../src/server/db/client.js';
+import { runMigrations } from '../../src/server/db/migrate.js';
+import { redirects } from '../../src/server/db/schema.js';
 
 const code = (fn: () => unknown): string => {
   try {
@@ -162,5 +167,29 @@ describe('regex redirects: target template (task 118)', () => {
     expect(substituteRegexTarget('/new/$1', ['x?admin=1#y'])).toBe('/new/x%3Fadmin%3D1%23y');
     expect(substituteRegexTarget('/new/$1', ['..\\evil'])).toBe('/new/..%5Cevil');
     expect(substituteRegexTarget('/new/$1', [undefined])).toBe('/new/');
+  });
+});
+
+describe('regex redirects: CSV dry run (task 118)', () => {
+  it('counts regex rules already stored against the limit, like the real import does', async () => {
+    const conn = createDatabase(':memory:');
+    try {
+      runMigrations(conn.db);
+      // One slot left: a file with two regex rules can only create the first.
+      for (let i = 0; i < MAX_REGEX_REDIRECTS - 1; i++) {
+        conn.db
+          .insert(redirects)
+          .values({ id: `seed-${i}`, fromPath: `^/seed-${i}/(.*)$`, toUrl: '/seeded/$1', statusCode: 301, isRegex: true })
+          .run();
+      }
+      const csv = 'from,to,status,regex\n^/dry-one/(.*)$,/one/$1,301,true\n^/dry-two/(.*)$,/two/$1,301,true\n';
+      const dry = await importRedirectsCsv(conn.db, csv, true);
+      expect(dry.created).toBe(1);
+      expect(dry.errors.map((e) => e.code)).toEqual(['REGEX_LIMIT']);
+      // The dry run wrote nothing.
+      expect(conn.db.select().from(redirects).all()).toHaveLength(MAX_REGEX_REDIRECTS - 1);
+    } finally {
+      conn.close();
+    }
   });
 });

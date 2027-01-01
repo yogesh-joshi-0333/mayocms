@@ -2605,10 +2605,14 @@
           "400": {
             "description": "Bad request. Body is `{ success: false, error }`."
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
         },
+        "summary": "A mailed-link token, like password reset: guessing it is rate limited per address.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -18903,6 +18907,9 @@
         "responses": {
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "412": {
+            "description": "Precondition failed (stale If-Match). Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."

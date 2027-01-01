@@ -124,7 +124,24 @@ describe('content list v2', () => {
     for (const q of ['status=bogus', 'sort=password', 'order=sideways', 'sticky=maybe', 'locale=not a locale!', 'from=not-a-date', 'from=2026-02-01&to=2026-01-01']) {
       const res = await send('owner', 'GET', `/api/v1/content/post?${q}`);
       expect(res.status, q).toBe(400);
+      // Shared list contract (task 140): details carry path, code and message.
+      const body = (await res.json()) as { error: { details: Array<{ path: string; code?: string; message: string }> } };
+      expect(body.error.details[0]?.code, q).toBeTruthy();
+      expect(body.error.details[0]?.message, q).toBeTruthy();
     }
+    const sort = await send('owner', 'GET', '/api/v1/content/post?sort=password');
+    const sortBody = (await sort.json()) as { error: { details: Array<{ path: string; code: string }> } };
+    expect(sortBody.error.details[0]).toMatchObject({ path: 'sort', code: 'unknown_sort' });
+  });
+
+  it('list answers carry meta.pagination like the other shared lists (task 140)', async () => {
+    const res = await send('owner', 'GET', '/api/v1/content/post?status=all&limit=2&page=1');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: { pagination: { total: number; page: number; limit: number; totalPages: number } };
+      meta: { pagination?: { total: number; page: number; limit: number; totalPages: number } };
+    };
+    expect(body.meta.pagination).toEqual(body.data.pagination);
   });
 
   it('bulk author: editor reassigns, contributor may not, unknown author refused', async () => {

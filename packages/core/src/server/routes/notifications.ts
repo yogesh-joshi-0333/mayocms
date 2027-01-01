@@ -10,6 +10,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { requireAuth } from '../middleware/auth.js';
+import { scopedCredentialRefused } from '../middleware/credential-guards.js';
 import { API_VERSION } from '../http/api-version.js';
 import {
   NOTIFICATION_CATEGORIES,
@@ -40,7 +41,7 @@ export function notificationsRouter(): Router {
   const router = Router();
 
   /** GET /api/v1/notifications?unread=1&page=&perPage= — own bell rows + unread count. */
-  router.get('/', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response) => {
     const { db } = getDatabase();
     const unreadOnly = ['1', 'true'].includes(String(req.query.unread ?? ''));
     const page = Number(req.query.page) || 1;
@@ -50,27 +51,27 @@ export function notificationsRouter(): Router {
   });
 
   /** POST /api/v1/notifications/:id/read — mark one of my notifications read. */
-  router.post('/:id/read', requireAuth(), async (req: Request, res: Response) => {
+  router.post('/:id/read', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response) => {
     const { db } = getDatabase();
     const marked = await markRead(db, req.userSession!.user.id, String(req.params.id));
     answer(res, 200, { marked });
   });
 
   /** POST /api/v1/notifications/read-all — mark all of mine read. */
-  router.post('/read-all', requireAuth(), async (req: Request, res: Response) => {
+  router.post('/read-all', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response) => {
     const { db } = getDatabase();
     const marked = await markRead(db, req.userSession!.user.id, null);
     answer(res, 200, { marked });
   });
 
   /** GET /api/v1/notifications/preferences — every category, defaults filled in. */
-  router.get('/preferences', requireAuth(), async (req: Request, res: Response) => {
+  router.get('/preferences', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response) => {
     const { db } = getDatabase();
     answer(res, 200, { items: await getPreferences(db, req.userSession!.user.id) });
   });
 
   /** PUT /api/v1/notifications/preferences { category, inApp?, emailMode? } */
-  router.put('/preferences', requireAuth(), async (req: Request, res: Response) => {
+  router.put('/preferences', requireAuth(), scopedCredentialRefused, async (req: Request, res: Response) => {
     const parsed = PreferenceSchema.safeParse(req.body);
     if (!parsed.success) {
       answer(res, 400, {

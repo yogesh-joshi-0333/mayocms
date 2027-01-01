@@ -17,7 +17,8 @@ export interface SeoGuidanceInput {
   siteUrl?: string;
   /** Heading levels in order, e.g. [2, 3, 2]. The page title is the h1. */
   headings?: number[];
-  images?: Array<{ alt?: string | null }>;
+  /** A decorative picture renders alt="" on purpose and needs no description. */
+  images?: Array<{ alt?: string | null; decorative?: boolean }>;
   internalLinks?: number;
   externalLinks?: number;
 }
@@ -35,7 +36,9 @@ export interface SeoGuidance {
 }
 
 export function seoGuidance(input: SeoGuidanceInput): SeoGuidance {
-  const title = (input.seoTitle?.trim() || input.title.trim());
+  // One line, as a search result shows it; the preview is cut where the
+  // check below says search results cut it, like the description already was.
+  const title = (input.seoTitle?.trim() || input.title.trim()).replace(/\s+/g, ' ');
   const rawDescription = input.description?.trim() || input.excerpt?.trim() || '';
   const description = rawDescription ? truncateSeoText(rawDescription, 155) : '';
   const slug = (input.slug ?? '').trim().replace(/^\/+|\/+$/g, '');
@@ -71,34 +74,45 @@ export function seoGuidance(input: SeoGuidanceInput): SeoGuidance {
 
   const headings = input.headings ?? [];
   let skipped = false;
+  let extraH1 = false;
+  let junkLevel = false;
   let prev = 1;
   for (const h of headings) {
+    if (!Number.isInteger(h) || h < 1 || h > 6) {
+      junkLevel = true;
+      continue;
+    }
+    // The page title is the one h1; a Heading 1 in the text makes two.
+    if (h === 1) extraH1 = true;
     if (h > prev + 1) skipped = true;
     prev = h;
   }
   checks.push(
     headings.length === 0
       ? { id: 'headings', status: 'warn', message: 'No headings in the text.', fix: 'Break long text up with headings so readers can scan it.' }
-      : skipped
-        ? { id: 'headings', status: 'warn', message: 'A heading level is skipped (for example h2 then h4).', fix: 'Use heading levels in order: h2, then h3 under it.' }
-        : { id: 'headings', status: 'ok', message: 'Headings are in order.', fix: 'Nothing to change.' }
+      : extraH1
+        ? { id: 'headings', status: 'warn', message: 'The text has a Heading 1, and the page title already is one.', fix: 'Make it a Heading 2, and use Heading 3 under it.' }
+        : skipped || junkLevel
+          ? { id: 'headings', status: 'warn', message: 'A heading level is skipped (for example h2 then h4).', fix: 'Use heading levels in order: h2, then h3 under it.' }
+          : { id: 'headings', status: 'ok', message: 'Headings are in order.', fix: 'Nothing to change.' }
   );
 
-  const images = input.images ?? [];
+  const images = (input.images ?? []).filter((i) => i.decorative !== true);
   const missingAlt = images.filter((i) => !i.alt?.trim()).length;
   checks.push(
     images.length === 0
-      ? { id: 'image-alt', status: 'ok', message: 'No pictures in the text.', fix: 'Nothing to change.' }
+      ? { id: 'image-alt', status: 'ok', message: 'No pictures need a description.', fix: 'Nothing to change.' }
       : missingAlt > 0
-        ? { id: 'image-alt', status: 'warn', message: `${missingAlt} of ${images.length} pictures have no alt text.`, fix: 'Describe each picture in a few words for readers who cannot see it.' }
+        ? { id: 'image-alt', status: 'warn', message: `${missingAlt} of ${images.length} pictures have no alt text.`, fix: 'Describe each picture in a few words for readers who cannot see it, or mark it decorative.' }
         : { id: 'image-alt', status: 'ok', message: 'Every picture has alt text.', fix: 'Nothing to change.' }
   );
 
+  const internalLinks = Number.isFinite(input.internalLinks) ? Math.floor(input.internalLinks!) : 0;
   checks.push(
-    (input.internalLinks ?? 0) === 0
+    internalLinks <= 0
       ? { id: 'internal-links', status: 'warn', message: 'No links to your other pages.', fix: 'Link to a related page on this site where it helps the reader.' }
       : { id: 'internal-links', status: 'ok', message: 'Links to your other pages.', fix: 'Nothing to change.' }
   );
 
-  return { preview: { title, description, url }, checks };
+  return { preview: { title: truncateSeoText(title, 60), description, url }, checks };
 }

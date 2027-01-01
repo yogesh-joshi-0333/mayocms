@@ -38,12 +38,17 @@ export function supportStatus(
   today: Date = new Date(),
   lines: ReleaseLine[] = RELEASE_LINES,
 ): SupportStatus {
-  const match = /^(\d+)\.(\d+)\./.exec(version);
+  const match = /^v?(\d+)\.(\d+)(?:\.|$)/.exec(version.trim());
   const line = match ? `${match[1]}.${match[2]}` : version;
   const entry = lines.find((l) => l.line === line);
-  if (!entry || entry.securityUntil === null) {
+  // A damaged end date in the table must not switch the EOL banner on.
+  const until = entry?.securityUntil;
+  const untilValid = until != null && /^\d{4}-\d{2}-\d{2}$/.test(until)
+    && !Number.isNaN(Date.parse(`${until}T00:00:00Z`))
+    && new Date(`${until}T00:00:00Z`).toISOString().slice(0, 10) === until;
+  if (!entry || until == null || !untilValid) {
     return { line, eol: false, securityUntil: entry?.securityUntil ?? null };
   }
   const todayIso = today.toISOString().slice(0, 10);
-  return { line, eol: todayIso > entry.securityUntil, securityUntil: entry.securityUntil };
+  return { line, eol: todayIso > until, securityUntil: until };
 }

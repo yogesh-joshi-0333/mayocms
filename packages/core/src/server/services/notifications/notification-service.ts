@@ -20,6 +20,7 @@ import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { getEnvConfig } from '../../config/env.js';
 import { isEmailConfigured, sendMail } from '../email/mailer.js';
+import { getBrandName } from '../system/brand.js';
 
 export const NOTIFICATION_CATEGORIES = ['system', 'jobs', 'comments', 'updates'] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
@@ -41,7 +42,10 @@ export function isNotificationCategory(value: unknown): value is NotificationCat
 export function safeNotificationLink(link: string | null | undefined): string | null {
   if (!link) return null;
   const trimmed = link.trim();
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || /[\s\\]/.test(trimmed)) return null;
+  // Control characters and an encoded backslash/slash right after the first
+  // slash are refused too: some clients decode them back into a host change.
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || /[\s\\\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  if (/^\/%(?:2f|5c)/i.test(trimmed)) return null;
   return trimmed.slice(0, 500);
 }
 
@@ -147,7 +151,10 @@ export interface NotifyResult {
 export async function notify(db: MayoDB, input: NotifyInput): Promise<NotifyResult> {
   const { notifications, users } = schemaFor(db);
   const link = safeNotificationLink(input.link);
-  const title = input.title.trim().slice(0, 300);
+  // Titles become email subjects: collapse line breaks/control characters so
+  // a caller-supplied name can never break (or inject into) the mail header,
+  // and never store an empty title.
+  const title = input.title.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) || 'Notification';
   const body = (input.body ?? '').trim().slice(0, 2000);
   const result: NotifyResult = { created: 0, emailed: 0, skipped: 0 };
   for (const userId of [...new Set(input.userIds)]) {
@@ -256,6 +263,12 @@ export async function markRead(db: MayoDB, userId: string, id: string | null): P
  * Sends one digest email per person with waiting 'digest' rows and marks
  * them sent/failed. Safe to run repeatedly: sent rows are never re-sent.
  */
+/** Digest subject signed with the white-label brand (task 170); Mayo only when unset. */
+export function digestSubject(brand: string, count: number): string {
+  const name = brand.trim() || 'Mayo';
+  return `Your ${name} digest (${count} update${count === 1 ? '' : 's'})`;
+}
+
 export async function sendNotificationDigests(db: MayoDB): Promise<{ people: number; sent: number; failed: number }> {
   const { notifications, users } = schemaFor(db);
   const waiting = await execAll(
@@ -271,6 +284,7 @@ export async function sendNotificationDigests(db: MayoDB): Promise<{ people: num
   // failed and lost; configuring mail later still delivers it.
   if (!isEmailConfigured()) return { people: byUser.size, sent: 0, failed: 0 };
   const base = getEnvConfig().SITE_URL.replace(/\/+$/, '');
+  const brand = await getBrandName(db);
   let sent = 0;
   let failed = 0;
   for (const [userId, allRows] of byUser) {
@@ -293,7 +307,7 @@ export async function sendNotificationDigests(db: MayoDB): Promise<{ people: num
     const unsubscribes = await Promise.all(categories.map(async (c) => `Stop ${c} emails: ${await unsubscribeUrl(db, userId, c)}`));
     const mail = await sendMail({
       to: user.email,
-      subject: `Your Mayo digest (${rows.length} update${rows.length === 1 ? '' : 's'})`,
+      subject: digestSubject(brand, rows.length),
       text: [...lines, '', ...unsubscribes].join('\n'),
     }).catch(() => ({ sent: false as const }));
     for (const row of rows) {

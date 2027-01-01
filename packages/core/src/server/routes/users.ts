@@ -1223,11 +1223,36 @@ export function usersRouter(): Router {
   });
 
 
+  /** One role as the API answers it; the ETag/If-Match version of a role (task 141). */
+  async function roleDto(db: ReturnType<typeof getDatabase>['db'], id: string) {
+    const role = await execGet(db.select().from(roles).where(eq(roles.id, id)));
+    if (!role) return null;
+    const [perms, counted] = await Promise.all([
+      execAll(db.select({ permissionId: rolePermissions.permissionId }).from(rolePermissions).where(eq(rolePermissions.roleId, id))),
+      execAll(db.select({ total: count() }).from(users).where(eq(users.roleId, id))),
+    ]);
+    return { ...role, permissions: perms.map((p) => p.permissionId).sort(), userCount: Number(counted[0]?.total ?? 0) };
+  }
+
+  /** True when a stale If-Match was answered 412 and the write must not happen. */
+  async function roleIfMatchStale(req: Request, res: Response, db: ReturnType<typeof getDatabase>['db'], id: string): Promise<boolean> {
+    if (!req.header('if-match')) return false;
+    const current = await roleDto(db, id);
+    if (!current || !ifMatchFailed(req, current)) return false;
+    res.set('ETag', etagOf(current));
+    res.status(412).json({
+      success: false,
+      error: { code: 'PRECONDITION_FAILED', message: 'This role changed since you read it. Read it again and retry.', httpStatus: 412 },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+    return true;
+  }
+
   router.get('/roles/:id', requirePermission('users:manage'), async (req: Request, res: Response) => {
     const id = String(req.params.id ?? '');
     const { db } = getDatabase(getDbPath());
-    const role = await execGet(db.select().from(roles).where(eq(roles.id, id)));
-    if (!role) {
+    const data = await roleDto(db, id);
+    if (!data) {
       res.status(404).json({
         success: false,
         error: { code: 'ROLE_NOT_FOUND', message: `Role '${id}' not found.`, httpStatus: 404 },
@@ -1235,13 +1260,10 @@ export function usersRouter(): Router {
       });
       return;
     }
-    const [perms, counted] = await Promise.all([
-      execAll(db.select({ permissionId: rolePermissions.permissionId }).from(rolePermissions).where(eq(rolePermissions.roleId, id))),
-      execAll(db.select({ total: count() }).from(users).where(eq(users.roleId, id))),
-    ]);
+    if (answerNotModified(req, res, data)) return;
     res.status(200).json({
       success: true,
-      data: { ...role, permissions: perms.map((p) => p.permissionId), userCount: Number(counted[0]?.total ?? 0) },
+      data,
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
@@ -1583,6 +1605,8 @@ export function usersRouter(): Router {
       return;
     }
 
+    if (await roleIfMatchStale(req, res, db, id)) return;
+
     if (parsed.data.name !== undefined && (await roleNameClash(db, parsed.data.name, id))) {
       sendError(res, 409, 'ROLE_NAME_EXISTS', `Another role is already named '${parsed.data.name}'.`);
       return;
@@ -1694,6 +1718,8 @@ export function usersRouter(): Router {
     }
     const editCheck = await canEditRole(db, req.userSession!.user, id);
     if (!editCheck.ok) return fail(editCheck.status ?? 403, editCheck.code ?? 'PRIVILEGE_ESCALATION', editCheck.message ?? 'Cannot change this role.');
+
+    if (await roleIfMatchStale(req, res, db, id)) return;
 
     const seededPerms = await execAll(db.select({ id: permissions.id }).from(permissions));
     const validPermSet = new Set(seededPerms.map((perm) => perm.id));
