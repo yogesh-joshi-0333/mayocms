@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AlertTriangle, Database, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { brandStyle, counted, plainErrorMessage } from '../ui';
+import { brandStyle, counted, plainErrorMessage, showOpenedForm } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 import { FIELD_TYPE_GROUPS, type ModelDefinition, type ModelField, type ModelFieldType } from './model-types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
+import { useDraftGuard } from '../editor/unsaved-guard';
 
 interface ModelsViewProps {
   settings: SiteBrandingSettings;
@@ -82,6 +83,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const openDraft = useDraftGuard(draft, (next) => { setError(null); setDraft(next); });
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<PendingConfirm | null>(null);
 
@@ -174,7 +176,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
   };
 
   const edit = (m: ModelDefinition | null) =>
-    setDraft(
+    void openDraft(
       m
         ? { originalSlug: m.slug, slug: m.slug, label: m.label, publicRead: m.publicRead, publishable: Boolean(m.publishable), ownerOnly: Boolean(m.ownerOnly), fields: m.fields.map((f) => ({ ...f, optionsText: f.options?.join(', ') })) }
         : { originalSlug: null, slug: '', label: '', publicRead: false, publishable: false, ownerOnly: false, fields: [{ name: 'name', label: 'Name', type: 'text', required: true }] }
@@ -182,6 +184,13 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
 
   const setField = (i: number, patch: Partial<DraftField>) =>
     setDraft((d) => (d ? { ...d, fields: d.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)) } : d));
+
+  // A failed save is told next to the Save button; the form can be far below the top of the page.
+  const errorBox = error && (
+    <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+      {error}
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -204,11 +213,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
         </button>
       </div>
 
-      {error && (
-        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
-          {error}
-        </div>
-      )}
+      {!draft && errorBox}
 
       <div className="rounded-3xl glass p-6">
         {loading ? (
@@ -258,12 +263,12 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
       </div>
 
       {draft && (
-        <form onSubmit={(e) => void save(e)} className="rounded-3xl glass p-6 space-y-4" aria-labelledby="model-form-title">
+        <form key={draft.originalSlug ?? 'new'} ref={showOpenedForm} onSubmit={(e) => void save(e)} className="scroll-mt-24 rounded-3xl glass p-6 space-y-4" aria-labelledby="model-form-title">
           <div className="flex items-center justify-between">
             <h2 id="model-form-title" className="text-base font-bold text-slate-100">
               {draft.originalSlug ? `Edit ${draft.originalSlug}` : 'New model'}
             </h2>
-            <button type="button" onClick={() => setDraft(null)} aria-label="Close model form" className="text-slate-400 hover:text-slate-100">
+            <button type="button" onClick={() => void openDraft(null)} aria-label="Close model form" className="text-slate-400 hover:text-slate-100">
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
@@ -426,6 +431,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
             Calculated fields are worked out when records are read and cannot be edited. Expressions use field names, numbers, 'text', + - * / %, comparisons, &amp;&amp; || !, a ? b : c and
             concat, upper, lower, round, min, max, len, coalesce, if.
           </p>}
+          {errorBox}
           <div className="flex justify-end">
             <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.adminColor)}>
               {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />} Save Model

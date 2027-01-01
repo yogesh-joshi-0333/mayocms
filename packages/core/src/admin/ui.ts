@@ -74,3 +74,10 @@ export async function failureMessage(res: Response, fallback: string): Promise<s
   }
   return fallback;
 }
+
+/** `ref` for a form that opens below a list: brings it into view and puts the cursor in its first box. */
+export function showOpenedForm(form: HTMLElement | null): void {
+  if (!form) return;
+  form.scrollIntoView({ block: 'start' });
+  form.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true });
+}

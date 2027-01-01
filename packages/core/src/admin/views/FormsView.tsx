@@ -7,6 +7,7 @@ import type { SiteBrandingSettings } from '../types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
 import { BusyButton } from '../components/BusyButton';
 import { ModalKeys } from '../components/ModalKeys';
+import { useDraftGuard } from '../editor/unsaved-guard';
 
 type FieldType = 'text' | 'email' | 'textarea' | 'select' | 'phone' | 'date' | 'number' | 'checkbox' | 'radio' | 'consent';
 
@@ -116,6 +117,7 @@ export function FormsView({ settings }: FormsViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const openDraft = useDraftGuard(draft, (next) => { setError(null); setDraft(next); });
   const [saving, setSaving] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
 
@@ -345,7 +347,7 @@ export function FormsView({ settings }: FormsViewProps) {
             <ModalKeys onClose={() => setDraft(null)} error={error} />
             <div className="flex items-center justify-between mb-4">
               <h2 id="form-editor-title" className="text-lg font-bold text-slate-100">{draft.id ? `Edit form: ${draft.name}` : 'Create form'}</h2>
-              <button type="button" onClick={() => setDraft(null)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
+              <button type="button" onClick={() => void openDraft(null)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
@@ -461,7 +463,7 @@ export function FormsView({ settings }: FormsViewProps) {
               </fieldset>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setDraft(null)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">
+                <button type="button" onClick={() => void openDraft(null)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">
                   Cancel
                 </button>
                 <button type="submit" disabled={saving} className="px-4 py-2 rounded text-sm font-semibold disabled:opacity-50" style={brandStyle(settings.adminColor)}>

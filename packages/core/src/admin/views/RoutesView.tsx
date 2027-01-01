@@ -2,10 +2,11 @@ import { NumberInput } from '../components/NumberInput';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { confirmDialog } from '../components/Dialog';
 import { Code2, Loader2, Pencil, Plus, Route as RouteIcon, Trash2, X } from 'lucide-react';
-import { brandStyle, plainErrorMessage } from '../ui';
+import { brandStyle, plainErrorMessage, showOpenedForm } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState, LoadErrorState } from '../components/EmptyState';
 import { BusyButton } from '../components/BusyButton';
+import { useDraftGuard } from '../editor/unsaved-guard';
 
 type Action = 'show' | 'list' | 'page' | 'redirect' | 'create' | 'json' | 'update' | 'delete' | 'plugin';
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -176,6 +177,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const openDraft = useDraftGuard(draft, (next) => { setError(null); setDraft(next); });
   const [template, setTemplate] = useState('');
 
   const load = useCallback(async () => {
@@ -262,6 +264,13 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
   const setRules = (patch: Partial<Rules>) => draft && setDraft({ ...draft, rules: { ...draft.rules, ...patch } });
   const toggle = (list: string[], name: string, on: boolean) => (on ? [...list, name] : list.filter((x) => x !== name));
 
+  // A failed save is told next to the Save button; the form can be far below the top of the page.
+  const errorBox = error && (
+    <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+      {error}
+    </div>
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
@@ -275,7 +284,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
         </div>
         <button
           type="button"
-          onClick={() => setDraft(toDraft(null))}
+          onClick={() => void openDraft(toDraft(null))}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-sm font-semibold text-white shrink-0"
           style={brandStyle(settings.adminColor)}
         >
@@ -283,11 +292,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
         </button>
       </div>
 
-      {error && (
-        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
-          {error}
-        </div>
-      )}
+      {!draft && errorBox}
       {notice && <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">{notice}</div>}
 
       <div className="rounded-3xl glass p-6">
@@ -324,7 +329,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
                   >
                     <Code2 className="w-4 h-4" aria-hidden="true" />
                   </a>
-                  <button type="button" onClick={() => setDraft(toDraft(r))} aria-label={`Edit route ${r.path}`} className="p-1.5 rounded text-slate-300 hover:bg-slate-800">
+                  <button type="button" onClick={() => void openDraft(toDraft(r))} aria-label={`Edit route ${r.path}`} className="p-1.5 rounded text-slate-300 hover:bg-slate-800">
                     <Pencil className="w-4 h-4" aria-hidden="true" />
                   </button>
                   <BusyButton type="button" onClick={() => remove(r)} aria-label={`Delete route ${r.path}`} className="p-1.5 rounded text-red-400 hover:bg-red-500/10">
@@ -338,12 +343,12 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
       </div>
 
       {draft && (
-        <form onSubmit={(e) => void save(e)} className="rounded-3xl glass p-6 space-y-5" aria-labelledby="route-form-title">
+        <form key={draft.id ?? 'new'} ref={showOpenedForm} onSubmit={(e) => void save(e)} className="scroll-mt-24 rounded-3xl glass p-6 space-y-5" aria-labelledby="route-form-title">
           <div className="flex items-center justify-between">
             <h2 id="route-form-title" className="text-base font-bold text-slate-100">
               {draft.id ? `Edit ${draft.path}` : 'New Route'}
             </h2>
-            <button type="button" onClick={() => setDraft(null)} aria-label="Close route form" className="text-slate-400 hover:text-slate-100">
+            <button type="button" onClick={() => void openDraft(null)} aria-label="Close route form" className="text-slate-400 hover:text-slate-100">
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
@@ -617,8 +622,9 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
             </div>
           </fieldset>
 
+          {errorBox}
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setDraft(null)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">
+            <button type="button" onClick={() => void openDraft(null)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">
               Cancel
             </button>
             <button

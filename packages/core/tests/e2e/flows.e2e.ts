@@ -169,3 +169,31 @@ test('the design editor keeps unsaved work when "Use for" is ticked or a save is
   await expect(page.getByRole('alertdialog')).toContainText('Close without saving?');
   expect(outside).toEqual([]);
 });
+
+test('a model form opens in view, says by the Save button why it failed, and asks before typed work is lost', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto('/admin/models');
+  await waitForAdmin(page);
+  await page.getByRole('button', { name: 'New model' }).click();
+  const label = page.locator('#model-label');
+  await expect(label).toBeFocused();
+  await expect(label).toBeInViewport();
+  const close = page.getByRole('button', { name: 'Close model form' });
+  await close.click(); // nothing typed: closes at once
+  await expect(label).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'New model' }).click();
+  await label.fill('Lost tree');
+  await page.route('**/api/v1/schema/models', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 400, json: { success: false, error: { code: 'X', message: 'This name is taken.' } } }) : r.continue()));
+  await page.getByRole('button', { name: 'Save Model' }).click();
+  await expect(page.locator('form').getByRole('alert')).toBeInViewport();
+
+  await close.click();
+  const question = page.getByRole('alertdialog', { name: 'Unsaved changes' });
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(label).toHaveValue('Lost tree');
+  await close.click();
+  await question.getByRole('button', { name: 'Leave' }).click();
+  await expect(label).toHaveCount(0);
+  await expect(page.getByText('This name is taken.')).toHaveCount(0);
+});

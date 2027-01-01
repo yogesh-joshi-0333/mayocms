@@ -109,3 +109,21 @@ export function useUnsavedGuard(snapshot: string, ready: boolean): { markSaved: 
     [],
   );
 }
+
+/**
+ * The same guard for a form that opens inside a list page: `draft` is null while it is closed.
+ * Returns a function that opens another draft or closes the form (null), and asks first when typed work would be lost.
+ * After a save, set the draft to null directly.
+ */
+export function useDraftGuard<T>(draft: T | null, setDraft: (next: T | null) => void): (next: T | null) => Promise<void> {
+  const open = draft !== null;
+  const guard = useUnsavedGuard(JSON.stringify(draft), open);
+  useEffect(() => {
+    if (!open) guard.forget();
+  }, [open, guard]);
+  return async (next) => {
+    if (!(await confirmLeave())) return;
+    guard.forget();
+    setDraft(next);
+  };
+}
