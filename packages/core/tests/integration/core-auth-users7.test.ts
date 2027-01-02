@@ -125,6 +125,19 @@ describe('core auth/users round 7', () => {
     expect((await call('GET', '/api/v1/users?order=sideways')).res.status).toBe(400);
   });
 
+  it('users list accepts the column sort names it advertises (createdAt, displayName, updatedAt)', async () => {
+    const byName = await call('GET', '/api/v1/users?sort=displayName&order=desc&perPage=200');
+    expect(byName.res.status).toBe(200);
+    const names = byName.json.data!.items!.map((u) => String(u.displayName));
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)).reverse());
+    for (const sort of ['createdAt', 'updatedAt']) {
+      const res = await call('GET', `/api/v1/users?sort=${sort}&order=asc&perPage=200`);
+      expect(res.res.status).toBe(200);
+      const values = res.json.data!.items!.map((u) => String(u[sort]));
+      expect(values).toEqual([...values].sort());
+    }
+  });
+
   it('pending email change can be seen and cancelled; credential delete 404s', async () => {
     await execRun(db().insert(passwordResetTokens).values({ id: 'email-change-tok', userId: adminId, tokenHash: 'e'.repeat(64), purpose: 'email_verification', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
     const status = await call('GET', '/api/v1/auth/email/pending');

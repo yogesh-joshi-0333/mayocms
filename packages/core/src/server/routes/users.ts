@@ -2434,7 +2434,11 @@ export function usersRouter(): Router {
     }
     const sort = typeof req.query.sort === 'string' && req.query.sort ? req.query.sort : 'created';
     const order = typeof req.query.order === 'string' && req.query.order ? req.query.order : 'asc';
-    const sortColumns = { created: users.createdAt, name: users.displayName, email: users.email, username: users.username, role: users.roleId, status: users.status } as const;
+    // The column names accepted by the whitelist above (and by parseListQuery) sort too, not only the short aliases.
+    const sortColumns = {
+      created: users.createdAt, createdAt: users.createdAt, name: users.displayName, displayName: users.displayName,
+      updatedAt: users.updatedAt, email: users.email, username: users.username, role: users.roleId, status: users.status,
+    } as const;
     if (!(sort in sortColumns) || (order !== 'asc' && order !== 'desc')) {
       res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Sort by created, name, email, username, role or status, in asc or desc order.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
       return;
