@@ -18,7 +18,7 @@ import { fireHook } from '../services/plugins/core-hooks.js';
 import { getSiteDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
 import { sendPagedItems, setPaginationLinks } from '../http/respond.js';
-import { applyFields, paginationMeta, parseListQuery, sendListQueryError } from '../http/list-query.js';
+import { applyFields, ListQueryError, paginationMeta, parseListQuery, sendListQueryError } from '../http/list-query.js';
 import { answerNotModified, etagOf, ifMatchFailed } from '../http/etag.js';
 import { ensureTermsPermission, mergeTerms, wouldCreateTermCycle, ensureTermWpId } from '../services/content/term-service.js';
 
@@ -119,6 +119,12 @@ export function taxonomiesRouter(): Router {
         defaultSort: 'menuOrder', defaultLimit: 100, maxLimit: 500,
         fields: ['id', 'taxonomySlug', 'name', 'slug', 'description', 'parentId', 'menuOrder', 'createdAt', 'postCount'],
       });
+      // newest/oldest already name a direction; an order= or +/- on them is a 422 instead of
+      // silently answering newest first. Read without req.query.<name> so OpenAPI is unchanged.
+      const directed = Object.hasOwn(req.query, 'order') || (typeof req.query.sort === 'string' && /^[+-]/.test(req.query.sort));
+      if ((q.sort === 'newest' || q.sort === 'oldest') && directed) {
+        throw new ListQueryError([{ path: 'sort', code: 'unknown_order', message: 'sort=newest and sort=oldest set their own direction; order and +/- are not used with them.' }]);
+      }
     } catch (err) { if (sendListQueryError(res, err)) return; throw err; }
     const { page, limit } = q;
     const sort = q.sort;
@@ -135,7 +141,7 @@ export function taxonomiesRouter(): Router {
     const totalRow = await execGet(db.select({ n: count() }).from(terms).where(filter));
     const total = Number(totalRow?.n ?? 0);
     const orderCol = sort === 'slug' ? terms.slug : sort === 'menuOrder' ? terms.menuOrder : sort === 'createdAt' || sort === 'newest' || sort === 'oldest' ? terms.createdAt : terms.name;
-    const order = sort === 'newest' || q.order === 'desc' ? desc(orderCol) : asc(orderCol);
+    const order = sort === 'newest' || (sort !== 'oldest' && q.order === 'desc') ? desc(orderCol) : asc(orderCol);
     const rows = await execAll(db
       .select()
       .from(terms)

@@ -118,4 +118,23 @@ describe('admin list contract server side (task 54)', () => {
     const stillPending = (await (await send('GET', '/api/v1/comments?status=pending')).json()) as { data: { total: number } };
     expect(stillPending.data.total).toBe(1);
   });
+
+  it('terms list refuses order= or +/- on sort=newest/oldest instead of silently answering newest first', async () => {
+    for (const name of ['t-one', 't-two']) {
+      expect((await send('POST', '/api/v1/taxonomies/category/terms', { name, slug: name })).status).toBe(201);
+    }
+    const ok = await send('GET', '/api/v1/taxonomies/category/terms?sort=oldest');
+    expect(ok.status).toBe(200);
+    for (const q of ['sort=newest&order=asc', 'sort=oldest&order=desc', 'sort=-oldest', 'sort=%2Bnewest']) {
+      const res = await send('GET', `/api/v1/taxonomies/category/terms?${q}`);
+      expect(res.status, q).toBe(422);
+      const body = (await res.json()) as { error: { code: string; details: Array<{ path: string }> } };
+      expect(body.error.code, q).toBe('VALIDATION_ERROR');
+      expect(body.error.details[0]?.path, q).toBe('sort');
+    }
+    // Other sorts keep order=.
+    const byName = (await (await send('GET', '/api/v1/taxonomies/category/terms?sort=name&order=desc')).json()) as { data: { items: Array<{ slug: string }> } };
+    const slugs = byName.data.items.map((t) => t.slug).filter((s) => s.startsWith('t-'));
+    expect(slugs).toEqual(['t-two', 't-one']);
+  });
 });
