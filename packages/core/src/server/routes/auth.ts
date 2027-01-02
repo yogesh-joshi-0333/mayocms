@@ -1766,6 +1766,9 @@ export function authRouter(): Router {
           res.status(429).json({ success: false, error: { code: err.code, message: err.message, httpStatus: 429 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
           return;
         }
+        // A server fault (database down) is not a wrong password: let the
+        // error handler answer 500 instead of telling the user they mistyped.
+        if (!(err instanceof AuthError)) throw err;
         res.status(403).json({
           success: false,
           error: { code: 'INVALID_PASSWORD', message: 'Current password is incorrect.', httpStatus: 403 },
