@@ -86,6 +86,20 @@ describe('security hardening', () => {
     expect((await send('owner', 'DELETE', `/api/v1/tools/backups/${made[0]}`)).status).toBe(200);
   });
 
+  it('only a super-admin changes how many backups are kept through settings', async () => {
+    // A lower saved count prunes older backups on the next backup, so the settings route
+    // must follow the same rule as POST /tools/backups { maxRetained }.
+    expect((await send('manager', 'PATCH', '/api/v1/settings', { backupRetentionCount: 3 })).status).toBe(403);
+    const kept = async () => ((await (await send('owner', 'GET', '/api/v1/settings')).json()) as { data: { backupRetentionCount?: number } }).data.backupRetentionCount;
+    expect(await kept()).not.toBe(3);
+    // Sending the current value unchanged (the full settings form does this) is still fine.
+    const current = await kept();
+    expect((await send('manager', 'PATCH', '/api/v1/settings', { backupRetentionCount: current })).status).toBe(200);
+    expect((await send('owner', 'PATCH', '/api/v1/settings', { backupRetentionCount: 4 })).status).toBe(200);
+    expect(await kept()).toBe(4);
+    expect((await send('owner', 'PATCH', '/api/v1/settings', { backupRetentionCount: current })).status).toBe(200);
+  });
+
   it('blocks a cross-site sign-in form however the address is spelled', async () => {
     for (const path of ['/api/v1/auth/login', '/API/v1/AUTH/login', '/Api/V1/auth/LOGIN']) {
       const res = await fetch(`${baseUrl}${path}`, {

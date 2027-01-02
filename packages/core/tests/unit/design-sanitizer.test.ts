@@ -59,6 +59,14 @@ describe('visual design CSS sanitizer', () => {
     expect(out).not.toMatch(/(^|\n)body/);
   });
 
+  it('does not recurse without bound on deeply nested at-rules (H6 DoS)', () => {
+    // Before the fix, a shadowed brace counter made the recursion depth always 1, so the
+    // MAX_CSS_NESTING guard never tripped and deep nesting overflowed the stack.
+    const depth = 200;
+    const css = '@media (max-width: 600px) {'.repeat(depth) + '.hero { color: red }' + '}'.repeat(depth);
+    expect(() => sanitizeDesignCss(css, 'abc')).not.toThrow();
+  });
+
   it.each([
     "@import url('https://evil.test/x.css'); .a { color: red }",
     '.a { background: url(javascript:alert(1)) }',

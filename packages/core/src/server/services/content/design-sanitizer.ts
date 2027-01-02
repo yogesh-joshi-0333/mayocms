@@ -247,11 +247,11 @@ function scopeBlock(css: string, scope: string, depth = 0): string {
     if (open === -1) break;
     const head = css.slice(i, open).trim();
     // find the matching close brace
-    let depth = 1;
+    let braceDepth = 1; // local brace counter; the recursion depth is the `depth` parameter
     let j = open + 1;
-    while (j < css.length && depth > 0) {
-      if (css[j] === '{') depth++;
-      else if (css[j] === '}') depth--;
+    while (j < css.length && braceDepth > 0) {
+      if (css[j] === '{') braceDepth++;
+      else if (css[j] === '}') braceDepth--;
       j++;
     }
     const body = css.slice(open + 1, j - 1);

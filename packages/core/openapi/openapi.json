@@ -13117,6 +13117,9 @@
           "200": {
             "description": "Success. Body is `{ success: true, data, meta }`."
           },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
           "422": {
             "description": "Validation failed, with `error.details`. Body is `{ success: false, error }`."
           },
@@ -15531,6 +15534,9 @@
           },
           "400": {
             "description": "Bad request. Body is `{ success: false, error }`."
+          },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
           },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
