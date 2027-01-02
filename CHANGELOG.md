@@ -5,6 +5,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Fixed
+- A Theme Builder header with the site menu now shows a "Menu" button on phones instead of links wrapping over several lines
 - Changing your password while the database is unavailable now answers a server error (500) instead of 403 "Current password is incorrect"
 - Creating or updating a post now rejects an unknown field (for example sending `content` instead of `contentBlocks`) with a clear 400, instead of accepting it and silently saving an empty body
 
