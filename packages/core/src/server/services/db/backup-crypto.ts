@@ -148,13 +148,24 @@ async function openChunk(
   }
 }
 
+/**
+ * Keys already proven to open a file, by salt. scrypt is slow on purpose, so a
+ * bundle restore (every part checked first, then opened) keeps one of these for
+ * its single passphrase instead of deriving each key twice. Use one cache per
+ * passphrase only.
+ */
+export type BackupKeyCache = Map<string, Buffer>;
+
 /** Opens the header and check chunk; a wrong passphrase is refused here, before any output exists. */
 async function openCheckChunk(
   input: import('node:fs/promises').FileHandle,
   passphrase: string,
+  keys?: BackupKeyCache,
 ): Promise<{ header: Buffer; key: Buffer }> {
   const header = await readExact(input, HEADER_LEN);
-  const key = await deriveKey(passphrase, header.subarray(MAGIC.length, MAGIC.length + SALT_LEN));
+  const salt = header.subarray(MAGIC.length, MAGIC.length + SALT_LEN);
+  const cacheId = salt.toString('hex');
+  const key = keys?.get(cacheId) ?? (await deriveKey(passphrase, salt));
   let check: { data: Buffer; last: boolean };
   try {
     check = await openChunk(input, key, header, 0);
@@ -166,6 +177,8 @@ async function openCheckChunk(
   }
   if (check.last) throw new BackupCryptoError('CORRUPT', 'The backup file is damaged.');
   if (!check.data.equals(CHECK_TEXT)) throw new BackupCryptoError('WRONG_PASSPHRASE', 'The passphrase is wrong.');
+  // Only a key that has just opened the check chunk is kept.
+  keys?.set(cacheId, key);
   return { header, key };
 }
 
@@ -173,20 +186,25 @@ async function openCheckChunk(
  * True when `passphrase` opens this encrypted file. Reads only the header and check
  * chunk, so a bundle restore can prove every part opens before writing anything.
  */
-export async function verifyBackupPassphrase(src: string, passphrase: string): Promise<void> {
+export async function verifyBackupPassphrase(src: string, passphrase: string, keys?: BackupKeyCache): Promise<void> {
   if (!isEncryptedBackupFile(src)) {
     throw new BackupCryptoError('NOT_ENCRYPTED', 'This file is not an encrypted Mayo backup.');
   }
   if (!passphrase) throw new BackupCryptoError('EMPTY_PASSPHRASE', 'A passphrase is needed.');
   const input = await open(src, 'r');
   try {
-    await openCheckChunk(input, passphrase);
+    await openCheckChunk(input, passphrase, keys);
   } finally {
     await input.close().catch(() => undefined);
   }
 }
 
-export async function decryptBackupFile(src: string, dest: string, passphrase: string): Promise<void> {
+export async function decryptBackupFile(
+  src: string,
+  dest: string,
+  passphrase: string,
+  keys?: BackupKeyCache,
+): Promise<void> {
   if (!isEncryptedBackupFile(src)) {
     throw new BackupCryptoError('NOT_ENCRYPTED', 'This file is not an encrypted Mayo backup.');
   }
@@ -195,7 +213,7 @@ export async function decryptBackupFile(src: string, dest: string, passphrase: s
   const tmp = `${dest}.part`;
   let output: import('node:fs/promises').FileHandle | undefined;
   try {
-    const { header, key } = await openCheckChunk(input, passphrase);
+    const { header, key } = await openCheckChunk(input, passphrase, keys);
     output = await open(tmp, 'w', 0o600);
     let index = 1;
     for (;;) {

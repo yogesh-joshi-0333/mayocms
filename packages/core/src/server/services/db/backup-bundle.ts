@@ -9,7 +9,7 @@
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve, relative, isAbsolute } from 'node:path';
 import { buildBundleManifest, listBundleFiles, verifyBundleManifest, type BundleManifest } from './backup-manifest.js';
-import { decryptBackupFile, encryptBackupFile, verifyBackupPassphrase } from './backup-crypto.js';
+import { decryptBackupFile, encryptBackupFile, verifyBackupPassphrase, type BackupKeyCache } from './backup-crypto.js';
 
 export const BUNDLE_FOLDERS = ['uploads', 'themes', 'plugins', 'config'];
 export const BUNDLE_DATABASE_PART = 'database';
@@ -137,9 +137,12 @@ export async function restoreBackupBundle(opts: {
   if (manifest.encrypted && !opts.passphrase) {
     throw new BundleError('NEEDS_PASSPHRASE', 'This bundle is locked: a passphrase is needed.');
   }
+  // Each locked part has its own salt; the key proven in the check below is
+  // reused when the part is opened, so scrypt runs once per part, not twice.
+  const keys: BackupKeyCache = new Map();
   const out = async (from: string, to: string): Promise<void> => {
     await mkdir(dirname(to), { recursive: true });
-    if (manifest.encrypted) await decryptBackupFile(from, to, opts.passphrase as string);
+    if (manifest.encrypted) await decryptBackupFile(from, to, opts.passphrase as string, keys);
     else {
       const tmp = `${to}.part`;
       await copyFile(from, tmp);
@@ -162,7 +165,7 @@ export async function restoreBackupBundle(opts: {
     return { from: join(opts.bundleDir, p.file), to, isFile: true };
   });
   if (manifest.encrypted) {
-    for (const step of plan) await verifyBackupPassphrase(step.from, opts.passphrase as string);
+    for (const step of plan) await verifyBackupPassphrase(step.from, opts.passphrase as string, keys);
   }
   let files = 0;
   for (const step of plan) {
