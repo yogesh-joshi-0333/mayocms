@@ -22,7 +22,7 @@ import { getApprovedCommentsPage } from '../services/content/public-content-serv
 import { sendMail } from '../services/email/mailer.js';
 import { createComment, deleteComment, updateComment } from '../services/content/comment-service.js';
 import { API_VERSION } from '../http/api-version.js';
-import { applyFields, paginationMeta, parseListQuery, sendListQueryError } from '../http/list-query.js';
+import { applyFields, ListQueryError, paginationMeta, parseListQuery, sendListQueryError } from '../http/list-query.js';
 import { setPaginationLinks } from '../http/respond.js';
 import { answerNotModified, ifMatchOk } from '../http/etag.js';
 import { cursorLinkHeader, decodeCursor, encodeCursor } from '../http/cursor.js';
@@ -156,13 +156,31 @@ export function commentsRouter(): Router {
     // Paged like /api/v1/users: a busy site has thousands of comments, and a spam wave must not slow the admin.
     // Cursor mode (task 140): ?cursor= from a previous answer's nextCursor walks the same
     // newest-first order by keyset, so comments arriving mid-walk cannot repeat or hide rows.
+    // Shared list contract: an unknown or repeated sort, a sort direction or fields= is a 422 with
+    // details instead of a silent newest-first answer. page/limit/perPage keep the forgiving clamping.
+    let list: ReturnType<typeof parseListQuery>;
+    try {
+      list = parseListQuery(req.query, { sorts: ['newest', 'oldest'], defaultSort: 'newest' });
+      // order is refused here, so it is read without a req.query.<name> access (kept out of the OpenAPI list).
+      const directed = Object.hasOwn(req.query, 'order') || (typeof req.query.sort === 'string' && /^[+-]/.test(req.query.sort));
+      if (directed) {
+        throw new ListQueryError([{ path: 'sort', code: 'unknown_order', message: 'Comments sort by newest or oldest; order and +/- are not used.' }]);
+      }
+      if (list.sort === 'oldest' && req.query.cursor !== undefined) {
+        throw new ListQueryError([{ path: 'sort', code: 'sort_with_cursor', message: 'A cursor walk is always newest first; use pages for sort=oldest.' }]);
+      }
+    } catch (err) {
+      if (sendListQueryError(res, err)) return;
+      throw err;
+    }
+    // Same clamping as parseListQuery; read here by name so the OpenAPI document keeps page/limit/perPage.
     const page = Math.max(1, Math.trunc(Number(req.query.page)) || 1);
     const perPage = Math.min(200, Math.max(1, Math.trunc(Number(req.query.limit ?? req.query.perPage)) || 50));
     const { db } = getDatabase(getDbPath());
     const postIdFilter = typeof req.query.postId === 'string' && req.query.postId ? eq(comments.postId, req.query.postId) : undefined;
     const statusFilter = status !== 'all' ? eq(comments.status, status as 'approved' | 'pending' | 'spam' | 'trash') : undefined;
-    // ?sort=oldest works with pages; a cursor walk is always newest first.
-    const oldestFirst = req.query.sort === 'oldest' && req.query.cursor === undefined;
+    // ?sort=oldest works with pages; a cursor walk is always newest first (checked above).
+    const oldestFirst = list.sort === 'oldest';
     let cursorFilter;
     if (req.query.cursor !== undefined) {
       const cursor = decodeCursor(req.query.cursor, 2);

@@ -5,6 +5,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Fixed
+- The comments list (`GET /api/v1/comments`) now refuses an unknown or repeated `sort`, `order`, `fields=` or `sort=oldest` with a cursor with a 422 and details, instead of silently answering newest first
 - Restoring a passphrase-locked backup bundle derives each part's key once instead of twice, roughly halving the restore time of a bundle with many uploads
 - Changing your password while the database is unavailable now answers a server error (500) instead of 403 "Current password is incorrect"
 - Creating or updating a post now rejects an unknown field (for example sending `content` instead of `contentBlocks`) with a clear 400, instead of accepting it and silently saving an empty body
