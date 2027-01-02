@@ -35,6 +35,7 @@ import { exportSettings, getSettingsHistoryDiff, importSettings, listSettingsHis
 
 import { parseSettingsHistoryKeep } from '../services/system/settings-history-keep.js';
 import { UpdateSettingsSchema } from '../services/system/site-settings-schema.js';
+import { readOpsSettings } from '../services/system/ops-settings.js';
 import { isCategoryTerm } from '../services/content/default-category.js';
 import { restartRequiredSettings } from '../config/site-config.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
@@ -195,6 +196,20 @@ export function settingsRouter(): Router {
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
+    }
+    // Backups kept (task H3): a lower count deletes older backups on the next backup, so only a
+    // super-admin may change it, the same rule as POST /tools/backups { maxRetained }.
+    const newRetention = (parsed.data as { backupRetentionCount?: number }).backupRetentionCount;
+    if (newRetention !== undefined && sentKeys.has('backupRetentionCount') && req.userSession?.user.roleId !== 'super-admin') {
+      const current = (await readOpsSettings(db)).backupRetentionCount;
+      if (newRetention !== current) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'AUTH_FORBIDDEN', message: 'Only a super-admin may change how many backups are kept.', httpStatus: 403 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
     }
     const nowIso = new Date().toISOString();
     // PATCH: keep only what was sent (zod fills defaults such as '' for missing fields).
