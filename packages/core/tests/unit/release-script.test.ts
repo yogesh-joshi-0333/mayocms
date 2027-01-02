@@ -82,6 +82,8 @@ describe('item 18: release script', () => {
     const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
     try {
       git('init', '-q');
+      // Windows runners set core.autocrlf=true globally, which would turn 'old\n' into 'old\r\n' on checkout.
+      git('config', 'core.autocrlf', 'false');
       git('config', 'user.email', 'test@example.com');
       git('config', 'user.name', 'Test');
       writeFileSync(join(dir, 'CHANGELOG.md'), 'old\n');
