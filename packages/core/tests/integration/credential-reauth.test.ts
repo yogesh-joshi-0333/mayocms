@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -9,6 +9,7 @@ import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
+import { getSharedState } from '../../src/server/services/shared/shared-state.js';
 
 // Security follow-up F4: a session alone must not be enough to add a lasting way to sign in.
 describe('adding a way to sign in needs the current password', () => {
@@ -76,6 +77,21 @@ describe('adding a way to sign in needs the current password', () => {
       const res = await post(path, { ...body, password: 'Password123' });
       expect([200, 201], `${path} with the right password`).toContain(res.status);
     }
+  });
+
+  it('reports a server fault while checking the current password as a server error, not a wrong password', async () => {
+    const spy = vi.spyOn(getSharedState(), 'counts').mockRejectedValueOnce(new Error('database unavailable'));
+    try {
+      const res = await fetch(`${baseUrl}/api/v1/auth/profile`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Origin: baseUrl, Cookie: cookie }, body: JSON.stringify({ currentPassword: 'Password123', newPassword: 'AnotherPass456!' }) });
+      expect(spy).toHaveBeenCalled();
+      expect(res.status).toBe(500);
+      expect(await code(res)).not.toBe('INVALID_PASSWORD');
+    } finally {
+      spy.mockRestore();
+    }
+    // The password did not change.
+    const login = await fetch(`${baseUrl}/api/v1/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: baseUrl }, body: JSON.stringify({ email: 'owner', password: 'Password123' }) });
+    expect(login.status).toBe(200);
   });
 
   it('changes the password only from a signed-in browser, and limits wrong guesses of the current one', async () => {
