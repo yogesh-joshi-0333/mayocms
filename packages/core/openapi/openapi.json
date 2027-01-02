@@ -15532,6 +15532,9 @@
           "400": {
             "description": "Bad request. Body is `{ success: false, error }`."
           },
+          "403": {
+            "description": "Not allowed. Body is `{ success: false, error }`."
+          },
           "default": {
             "description": "Error. Body is `{ success: false, error: { code, message } }`."
           }
