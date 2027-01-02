@@ -380,7 +380,12 @@ const WIDGET_CSS =
   '<style>:where(.mayo-card){border:1px solid #e4e4e7;border-radius:14px;overflow:hidden;background:#fff;color:#111113;padding-bottom:16px}' +
   ':where(.mayo-card-date){color:#71717a;font-size:13px}' +
   ':where(.mayo-submenu){display:inline-block;vertical-align:top;margin-right:16px}:where(.mayo-submenu summary){cursor:pointer}' +
-  ':where(.mayo-submenu a){display:block;padding:6px 0}</style>';
+  ':where(.mayo-submenu a){display:block;padding:6px 0}' +
+  // Phone menu: a header shows a "Menu" button on small screens instead of links wrapping over several lines.
+  // Plain class weight (not :where) so a theme rule such as `details{display:block}` cannot show both copies.
+  '.mayo-menu-phone{display:none}:where(.mayo-menu-phone summary){cursor:pointer;font-weight:600;padding:8px 0}' +
+  ':where(.mayo-menu-phone a){display:block;padding:10px 0}' +
+  '@media (max-width:640px){:is(header,.m-header) .mayo-menu-wide{display:none}:is(header,.m-header) .mayo-menu-phone{display:block;width:100%}}</style>';
 
 /** Fills the (already sanitised) design HTML's widget elements with real values. */
 export function fillWidgets(html: string, ctx: WidgetContext): string {
@@ -402,6 +407,12 @@ export function fillWidgets(html: string, ctx: WidgetContext): string {
         const raw = /\sdata-mayo-shortcode="([^"]*)"/i.exec(attrs)?.[1] ?? '';
         return `<${tag}${attrs}>${ctx.shortcodes?.get(raw) ?? ''}</${tag}>`;
       }
+      if (name === 'site-menu') {
+        const links = widgetHtml(name, ctx);
+        // Same links twice: one row for wide screens, one behind a button for phones. CSS shows only one.
+        const inner = links ? `<span class="mayo-menu-wide">${links}</span><details class="mayo-menu-phone"><summary>Menu</summary>${links}</details>` : '';
+        return `<${tag}${attrs}>${inner}</${tag}>`;
+      }
       return `<${tag}${attrs}>${widgetHtml(name, ctx)}</${tag}>`;
     }
   );
@@ -412,7 +423,7 @@ export function fillWidgets(html: string, ctx: WidgetContext): string {
     const rest = attrs.replace(/\s(src|alt)="[^"]*"/gi, '');
     return `<img${rest} src="${safeHref(src)}" alt="${esc(ctx.post.title)}" />`;
   });
-  return /class="mayo-(card|submenu)"/.test(out) ? WIDGET_CSS + out : out;
+  return /class="mayo-(card|submenu|menu-wide)"/.test(out) ? WIDGET_CSS + out : out;
 }
 
 export interface ResolvedLayout {
