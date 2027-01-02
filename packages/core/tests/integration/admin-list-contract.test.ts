@@ -93,6 +93,24 @@ describe('admin list contract server side (task 54)', () => {
       ((await (await send('GET', `/api/v1/comments?status=all${q}`)).json()) as { data: { items: Array<{ id: string }> } }).data.items.map((i) => i.id);
     expect(await order('')).toEqual(['c-two', 'c-three', 'c-one']);
     expect(await order('&sort=oldest')).toEqual(['c-one', 'c-three', 'c-two']);
+    expect(await order('&sort=newest')).toEqual(['c-two', 'c-three', 'c-one']);
+
+    // Shared list contract: a typo or an unsupported list option is a 422 with details,
+    // never a silent newest-first answer that looks right.
+    for (const [q, path] of [
+      ['&sort=olderst', 'sort'],
+      ['&sort=oldest&sort=newest', 'sort'],
+      ['&sort=-oldest', 'sort'],
+      ['&order=asc', 'sort'],
+      ['&fields=id', 'fields'],
+      ['&sort=oldest&cursor=abc', 'sort'],
+    ] as const) {
+      const bad = await send('GET', `/api/v1/comments?status=all${q}`);
+      expect(bad.status, q).toBe(422);
+      const body = (await bad.json()) as { error: { code: string; details: Array<{ path: string }> } };
+      expect(body.error.code).toBe('VALIDATION_ERROR');
+      expect(body.error.details.map((d) => d.path)).toContain(path);
+    }
 
     // Invalid bulk requests are refused whole, before anything changes.
     expect((await send('POST', '/api/v1/comments/bulk', { action: 'explode', ids: ['c-three'] })).status).toBe(400);
