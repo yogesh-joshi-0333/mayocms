@@ -6,6 +6,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ### Fixed
 - The taxonomy terms list (`GET /api/v1/taxonomies/:taxonomy/terms`) now refuses `order=` or a `+`/`-` prefix on `sort=newest`/`sort=oldest` with a 422 instead of silently answering newest first
+- The media list (`GET /api/v1/media`) now refuses a repeated `sort` or an `order=` with a 422 and details instead of silently answering newest first
 - The users list (`GET /api/v1/users`) now sorts by `createdAt`, `displayName` and `updatedAt` as documented instead of answering 400
 - The comments list (`GET /api/v1/comments`) now refuses an unknown or repeated `sort`, `order`, `fields=` or `sort=oldest` with a cursor with a 422 and details, instead of silently answering newest first
 - A Theme Builder header with the site menu now shows a "Menu" button on phones instead of links wrapping over several lines

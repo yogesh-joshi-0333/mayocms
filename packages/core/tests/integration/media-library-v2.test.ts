@@ -155,6 +155,12 @@ describe('media library v2 (63/64/66)', () => {
       expect(res.status, q).toBe(400);
       expect(res.json.error.code).toBe('VALIDATION_ERROR');
     }
+    // A repeated sort or an order= is refused with details, not answered newest first.
+    for (const q of ['sort=name&sort=size', 'order=asc', 'sort=name&order=desc']) {
+      const res = await send('GET', `/api/v1/media?${q}`);
+      expect(res.status, q).toBe(422);
+      expect(res.json.error.code).toBe('VALIDATION_ERROR');
+    }
   });
 
   it('a media:read-only role can browse but not upload; older sites gain the permission', async () => {

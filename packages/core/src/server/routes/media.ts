@@ -40,7 +40,7 @@ import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
 import { pageParams, paginate, sendError, setPaginationLinks } from '../http/respond.js';
-import { applyFields, parseListQuery, sendListQueryError } from '../http/list-query.js';
+import { applyFields, ListQueryError, parseListQuery, sendListQueryError } from '../http/list-query.js';
 import { answerNotModified, ifMatchOk } from '../http/etag.js';
 
 const FolderSchema = z.object({
@@ -292,14 +292,21 @@ export function mediaRouter(): Router {
     }
     let fields: string[] | null = null;
     try {
+      // Shared list contract: a repeated sort or fields= is a 422 with details instead of a
+      // silent newest-first answer. Single junk sort values keep the 400 above.
       fields = parseListQuery(
-        { fields: req.query.fields },
+        { fields: req.query.fields, sort: typeof req.query.sort === 'object' ? req.query.sort : undefined },
         {
-          sorts: ['newest'],
+          sorts: ['newest', 'oldest', 'name', 'size'],
           defaultSort: 'newest',
           fields: ['id', 'fileName', 'originalName', 'mimeType', 'fileSize', 'width', 'height', 'altText', 'url', 'variants', 'focalPoint', 'decorative', 'title', 'caption', 'description', 'checksum', 'duplicateOf', 'uploadedBy', 'folderId', 'deletedAt', 'createdAt'],
         }
       ).fields;
+      // Each media sort has its own direction; order is refused, and read without a
+      // req.query.<name> access so it stays out of the OpenAPI list.
+      if (Object.hasOwn(req.query, 'order')) {
+        throw new ListQueryError([{ path: 'order', code: 'unknown_order', message: 'Media sorts by newest, oldest, name or size; order is not used.' }]);
+      }
     } catch (err) {
       if (sendListQueryError(res, err)) return;
       throw err;
